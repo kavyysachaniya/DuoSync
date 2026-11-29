@@ -55,13 +55,19 @@ export const RESEND_COOLDOWN_SECONDS = 60;
 export const REAUTH_WINDOW_SECONDS = 10 * 60;
 
 /**
- * Email verification is on unless EMAIL_VERIFICATION=off is set explicitly (e.g. before an email provider exists).
- * When off, new accounts are marked verified at registration. Remove the variable to turn verification back on.
+ * Whether new accounts must verify their email before signing in.
+ * - EMAIL_VERIFICATION=on / off forces it either way.
+ * - Otherwise it follows the email setup: required as soon as an email provider is configured
+ *   (RESEND_API_KEY + EMAIL_FROM), skipped while there is no way to send the email.
+ * When skipped, accounts are marked verified at registration.
  */
 export function emailVerificationRequired(): boolean {
-  return (process.env.EMAIL_VERIFICATION || '').trim().toLowerCase() !== 'off';
+  const flag = (process.env.EMAIL_VERIFICATION || '').trim().toLowerCase();
+  if (flag === 'off') return false;
+  if (flag === 'on') return true;
+  return Boolean(process.env.RESEND_API_KEY && process.env.EMAIL_FROM) || process.env.DUOSYNC_EMAIL === 'memory';
 }
 
 if (!emailVerificationRequired() && !isTest) {
-  console.warn('[config] EMAIL_VERIFICATION=off: new accounts are not email-verified.');
+  console.warn('[config] Email verification is off (no email provider configured, or EMAIL_VERIFICATION=off).');
 }

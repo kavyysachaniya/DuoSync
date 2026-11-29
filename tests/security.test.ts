@@ -80,7 +80,25 @@ describe('email verification', () => {
 });
 
 describe('verification switch', () => {
-  it('EMAIL_VERIFICATION=off lets a new account sign in immediately; default stays on', async () => {
+  it('without an email provider (or with EMAIL_VERIFICATION=off) new accounts sign in immediately', async () => {
+    const saved = process.env.DUOSYNC_EMAIL;
+    delete process.env.DUOSYNC_EMAIL; // no provider configured
+    try {
+      await resetLimits();
+      const c = new Client(srv.base);
+      const reg = await c.post('/api/auth/register', { email: 'noprovider@example.com', password: PASSWORD });
+      assert.equal(reg.body.needsVerification, false);
+      assert.equal((await c.post('/api/auth/login', { email: 'noprovider@example.com', password: PASSWORD })).status, 200);
+      process.env.EMAIL_VERIFICATION = 'on';
+      const forced = await c.post('/api/auth/register', { email: 'forcedon@example.com', password: PASSWORD });
+      assert.equal(forced.body.needsVerification, true, 'EMAIL_VERIFICATION=on forces it even without a provider');
+    } finally {
+      process.env.DUOSYNC_EMAIL = saved;
+      delete process.env.EMAIL_VERIFICATION;
+    }
+  });
+
+  it('EMAIL_VERIFICATION=off lets a new account sign in immediately; with a provider it stays on', async () => {
     await resetLimits();
     process.env.EMAIL_VERIFICATION = 'off';
     try {
