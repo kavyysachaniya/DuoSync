@@ -7,6 +7,8 @@ function apiDevMiddleware(): Plugin {
   return {
     name: 'api-dev-middleware',
     configureServer(server) {
+      // With DUOSYNC_API_PROXY set, /api is proxied to a separately running API (e.g. scripts/dev-local.ts).
+      if (process.env.DUOSYNC_API_PROXY) return;
       server.middlewares.use(async (req, res, next) => {
         if (req.url && req.url.startsWith('/api')) {
           try {
@@ -36,6 +38,7 @@ export default defineConfig(() => {
       },
     },
     server: {
+      proxy: process.env.DUOSYNC_API_PROXY ? { '/api': process.env.DUOSYNC_API_PROXY } : undefined,
       // HMR is disabled in AI Studio via DISABLE_HMR env var.
       // Do not modify—file watching is disabled to prevent flickering during agent edits.
       hmr: process.env.DISABLE_HMR !== 'true',

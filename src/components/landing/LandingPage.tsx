@@ -5,8 +5,8 @@ import {
   useInView,
   useReducedMotion,
 } from 'motion/react';
-import { X } from 'lucide-react';
-import { AuthResponse } from '../../services/apiClient';
+import type { Me } from '../../types';
+import { Sheet } from '../ui';
 import { AuthCard } from '../AuthCard';
 import { Hero } from './Hero';
 import { FeatureChapters } from './FeatureChapters';
@@ -15,7 +15,7 @@ import { StickyCTA } from './StickyCTA';
 import { Aurora } from './Aurora';
 
 interface LandingPageProps {
-  onAuthSuccess: (res: AuthResponse) => void;
+  onAuthSuccess: (me: Me) => void;
 }
 
 export const LandingPage: React.FC<LandingPageProps> = ({ onAuthSuccess }) => {
@@ -122,46 +122,24 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onAuthSuccess }) => {
         onGetStarted={() => openAuth('signup')}
       />
 
-      {/* 6. AUTH SHEET / MODAL */}
-      <AnimatePresence>
-        {authModalOpen && (
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-label="Account Access"
-            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md overflow-y-auto no-scrollbar"
-          >
-            <motion.div
-              initial={{ opacity: 0, scale: 0.96, y: 16 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.96, y: 16 }}
-              transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
-              className="relative w-full max-w-sm rounded-[28px] bg-[#0E0E13] border border-white/[0.08] shadow-2xl p-4 sm:p-5 my-auto"
-            >
-              {/* Close Button */}
-              <div className="flex items-center justify-end pb-1">
-                <button
-                  type="button"
-                  onClick={() => setAuthModalOpen(false)}
-                  aria-label="Close dialog"
-                  className="w-10 h-10 rounded-full bg-white/5 hover:bg-white/10 text-white/60 hover:text-white flex items-center justify-center transition-colors cursor-pointer"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-
-              {/* Seamless Auth Card */}
-              <AuthCard
-                initialMode={authMode}
-                onSuccess={(res) => {
-                  setAuthModalOpen(false);
-                  onAuthSuccess(res);
-                }}
-              />
-            </motion.div>
-          </div>
-        )}
-      </AnimatePresence>
+      {/* 6. AUTH SHEET */}
+      <Sheet
+        open={authModalOpen}
+        onClose={() => setAuthModalOpen(false)}
+        title={authMode === 'signup' ? 'Create your account' : 'Welcome back'}
+        eyebrow="DuoSync"
+      >
+        <div className="pb-2">
+          <AuthCard
+            key={authMode}
+            initialMode={authMode}
+            onSuccess={(me) => {
+              setAuthModalOpen(false);
+              onAuthSuccess(me);
+            }}
+          />
+        </div>
+      </Sheet>
     </div>
   );
 };

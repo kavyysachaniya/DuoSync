@@ -106,7 +106,7 @@ export const TodayRow: React.FC<TodayRowProps> = ({
                     <button
                       type="button"
                       onClick={onToggleSearch}
-                      className={`w-8 h-8 rounded-full flex items-center justify-center transition-colors active:scale-95 ${
+                      className={`hit-44 w-8 h-8 rounded-full flex items-center justify-center transition-colors active:scale-95 ${
                         searchValue
                           ? 'bg-rose-500/20 text-rose-300 border border-rose-500/40'
                           : 'bg-white/[0.04] text-white/70 hover:text-white hover:bg-white/[0.08] border border-white/[0.08]'
@@ -121,7 +121,7 @@ export const TodayRow: React.FC<TodayRowProps> = ({
                     <button
                       type="button"
                       onClick={onOpenFilter}
-                      className={`relative w-8 h-8 rounded-full flex items-center justify-center transition-colors active:scale-95 ${
+                      className={`hit-44 relative w-8 h-8 rounded-full flex items-center justify-center transition-colors active:scale-95 ${
                         hasActiveFilters
                           ? 'bg-rose-500 text-white shadow-sm'
                           : 'bg-white/[0.04] text-white/70 hover:text-white hover:bg-white/[0.08] border border-white/[0.08]'

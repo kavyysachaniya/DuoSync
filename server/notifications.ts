@@ -1,0 +1,278 @@
+import crypto from 'crypto';
+import { Router } from 'express';
+import { z } from 'zod';
+import { Sql, sql, tx } from './db.js';
+import { AuthenticatedRequest, auth, requireAuth } from './authn.js';
+import { OwnedRow, bumpUser, canReadOwner, canWriteRow, requireMembership, resolveWorkspaceMember } from './membership.js';
+import { HttpError, handler, parse, rateLimit, zUuid } from './security.js';
+import { iso } from './serialize.js';
+
+export const notificationsRouter = Router();
+notificationsRouter.use(requireAuth);
+
+const me = (req: unknown) => auth(req as AuthenticatedRequest).userId;
+
+// ── Message selection ──────────────────────────────────────────────────────
+interface Template {
+  id: string;
+  body: string;
+}
+
+/**
+ * Picks a stored template for the sender's collection and the occasion.
+ * Prefers occasion-specific wording and avoids anything this sender recently sent to this recipient.
+ */
+async function pickTemplate(q: Sql, senderId: string, recipientId: string, gender: string, occasion: string): Promise<Template> {
+  const rows = await q`
+    SELECT id, body, occasion FROM notification_templates
+    WHERE kind = 'outfit_suggestion' AND sender_gender = ${gender} AND active
+      AND (occasion IS NULL OR lower(occasion) = lower(${occasion}))`;
+  if (rows.length === 0) throw new HttpError(503, 'No suggested messages are available. Write your own message instead.', 'no_templates');
+  const recent = await q`
+    SELECT template_id FROM outfit_suggestions
+    WHERE sender_id = ${senderId} AND recipient_id = ${recipientId} AND template_id IS NOT NULL
+    ORDER BY created_at DESC LIMIT 12`;
+  const used = new Set(recent.map((r) => r.template_id));
+  let pool = rows.filter((r) => !used.has(r.id));
+  if (pool.length === 0) pool = rows;
+  const specific = pool.filter((r) => r.occasion);
+  const useSpecific = specific.length > 0 && crypto.randomInt(100) < 70;
+  const from = useSpecific ? specific : pool;
+  const pick = from[crypto.randomInt(from.length)];
+  return { id: pick.id, body: pick.body };
+}
+
+async function senderGender(q: Sql, userId: string): Promise<string> {
+  const [p] = await q`SELECT gender FROM user_profiles WHERE user_id = ${userId}`;
+  if (!p?.gender) throw new HttpError(409, 'Complete your profile (including gender) first.', 'profile_incomplete');
+  return p.gender;
+}
+
+const occasionSchema = z.string().trim().min(1).max(60);
+
+notificationsRouter.post(
+  '/outfit-suggestions/preview-message',
+  handler(async (req, res) => {
+    const userId = me(req);
+    const { occasion } = parse(z.object({ occasion: occasionSchema }), req.body);
+    const m = await requireMembership(userId);
+    if (!m.partnerId) throw new HttpError(409, 'Connect with your partner first.', 'no_partner');
+    const gender = await senderGender(sql, userId);
+    const t = await pickTemplate(sql, userId, m.partnerId, gender, occasion);
+    res.json({ templateId: t.id, message: t.body });
+  })
+);
+
+// ── Sending a suggestion ───────────────────────────────────────────────────
+const sendSchema = z.object({
+  outfitId: zUuid,
+  occasion: occasionSchema,
+  message: z.string().trim().max(240).optional(),
+  templateId: zUuid.optional(),
+});
+
+notificationsRouter.post(
+  '/outfit-suggestions',
+  handler(async (req, res) => {
+    const userId = me(req);
+    const b = parse(sendSchema, req.body);
+    await rateLimit(`suggest:${userId}`, 30, 3600);
+
+    const result = await tx(async (q) => {
+      // The recipient is never taken from the request: it is the sender's workspace partner.
+      const m = await requireMembership(userId, null, q);
+      if (!m.partnerId) throw new HttpError(409, 'Connect with your partner before sending suggestions.', 'no_partner');
+      const recipientId = m.partnerId;
+      const gender = await senderGender(q, userId);
+
+      const [outfit] = await q`SELECT * FROM outfits WHERE id = ${b.outfitId}`;
+      if (!outfit || !canWriteRow(userId, outfit as OwnedRow, m)) {
+        throw new HttpError(404, 'Choose an outfit from your own wardrobe.', 'not_found');
+      }
+
+      let message: string;
+      let source: 'custom' | 'template';
+      let templateId: string | null = null;
+      if (b.message) {
+        message = b.message;
+        source = 'custom';
+      } else if (b.templateId) {
+        const [t] = await q`SELECT id, body FROM notification_templates
+                            WHERE id = ${b.templateId} AND kind = 'outfit_suggestion' AND sender_gender = ${gender} AND active`;
+        if (!t) throw new HttpError(400, 'That suggested message is not available.', 'invalid_template');
+        message = t.body;
+        source = 'template';
+        templateId = t.id;
+      } else {
+        const t = await pickTemplate(q, userId, recipientId, gender, b.occasion);
+        message = t.body;
+        source = 'template';
+        templateId = t.id;
+      }
+
+      // Double-tap / retry protection: an identical suggestion in the last two minutes is returned, not re-sent.
+      const [dup] = await q`
+        SELECT id FROM outfit_suggestions
+        WHERE sender_id = ${userId} AND recipient_id = ${recipientId} AND outfit_id = ${b.outfitId}
+          AND occasion = ${b.occasion} AND message = ${message} AND created_at > now() - interval '2 minutes'
+        ORDER BY created_at DESC LIMIT 1`;
+      if (dup) return { id: dup.id as string, duplicate: true, message };
+
+      const [s] = await q`
+        INSERT INTO outfit_suggestions (workspace_id, sender_id, recipient_id, outfit_id, occasion, message, message_source, template_id)
+        VALUES (${m.workspaceId}, ${userId}, ${recipientId}, ${b.outfitId}, ${b.occasion}, ${message}, ${source}, ${templateId})
+        RETURNING id`;
+      const [sender] = await q`SELECT display_name FROM user_profiles WHERE user_id = ${userId}`;
+      await q`
+        INSERT INTO notifications (recipient_id, sender_id, type, payload, dedupe_key)
+        VALUES (${recipientId}, ${userId}, 'outfit_suggestion',
+          ${JSON.stringify({ suggestionId: s.id, outfitId: outfit.id, outfitName: outfit.name, occasion: b.occasion, message, senderName: sender?.display_name ?? '' })}::jsonb,
+          ${`outfit_suggestion:${s.id}`})
+        ON CONFLICT (recipient_id, dedupe_key) DO NOTHING`;
+      await bumpUser(q, recipientId);
+      await bumpUser(q, userId);
+      return { id: s.id as string, duplicate: false, message };
+    });
+    res.status(result.duplicate ? 200 : 201).json(result);
+  })
+);
+
+// ── Inbox ──────────────────────────────────────────────────────────────────
+notificationsRouter.get(
+  '/',
+  handler(async (req, res) => {
+    const userId = me(req);
+    const limit = Math.min(Number(req.query.limit) || 50, 100);
+    const m = await resolveWorkspaceMember(userId);
+    const rows = await sql`
+      SELECT n.id, n.type, n.payload, n.read_at, n.created_at, n.sender_id,
+             sp.display_name AS sender_name, sp.gender AS sender_gender,
+             s.id AS suggestion_id, s.outfit_id, s.occasion, s.message, s.reaction, s.saved_outfit_id
+      FROM notifications n
+      LEFT JOIN user_profiles sp ON sp.user_id = n.sender_id
+      LEFT JOIN outfit_suggestions s
+        ON n.type = 'outfit_suggestion' AND s.id::text = n.payload->>'suggestionId' AND s.recipient_id = n.recipient_id
+      WHERE n.recipient_id = ${userId} AND n.expires_at > now()
+      ORDER BY n.created_at DESC LIMIT ${limit}`;
+
+    // Outfit previews are only exposed while the sender is still this user's partner.
+    const outfitIds = rows.filter((r) => r.outfit_id && canReadOwner(userId, r.sender_id, m)).map((r) => r.outfit_id);
+    const outfits = outfitIds.length ? await sql`SELECT id, name, item_ids FROM outfits WHERE id = ANY(${outfitIds}::uuid[])` : [];
+    const itemIds = [...new Set(outfits.flatMap((o) => (o.item_ids as string[]).slice(0, 4)))];
+    const items = itemIds.length
+      ? await sql`SELECT id, name, coalesce(nullif(thumbnail_url, ''), image_url) AS thumb, category
+                  FROM wardrobe_items WHERE id = ANY(${itemIds}::uuid[])`
+      : [];
+    const itemById = new Map(items.map((i) => [i.id, i]));
+    const outfitById = new Map(outfits.map((o) => [o.id, o]));
+
+    const unread = await sql`SELECT count(*)::int AS n FROM notifications WHERE recipient_id = ${userId} AND read_at IS NULL AND expires_at > now()`;
+    res.json({
+      unreadCount: unread[0].n,
+      notifications: rows.map((r) => {
+        const o = r.outfit_id ? outfitById.get(r.outfit_id) : undefined;
+        return {
+          id: r.id,
+          type: r.type,
+          read: Boolean(r.read_at),
+          createdAt: iso(r.created_at),
+          sender: r.sender_id ? { userId: r.sender_id, displayName: r.sender_name || '', gender: r.sender_gender ?? null } : null,
+          payload: r.payload,
+          suggestion: r.suggestion_id
+            ? {
+                id: r.suggestion_id,
+                occasion: r.occasion,
+                message: r.message, // stored text, never regenerated
+                reaction: r.reaction,
+                savedOutfitId: r.saved_outfit_id,
+                outfit: o
+                  ? {
+                      id: o.id,
+                      name: o.name,
+                      items: (o.item_ids as string[]).slice(0, 4).map((id) => itemById.get(id)).filter(Boolean).map((i) => ({ id: i!.id, name: i!.name, thumbnailUrl: i!.thumb, category: i!.category })),
+                    }
+                  : null,
+              }
+            : null,
+        };
+      }),
+    });
+  })
+);
+
+notificationsRouter.post(
+  '/read-all',
+  handler(async (req, res) => {
+    const userId = me(req);
+    await tx(async (q) => {
+      await q`UPDATE notifications SET read_at = now() WHERE recipient_id = ${userId} AND read_at IS NULL`;
+      await bumpUser(q, userId);
+    });
+    res.json({ ok: true });
+  })
+);
+
+notificationsRouter.post(
+  '/:id/read',
+  handler(async (req, res) => {
+    const userId = me(req);
+    const id = parse(zUuid, req.params.id);
+    // Scoped by recipient: nobody can change another account's inbox.
+    const rows = await tx(async (q) => {
+      const r = await q`UPDATE notifications SET read_at = coalesce(read_at, now()) WHERE id = ${id} AND recipient_id = ${userId} RETURNING id`;
+      if (r[0]) await bumpUser(q, userId);
+      return r;
+    });
+    if (!rows[0]) throw new HttpError(404, 'Not found.', 'not_found');
+    res.json({ ok: true });
+  })
+);
+
+// ── Recipient actions on a suggestion ──────────────────────────────────────
+async function ownSuggestion(q: Sql, userId: string, id: string) {
+  const [s] = await q`SELECT * FROM outfit_suggestions WHERE id = ${id} AND recipient_id = ${userId} FOR UPDATE`;
+  if (!s) throw new HttpError(404, 'Not found.', 'not_found');
+  return s;
+}
+
+notificationsRouter.post(
+  '/outfit-suggestions/:id/react',
+  handler(async (req, res) => {
+    const userId = me(req);
+    const id = parse(zUuid, req.params.id);
+    const { reaction } = parse(z.object({ reaction: z.enum(['love', 'like', 'maybe_later']).nullable() }), req.body);
+    await tx(async (q) => {
+      const s = await ownSuggestion(q, userId, id);
+      await q`UPDATE outfit_suggestions SET reaction = ${reaction} WHERE id = ${id}`;
+      await q`UPDATE notifications SET read_at = coalesce(read_at, now()) WHERE recipient_id = ${userId} AND dedupe_key = ${`outfit_suggestion:${id}`}`;
+      await bumpUser(q, userId);
+      await bumpUser(q, s.sender_id);
+    });
+    res.json({ ok: true, reaction });
+  })
+);
+
+notificationsRouter.post(
+  '/outfit-suggestions/:id/save',
+  handler(async (req, res) => {
+    const userId = me(req);
+    const id = parse(zUuid, req.params.id);
+    const saved = await tx(async (q) => {
+      const s = await ownSuggestion(q, userId, id);
+      if (s.saved_outfit_id) return { id: s.saved_outfit_id as string, already: true };
+      const m = await resolveWorkspaceMember(userId, null, q);
+      if (!canReadOwner(userId, s.sender_id, m)) throw new HttpError(403, 'You are no longer connected with the sender.', 'not_a_member');
+      const [o] = await q`SELECT * FROM outfits WHERE id = ${s.outfit_id}`;
+      if (!o) throw new HttpError(404, 'This outfit no longer exists.', 'not_found');
+      const [copy] = await q`
+        INSERT INTO outfits (owner_user_id, name, occasion, item_ids, notes)
+        VALUES (${userId}, ${o.name}, ${s.occasion}, ${o.item_ids}::uuid[], ${`Suggested by your partner: "${s.message}"`.slice(0, 1000)})
+        RETURNING id`;
+      await q`UPDATE outfit_suggestions SET saved_outfit_id = ${copy.id} WHERE id = ${id}`;
+      await q`UPDATE notifications SET read_at = coalesce(read_at, now()) WHERE recipient_id = ${userId} AND dedupe_key = ${`outfit_suggestion:${id}`}`;
+      await bumpUser(q, userId);
+      return { id: copy.id as string, already: false };
+    });
+    res.json({ ok: true, savedOutfitId: saved.id, already: saved.already });
+  })
+);

@@ -6,172 +6,81 @@ interface RingPairProps {
 }
 
 /**
- * RingPair: Minimal graphic centerpiece for the Hero.
- * Two overlapping activity rings connected by a live pulse line
- * with a traveling dot symbolizing real-time partner connection.
+ * Two separate activity rings joined by a thin connection line.
+ * The rings never overlap (an earlier overlapping pair read as an unintended silhouette); the composition is
+ * horizontal with generous negative space and one quiet traveling dot. Motion is limited to a one-time draw
+ * and the dot, both disabled under prefers-reduced-motion.
  */
 export const RingPair: React.FC<RingPairProps> = ({ className = '' }) => {
-  const shouldReduceMotion = useReducedMotion();
+  const reduced = useReducedMotion();
 
-  // Ring geometry
-  const radius = 54;
-  const strokeWidth = 10;
-  const circumference = 2 * Math.PI * radius; // ~339.29
+  const r = 40;
+  const stroke = 7;
+  const c = 2 * Math.PI * r;
+  const left = { cx: 54, cy: 60, pct: 0.82 };
+  const right = { cx: 266, cy: 60, pct: 0.74 };
+  const lineY = 60;
+  const x1 = left.cx + r + stroke + 8;
+  const x2 = right.cx - r - stroke - 8;
 
-  // Partner 1: 82% complete (Rose to Amber)
-  const p1Offset = circumference * (1 - 0.82);
-  // Partner 2: 74% complete (Violet to Sky)
-  const p2Offset = circumference * (1 - 0.74);
+  const ring = (cfg: typeof left, gradient: string, delay: number, label: string) => (
+    <g>
+      <circle cx={cfg.cx} cy={cfg.cy} r={r} stroke="rgba(255,255,255,0.08)" strokeWidth={stroke} />
+      <g transform={`rotate(-90 ${cfg.cx} ${cfg.cy})`}>
+        <motion.circle
+          cx={cfg.cx}
+          cy={cfg.cy}
+          r={r}
+          stroke={`url(#${gradient})`}
+          strokeWidth={stroke}
+          strokeLinecap="round"
+          strokeDasharray={c}
+          initial={{ strokeDashoffset: reduced ? c * (1 - cfg.pct) : c }}
+          animate={{ strokeDashoffset: c * (1 - cfg.pct) }}
+          transition={{ duration: reduced ? 0 : 1.1, delay: reduced ? 0 : delay, ease: [0.22, 1, 0.36, 1] }}
+        />
+      </g>
+      <text x={cfg.cx} y={cfg.cy + 5} textAnchor="middle" fontSize="15" fontWeight="500" fill="#F4F4F5" fontFamily="'JetBrains Mono', monospace">
+        {label}
+      </text>
+    </g>
+  );
 
   return (
-    <div
-      role="img"
-      aria-label="Two synchronized activity rings connected by a live pulse"
-      className={`relative w-full max-w-[320px] mx-auto select-none flex items-center justify-center ${className}`}
-    >
-      <motion.div
-        animate={
-          shouldReduceMotion
-            ? {}
-            : {
-                scale: [1, 1.025, 1],
-              }
-        }
-        transition={{
-          repeat: Infinity,
-          duration: 4,
-          ease: [0.4, 0, 0.2, 1],
-        }}
-        className="relative w-full aspect-[16/10] flex items-center justify-center"
-      >
-        <svg
-          viewBox="0 0 320 200"
-          className="w-full h-full overflow-visible"
-          fill="none"
-          xmlns="http://www.w3.org/2000/svg"
-        >
-          <defs>
-            {/* Primary Accent Gradient: Rose (#F43F5E) to Soft Pink (#FDA4AF) */}
-            <linearGradient id="roseAmberGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-              <stop offset="0%" stopColor="#F43F5E" />
-              <stop offset="100%" stopColor="#FDA4AF" />
-            </linearGradient>
+    <div role="img" aria-label="Two separate activity rings linked by a line, showing two people staying in sync" className={`relative mx-auto w-full max-w-[340px] select-none ${className}`}>
+      <svg viewBox="0 0 320 120" className="h-auto w-full" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <linearGradient id="ringA" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stopColor="#FB7185" />
+            <stop offset="100%" stopColor="#FDA4AF" />
+          </linearGradient>
+          <linearGradient id="ringB" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stopColor="#38BDF8" />
+            <stop offset="100%" stopColor="#BAE6FD" />
+          </linearGradient>
+          <linearGradient id="link" x1="0" y1="0" x2="1" y2="0">
+            <stop offset="0%" stopColor="#FB7185" stopOpacity="0.9" />
+            <stop offset="50%" stopColor="#FFFFFF" stopOpacity="0.55" />
+            <stop offset="100%" stopColor="#38BDF8" stopOpacity="0.9" />
+          </linearGradient>
+        </defs>
 
-            {/* Secondary Partner Gradient: Sky (#38BDF8) to Soft Sky (#BAE6FD) */}
-            <linearGradient id="violetSkyGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-              <stop offset="0%" stopColor="#38BDF8" />
-              <stop offset="100%" stopColor="#BAE6FD" />
-            </linearGradient>
+        {ring(left, 'ringA', 0.1, '82%')}
+        {ring(right, 'ringB', 0.25, '74%')}
 
-            {/* Subtle glow filters */}
-            <filter id="ringGlowRose" x="-20%" y="-20%" width="140%" height="140%">
-              <feDropShadow dx="0" dy="0" stdDeviation="5" floodColor="#F43F5E" floodOpacity="0.35" />
-            </filter>
-            <filter id="ringGlowViolet" x="-20%" y="-20%" width="140%" height="140%">
-              <feDropShadow dx="0" dy="0" stdDeviation="5" floodColor="#38BDF8" floodOpacity="0.35" />
-            </filter>
-            <filter id="dotGlow" x="-50%" y="-50%" width="200%" height="200%">
-              <feDropShadow dx="0" dy="0" stdDeviation="3" floodColor="#FFFFFF" floodOpacity="0.8" />
-            </filter>
-          </defs>
-
-          {/* Connected Bridge Line between Ring Centers */}
-          <path
-            d="M 115 100 C 145 92, 175 92, 205 100"
-            stroke="rgba(255, 255, 255, 0.12)"
-            strokeWidth="1.5"
-            strokeDasharray="3 4"
+        <line x1={x1} y1={lineY} x2={x2} y2={lineY} stroke="url(#link)" strokeWidth="1.5" strokeLinecap="round" />
+        <circle cx={(x1 + x2) / 2} cy={lineY} r="3" fill="#F4F4F5" opacity="0.9" />
+        {!reduced && (
+          <motion.circle
+            r="2.5"
+            cy={lineY}
+            fill="#FFFFFF"
+            initial={{ cx: x1, opacity: 0 }}
+            animate={{ cx: [x1, x2], opacity: [0, 0.9, 0.9, 0] }}
+            transition={{ duration: 3.4, repeat: Infinity, repeatDelay: 1.2, ease: 'easeInOut' }}
           />
-
-          {/* Live Traveling Connection Dot */}
-          {!shouldReduceMotion && (
-            <motion.circle
-              r="3.5"
-              fill="#FFFFFF"
-              filter="url(#dotGlow)"
-              initial={{ cx: 115, cy: 100 }}
-              animate={{
-                cx: [115, 160, 205, 160, 115],
-                cy: [100, 93, 100, 93, 100],
-                opacity: [0.6, 1, 0.6, 1, 0.6],
-              }}
-              transition={{
-                repeat: Infinity,
-                duration: 3.6,
-                ease: 'easeInOut',
-              }}
-            />
-          )}
-
-          {/* LEFT RING (Partner 1) - Center (115, 100) */}
-          <g transform="rotate(-90 115 100)">
-            {/* Background Track at 8% white */}
-            <circle
-              cx="115"
-              cy="100"
-              r={radius}
-              stroke="rgba(255, 255, 255, 0.08)"
-              strokeWidth={strokeWidth}
-              fill="none"
-            />
-            {/* Animated Draw Arc */}
-            <motion.circle
-              cx="115"
-              cy="100"
-              r={radius}
-              stroke="url(#roseAmberGrad)"
-              strokeWidth={strokeWidth}
-              strokeLinecap="round"
-              strokeDasharray={circumference}
-              initial={{ strokeDashoffset: circumference }}
-              animate={{ strokeDashoffset: p1Offset }}
-              transition={{
-                duration: 1.2,
-                delay: 0.15,
-                ease: [0.22, 1, 0.36, 1],
-              }}
-              filter="url(#ringGlowRose)"
-              fill="none"
-            />
-          </g>
-
-          {/* RIGHT RING (Partner 2) - Center (205, 100) */}
-          <g transform="rotate(-90 205 100)">
-            {/* Background Track at 8% white */}
-            <circle
-              cx="205"
-              cy="100"
-              r={radius}
-              stroke="rgba(255, 255, 255, 0.08)"
-              strokeWidth={strokeWidth}
-              fill="none"
-            />
-            {/* Animated Draw Arc */}
-            <motion.circle
-              cx="205"
-              cy="100"
-              r={radius}
-              stroke="url(#violetSkyGrad)"
-              strokeWidth={strokeWidth}
-              strokeLinecap="round"
-              strokeDasharray={circumference}
-              initial={{ strokeDashoffset: circumference }}
-              animate={{ strokeDashoffset: p2Offset }}
-              transition={{
-                duration: 1.2,
-                delay: 0.28,
-                ease: [0.22, 1, 0.36, 1],
-              }}
-              filter="url(#ringGlowViolet)"
-              fill="none"
-            />
-          </g>
-
-          {/* Minimal Ring Center Accents */}
-          <circle cx="115" cy="100" r="3" fill="#F43F5E" opacity="0.9" />
-          <circle cx="205" cy="100" r="3" fill="#38BDF8" opacity="0.9" />
-        </svg>
-      </motion.div>
+        )}
+      </svg>
     </div>
   );
 };

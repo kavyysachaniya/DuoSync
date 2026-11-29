@@ -12,6 +12,8 @@ export interface ItemCardProps {
   index?: number;
   onClick?: () => void;
   onLongPress?: () => void;
+  /** Small status chips pinned to the photo (e.g. inventory state). */
+  badges?: React.ReactNode;
   className?: string;
 }
 
@@ -66,6 +68,7 @@ export const ItemCard: React.FC<ItemCardProps> = ({
   index = 0,
   onClick,
   onLongPress,
+  badges,
   className = '',
 }) => {
   const displayImage = thumbnailUrl || imageUrl;
@@ -109,13 +112,14 @@ export const ItemCard: React.FC<ItemCardProps> = ({
               className={`w-full h-full bg-gradient-to-br ${placeholderGradient} flex items-center justify-center`}
             />
           )}
+          {badges && <div className="absolute left-1.5 top-1.5 right-1.5 flex flex-wrap gap-1">{badges}</div>}
         </div>
       </div>
 
       {/* Below Image: Exactly 3 lines, 12px padding (p-3) */}
       <div className="p-3 pt-2.5 space-y-1">
         {/* Line 1: Brand (12px, --text-dim, e.g. "Westside") */}
-        <div className="text-xs text-white/60 font-medium truncate leading-tight">
+        <div className="text-xs text-white/60 font-medium line-clamp-1 leading-tight">
           {brand || 'Custom'}
         </div>
 
@@ -126,7 +130,7 @@ export const ItemCard: React.FC<ItemCardProps> = ({
 
         {/* Line 3: Category Pill + Tiny Color Dot */}
         <div className="flex items-center justify-between gap-1.5 pt-1">
-          <span className="text-[10px] px-2 py-0.5 rounded-full bg-white/[0.06] border border-white/[0.06] text-white/70 font-medium truncate max-w-[85px]">
+          <span className="text-[10px] px-2 py-0.5 rounded-full bg-white/[0.06] border border-white/[0.06] text-white/70 font-medium leading-snug text-pretty">
             {category}
           </span>
 

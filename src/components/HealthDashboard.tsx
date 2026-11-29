@@ -24,10 +24,13 @@ import {
 import { CircularProgressRing } from './CircularProgressRing';
 import { DuoDatePicker } from './ui/DuoDatePicker';
 import { ScreenHeader } from './shared';
+import { possessive } from '../types';
 
 interface HealthDashboardProps {
   profile: PartnerProfileView;
-  partnerProfile: PartnerProfileView;
+  partnerProfile: PartnerProfileView | null;
+  /** Viewing someone else's dashboard: values are visible, nothing can be changed. */
+  readOnly: boolean;
   selectedDate: string;
   todayDate: string;
   onSelectDate: (date: string) => void;
@@ -39,7 +42,6 @@ interface HealthDashboardProps {
   ) => Promise<void>;
   onUpdateProfileGoals: (goals: {
     name: string;
-    role: string;
     weightUnit: 'kg' | 'lbs';
     targetWeight: number;
     startWeight: number;
@@ -90,6 +92,7 @@ function calculateWeightProgress(
 export const HealthDashboard: React.FC<HealthDashboardProps> = ({
   profile,
   partnerProfile,
+  readOnly,
   selectedDate,
   todayDate,
   onSelectDate,
@@ -115,7 +118,6 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
   // Goals customization drawer state
   const [isGoalsOpen, setIsGoalsOpen] = useState(false);
   const [goalName, setGoalName] = useState(profile.name);
-  const [goalRole, setGoalRole] = useState(profile.role);
   const [goalWeightUnit, setGoalWeightUnit] = useState<'kg' | 'lbs'>(profile.weightUnit);
   const [goalTargetWeight, setGoalTargetWeight] = useState(String(profile.targetWeight));
   const [goalStartWeight, setGoalStartWeight] = useState(String(profile.startWeight));
@@ -148,7 +150,6 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
 
   useEffect(() => {
     setGoalName(profile.name);
-    setGoalRole(profile.role);
     setGoalWeightUnit(profile.weightUnit);
     setGoalTargetWeight(String(profile.targetWeight));
     setGoalStartWeight(String(profile.startWeight));
@@ -230,6 +231,7 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
 
   // Handlers
   const handleSaveWeight = async (customVal?: number) => {
+    if (readOnly) return;
     const val = customVal !== undefined ? customVal : parseFloat(weightInput);
     if (Number.isNaN(val) || val < 0 || val > 500) return;
     const rounded = Math.round(val * 10) / 10;
@@ -244,6 +246,7 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
   };
 
   const handleSaveSteps = async (e?: React.FormEvent | number, overrideSteps?: number) => {
+    if (readOnly) return;
     if (e && typeof e === 'object' && 'preventDefault' in e) {
       e.preventDefault();
     }
@@ -266,6 +269,7 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
   };
 
   const handleSaveSleep = async (overrideTotalMinutes?: number) => {
+    if (readOnly) return;
     let totalMins = overrideTotalMinutes;
     if (totalMins === undefined) {
       const hrs = parseInt(sleepHoursInput || '0', 10);
@@ -287,6 +291,7 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
   };
 
   const handleSaveWater = async (overrideWaterMl?: number) => {
+    if (readOnly) return;
     const raw = overrideWaterMl !== undefined ? overrideWaterMl : parseInt(waterInput || '0', 10);
     const cleanMl = Number.isNaN(raw) ? 0 : Math.max(0, Math.min(20000, raw));
     setWaterInput(String(cleanMl));
@@ -301,6 +306,7 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
 
   const handleSaveNote = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (readOnly) return;
     setSavingField('note');
     try {
       await onSaveHealthLog(selectedDate, { note: noteInput.slice(0, 280) });
@@ -312,6 +318,7 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
 
   const handleSaveGoalsSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (readOnly) return;
     setSavingField('goals');
     try {
       const targetW = Math.max(0, Math.min(500, parseFloat(goalTargetWeight) || 55));
@@ -323,7 +330,6 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
 
       await onUpdateProfileGoals({
         name: goalName.trim() || profile.name,
-        role: goalRole.trim() || profile.role,
         weightUnit: goalWeightUnit,
         targetWeight: Math.round(targetW * 10) / 10,
         startWeight: Math.round(startW * 10) / 10,
@@ -360,8 +366,8 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
       >
         {/* 1. PERSONAL HEADER (Matching Skin and Fits) */}
         <ScreenHeader
-          eyebrow="DAILY HEALTH STUDIO"
-          title={`${profile.name}’s Daily Health`}
+          eyebrow={`DAILY HEALTH · ${profile.role.toUpperCase()}`}
+          title={`${possessive(profile.name)} Daily Health`}
           subtitle="Track and sync your daily vitals in real time."
           badge={
             savedToast ? (
@@ -375,43 +381,44 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
 
         {/* 2. BUTTON ROW (Switch to Partner + Targets, 16px gap below header) */}
         <div className="flex items-center gap-2.5 sm:gap-3 w-full">
-          {/* Left: Switch to Partner (60% / flex: 6) */}
-          <button
-            type="button"
-            onClick={onSwitchToPartner}
-            style={{ flex: 6 }}
-            className="h-11 sm:h-12 min-h-[44px] px-3 sm:px-3.5 rounded-full bg-[#0A0A0F] hover:bg-white/5 border border-white/10 text-left flex items-center gap-2 sm:gap-2.5 transition-colors overflow-hidden active:scale-95 cursor-pointer shadow-sm"
-          >
-            <div className="w-7 h-7 rounded-full bg-white/5 flex items-center justify-center text-xs font-bold text-zinc-200 shrink-0">
-              {partnerProfile.name.slice(0, 1).toUpperCase()}
-            </div>
-            <div className="min-w-0 flex-1">
-              <div className="text-xs font-semibold text-white truncate">
-                Switch to {partnerProfile.name}
+          {partnerProfile ? (
+            <button
+              type="button"
+              onClick={onSwitchToPartner}
+              style={{ flex: 6 }}
+              className="h-11 sm:h-12 min-h-[44px] px-3 sm:px-3.5 rounded-full bg-[#0A0A0F] hover:bg-white/5 border border-white/10 text-left flex items-center gap-2 sm:gap-2.5 transition-colors overflow-hidden active:scale-95 cursor-pointer shadow-sm"
+            >
+              <div className="w-7 h-7 rounded-full bg-white/5 flex items-center justify-center text-xs font-bold text-zinc-200 shrink-0">
+                {partnerProfile.name.slice(0, 1).toUpperCase()}
               </div>
-              <div className="text-[10px] font-mono tabular-nums text-white/50 truncate">
-                Today:{' '}
-                {partnerTodayLog?.steps
-                  ? `${partnerTodayLog.steps.toLocaleString()} steps`
-                  : 'No steps yet'}{' '}
-                ·{' '}
-                {partnerTodayLog?.waterMl
-                  ? `${(partnerTodayLog.waterMl / 1000).toFixed(1)}L`
-                  : '0L'}
+              <div className="min-w-0 flex-1">
+                <div className="text-xs font-semibold text-white line-clamp-1">
+                  {readOnly ? 'Back to my dashboard' : `View ${partnerProfile.role}`}
+                </div>
+                <div className="text-[10px] font-mono tabular-nums text-white/50 line-clamp-1">
+                  {readOnly
+                    ? 'Your own data'
+                    : `${partnerProfile.name} today: ${partnerTodayLog?.steps ? `${partnerTodayLog.steps.toLocaleString()} steps` : 'no steps yet'}`}
+                </div>
               </div>
+            </button>
+          ) : (
+            <div style={{ flex: 6 }} className="h-11 sm:h-12 min-h-[44px] px-4 rounded-full border border-dashed border-white/10 flex items-center text-xs text-zinc-500">
+              Invite your partner from Account
             </div>
-          </button>
+          )}
 
-          {/* Right: Targets (40% / flex: 4) */}
-          <button
-            type="button"
-            onClick={() => setIsGoalsOpen(true)}
-            style={{ flex: 4 }}
-            className="h-11 sm:h-12 min-h-[44px] px-3.5 rounded-full bg-[#0A0A0F] hover:bg-white/5 border border-white/10 text-xs font-semibold text-white flex items-center justify-center gap-2 transition-colors overflow-hidden active:scale-95 cursor-pointer shadow-sm"
-          >
-            <SlidersHorizontal className="w-4 h-4 text-rose-400 shrink-0" />
-            <span className="truncate">Targets</span>
-          </button>
+          {!readOnly && (
+            <button
+              type="button"
+              onClick={() => setIsGoalsOpen(true)}
+              style={{ flex: 4 }}
+              className="h-11 sm:h-12 min-h-[44px] px-3.5 rounded-full bg-[#0A0A0F] hover:bg-white/5 border border-white/10 text-xs font-semibold text-white flex items-center justify-center gap-2 transition-colors overflow-hidden active:scale-95 cursor-pointer shadow-sm"
+            >
+              <SlidersHorizontal className="w-4 h-4 text-rose-400 shrink-0" />
+              <span>Targets</span>
+            </button>
+          )}
         </div>
 
         {/* 2. SECOND CARD (date strip + 2x2 progress rings) */}
@@ -626,9 +633,9 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
         >
           {/* Header Row: Clean metric title & goal info */}
           <div className="shrink-0 flex items-center justify-between gap-2 pb-1.5">
-            <div className="flex items-center gap-1.5 text-xs text-rose-400 font-semibold min-w-0 truncate">
+            <div className="flex items-center gap-1.5 text-xs text-rose-400 font-semibold min-w-0">
               <Scale className="w-3.5 h-3.5 shrink-0" />
-              <span className="truncate">Body Weight</span>
+              <span>Body Weight</span>
             </div>
             <div className="text-[11px] font-mono tabular-nums text-zinc-400 flex items-center gap-1.5 shrink-0">
               <span>Goal: {profile.targetWeight} {profile.weightUnit}</span>
@@ -674,7 +681,7 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
             </div>
 
             {/* RIGHT 50%: Vertical Stack (Input + 3 Equal Action Buttons) */}
-            <div className="w-1/2 flex-1 min-w-0 flex flex-col gap-2">
+            <div className={`w-1/2 flex-1 min-w-0 flex flex-col gap-2 ${readOnly ? 'hidden' : ''}`} {...(readOnly ? { inert: true } : {})}>
               {/* Full-width 48px high weight input with unit inside (kg) */}
               <div className="relative w-full">
                 <input
@@ -782,7 +789,7 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
         >
           {/* Header Row: Clean metric title & goal info */}
           <div className="shrink-0 flex items-center justify-between gap-2 pb-1.5">
-            <div className="flex items-center gap-1.5 text-xs text-emerald-400 font-semibold min-w-0 truncate">
+            <div className="flex items-center gap-1.5 text-xs text-emerald-400 font-semibold min-w-0">
               <Footprints className="w-3.5 h-3.5 shrink-0" />
               <span className="truncate">Daily Steps</span>
             </div>
@@ -820,7 +827,7 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
             </div>
 
             {/* RIGHT 50%: Vertical Stack (Input + 3 Equal Action Buttons) */}
-            <div className="w-1/2 flex-1 min-w-0 flex flex-col gap-2">
+            <div className={`w-1/2 flex-1 min-w-0 flex flex-col gap-2 ${readOnly ? 'hidden' : ''}`} {...(readOnly ? { inert: true } : {})}>
               {/* Full-width 48px high steps input with unit inside */}
               <div className="relative w-full">
                 <input
@@ -931,9 +938,9 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
         >
           {/* Header Row: Clean metric title & goal info */}
           <div className="shrink-0 flex items-center justify-between gap-2 pb-1.5">
-            <div className="flex items-center gap-1.5 text-xs text-indigo-400 font-semibold min-w-0 truncate">
+            <div className="flex items-center gap-1.5 text-xs text-indigo-400 font-semibold min-w-0">
               <Moon className="w-3.5 h-3.5 shrink-0" />
-              <span className="truncate">Sleep Duration</span>
+              <span>Sleep Duration</span>
             </div>
             <div className="text-[11px] font-mono tabular-nums text-zinc-400 flex items-center gap-1.5 shrink-0">
               <span>Goal: {formatSleepDuration(profile.sleepGoalMinutes)}</span>
@@ -965,7 +972,7 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
             </div>
 
             {/* RIGHT 50%: Vertical Stack (Inputs + 3 Equal Action Buttons) */}
-            <div className="w-1/2 flex-1 min-w-0 flex flex-col gap-2">
+            <div className={`w-1/2 flex-1 min-w-0 flex flex-col gap-2 ${readOnly ? 'hidden' : ''}`} {...(readOnly ? { inert: true } : {})}>
               {/* Side-by-side 48px inputs for Hours and Minutes */}
               <div className="grid grid-cols-2 gap-1.5 w-full">
                 <div className="relative">
@@ -1085,7 +1092,7 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
         >
           {/* Header Row: Clean metric title & goal info */}
           <div className="shrink-0 flex items-center justify-between gap-2 pb-1.5">
-            <div className="flex items-center gap-1.5 text-xs text-sky-400 font-semibold min-w-0 truncate">
+            <div className="flex items-center gap-1.5 text-xs text-sky-400 font-semibold min-w-0">
               <Droplets className="w-3.5 h-3.5 shrink-0" />
               <span className="truncate">Hydration</span>
             </div>
@@ -1119,7 +1126,7 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
             </div>
 
             {/* RIGHT 50%: Vertical Stack (Input + 3 Equal Action Buttons) */}
-            <div className="w-1/2 flex-1 min-w-0 flex flex-col gap-2">
+            <div className={`w-1/2 flex-1 min-w-0 flex flex-col gap-2 ${readOnly ? 'hidden' : ''}`} {...(readOnly ? { inert: true } : {})}>
               {/* Full-width 48px high water input with unit inside (ml) */}
               <div className="relative w-full">
                 <input
@@ -1221,7 +1228,7 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
       {/* ══════════════════════════════════════════════════════════════════════
           DAILY WELLNESS NOTE
           ══════════════════════════════════════════════════════════════════════ */}
-      <div className="snap-start scroll-mt-[68px] sm:scroll-mt-[76px] pt-1 pb-16 sm:pb-8">
+      <div hidden={readOnly} className="snap-start scroll-mt-[68px] sm:scroll-mt-[76px] pt-1 pb-16 sm:pb-8">
         <form
           onSubmit={handleSaveNote}
           className="rounded-3xl bg-[#0A0A0F] border border-white/[0.08] p-3.5 sm:p-4 flex flex-col sm:flex-row items-stretch sm:items-center gap-3"
@@ -1251,7 +1258,7 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
       {/* ══════════════════════════════════════════════════════════════════════
           CUSTOMIZE DAILY TARGETS MODAL / DRAWER
           ══════════════════════════════════════════════════════════════════════ */}
-      {isGoalsOpen && (
+      {isGoalsOpen && !readOnly && (
         <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/75 backdrop-blur-sm p-0 sm:p-4">
           <div className="w-full sm:max-w-md max-h-[90dvh] flex flex-col rounded-t-3xl sm:rounded-3xl bg-[#0A0A0F] border border-white/10 text-zinc-100 shadow-2xl overflow-hidden">
             {/* Modal Header */}

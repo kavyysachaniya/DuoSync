@@ -21,7 +21,7 @@ export const ChipBar: React.FC<ChipBarProps> = ({
 }) => {
   return (
     <div
-      className={`w-full flex items-center gap-2 overflow-x-auto no-scrollbar scroll-smooth py-1 ${className}`}
+      className={`hit-44 w-full flex items-center gap-2 overflow-x-auto no-scrollbar scroll-smooth py-1 ${className}`}
       style={{ WebkitOverflowScrolling: 'touch' }}
     >
       {categories.map((cat) => {

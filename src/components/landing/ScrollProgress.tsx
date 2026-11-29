@@ -41,7 +41,7 @@ export const ScrollProgress: React.FC<ScrollProgressProps> = ({
             type="button"
             onClick={() => onSelectChapter?.(i)}
             aria-label={`Jump to ${ch.label} section`}
-            className="w-5 h-6 flex items-center justify-center cursor-pointer group"
+            className="hit-44 w-5 h-6 flex items-center justify-center cursor-pointer group"
           >
             <motion.span
               animate={

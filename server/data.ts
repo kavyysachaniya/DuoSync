@@ -1,0 +1,641 @@
+import { Router } from 'express';
+import { z } from 'zod';
+import { Sql, sql, tx } from './db.js';
+import { AuthenticatedRequest, auth, requireAuth } from './authn.js';
+import {
+  Membership,
+  OwnedRow,
+  bumpUser,
+  canReadRow,
+  canWriteRow,
+  resolveWorkspaceMember,
+} from './membership.js';
+import { HttpError, handler, parse, zDate, zUuid } from './security.js';
+import { toHealthLog, toOutfit, toProduct, toUnit, toWardrobeItem, ymd } from './serialize.js';
+import { InventoryRuleError, applyAction, summarizeUnits, UnitAction } from '../shared/inventory.js';
+
+export const dataRouter = Router();
+dataRouter.use(requireAuth);
+
+const todayUtc = () => new Date().toISOString().slice(0, 10);
+const image = z.string().max(3_000_000);
+const text = (max: number) => z.string().trim().max(max);
+const money = z.coerce.number().finite().min(0).max(10_000_000);
+const FIELDS = ['orderedOn', 'deliveredOn', 'openedOn', 'expiryOn', 'finishedOn', 'discardedOn'] as const;
+
+function me(req: unknown) {
+  return auth(req as AuthenticatedRequest).userId;
+}
+
+/** Shared-flag rules: only workspace members can share, and only their own rows. */
+function sharedWorkspace(shared: boolean | undefined, membership: Membership | null): string | null | undefined {
+  if (shared === undefined) return undefined;
+  if (!shared) return null;
+  if (!membership) throw new HttpError(409, 'Join or create a workspace before sharing items.', 'no_workspace');
+  return membership.workspaceId;
+}
+
+function forbidOrHide(canRead: boolean): never {
+  if (canRead) throw new HttpError(403, "This belongs to your partner. You can view it, but only they can change it.", 'read_only');
+  throw new HttpError(404, 'Not found.', 'not_found');
+}
+
+// ── Health ─────────────────────────────────────────────────────────────────
+// No user id is accepted anywhere: the log is always written to the authenticated account.
+const healthSchema = z.object({
+  date: zDate,
+  weight: z.coerce.number().min(0).max(1000).optional(),
+  steps: z.coerce.number().int().min(0).max(500000).optional(),
+  sleepMinutes: z.coerce.number().int().min(0).max(1440).optional(),
+  waterMl: z.coerce.number().int().min(0).max(30000).optional(),
+  note: text(500).optional(),
+});
+
+dataRouter.put(
+  '/health-log',
+  handler(async (req, res) => {
+    const userId = me(req);
+    const b = parse(healthSchema, req.body);
+    const rows = await tx(async (q) => {
+      const r = await q`
+        INSERT INTO user_health_logs (user_id, date, weight, steps, sleep_minutes, water_ml, note)
+        VALUES (${userId}, ${b.date}, ${b.weight ?? 0}, ${b.steps ?? 0}, ${b.sleepMinutes ?? 0}, ${b.waterMl ?? 0}, ${b.note ?? ''})
+        ON CONFLICT (user_id, date) DO UPDATE SET
+          weight = coalesce(${b.weight ?? null}, user_health_logs.weight),
+          steps = coalesce(${b.steps ?? null}, user_health_logs.steps),
+          sleep_minutes = coalesce(${b.sleepMinutes ?? null}, user_health_logs.sleep_minutes),
+          water_ml = coalesce(${b.waterMl ?? null}, user_health_logs.water_ml),
+          note = coalesce(${b.note ?? null}, user_health_logs.note),
+          updated_at = now()
+        RETURNING *`;
+      await bumpUser(q, userId);
+      return r;
+    });
+    res.json({ log: toHealthLog(rows[0], userId) });
+  })
+);
+
+// ── Care products ──────────────────────────────────────────────────────────
+const unitInput = z.object({
+  status: z.enum(['sealed', 'in_use']).default('sealed'),
+  quantity: z.coerce.number().int().min(1).max(24).default(1),
+  orderedOn: zDate.nullish(),
+  deliveredOn: zDate.nullish(),
+  openedOn: zDate.nullish(),
+  expiryOn: zDate.nullish(),
+  price: money.nullish(),
+  originalPrice: money.nullish(),
+  store: text(80).default(''),
+  orderRef: text(80).default(''),
+  batchNo: text(60).default(''),
+  notes: text(500).default(''),
+  estimatedFields: z.array(z.enum(FIELDS)).default([]),
+});
+type UnitInput = z.infer<typeof unitInput>;
+
+const productFields = {
+  segment: z.enum(['skincare', 'haircare', 'bodycare']),
+  subCategory: text(60).min(1),
+  name: text(120).min(1),
+  brand: text(80),
+  productType: text(60),
+  size: text(40),
+  imageUrl: image,
+  thumbnailUrl: image,
+  notes: text(1000),
+  routineTime: z.enum(['am', 'pm', 'both', 'weekly']),
+  scheduleType: z.enum(['daily', 'weekly']),
+  scheduledDays: z.array(text(10)).max(7),
+  shared: z.boolean(),
+};
+const productCreate = z.object({
+  ...productFields,
+  subCategory: productFields.subCategory.default('General'),
+  brand: productFields.brand.default(''),
+  productType: productFields.productType.default(''),
+  size: productFields.size.default(''),
+  imageUrl: productFields.imageUrl.default(''),
+  thumbnailUrl: productFields.thumbnailUrl.default(''),
+  notes: productFields.notes.default(''),
+  routineTime: productFields.routineTime.default('am'),
+  scheduleType: productFields.scheduleType.default('daily'),
+  scheduledDays: productFields.scheduledDays.default([]),
+  shared: productFields.shared.default(false),
+  units: z.array(unitInput).max(10).default([]),
+});
+const productUpdate = z.object(productFields).partial();
+
+async function insertUnits(q: Sql, productId: string, actorId: string, input: UnitInput) {
+  const ids: string[] = [];
+  if (input.status === 'in_use' && !input.openedOn) {
+    // An in-use bottle with no known opening date is allowed; the date stays empty rather than invented.
+  }
+  for (let i = 0; i < input.quantity; i++) {
+    const inUse = input.status === 'in_use' && i === 0;
+    const rows = await q`
+      INSERT INTO care_product_units
+        (product_id, status, ordered_on, delivered_on, opened_on, expiry_on, price, original_price,
+         store, order_ref, batch_no, notes, estimated_fields)
+      VALUES (${productId}, ${inUse ? 'in_use' : 'sealed'}, ${input.orderedOn ?? null}, ${input.deliveredOn ?? null},
+              ${inUse ? input.openedOn ?? null : null}, ${input.expiryOn ?? null}, ${input.price ?? null},
+              ${input.originalPrice ?? null}, ${input.store}, ${input.orderRef}, ${input.batchNo}, ${input.notes},
+              ${input.estimatedFields})
+      RETURNING id`;
+    ids.push(rows[0].id);
+    await q`INSERT INTO care_product_events (product_id, unit_id, actor_user_id, type, occurred_on, detail)
+            VALUES (${productId}, ${rows[0].id}, ${actorId}, 'purchased', ${input.orderedOn ?? todayUtc()},
+                    ${JSON.stringify({ store: input.store, price: input.price ?? null })}::jsonb)`;
+  }
+  return ids;
+}
+
+async function loadProduct(q: Sql, viewerId: string, productId: string) {
+  const [p] = await q`SELECT * FROM care_products WHERE id = ${productId}`;
+  if (!p) return null;
+  const units = await q`SELECT * FROM care_product_units WHERE product_id = ${productId} ORDER BY coalesce(ordered_on, created_at::date), created_at`;
+  return toProduct(p, viewerId, units.map(toUnit));
+}
+
+async function writableProduct(q: Sql, userId: string, productId: string, lock = false) {
+  const rows = lock
+    ? await q`SELECT * FROM care_products WHERE id = ${productId} FOR UPDATE`
+    : await q`SELECT * FROM care_products WHERE id = ${productId}`;
+  const row = rows[0] as OwnedRow | undefined;
+  if (!row) throw new HttpError(404, 'Not found.', 'not_found');
+  const m = await resolveWorkspaceMember(userId, null, q);
+  if (!canWriteRow(userId, row, m)) forbidOrHide(canReadRow(userId, row, m));
+  return { row, membership: m };
+}
+
+dataRouter.post(
+  '/care-products',
+  handler(async (req, res) => {
+    const userId = me(req);
+    const b = parse(productCreate, req.body);
+    const product = await tx(async (q) => {
+      const m = await resolveWorkspaceMember(userId, null, q);
+      const ws = sharedWorkspace(b.shared, m) ?? null;
+      const [row] = await q`
+        INSERT INTO care_products (owner_user_id, workspace_id, shared, segment, sub_category, name, brand, product_type,
+          size, image_url, thumbnail_url, notes, routine_time, schedule_type, scheduled_days)
+        VALUES (${userId}, ${ws}, ${b.shared}, ${b.segment}, ${b.subCategory}, ${b.name}, ${b.brand}, ${b.productType},
+          ${b.size}, ${b.imageUrl}, ${b.thumbnailUrl || b.imageUrl}, ${b.notes}, ${b.routineTime}, ${b.scheduleType}, ${b.scheduledDays})
+        RETURNING id`;
+      let inUseSeen = false;
+      for (const u of b.units) {
+        if (u.status === 'in_use') {
+          if (inUseSeen) throw new HttpError(400, 'Only one bottle can be in use at a time.', 'multiple_in_use');
+          inUseSeen = true;
+        }
+        await insertUnits(q, row.id, userId, u);
+      }
+      await bumpUser(q, userId);
+      return loadProduct(q, userId, row.id);
+    });
+    res.status(201).json({ product });
+  })
+);
+
+dataRouter.put(
+  '/care-products/:id',
+  handler(async (req, res) => {
+    const userId = me(req);
+    const id = parse(zUuid, req.params.id);
+    const b = parse(productUpdate, req.body);
+    const product = await tx(async (q) => {
+      const { row, membership } = await writableProduct(q, userId, id, true);
+      if (b.shared !== undefined && row.owner_user_id !== userId) {
+        throw new HttpError(403, 'Only the owner can change sharing.', 'read_only');
+      }
+      const ws = sharedWorkspace(b.shared, membership);
+      await q`
+        UPDATE care_products SET
+          segment = coalesce(${b.segment ?? null}, segment), sub_category = coalesce(${b.subCategory ?? null}, sub_category),
+          name = coalesce(${b.name ?? null}, name), brand = coalesce(${b.brand ?? null}, brand),
+          product_type = coalesce(${b.productType ?? null}, product_type), size = coalesce(${b.size ?? null}, size),
+          image_url = coalesce(${b.imageUrl ?? null}, image_url), thumbnail_url = coalesce(${b.thumbnailUrl ?? null}, thumbnail_url),
+          notes = coalesce(${b.notes ?? null}, notes), routine_time = coalesce(${b.routineTime ?? null}, routine_time),
+          schedule_type = coalesce(${b.scheduleType ?? null}, schedule_type),
+          scheduled_days = coalesce(${b.scheduledDays ?? null}, scheduled_days),
+          shared = coalesce(${b.shared ?? null}, shared),
+          workspace_id = CASE WHEN ${ws === undefined} THEN workspace_id ELSE ${ws ?? null}::uuid END,
+          updated_at = now()
+        WHERE id = ${id}`;
+      await q`INSERT INTO care_product_events (product_id, actor_user_id, type) VALUES (${id}, ${userId}, 'edited')`;
+      await bumpUser(q, row.owner_user_id);
+      return loadProduct(q, userId, id);
+    });
+    res.json({ product });
+  })
+);
+
+for (const [path, archive] of [['archive', true], ['restore', false]] as const) {
+  dataRouter.post(
+    `/care-products/:id/${path}`,
+    handler(async (req, res) => {
+      const userId = me(req);
+      const id = parse(zUuid, req.params.id);
+      const product = await tx(async (q) => {
+        const { row } = await writableProduct(q, userId, id, true);
+        await q`UPDATE care_products SET archived_at = ${archive ? new Date().toISOString() : null}, updated_at = now() WHERE id = ${id}`;
+        await q`INSERT INTO care_product_events (product_id, actor_user_id, type) VALUES (${id}, ${userId}, ${archive ? 'archived' : 'restored'})`;
+        await bumpUser(q, row.owner_user_id);
+        return loadProduct(q, userId, id);
+      });
+      res.json({ product });
+    })
+  );
+}
+
+dataRouter.delete(
+  '/care-products/:id',
+  handler(async (req, res) => {
+    const userId = me(req);
+    const id = parse(zUuid, req.params.id);
+    await tx(async (q) => {
+      const { row } = await writableProduct(q, userId, id, true);
+      await q`DELETE FROM care_products WHERE id = ${id}`;
+      await bumpUser(q, row.owner_user_id);
+    });
+    res.json({ ok: true });
+  })
+);
+
+// Record a purchase: one action can add several physical units.
+dataRouter.post(
+  '/care-products/:id/units',
+  handler(async (req, res) => {
+    const userId = me(req);
+    const id = parse(zUuid, req.params.id);
+    const b = parse(unitInput, req.body);
+    const product = await tx(async (q) => {
+      const { row } = await writableProduct(q, userId, id, true);
+      if (b.status === 'in_use') {
+        const cur = await q`SELECT 1 FROM care_product_units WHERE product_id = ${id} AND status = 'in_use'`;
+        if (cur[0]) throw new HttpError(409, 'A bottle is already in use. Finish it first or add this one as a sealed backup.', 'current_in_use');
+      }
+      await insertUnits(q, id, userId, b);
+      await bumpUser(q, row.owner_user_id);
+      return loadProduct(q, userId, id);
+    });
+    res.status(201).json({ product });
+  })
+);
+
+// ── Unit lifecycle ─────────────────────────────────────────────────────────
+async function lockUnit(q: Sql, userId: string, unitId: string) {
+  const rows = await q`SELECT * FROM care_product_units WHERE id = ${unitId} FOR UPDATE`;
+  const unit = rows[0];
+  if (!unit) throw new HttpError(404, 'Not found.', 'not_found');
+  const { row } = await writableProduct(q, userId, unit.product_id, true);
+  return { unit, product: row };
+}
+
+function asRule(unitRow: ReturnType<typeof toUnit>, action: UnitAction, date: string) {
+  try {
+    return applyAction(unitRow, action, date);
+  } catch (err) {
+    if (err instanceof InventoryRuleError) throw new HttpError(err.code === 'invalid_date' ? 400 : 409, err.message, err.code);
+    throw err;
+  }
+}
+
+const actionBody = z.object({ date: zDate.optional(), replaceCurrent: z.boolean().optional() });
+
+for (const action of ['open', 'finish', 'discard'] as const) {
+  dataRouter.post(
+    `/care-units/:unitId/${action}`,
+    handler(async (req, res) => {
+      const userId = me(req);
+      const unitId = parse(zUuid, req.params.unitId);
+      const b = parse(actionBody, req.body ?? {});
+      const date = b.date ?? todayUtc();
+      const result = await tx(async (q) => {
+        const { unit, product } = await lockUnit(q, userId, unitId);
+        const patch = asRule(toUnit(unit), action, date);
+
+        if (action === 'open') {
+          const [current] = await q`SELECT * FROM care_product_units
+                                    WHERE product_id = ${unit.product_id} AND status = 'in_use' AND id <> ${unitId} FOR UPDATE`;
+          if (current) {
+            if (!b.replaceCurrent) {
+              throw new HttpError(409, 'Another bottle of this product is in use. Finish it first.', 'current_in_use');
+            }
+            // Atomically retire the current bottle as part of opening the backup.
+            const done = asRule(toUnit(current), 'finish', date);
+            await q`UPDATE care_product_units SET status = 'finished', finished_on = ${done.finishedOn}, remaining_pct = 0, updated_at = now() WHERE id = ${current.id}`;
+            await q`INSERT INTO care_product_events (product_id, unit_id, actor_user_id, type, occurred_on)
+                    VALUES (${unit.product_id}, ${current.id}, ${userId}, 'finished', ${date})`;
+          }
+        }
+
+        const updated = await q`
+          UPDATE care_product_units SET status = ${patch.status},
+            opened_on = coalesce(${patch.openedOn ?? null}, opened_on),
+            finished_on = coalesce(${patch.finishedOn ?? null}, finished_on),
+            discarded_on = coalesce(${patch.discardedOn ?? null}, discarded_on),
+            remaining_pct = coalesce(${patch.remainingPct ?? null}, remaining_pct),
+            updated_at = now()
+          WHERE id = ${unitId} AND status = ${unit.status} RETURNING id`;
+        if (!updated[0]) throw new HttpError(409, 'This bottle just changed. Refresh and try again.', 'stale');
+        await q`INSERT INTO care_product_events (product_id, unit_id, actor_user_id, type, occurred_on)
+                VALUES (${unit.product_id}, ${unitId}, ${userId},
+                        ${action === 'open' ? 'opened' : action === 'finish' ? 'finished' : 'discarded'}, ${date})`;
+
+        const after = await loadProduct(q, userId, unit.product_id);
+        const summary = summarizeUnits(after!.units, date);
+        // Finishing/discarding the active bottle with nothing in reserve: one low-stock notice, deduped per bottle.
+        if ((action === 'finish' || action === 'discard') && unit.status === 'in_use' && summary.sealed === 0) {
+          await q`INSERT INTO notifications (recipient_id, type, payload, dedupe_key)
+                  VALUES (${product.owner_user_id}, 'inventory_low',
+                          ${JSON.stringify({ productId: product.id, productName: product.name, brand: product.brand })}::jsonb,
+                          ${`inventory_low:${unitId}`})
+                  ON CONFLICT (recipient_id, dedupe_key) DO NOTHING`;
+        }
+        await bumpUser(q, product.owner_user_id);
+        return { product: after, backupsAvailable: summary.sealed, needsBackup: (action === 'finish' || action === 'discard') && summary.inUse === 0 };
+      });
+      res.json(result);
+    })
+  );
+}
+
+const unitEdit = z
+  .object({
+    orderedOn: zDate.nullable(),
+    deliveredOn: zDate.nullable(),
+    openedOn: zDate.nullable(),
+    expiryOn: zDate.nullable(),
+    finishedOn: zDate.nullable(),
+    price: money.nullable(),
+    originalPrice: money.nullable(),
+    store: text(80),
+    orderRef: text(80),
+    batchNo: text(60),
+    notes: text(500),
+    remainingPct: z.coerce.number().int().min(0).max(100).nullable(),
+    estimatedFields: z.array(z.enum(FIELDS)),
+  })
+  .partial();
+
+// Correct purchase info and lifecycle dates. Status itself only changes through open / finish / discard.
+dataRouter.patch(
+  '/care-units/:unitId',
+  handler(async (req, res) => {
+    const userId = me(req);
+    const unitId = parse(zUuid, req.params.unitId);
+    const b = parse(unitEdit, req.body);
+    const has = (k: keyof typeof b) => k in b;
+    const product = await tx(async (q) => {
+      const { unit, product } = await lockUnit(q, userId, unitId);
+      const u = toUnit(unit);
+      if (has('openedOn') && b.openedOn && u.status === 'sealed') {
+        throw new HttpError(409, 'A sealed bottle has no opening date. Open it first.', 'invalid_transition');
+      }
+      if (has('finishedOn') && b.finishedOn && u.status !== 'finished') {
+        throw new HttpError(409, 'Only a finished bottle has a finish date.', 'invalid_transition');
+      }
+      // Clearing the finish date of a finished bottle would break the lifecycle.
+      if (has('finishedOn') && !b.finishedOn && u.status === 'finished') {
+        throw new HttpError(400, 'A finished bottle needs a finish date.', 'invalid_date');
+      }
+      const pick = <K extends keyof typeof b>(k: K, current: unknown) => (has(k) ? (b[k] as unknown) ?? null : current ?? null);
+      await q`
+        UPDATE care_product_units SET
+          ordered_on = ${pick('orderedOn', u.orderedOn)}, delivered_on = ${pick('deliveredOn', u.deliveredOn)},
+          opened_on = ${pick('openedOn', u.openedOn)}, expiry_on = ${pick('expiryOn', u.expiryOn)},
+          finished_on = ${pick('finishedOn', u.finishedOn)},
+          price = ${pick('price', u.price)}, original_price = ${pick('originalPrice', u.originalPrice)},
+          remaining_pct = ${pick('remainingPct', u.remainingPct)},
+          store = coalesce(${b.store ?? null}, store), order_ref = coalesce(${b.orderRef ?? null}, order_ref),
+          batch_no = coalesce(${b.batchNo ?? null}, batch_no), notes = coalesce(${b.notes ?? null}, notes),
+          estimated_fields = coalesce(${b.estimatedFields ?? null}, estimated_fields), updated_at = now()
+        WHERE id = ${unitId}`;
+      await q`INSERT INTO care_product_events (product_id, unit_id, actor_user_id, type) VALUES (${unit.product_id}, ${unitId}, ${userId}, 'edited')`;
+      await bumpUser(q, product.owner_user_id);
+      return loadProduct(q, userId, unit.product_id);
+    });
+    res.json({ product });
+  })
+);
+
+dataRouter.delete(
+  '/care-units/:unitId',
+  handler(async (req, res) => {
+    const userId = me(req);
+    const unitId = parse(zUuid, req.params.unitId);
+    const product = await tx(async (q) => {
+      const { unit, product } = await lockUnit(q, userId, unitId);
+      await q`DELETE FROM care_product_units WHERE id = ${unitId}`;
+      await bumpUser(q, product.owner_user_id);
+      return loadProduct(q, userId, unit.product_id);
+    });
+    res.json({ product });
+  })
+);
+
+dataRouter.get(
+  '/care-products/:id/events',
+  handler(async (req, res) => {
+    const userId = me(req);
+    const id = parse(zUuid, req.params.id);
+    const [p] = await sql`SELECT * FROM care_products WHERE id = ${id}`;
+    const m = await resolveWorkspaceMember(userId);
+    if (!p || !canReadRow(userId, p as OwnedRow, m)) throw new HttpError(404, 'Not found.', 'not_found');
+    const events = await sql`SELECT id, unit_id, type, occurred_on, detail, created_at FROM care_product_events
+                             WHERE product_id = ${id} ORDER BY created_at DESC LIMIT 200`;
+    res.json({ events: events.map((e) => ({ id: e.id, unitId: e.unit_id, type: e.type, occurredOn: ymd(e.occurred_on), detail: e.detail, createdAt: e.created_at })) });
+  })
+);
+
+// ── Routine completions (always the caller's own) ──────────────────────────
+dataRouter.put(
+  '/routine-completion',
+  handler(async (req, res) => {
+    const userId = me(req);
+    const b = parse(z.object({ productId: zUuid, date: zDate, completed: z.boolean() }), req.body);
+    await tx(async (q) => {
+      await writableProduct(q, userId, b.productId);
+      if (b.completed) {
+        await q`INSERT INTO routine_completions (user_id, product_id, date) VALUES (${userId}, ${b.productId}, ${b.date})
+                ON CONFLICT (user_id, product_id, date) DO NOTHING`;
+      } else {
+        await q`DELETE FROM routine_completions WHERE user_id = ${userId} AND product_id = ${b.productId} AND date = ${b.date}`;
+      }
+      await bumpUser(q, userId);
+    });
+    res.json({ ok: true });
+  })
+);
+
+// ── Wardrobe ───────────────────────────────────────────────────────────────
+const wardrobeFields = {
+  name: text(120).min(1),
+  category: text(60).min(1),
+  brand: text(80).default(''),
+  color: text(40).default(''),
+  size: text(20).default(''),
+  season: text(30).default('All Season'),
+  occasion: text(40).default('Casual'),
+  imageUrl: image.default(''),
+  thumbnailUrl: image.default(''),
+  notes: text(1000).default(''),
+  shared: z.boolean().default(false),
+};
+const wardrobeCreate = z.object(wardrobeFields);
+const wardrobeUpdate = z.object(wardrobeFields).partial();
+
+async function writableOwned(q: Sql, table: 'wardrobe_items' | 'outfits', userId: string, id: string) {
+  const rows =
+    table === 'wardrobe_items'
+      ? await q`SELECT * FROM wardrobe_items WHERE id = ${id} FOR UPDATE`
+      : await q`SELECT * FROM outfits WHERE id = ${id} FOR UPDATE`;
+  const row = rows[0] as OwnedRow | undefined;
+  if (!row) throw new HttpError(404, 'Not found.', 'not_found');
+  const m = await resolveWorkspaceMember(userId, null, q);
+  if (!canWriteRow(userId, row, m)) forbidOrHide(canReadRow(userId, row, m));
+  return { row, membership: m };
+}
+
+dataRouter.post(
+  '/wardrobe-items',
+  handler(async (req, res) => {
+    const userId = me(req);
+    const b = parse(wardrobeCreate, req.body);
+    const item = await tx(async (q) => {
+      const m = await resolveWorkspaceMember(userId, null, q);
+      const ws = sharedWorkspace(b.shared, m) ?? null;
+      const [row] = await q`
+        INSERT INTO wardrobe_items (owner_user_id, workspace_id, shared, name, category, brand, color, size, season, occasion,
+          image_url, thumbnail_url, notes)
+        VALUES (${userId}, ${ws}, ${b.shared}, ${b.name}, ${b.category}, ${b.brand}, ${b.color}, ${b.size}, ${b.season},
+          ${b.occasion}, ${b.imageUrl}, ${b.thumbnailUrl || b.imageUrl}, ${b.notes})
+        RETURNING *`;
+      await bumpUser(q, userId);
+      return toWardrobeItem(row, userId);
+    });
+    res.status(201).json({ item });
+  })
+);
+
+dataRouter.put(
+  '/wardrobe-items/:id',
+  handler(async (req, res) => {
+    const userId = me(req);
+    const id = parse(zUuid, req.params.id);
+    const b = parse(wardrobeUpdate.partial(), req.body);
+    const item = await tx(async (q) => {
+      const { row, membership } = await writableOwned(q, 'wardrobe_items', userId, id);
+      if (b.shared !== undefined && row.owner_user_id !== userId) throw new HttpError(403, 'Only the owner can change sharing.', 'read_only');
+      const ws = sharedWorkspace(b.shared, membership);
+      const [r] = await q`
+        UPDATE wardrobe_items SET
+          name = coalesce(${b.name ?? null}, name), category = coalesce(${b.category ?? null}, category),
+          brand = coalesce(${b.brand ?? null}, brand), color = coalesce(${b.color ?? null}, color),
+          size = coalesce(${b.size ?? null}, size), season = coalesce(${b.season ?? null}, season),
+          occasion = coalesce(${b.occasion ?? null}, occasion), image_url = coalesce(${b.imageUrl ?? null}, image_url),
+          thumbnail_url = coalesce(${b.thumbnailUrl ?? null}, thumbnail_url), notes = coalesce(${b.notes ?? null}, notes),
+          shared = coalesce(${b.shared ?? null}, shared),
+          workspace_id = CASE WHEN ${ws === undefined} THEN workspace_id ELSE ${ws ?? null}::uuid END,
+          updated_at = now()
+        WHERE id = ${id} RETURNING *`;
+      await bumpUser(q, row.owner_user_id);
+      return toWardrobeItem(r, userId);
+    });
+    res.json({ item });
+  })
+);
+
+dataRouter.delete(
+  '/wardrobe-items/:id',
+  handler(async (req, res) => {
+    const userId = me(req);
+    const id = parse(zUuid, req.params.id);
+    await tx(async (q) => {
+      const { row } = await writableOwned(q, 'wardrobe_items', userId, id);
+      await q`UPDATE outfits SET item_ids = array_remove(item_ids, ${id}::uuid), updated_at = now() WHERE ${id}::uuid = ANY(item_ids)`;
+      await q`DELETE FROM wardrobe_items WHERE id = ${id}`;
+      await bumpUser(q, row.owner_user_id);
+    });
+    res.json({ ok: true });
+  })
+);
+
+// ── Outfits ────────────────────────────────────────────────────────────────
+const outfitFields = {
+  name: text(120).min(1),
+  occasion: text(40).default('Casual'),
+  itemIds: z.array(zUuid).max(30).default([]),
+  notes: text(1000).default(''),
+  shared: z.boolean().default(false),
+};
+
+async function assertUsableItems(q: Sql, userId: string, m: Membership | null, ids: string[]) {
+  if (ids.length === 0) return;
+  const found = await q`
+    SELECT id FROM wardrobe_items
+    WHERE id = ANY(${ids}::uuid[]) AND (owner_user_id = ${userId} OR (shared AND workspace_id = ${m?.workspaceId ?? null}::uuid))`;
+  if (found.length !== new Set(ids).size) {
+    throw new HttpError(400, 'An outfit can only include pieces from your own wardrobe.', 'invalid_items');
+  }
+}
+
+dataRouter.post(
+  '/outfits',
+  handler(async (req, res) => {
+    const userId = me(req);
+    const b = parse(z.object(outfitFields), req.body);
+    const outfit = await tx(async (q) => {
+      const m = await resolveWorkspaceMember(userId, null, q);
+      const ws = sharedWorkspace(b.shared, m) ?? null;
+      await assertUsableItems(q, userId, m, b.itemIds);
+      const [row] = await q`
+        INSERT INTO outfits (owner_user_id, workspace_id, shared, name, occasion, item_ids, notes)
+        VALUES (${userId}, ${ws}, ${b.shared}, ${b.name}, ${b.occasion}, ${b.itemIds}::uuid[], ${b.notes}) RETURNING *`;
+      await bumpUser(q, userId);
+      return toOutfit(row, userId);
+    });
+    res.status(201).json({ outfit });
+  })
+);
+
+dataRouter.put(
+  '/outfits/:id',
+  handler(async (req, res) => {
+    const userId = me(req);
+    const id = parse(zUuid, req.params.id);
+    const b = parse(z.object(outfitFields).partial(), req.body);
+    const outfit = await tx(async (q) => {
+      const { row, membership } = await writableOwned(q, 'outfits', userId, id);
+      if (b.shared !== undefined && row.owner_user_id !== userId) throw new HttpError(403, 'Only the owner can change sharing.', 'read_only');
+      const ws = sharedWorkspace(b.shared, membership);
+      if (b.itemIds) await assertUsableItems(q, userId, membership, b.itemIds);
+      const [r] = await q`
+        UPDATE outfits SET name = coalesce(${b.name ?? null}, name), occasion = coalesce(${b.occasion ?? null}, occasion),
+          item_ids = coalesce(${b.itemIds ?? null}::uuid[], item_ids), notes = coalesce(${b.notes ?? null}, notes),
+          shared = coalesce(${b.shared ?? null}, shared),
+          workspace_id = CASE WHEN ${ws === undefined} THEN workspace_id ELSE ${ws ?? null}::uuid END,
+          updated_at = now()
+        WHERE id = ${id} RETURNING *`;
+      await bumpUser(q, row.owner_user_id);
+      return toOutfit(r, userId);
+    });
+    res.json({ outfit });
+  })
+);
+
+dataRouter.delete(
+  '/outfits/:id',
+  handler(async (req, res) => {
+    const userId = me(req);
+    const id = parse(zUuid, req.params.id);
+    await tx(async (q) => {
+      const { row } = await writableOwned(q, 'outfits', userId, id);
+      // Suggestions cascade with the outfit; drop their inbox rows too so nothing points at a missing outfit.
+      await q`DELETE FROM notifications WHERE type = 'outfit_suggestion' AND payload->>'outfitId' = ${id}`;
+      await q`DELETE FROM outfits WHERE id = ${id}`;
+      await bumpUser(q, row.owner_user_id);
+    });
+    res.json({ ok: true });
+  })
+);

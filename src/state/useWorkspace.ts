@@ -1,0 +1,358 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { api, ApiError, ProductInput, UnitEdit, UnitInput } from '../services/apiClient';
+import {
+  CareProduct,
+  Gender,
+  HealthLogDoc,
+  Me,
+  MeProfile,
+  OutfitDoc,
+  PartnerProfileView,
+  ProfileSlot,
+  RoutineCompletionDoc,
+  SyncSnapshot,
+  WardrobeItemDoc,
+  completionKey,
+  dashboardLabel,
+} from '../types';
+
+const POLL_MS = 4000;
+
+function toView(slot: ProfileSlot, p: MeProfile): PartnerProfileView {
+  return {
+    slot,
+    userId: p.userId,
+    name: p.displayName || (slot === 'self' ? 'You' : 'Partner'),
+    gender: p.gender as Gender | null,
+    role: dashboardLabel(p.gender),
+    weightUnit: p.weightUnit,
+    targetWeight: p.targetWeight,
+    startWeight: p.startWeight,
+    stepsGoal: p.stepsGoal,
+    sleepGoalMinutes: p.sleepGoalMinutes,
+    waterGoalMl: p.waterGoalMl,
+    fitnessApp: 'manual',
+  };
+}
+
+/**
+ * Server-synchronised workspace state for the signed-in account.
+ *  - The server decides who "self" and "partner" are (from workspace membership); nothing here guesses.
+ *  - The snapshot is replaced wholesale by the server's answer, keyed by a monotonic version, so a partner's change
+ *    can never be skipped and one account's data can never be written into another account's state.
+ *  - Mutations are optimistic where it is safe, then reconciled by re-reading the server.
+ */
+export function useWorkspace(me: Me | null, onMeChange: (me: Me) => void, onError: (msg: string) => void) {
+  const [snapshot, setSnapshot] = useState<SyncSnapshot | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const versionRef = useRef(0);
+  const inFlightRef = useRef(false);
+  const queuedRef = useRef(false);
+  const userId = me?.user.id ?? null;
+  const userIdRef = useRef<string | null>(null);
+  userIdRef.current = userId;
+
+  // Drop everything the moment the account changes or signs out: no private data outlives its owner's session.
+  useEffect(() => {
+    setSnapshot(null);
+    setLoadError(null);
+    versionRef.current = 0;
+    inFlightRef.current = false;
+    queuedRef.current = false;
+  }, [userId]);
+
+  const refresh = useCallback(async () => {
+    if (!userIdRef.current) return;
+    if (inFlightRef.current) {
+      queuedRef.current = true; // another change landed mid-flight; read again right after
+      return;
+    }
+    inFlightRef.current = true;
+    const forUser = userIdRef.current;
+    try {
+      const snap = await api.sync.all();
+      // Discard answers that belong to a previous account (e.g. sign-out + sign-in while a request was open).
+      if (userIdRef.current !== forUser || snap.me.user.id !== forUser) return;
+      versionRef.current = snap.version;
+      setSnapshot(snap);
+      setLoadError(null);
+      onMeChange(snap.me);
+    } catch (err) {
+      if (userIdRef.current === forUser) setLoadError(err instanceof Error ? err.message : 'Could not load your data.');
+    } finally {
+      inFlightRef.current = false;
+      if (queuedRef.current) {
+        queuedRef.current = false;
+        void refresh();
+      }
+    }
+  }, [onMeChange]);
+
+  // Initial load + heartbeat.
+  useEffect(() => {
+    if (!userId) return;
+    void refresh();
+    const check = async () => {
+      if (document.hidden) return;
+      try {
+        const { version } = await api.sync.poll();
+        if (version !== versionRef.current) await refresh();
+      } catch {
+        /* transient network failure: try again on the next tick */
+      }
+    };
+    const timer = window.setInterval(check, POLL_MS);
+    const onVisible = () => document.visibilityState === 'visible' && void check();
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('focus', onVisible);
+    window.addEventListener('online', onVisible);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('focus', onVisible);
+      window.removeEventListener('online', onVisible);
+    };
+  }, [userId, refresh]);
+
+  const selfProfile = useMemo(() => (me?.profile ? toView('self', me.profile) : null), [me]);
+  const partnerProfile = useMemo(() => (me?.partner ? toView('partner', me.partner) : null), [me]);
+
+  const guard = useCallback(
+    async <T,>(fn: () => Promise<T>, fallback?: string): Promise<T | undefined> => {
+      try {
+        return await fn();
+      } catch (err) {
+        onError(err instanceof ApiError || err instanceof Error ? err.message : fallback || 'Something went wrong.');
+        void refresh(); // roll optimistic changes back to what the server really has
+        return undefined;
+      }
+    },
+    [onError, refresh]
+  );
+
+  const patch = useCallback((fn: (s: SyncSnapshot) => SyncSnapshot) => setSnapshot((s) => (s ? fn(s) : s)), []);
+
+  // ── Health ───────────────────────────────────────────────────────────────
+  const saveHealthLog = useCallback(
+    async (date: string, updates: Partial<Pick<HealthLogDoc, 'weight' | 'steps' | 'sleepMinutes' | 'waterMl' | 'note'>>) => {
+      patch((s) => {
+        const existing = s.healthLogs.find((l) => l.profileSlot === 'self' && l.date === date);
+        const next: HealthLogDoc = {
+          id: existing?.id ?? `local-${date}`,
+          ownerUserId: s.me.user.id,
+          profileSlot: 'self',
+          date,
+          weight: existing?.weight ?? 0,
+          steps: existing?.steps ?? 0,
+          sleepMinutes: existing?.sleepMinutes ?? 0,
+          waterMl: existing?.waterMl ?? 0,
+          note: existing?.note ?? '',
+          ...updates,
+        };
+        return { ...s, healthLogs: [next, ...s.healthLogs.filter((l) => !(l.profileSlot === 'self' && l.date === date))] };
+      });
+      await guard(() => api.data.saveHealthLog({ date, ...updates }));
+      void refresh();
+    },
+    [guard, patch, refresh]
+  );
+
+  const updateGoals = useCallback(
+    async (goals: { name: string; weightUnit: 'kg' | 'lbs'; targetWeight: number; startWeight: number; stepsGoal: number; sleepGoalMinutes: number; waterGoalMl: number }) => {
+      const next = await guard(() =>
+        api.workspace.updateGoals({
+          displayName: goals.name,
+          weightUnit: goals.weightUnit,
+          targetWeight: goals.targetWeight,
+          startWeight: goals.startWeight,
+          stepsGoal: goals.stepsGoal,
+          sleepGoalMinutes: goals.sleepGoalMinutes,
+          waterGoalMl: goals.waterGoalMl,
+        })
+      );
+      if (next) onMeChange(next);
+    },
+    [guard, onMeChange]
+  );
+
+  // ── Care products & inventory ────────────────────────────────────────────
+  const upsertProduct = useCallback(
+    (product: CareProduct) =>
+      patch((s) => ({
+        ...s,
+        careProducts: s.careProducts.some((p) => p.id === product.id)
+          ? s.careProducts.map((p) => (p.id === product.id ? product : p))
+          : [product, ...s.careProducts],
+      })),
+    [patch]
+  );
+
+  const createProduct = useCallback(
+    async (input: ProductInput) => {
+      const product = await guard(() => api.data.createProduct(input));
+      if (product) upsertProduct(product);
+      return product;
+    },
+    [guard, upsertProduct]
+  );
+
+  const updateProduct = useCallback(
+    async (id: string, input: Partial<ProductInput>) => {
+      const product = await guard(() => api.data.updateProduct(id, input));
+      if (product) upsertProduct(product);
+      return product;
+    },
+    [guard, upsertProduct]
+  );
+
+  const deleteProduct = useCallback(
+    async (id: string) => {
+      patch((s) => ({ ...s, careProducts: s.careProducts.filter((p) => p.id !== id) }));
+      await guard(() => api.data.deleteProduct(id));
+    },
+    [guard, patch]
+  );
+
+  const setArchived = useCallback(
+    async (id: string, archived: boolean) => {
+      const product = await guard(() => (archived ? api.data.archiveProduct(id) : api.data.restoreProduct(id)));
+      if (product) upsertProduct(product);
+    },
+    [guard, upsertProduct]
+  );
+
+  const addUnits = useCallback(
+    async (productId: string, input: UnitInput) => {
+      const product = await guard(() => api.data.addUnits(productId, input));
+      if (product) upsertProduct(product);
+      return product;
+    },
+    [guard, upsertProduct]
+  );
+
+  const unitAction = useCallback(
+    async (unitId: string, action: 'open' | 'finish' | 'discard', opts: { date?: string; replaceCurrent?: boolean } = {}) => {
+      try {
+        const res = await api.data.unitAction(unitId, action, opts);
+        upsertProduct(res.product);
+        return res;
+      } catch (err) {
+        if (err instanceof ApiError && err.code === 'current_in_use') throw err; // the UI offers "finish current & open this"
+        onError(err instanceof Error ? err.message : 'Could not update that bottle.');
+        void refresh();
+        return undefined;
+      }
+    },
+    [onError, refresh, upsertProduct]
+  );
+
+  const editUnit = useCallback(
+    async (unitId: string, edit: UnitEdit) => {
+      const product = await guard(() => api.data.editUnit(unitId, edit));
+      if (product) upsertProduct(product);
+      return product;
+    },
+    [guard, upsertProduct]
+  );
+
+  const deleteUnit = useCallback(
+    async (unitId: string) => {
+      const product = await guard(() => api.data.deleteUnit(unitId));
+      if (product) upsertProduct(product);
+    },
+    [guard, upsertProduct]
+  );
+
+  const toggleRoutine = useCallback(
+    async (productId: string, date: string, completed: boolean) => {
+      patch((s) => {
+        const others = s.routineCompletions.filter((c) => !(c.profileSlot === 'self' && c.productId === productId && c.date === date));
+        const mine: RoutineCompletionDoc[] = completed ? [{ userId: s.me.user.id, profileSlot: 'self', productId, date }] : [];
+        return { ...s, routineCompletions: [...others, ...mine] };
+      });
+      await guard(() => api.data.toggleRoutine({ productId, date, completed }));
+    },
+    [guard, patch]
+  );
+
+  // ── Wardrobe ─────────────────────────────────────────────────────────────
+  const saveWardrobeItem = useCallback(
+    async (input: Record<string, unknown>, id?: string) => {
+      const item = await guard(() => api.data.saveWardrobeItem(input, id));
+      if (item) patch((s) => ({ ...s, wardrobeItems: [item, ...s.wardrobeItems.filter((i) => i.id !== item.id)] }));
+      return item;
+    },
+    [guard, patch]
+  );
+
+  const deleteWardrobeItem = useCallback(
+    async (id: string) => {
+      patch((s) => ({ ...s, wardrobeItems: s.wardrobeItems.filter((i) => i.id !== id) }));
+      await guard(() => api.data.deleteWardrobeItem(id));
+      void refresh();
+    },
+    [guard, patch, refresh]
+  );
+
+  const saveOutfit = useCallback(
+    async (input: Record<string, unknown>, id?: string) => {
+      const outfit = await guard(() => api.data.saveOutfit(input, id));
+      if (outfit) patch((s) => ({ ...s, outfits: [outfit, ...s.outfits.filter((o) => o.id !== outfit.id)] }));
+      return outfit;
+    },
+    [guard, patch]
+  );
+
+  const deleteOutfit = useCallback(
+    async (id: string) => {
+      patch((s) => ({ ...s, outfits: s.outfits.filter((o) => o.id !== id) }));
+      await guard(() => api.data.deleteOutfit(id));
+    },
+    [guard, patch]
+  );
+
+  // ── Derived, view-ready collections ──────────────────────────────────────
+  const healthLogsBySlot = useMemo(() => {
+    const out: Record<ProfileSlot, Record<string, HealthLogDoc>> = { self: {}, partner: {} };
+    for (const l of snapshot?.healthLogs ?? []) out[l.profileSlot][l.date] = l;
+    return out;
+  }, [snapshot?.healthLogs]);
+
+  const completionSet = useMemo(() => {
+    const set = new Set<string>();
+    for (const c of snapshot?.routineCompletions ?? []) set.add(completionKey(c.profileSlot, c.productId, c.date));
+    return set;
+  }, [snapshot?.routineCompletions]);
+
+  return {
+    snapshot,
+    loadError,
+    selfProfile,
+    partnerProfile,
+    healthLogsBySlot,
+    completionSet,
+    products: (snapshot?.careProducts ?? []) as CareProduct[],
+    wardrobeItems: (snapshot?.wardrobeItems ?? []) as WardrobeItemDoc[],
+    outfits: (snapshot?.outfits ?? []) as OutfitDoc[],
+    refresh,
+    actions: {
+      saveHealthLog,
+      updateGoals,
+      createProduct,
+      updateProduct,
+      deleteProduct,
+      setArchived,
+      addUnits,
+      unitAction,
+      editUnit,
+      deleteUnit,
+      toggleRoutine,
+      saveWardrobeItem,
+      deleteWardrobeItem,
+      saveOutfit,
+      deleteOutfit,
+    },
+  };
+}
+
+export type WorkspaceApi = ReturnType<typeof useWorkspace>;

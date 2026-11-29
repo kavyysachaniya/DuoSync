@@ -1,0 +1,117 @@
+import React, { useEffect, useId, useRef } from 'react';
+import { createPortal } from 'react-dom';
+import { AnimatePresence, motion } from 'motion/react';
+import { X } from 'lucide-react';
+import { backdrop, sheetVariants } from '../../design/motion';
+import { useIsDesktop, useReduced, useScrollLock } from '../../design/hooks';
+
+interface SheetProps {
+  open: boolean;
+  onClose: () => void;
+  title: string;
+  eyebrow?: string;
+  description?: string;
+  children: React.ReactNode;
+  /** Pinned under the scrolling content (primary actions). */
+  footer?: React.ReactNode;
+  size?: 'md' | 'lg' | 'full';
+  /** Keep closed on backdrop tap, e.g. while a request is in flight. */
+  dismissible?: boolean;
+}
+
+const WIDTH = { md: 'sm:max-w-md', lg: 'sm:max-w-xl', full: 'sm:max-w-3xl' } as const;
+
+/**
+ * One presentation for every dialog: a bottom sheet on phones, a centred card from 640px up.
+ * Scrolls internally, respects safe areas and the on-screen keyboard (dvh), closes with Esc or a backdrop tap.
+ */
+export const Sheet: React.FC<SheetProps> = ({
+  open,
+  onClose,
+  title,
+  eyebrow,
+  description,
+  children,
+  footer,
+  size = 'md',
+  dismissible = true,
+}) => {
+  const isDesktop = useIsDesktop();
+  const reduced = useReduced();
+  const titleId = useId();
+  const panelRef = useRef<HTMLDivElement>(null);
+  useScrollLock(open);
+
+  useEffect(() => {
+    if (!open) return;
+    const previous = document.activeElement as HTMLElement | null;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && dismissible) onClose();
+    };
+    document.addEventListener('keydown', onKey);
+    const t = window.setTimeout(() => panelRef.current?.focus({ preventScroll: true }), 30);
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      window.clearTimeout(t);
+      previous?.focus?.({ preventScroll: true });
+    };
+  }, [open, onClose, dismissible]);
+
+  if (typeof document === 'undefined') return null;
+  return createPortal(
+    <AnimatePresence>
+      {open && (
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-6" role="presentation">
+          <motion.div
+            variants={backdrop}
+            initial="hidden"
+            animate="show"
+            exit="exit"
+            className="absolute inset-0 bg-black/75"
+            onClick={dismissible ? onClose : undefined}
+          />
+          <motion.div
+            ref={panelRef}
+            tabIndex={-1}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby={titleId}
+            variants={sheetVariants(isDesktop, reduced)}
+            initial="hidden"
+            animate="show"
+            exit="exit"
+            className={`relative w-full ${WIDTH[size]} max-h-[92dvh] sm:max-h-[88dvh] flex flex-col rounded-t-[28px] sm:rounded-[28px] bg-[#0A0A0F] border border-white/10 text-zinc-100 shadow-2xl outline-none overflow-hidden will-change-transform`}
+          >
+            <div className="sm:hidden mx-auto mt-2.5 h-1 w-9 rounded-full bg-white/15 shrink-0" aria-hidden />
+            <header className="shrink-0 flex items-start justify-between gap-3 px-5 pt-4 pb-3">
+              <div className="min-w-0 flex-1">
+                {eyebrow && <p className="text-[11px] font-semibold uppercase tracking-wider text-rose-400">{eyebrow}</p>}
+                <h2 id={titleId} className="text-lg sm:text-xl font-semibold text-white text-balance leading-snug">
+                  {title}
+                </h2>
+                {description && <p className="mt-1 text-sm text-zinc-400 leading-relaxed text-pretty">{description}</p>}
+              </div>
+              {dismissible && (
+                <button
+                  type="button"
+                  onClick={onClose}
+                  aria-label="Close"
+                  className="w-11 h-11 -mr-2 -mt-1 shrink-0 rounded-full flex items-center justify-center text-zinc-400 hover:text-white hover:bg-white/10 transition-colors"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              )}
+            </header>
+            <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-5 pb-5 space-y-4">{children}</div>
+            {footer && (
+              <footer className="shrink-0 border-t border-white/10 bg-[#0A0A0F] px-5 pt-3 pb-[max(1rem,env(safe-area-inset-bottom,0px))]">
+                {footer}
+              </footer>
+            )}
+          </motion.div>
+        </div>
+      )}
+    </AnimatePresence>,
+    document.body
+  );
+};

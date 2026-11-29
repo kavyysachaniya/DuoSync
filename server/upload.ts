@@ -1,104 +1,66 @@
-import { Router, Response } from 'express';
-import { createClient } from '@supabase/supabase-js';
-import { AuthenticatedRequest, requireAuth } from './auth.js';
+import { Router } from 'express';
+import { z } from 'zod';
+import { AuthenticatedRequest, auth, requireAuth } from './authn.js';
+import { HttpError, handler, parse, rateLimit } from './security.js';
 
 export const uploadRouter = Router();
+uploadRouter.use(requireAuth);
 
-const supabaseUrl = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '';
-const supabaseKey =
-  process.env.SUPABASE_SERVICE_ROLE_KEY ||
-  process.env.SUPABASE_ANON_KEY ||
-  process.env.VITE_SUPABASE_ANON_KEY ||
-  '';
+const MAX_IMAGE_BYTES = 2_500_000;
 
-const hasSupabaseStorage = Boolean(
-  supabaseUrl &&
-  supabaseKey &&
-  supabaseUrl.startsWith('https://') &&
-  supabaseKey.length > 20
-);
+const supabaseUrl = (process.env.SUPABASE_URL || '').replace(/\/+$/, '');
+const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
 
-const storageClient = hasSupabaseStorage ? createClient(supabaseUrl, supabaseKey) : null;
+// POST /api/upload — stores an image in object storage when configured, otherwise returns the (validated) data URL.
+uploadRouter.post(
+  '/',
+  handler(async (req, res) => {
+    const { userId } = auth(req as AuthenticatedRequest);
+    await rateLimit(`upload:${userId}`, 60, 3600);
+    const { imageBase64, filename } = parse(
+      z.object({ imageBase64: z.string().max(4_000_000), filename: z.string().max(120).default('image.jpg') }),
+      req.body
+    );
 
-// POST /api/upload
-uploadRouter.post('/', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
-  try {
-    const { imageBase64, filename = 'wardrobe.jpg', workspaceId } = req.body;
-    const targetWsId = workspaceId || req.user?.workspaceId || 'shared';
+    const match = /^data:image\/(png|jpe?g|webp);base64,([A-Za-z0-9+/=]+)$/.exec(imageBase64);
+    if (!match) throw new HttpError(400, 'Only PNG, JPEG or WebP images are supported.', 'bad_image');
+    const buffer = Buffer.from(match[2], 'base64');
+    if (buffer.length > MAX_IMAGE_BYTES) throw new HttpError(413, 'Image is too large. Please choose one under 2.5 MB.', 'too_large');
+    const contentType = `image/${match[1] === 'jpg' ? 'jpeg' : match[1]}`;
+    // Objects are namespaced by the authenticated account, never by a client-supplied id.
+    const safeName = filename.replace(/[^a-zA-Z0-9._-]/g, '_');
+    const objectPath = `${userId}/${Date.now()}_${safeName}`;
 
-    if (!imageBase64 || typeof imageBase64 !== 'string') {
-      res.status(400).json({ error: 'imageBase64 string is required.' });
-      return;
-    }
-
-    const cleanBase64 = imageBase64.replace(/^data:image\/\w+;base64,/, '');
-    const buffer = Buffer.from(cleanBase64, 'base64');
-
-    // 1. Check if Supabase Storage is configured
-    if (storageClient) {
-      const bucket = 'wardrobe-images';
-      const cleanName = filename.replace(/[^a-zA-Z0-9._-]/g, '_');
-      const filePath = `${targetWsId}/${Date.now()}_${cleanName}`;
-
-      const { data, error } = await storageClient.storage
-        .from(bucket)
-        .upload(filePath, buffer, {
-          contentType: 'image/jpeg',
-          cacheControl: '31536000',
-          upsert: false,
-        });
-
-      if (!error && data) {
-        const { data: urlData } = storageClient.storage.from(bucket).getPublicUrl(data.path);
-        res.json({
-          imageUrl: urlData.publicUrl,
-          thumbnailUrl: urlData.publicUrl,
-          provider: 'supabase',
-        });
-        return;
-      } else if (error) {
-        console.warn('Supabase storage upload failed, checking fallback:', error.message);
-      }
-    }
-
-    // 2. Check if Cloudinary is configured
-    const cloudName = process.env.CLOUDINARY_CLOUD_NAME;
-    const uploadPreset = process.env.CLOUDINARY_UPLOAD_PRESET;
-    if (cloudName && uploadPreset) {
-      const formData = new URLSearchParams();
-      formData.append('file', `data:image/jpeg;base64,${cleanBase64}`);
-      formData.append('upload_preset', uploadPreset);
-      formData.append('folder', `duosync/${targetWsId}`);
-
-      const cloudRes = await fetch(`https://api.cloudinary.com/v1_1/${cloudName}/image/upload`, {
+    if (supabaseUrl.startsWith('https://') && supabaseKey) {
+      const r = await fetch(`${supabaseUrl}/storage/v1/object/wardrobe-images/${objectPath}`, {
         method: 'POST',
-        body: formData,
+        headers: { Authorization: `Bearer ${supabaseKey}`, 'Content-Type': contentType, 'x-upsert': 'false' },
+        body: buffer,
       });
+      if (r.ok) {
+        const url = `${supabaseUrl}/storage/v1/object/public/wardrobe-images/${objectPath}`;
+        res.json({ imageUrl: url, thumbnailUrl: url, provider: 'supabase' });
+        return;
+      }
+      console.warn('[upload] Supabase storage rejected upload:', r.status);
+    }
 
-      if (cloudRes.ok) {
-        const cloudData = (await cloudRes.json()) as { secure_url: string; public_id: string };
-        const thumbUrl = cloudData.secure_url.replace('/upload/', '/upload/c_fill,w_300,h_300,q_auto,f_auto/');
+    const cloudName = process.env.CLOUDINARY_CLOUD_NAME;
+    const preset = process.env.CLOUDINARY_UPLOAD_PRESET;
+    if (cloudName && preset) {
+      const form = new URLSearchParams({ file: imageBase64, upload_preset: preset, folder: `duosync/${userId}` });
+      const r = await fetch(`https://api.cloudinary.com/v1_1/${cloudName}/image/upload`, { method: 'POST', body: form });
+      if (r.ok) {
+        const data = (await r.json()) as { secure_url: string };
         res.json({
-          imageUrl: cloudData.secure_url,
-          thumbnailUrl: thumbUrl,
+          imageUrl: data.secure_url,
+          thumbnailUrl: data.secure_url.replace('/upload/', '/upload/c_fill,w_300,h_400,q_auto,f_auto/'),
           provider: 'cloudinary',
         });
         return;
       }
     }
 
-    // 3. Fallback: Return data URL with optimization metadata so app never blocks the user
-    // (In production, adding SUPABASE_URL & SUPABASE_SERVICE_ROLE_KEY or CLOUDINARY_* activates direct CDN storage)
-    res.json({
-      imageUrl: imageBase64,
-      thumbnailUrl: imageBase64,
-      provider: 'embedded_fallback',
-      notice: 'Configure SUPABASE_URL & SUPABASE_SERVICE_ROLE_KEY in Vercel to store image binaries in CDN object storage instead of inline strings.',
-    });
-  } catch (error: unknown) {
-    console.error('Image upload error:', error);
-    const msg = error instanceof Error ? error.message : 'Image upload failed.';
-    res.status(500).json({ error: msg });
-  }
-});
-
+    res.json({ imageUrl: imageBase64, thumbnailUrl: imageBase64, provider: 'embedded' });
+  })
+);

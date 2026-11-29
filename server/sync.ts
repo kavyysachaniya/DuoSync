@@ -1,111 +1,100 @@
-import { Router, Response } from 'express';
-import { getDb, isDbConfigured } from './db.js';
-import { AuthenticatedRequest, requireAuth } from './auth.js';
+import { Router } from 'express';
+import { sql } from './db.js';
+import { AuthenticatedRequest, auth, requireAuth } from './authn.js';
+import { buildMe } from './me.js';
+import { resolveWorkspaceMember } from './membership.js';
+import { handler } from './security.js';
+import { toHealthLog, toOutfit, toProduct, toUnit, toWardrobeItem, ymd } from './serialize.js';
 
 export const syncRouter = Router();
+syncRouter.use(requireAuth);
 
-// 1. LIGHTWEIGHT SYNC HEARTBEAT POLL (Instant check, < 30ms)
-syncRouter.get('/poll', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
-  try {
-    if (!isDbConfigured) {
-      res.status(503).json({ error: 'Database is not configured.' });
-      return;
-    }
+async function currentVersion(userId: string, partnerId: string | null, workspaceId: string | null): Promise<number> {
+  const rows = await sql`
+    SELECT greatest(
+      (SELECT data_version FROM users WHERE id = ${userId}),
+      coalesce((SELECT data_version FROM users WHERE id = ${partnerId}::uuid), 0),
+      coalesce((SELECT data_version FROM workspaces WHERE id = ${workspaceId}::uuid), 0)
+    ) AS v`;
+  return Number(rows[0].v);
+}
 
-    const workspaceId = (req.query.workspace_id as string) || req.user?.workspaceId;
-    const since = Number(req.query.since || 0);
+// Cheap heartbeat. The version is derived from the caller's own membership, never from a client-supplied workspace.
+syncRouter.get(
+  '/poll',
+  handler(async (req, res) => {
+    const { userId } = auth(req as AuthenticatedRequest);
+    const m = await resolveWorkspaceMember(userId);
+    res.json({ version: await currentVersion(userId, m?.partnerId ?? null, m?.workspaceId ?? null) });
+  })
+);
 
-    if (!workspaceId) {
-      res.status(400).json({ error: 'workspace_id query parameter is required.' });
-      return;
-    }
+syncRouter.get(
+  '/all',
+  handler(async (req, res) => {
+    const { userId } = auth(req as AuthenticatedRequest);
+    const m = await resolveWorkspaceMember(userId);
+    const partnerId = m?.partnerId ?? null;
+    const workspaceId = m?.workspaceId ?? null;
 
-    const sql = getDb();
-    const rows = await sql`
-      SELECT last_sync_timestamp FROM public.workspaces WHERE id = ${workspaceId} LIMIT 1
-    `;
+    // Read the version first: any write landing during the reads below bumps it again and triggers another fetch,
+    // so a concurrent change can never be skipped.
+    const version = await currentVersion(userId, partnerId, workspaceId);
 
-    if (rows.length === 0) {
-      res.status(404).json({ error: 'Workspace not found.' });
-      return;
-    }
+    // Gentle, de-duplicated reminders (one per bottle) about my own units nearing or past expiry.
+    await sql`
+      INSERT INTO notifications (recipient_id, type, payload, dedupe_key)
+      SELECT p.owner_user_id, 'product_expiring',
+             jsonb_build_object('productId', p.id, 'productName', p.name, 'brand', p.brand, 'unitId', u.id,
+                                'expiryOn', u.expiry_on::text, 'expired', u.expiry_on < current_date),
+             (CASE WHEN u.expiry_on < current_date THEN 'expired:' ELSE 'expiring:' END) || u.id::text
+      FROM care_product_units u JOIN care_products p ON p.id = u.product_id
+      WHERE p.owner_user_id = ${userId} AND p.archived_at IS NULL AND u.status IN ('sealed', 'in_use')
+        AND u.expiry_on IS NOT NULL AND u.expiry_on <= current_date + 30
+      ON CONFLICT (recipient_id, dedupe_key) DO NOTHING`;
 
-    const currentTimestamp = Number(rows[0].last_sync_timestamp || 0);
-    const changed = currentTimestamp > since;
-
-    res.json({
-      timestamp: currentTimestamp,
-      changed,
-    });
-  } catch (error: unknown) {
-    console.error('Sync poll error:', error);
-    const msg = error instanceof Error ? error.message : 'Sync poll failed.';
-    res.status(500).json({ error: msg });
-  }
-});
-
-// 2. COMPLETE WORKSPACE STATE SYNC
-syncRouter.get('/all', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
-  try {
-    if (!isDbConfigured) {
-      res.status(503).json({ error: 'Database is not configured.' });
-      return;
-    }
-
-    const workspaceId = (req.query.workspace_id as string) || req.user?.workspaceId;
-    if (!workspaceId) {
-      res.status(400).json({ error: 'workspace_id is required.' });
-      return;
-    }
-
-    const sql = getDb();
-
-    // Fetch workspace
-    const [workspace] = await sql`
-      SELECT * FROM public.workspaces WHERE id = ${workspaceId} LIMIT 1
-    `;
-
-    if (!workspace) {
-      res.status(404).json({ error: 'Workspace not found.' });
-      return;
-    }
-
-    // Parallel fetch of all workspace datasets
-    const [
-      members,
-      healthLogs,
-      careProducts,
-      routineCompletions,
-      wardrobeItems,
-      outfits,
-      pairingCodes,
-    ] = await Promise.all([
-      sql`SELECT * FROM public.workspace_members WHERE workspace_id = ${workspaceId} ORDER BY slot ASC`,
-      sql`SELECT * FROM public.health_logs WHERE workspace_id = ${workspaceId} ORDER BY date DESC LIMIT 200`,
-      sql`SELECT * FROM public.care_products WHERE workspace_id = ${workspaceId} ORDER BY created_at DESC`,
-      sql`SELECT * FROM public.routine_completions WHERE workspace_id = ${workspaceId} ORDER BY date DESC LIMIT 500`,
-      sql`SELECT * FROM public.wardrobe_items WHERE workspace_id = ${workspaceId} ORDER BY created_at DESC`,
-      sql`SELECT * FROM public.outfits WHERE workspace_id = ${workspaceId} ORDER BY created_at DESC`,
-      sql`SELECT code FROM public.pairing_codes WHERE workspace_id = ${workspaceId} LIMIT 1`,
+    const ids = partnerId ? [userId, partnerId] : [userId];
+    const [me, healthRows, productRows, completionRows, wardrobeRows, outfitRows] = await Promise.all([
+      buildMe(userId),
+      sql`SELECT * FROM user_health_logs WHERE user_id = ANY(${ids}::uuid[]) AND date >= current_date - 400 ORDER BY date DESC`,
+      sql`SELECT * FROM care_products
+          WHERE owner_user_id = ANY(${ids}::uuid[]) OR (shared AND workspace_id = ${workspaceId}::uuid)
+          ORDER BY created_at DESC`,
+      sql`SELECT user_id, product_id, date FROM routine_completions
+          WHERE user_id = ANY(${ids}::uuid[]) AND date >= current_date - 120`,
+      sql`SELECT * FROM wardrobe_items
+          WHERE owner_user_id = ANY(${ids}::uuid[]) OR (shared AND workspace_id = ${workspaceId}::uuid)
+          ORDER BY created_at DESC`,
+      sql`SELECT * FROM outfits
+          WHERE owner_user_id = ANY(${ids}::uuid[]) OR (shared AND workspace_id = ${workspaceId}::uuid)
+          ORDER BY created_at DESC`,
     ]);
 
-    const pairingCode = pairingCodes[0]?.code || '';
+    const productIds = productRows.map((p) => p.id);
+    const unitRows = productIds.length
+      ? await sql`SELECT * FROM care_product_units WHERE product_id = ANY(${productIds}::uuid[])
+                  ORDER BY coalesce(ordered_on, created_at::date), created_at`
+      : [];
+    const unitsByProduct = new Map<string, ReturnType<typeof toUnit>[]>();
+    for (const u of unitRows) {
+      const list = unitsByProduct.get(u.product_id) ?? [];
+      list.push(toUnit(u));
+      unitsByProduct.set(u.product_id, list);
+    }
 
     res.json({
-      workspace,
-      members,
-      healthLogs,
-      careProducts,
-      routineCompletions,
-      wardrobeItems,
-      outfits,
-      pairingCode,
-      timestamp: Number(workspace.last_sync_timestamp || Date.now()),
+      version,
+      me,
+      healthLogs: healthRows.map((r) => toHealthLog(r, userId)),
+      careProducts: productRows.map((p) => toProduct(p, userId, unitsByProduct.get(p.id) ?? [])),
+      routineCompletions: completionRows.map((r) => ({
+        userId: r.user_id as string,
+        profileSlot: r.user_id === userId ? 'self' : 'partner',
+        productId: r.product_id as string,
+        date: ymd(r.date) as string,
+      })),
+      wardrobeItems: wardrobeRows.map((r) => toWardrobeItem(r, userId)),
+      outfits: outfitRows.map((r) => toOutfit(r, userId)),
     });
-  } catch (error: unknown) {
-    console.error('Sync all error:', error);
-    const msg = error instanceof Error ? error.message : 'Sync failed.';
-    res.status(500).json({ error: msg });
-  }
-});
-
+  })
+);

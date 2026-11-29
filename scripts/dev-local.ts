@@ -1,0 +1,46 @@
+/**
+ * Local development API on an in-process Postgres (PGlite). No Neon connection is made or needed.
+ *   npx tsx scripts/dev-local.ts          (API on :3101, mail outbox on :3102)
+ *   DUOSYNC_API_PROXY=http://localhost:3101 npx vite --port 3100
+ * Verification emails are captured in memory and exposed at http://localhost:3102/outbox for local testing only.
+ */
+process.env.DUOSYNC_NO_DOTENV = '1'; // never read .env (and so never see a real DATABASE_URL)
+process.env.DUOSYNC_EMAIL = 'memory';
+process.env.APP_URL = process.env.APP_URL || 'http://localhost:3000';
+delete process.env.DATABASE_URL;
+delete process.env.NEON_DATABASE_URL;
+
+import fs from 'fs';
+import http from 'http';
+import path from 'path';
+import { fileURLToPath } from 'url';
+import { PGlite } from '@electric-sql/pglite';
+
+const { setTestDatabase, tx, sql } = await import('../server/db.js');
+const { seedMessageTemplates } = await import('../server/messageTemplates.js');
+const { memoryOutbox } = await import('../server/email.js');
+const { default: app } = await import('../server/app.js');
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const pg = new PGlite();
+for (const f of fs.readdirSync(path.join(root, 'neon/migrations')).filter((x) => x.endsWith('.sql')).sort()) {
+  await pg.exec(fs.readFileSync(path.join(root, 'neon/migrations', f), 'utf8'));
+}
+setTestDatabase(pg as any);
+await tx(async (q) => {
+  await seedMessageTemplates(q);
+});
+
+app.listen(3101, () => console.log('API (PGlite) on http://localhost:3101'));
+http
+  .createServer(async (req, res) => {
+    res.setHeader('Content-Type', 'application/json');
+    if (req.url === '/outbox') return void res.end(JSON.stringify(memoryOutbox));
+    if (req.url === '/reset-limits') {
+      await sql`DELETE FROM rate_limits`;
+      return void res.end('{"ok":true}');
+    }
+    res.statusCode = 404;
+    res.end('{}');
+  })
+  .listen(3102, () => console.log('Dev mail outbox on http://localhost:3102/outbox'));

@@ -7,6 +7,7 @@ import {
   Layers,
   Loader2,
   Plus,
+  Send,
   Sparkles,
   Tag,
   Trash2,
@@ -28,6 +29,9 @@ import {
 } from './shared';
 import {
   OutfitDoc,
+  OutfitInput,
+  WardrobeItemInput,
+  possessive,
   PartnerProfileView,
   ProductOwnerSlot,
   WARDROBE_CATEGORIES,
@@ -43,17 +47,21 @@ import {
 
 interface WardrobeDashboardProps {
   profile: PartnerProfileView;
-  partnerProfile: PartnerProfileView;
+  partnerProfile: PartnerProfileView | null;
+  /** Viewing the partner: browse only. */
+  readOnly: boolean;
+  /** Opens the "suggest to partner" sheet for one of my outfits. */
+  onSuggestOutfit?: (outfitId: string) => void;
   items: WardrobeItemDoc[];
   outfits: OutfitDoc[];
   wardrobeCategories?: string[];
   onSaveItem: (
-    item: Omit<WardrobeItemDoc, 'id' | 'workspaceId' | 'updatedByUid' | 'createdAt' | 'updatedAt'>,
+    item: WardrobeItemInput,
     existingId?: string
   ) => Promise<void>;
   onDeleteItem: (itemId: string) => Promise<void>;
   onSaveOutfit: (
-    outfit: Omit<OutfitDoc, 'id' | 'workspaceId' | 'updatedByUid' | 'createdAt' | 'updatedAt'>,
+    outfit: OutfitInput,
     existingId?: string
   ) => Promise<void>;
   onDeleteOutfit: (outfitId: string) => Promise<void>;
@@ -102,6 +110,8 @@ function getOccasionColor(occasion: string) {
 export const WardrobeDashboard: React.FC<WardrobeDashboardProps> = ({
   profile,
   partnerProfile,
+  readOnly,
+  onSuggestOutfit,
   items,
   outfits,
   wardrobeCategories,
@@ -202,7 +212,7 @@ export const WardrobeDashboard: React.FC<WardrobeDashboardProps> = ({
       if (ownerFilter === 'me') {
         if (item.profileSlot !== profile.slot) return false;
       } else if (ownerFilter === 'partner') {
-        if (item.profileSlot !== partnerProfile.slot) return false;
+        if (item.profileSlot !== partnerProfile?.slot) return false;
       } else if (ownerFilter === 'shared') {
         if (item.profileSlot !== 'shared') return false;
       } else {
@@ -220,7 +230,7 @@ export const WardrobeDashboard: React.FC<WardrobeDashboardProps> = ({
       }
       return true;
     });
-  }, [items, selectedCategory, selectedOccasionFilter, selectedColorFilter, ownerFilter, searchQuery, profile.slot, partnerProfile.slot]);
+  }, [items, selectedCategory, selectedOccasionFilter, selectedColorFilter, ownerFilter, searchQuery, profile.slot, partnerProfile?.slot]);
 
   // Filtered outfits
   const filteredOutfits = useMemo(() => {
@@ -228,7 +238,7 @@ export const WardrobeDashboard: React.FC<WardrobeDashboardProps> = ({
       if (ownerFilter === 'me') {
         if (outfit.profileSlot !== profile.slot) return false;
       } else if (ownerFilter === 'partner') {
-        if (outfit.profileSlot !== partnerProfile.slot) return false;
+        if (outfit.profileSlot !== partnerProfile?.slot) return false;
       } else if (ownerFilter === 'shared') {
         if (outfit.profileSlot !== 'shared') return false;
       } else {
@@ -237,7 +247,7 @@ export const WardrobeDashboard: React.FC<WardrobeDashboardProps> = ({
       }
       return true;
     });
-  }, [outfits, ownerFilter, profile.slot, partnerProfile.slot]);
+  }, [outfits, ownerFilter, profile.slot, partnerProfile?.slot]);
 
   // Helper map of wardrobe items by ID
   const itemsById = useMemo(() => {
@@ -299,8 +309,7 @@ export const WardrobeDashboard: React.FC<WardrobeDashboardProps> = ({
       setIsUploadingPhoto(true);
 
       try {
-        const wsId = items[0]?.workspaceId || 'shared';
-        const uploadRes = await api.upload.uploadImage(dataUrl, filename, wsId);
+        const uploadRes = await api.upload.uploadImage(dataUrl, filename);
         if (uploadRes?.imageUrl) {
           setFormImageUrl(uploadRes.imageUrl);
           setFormThumbnailUrl(uploadRes.thumbnailUrl || uploadRes.imageUrl);
@@ -319,6 +328,7 @@ export const WardrobeDashboard: React.FC<WardrobeDashboardProps> = ({
   };
 
   const handleOpenAddItem = () => {
+    if (readOnly) return;
     setEditingItemId(null);
     setFormName('');
     setFormCategory(activeCategories[0] || 'Shirts');
@@ -335,6 +345,7 @@ export const WardrobeDashboard: React.FC<WardrobeDashboardProps> = ({
   };
 
   const handleOpenEditItem = (item: WardrobeItemDoc) => {
+    if (readOnly) return;
     setEditingItemId(item.id);
     setFormName(item.name);
     setFormCategory(item.category as WardrobeCategory);
@@ -375,9 +386,7 @@ export const WardrobeDashboard: React.FC<WardrobeDashboardProps> = ({
         editingItemId || undefined
       );
       setIsItemModalOpen(false);
-      if (formOwnerSlot === partnerProfile.slot) {
-        showToast(`Saved to ${partnerProfile.name}’s closet`);
-      } else if (formOwnerSlot === 'shared') {
+      if (formOwnerSlot === 'shared') {
         showToast('Saved as Shared Piece');
       } else {
         showToast(editingItemId ? 'Item updated in wardrobe' : 'Item added to your wardrobe!');
@@ -392,6 +401,7 @@ export const WardrobeDashboard: React.FC<WardrobeDashboardProps> = ({
 
   // Outfit Builder Actions
   const handleStartOutfitBuilder = (existingOutfit?: OutfitDoc) => {
+    if (readOnly) return;
     if (existingOutfit) {
       setEditingOutfitId(existingOutfit.id);
       setOutfitName(existingOutfit.name);
@@ -446,9 +456,7 @@ export const WardrobeDashboard: React.FC<WardrobeDashboardProps> = ({
         },
         editingOutfitId || undefined
       );
-      if (outfitOwnerSlot === partnerProfile.slot) {
-        showToast(`Saved to ${partnerProfile.name}’s fits`);
-      } else if (outfitOwnerSlot === 'shared') {
+      if (outfitOwnerSlot === 'shared') {
         showToast('Saved as Shared Fit');
       } else {
         showToast(editingOutfitId ? 'Outfit updated!' : 'New fit saved to your closet!');
@@ -482,8 +490,8 @@ export const WardrobeDashboard: React.FC<WardrobeDashboardProps> = ({
 
       {/* 1. PERSONAL HEADER */}
       <ScreenHeader
-        eyebrow="PERSONAL CLOSET STUDIO"
-        title={`${profile.name}’s Closet`}
+        eyebrow={`CLOSET · ${profile.role.toUpperCase()}`}
+        title={`${possessive(profile.name)} Closet`}
         subtitle="Your wardrobe pieces, outfits and daily looks, in one place."
       />
 
@@ -493,7 +501,7 @@ export const WardrobeDashboard: React.FC<WardrobeDashboardProps> = ({
           <button
             type="button"
             onClick={() => setActiveTab('closet')}
-            className={`relative flex-1 min-h-[40px] px-2 sm:px-4 rounded-full text-xs font-semibold flex items-center justify-center transition-colors ${
+            className={`relative flex-1 min-h-[44px] px-2 sm:px-4 rounded-full text-xs font-semibold flex items-center justify-center transition-colors ${
               activeTab === 'closet' ? 'text-zinc-950 font-bold' : 'text-zinc-400 hover:text-white'
             }`}
           >
@@ -510,7 +518,7 @@ export const WardrobeDashboard: React.FC<WardrobeDashboardProps> = ({
           <button
             type="button"
             onClick={() => setActiveTab('fits')}
-            className={`relative flex-1 min-h-[40px] px-2 sm:px-4 rounded-full text-xs font-semibold flex items-center justify-center transition-colors ${
+            className={`relative flex-1 min-h-[44px] px-2 sm:px-4 rounded-full text-xs font-semibold flex items-center justify-center transition-colors ${
               activeTab === 'fits' ? 'text-zinc-950 font-bold' : 'text-zinc-400 hover:text-white'
             }`}
           >
@@ -524,10 +532,10 @@ export const WardrobeDashboard: React.FC<WardrobeDashboardProps> = ({
             <span className="relative z-10">Fits</span>
           </button>
 
-          <button
+          {!readOnly && (<button
             type="button"
             onClick={() => handleStartOutfitBuilder()}
-            className={`relative flex-1 min-h-[40px] px-2 sm:px-4 rounded-full text-xs font-semibold flex items-center justify-center transition-colors ${
+            className={`relative flex-1 min-h-[44px] px-2 sm:px-4 rounded-full text-xs font-semibold flex items-center justify-center transition-colors ${
               activeTab === 'builder' ? 'text-zinc-950 font-bold' : 'text-zinc-400 hover:text-white'
             }`}
           >
@@ -539,10 +547,10 @@ export const WardrobeDashboard: React.FC<WardrobeDashboardProps> = ({
               />
             )}
             <span className="relative z-10">Create Fit</span>
-          </button>
+          </button>)}
         </div>
 
-        {/* Round White "+" Add Button */}
+        {!readOnly && (<>        {/* Round White "+" Add Button */}
         <button
           type="button"
           onClick={handleOpenAddItem}
@@ -551,7 +559,7 @@ export const WardrobeDashboard: React.FC<WardrobeDashboardProps> = ({
           aria-label="Add Clothing Piece"
         >
           <Plus className="w-4 h-4 stroke-[2.5]" />
-        </button>
+        </button></>)}
       </div>
 
       {/* TAB 1: CLOSET INVENTORY */}
@@ -608,7 +616,7 @@ export const WardrobeDashboard: React.FC<WardrobeDashboardProps> = ({
                   imageUrl={item.imageUrl}
                   thumbnailUrl={item.thumbnailUrl}
                   index={idx}
-                  onClick={() => handleOpenEditItem(item)}
+                  onClick={readOnly ? undefined : () => handleOpenEditItem(item)}
                 />
               ))}
             </div>
@@ -682,7 +690,7 @@ export const WardrobeDashboard: React.FC<WardrobeDashboardProps> = ({
               <span className="text-[10px] sm:text-xs font-medium text-zinc-400 uppercase tracking-wider block">
                 Top Occasion
               </span>
-              <span className="text-sm sm:text-lg font-bold text-white truncate block">
+              <span className="text-sm sm:text-lg font-bold text-white block text-balance leading-tight">
                 {fitsStats.topOccasion}
               </span>
             </div>
@@ -729,11 +737,23 @@ export const WardrobeDashboard: React.FC<WardrobeDashboardProps> = ({
                         >
                           {outfit.occasion}
                         </span>
+                        {!readOnly && (
                         <div className="flex items-center gap-1.5">
+                          {partnerProfile && onSuggestOutfit && outfit.profileSlot === 'self' && (
+                            <button
+                              type="button"
+                              onClick={() => onSuggestOutfit(outfit.id)}
+                              className="min-h-[44px] px-3.5 rounded-xl bg-white text-zinc-950 hover:bg-zinc-200 text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors active:scale-95"
+                              title={`Suggest to ${partnerProfile.name}`}
+                            >
+                              <Send className="w-3.5 h-3.5" />
+                              <span>Suggest</span>
+                            </button>
+                          )}
                           <button
                             type="button"
                             onClick={() => handleStartOutfitBuilder(outfit)}
-                            className="min-w-[36px] min-h-[36px] rounded-xl bg-white/5 hover:bg-white/10 text-zinc-400 hover:text-white flex items-center justify-center transition-colors active:scale-90"
+                            className="min-w-[44px] min-h-[44px] rounded-xl bg-white/5 hover:bg-white/10 text-zinc-400 hover:text-white flex items-center justify-center transition-colors active:scale-90"
                             title="Edit Fit"
                             aria-label="Edit Fit"
                           >
@@ -742,13 +762,14 @@ export const WardrobeDashboard: React.FC<WardrobeDashboardProps> = ({
                           <button
                             type="button"
                             onClick={() => onDeleteOutfit(outfit.id)}
-                            className="min-w-[36px] min-h-[36px] rounded-xl bg-white/5 hover:bg-rose-500/15 text-zinc-400 hover:text-rose-400 flex items-center justify-center transition-colors active:scale-90"
+                            className="min-w-[44px] min-h-[44px] rounded-xl bg-white/5 hover:bg-rose-500/15 text-zinc-400 hover:text-rose-400 flex items-center justify-center transition-colors active:scale-90"
                             title="Delete Fit"
                             aria-label="Delete Fit"
                           >
                             <Trash2 className="w-4 h-4" />
                           </button>
                         </div>
+                        )}
                       </div>
 
                       <div>
@@ -890,7 +911,7 @@ export const WardrobeDashboard: React.FC<WardrobeDashboardProps> = ({
 
               <div className="space-y-1.5">
                 <label className="text-xs font-semibold text-zinc-300">Who is this fit for?</label>
-                <div className="grid grid-cols-3 gap-2">
+                <div className="grid grid-cols-2 gap-2">
                   <button
                     type="button"
                     onClick={() => setOutfitOwnerSlot(profile.slot)}
@@ -902,17 +923,7 @@ export const WardrobeDashboard: React.FC<WardrobeDashboardProps> = ({
                   >
                     {profile.name}
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => setOutfitOwnerSlot(partnerProfile.slot)}
-                    className={`min-h-[40px] rounded-xl text-xs font-semibold transition-all active:scale-95 ${
-                      outfitOwnerSlot === partnerProfile.slot
-                        ? 'bg-rose-500 text-white shadow-md shadow-rose-500/20'
-                        : 'bg-black text-zinc-400 border border-white/6'
-                    }`}
-                  >
-                    {partnerProfile.name}
-                  </button>
+                  
                   <button
                     type="button"
                     onClick={() => setOutfitOwnerSlot('shared')}
@@ -1223,7 +1234,7 @@ export const WardrobeDashboard: React.FC<WardrobeDashboardProps> = ({
                   {/* Profile Ownership */}
                   <div className="space-y-1.5">
                     <label className="text-xs font-semibold text-zinc-300">Closet Owner</label>
-                    <div className="grid grid-cols-3 gap-2">
+                    <div className="grid grid-cols-2 gap-2">
                       <button
                         type="button"
                         onClick={() => setFormOwnerSlot(profile.slot)}
@@ -1235,17 +1246,7 @@ export const WardrobeDashboard: React.FC<WardrobeDashboardProps> = ({
                       >
                         {profile.name}
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => setFormOwnerSlot(partnerProfile.slot)}
-                        className={`min-h-[44px] rounded-xl text-xs font-semibold transition-colors ${
-                          formOwnerSlot === partnerProfile.slot
-                            ? 'bg-rose-500 text-white'
-                            : 'bg-zinc-900 text-zinc-400 border border-white/6'
-                        }`}
-                      >
-                        {partnerProfile.name}
-                      </button>
+                      
                       <button
                         type="button"
                         onClick={() => setFormOwnerSlot('shared')}

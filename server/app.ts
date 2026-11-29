@@ -1,69 +1,92 @@
-import express, { Request, Response, NextFunction } from 'express';
+import express, { NextFunction, Request, Response } from 'express';
+import { getAllowedOrigins } from './config.js';
 import { authRouter } from './auth.js';
+import { workspaceRouter } from './workspace.js';
+import { dataRouter } from './data.js';
 import { syncRouter } from './sync.js';
-import { mutateRouter } from './mutate.js';
+import { notificationsRouter } from './notifications.js';
 import { uploadRouter } from './upload.js';
 import { adminRouter } from './admin.js';
+import { HttpError } from './security.js';
 
 const app = express();
+app.disable('x-powered-by');
+app.set('trust proxy', 1);
 
-// Enable JSON body parsing with generous limit for photo uploads
-app.use(express.json({ limit: '15mb' }));
-app.use(express.urlencoded({ extended: true, limit: '15mb' }));
+app.use(express.json({ limit: '6mb' }));
 
-// Cross-Origin Resource Sharing (CORS) headers
+// Security headers for every API response.
+app.use((_req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('X-Frame-Options', 'DENY');
+  next();
+});
+
+// The app and API share an origin, so no CORS headers are sent unless origins are explicitly allowed.
 app.use((req: Request, res: Response, next: NextFunction) => {
-  res.header('Access-Control-Allow-Origin', '*');
-  res.header('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
-  res.header(
-    'Access-Control-Allow-Headers',
-    'Origin, X-Requested-With, Content-Type, Accept, Authorization, x-admin-key'
-  );
+  const origin = req.headers.origin;
+  if (origin && getAllowedOrigins().includes(origin)) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Access-Control-Allow-Credentials', 'true');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-DuoSync-Client');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
+    res.setHeader('Vary', 'Origin');
+  }
   if (req.method === 'OPTIONS') {
-    res.sendStatus(200);
+    res.sendStatus(204);
     return;
   }
   next();
 });
 
-// Root API status endpoint - supports /api, /api/index, and /
-app.get(['/api', '/api/index', '/'], (_req: Request, res: Response) => {
-  res.json({
-    app: 'DuoSync API',
-    status: 'online',
-    version: '2.0.0',
-    backend: 'Neon PostgreSQL',
-    timestamp: new Date().toISOString(),
-  });
+const mount = (name: string, router: express.Router) => app.use([`/api/${name}`, `/${name}`], router);
+mount('auth', authRouter);
+mount('workspace', workspaceRouter);
+mount('data', dataRouter);
+mount('sync', syncRouter);
+mount('notifications', notificationsRouter);
+mount('upload', uploadRouter);
+mount('admin', adminRouter);
+
+app.get(['/api', '/api/index'], (_req, res) => {
+  res.json({ app: 'DuoSync API', status: 'online', version: '3.0.0' });
 });
 
-// Mount modular API routers supporting both /api/<route> and /<route> prefixes
-app.use(['/api/auth', '/auth'], authRouter);
-app.use(['/api/sync', '/sync'], syncRouter);
-app.use(['/api/mutate', '/mutate'], mutateRouter);
-app.use(['/api/upload', '/upload'], uploadRouter);
-app.use(['/api/admin', '/admin'], adminRouter);
-
-// 404 Catch-All for unmatched API requests
 app.use((req: Request, res: Response) => {
-  res.status(404).json({
-    error: 'API route not found',
-    path: req.path,
-    url: req.url,
-    method: req.method,
-  });
+  res.status(404).json({ error: 'API route not found', code: 'not_found', path: req.path });
 });
 
-// Global 500 Error Handler
-app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
-  console.error('Unhandled API Server Error:', err);
-  const message = err instanceof Error ? err.message : 'Internal Server Error';
-  res.status(500).json({
-    error: message,
-    status: 500,
-  });
+// Central error mapping: typed errors keep their message; database constraint failures become 4xx; the rest is opaque.
+app.use((err: any, _req: Request, res: Response, _next: NextFunction) => {
+  if (err instanceof HttpError) {
+    res.status(err.status).json({ error: err.message, code: err.code });
+    return;
+  }
+  if (err?.type === 'entity.too.large') {
+    res.status(413).json({ error: 'That upload is too large.', code: 'too_large' });
+    return;
+  }
+  if (err?.type === 'entity.parse.failed') {
+    res.status(400).json({ error: 'Malformed JSON body.', code: 'bad_json' });
+    return;
+  }
+  const pg = err?.code as string | undefined;
+  if (pg === '23514') {
+    res.status(400).json({ error: 'Those details do not fit together (check the dates and quantities).', code: 'invalid_state' });
+    return;
+  }
+  if (pg === '23505') {
+    res.status(409).json({ error: 'That already exists or conflicts with the current state.', code: 'conflict' });
+    return;
+  }
+  if (pg === '22P02' || pg === '22007' || pg === '22008') {
+    res.status(400).json({ error: 'A value in the request is not valid.', code: 'invalid_value' });
+    return;
+  }
+  console.error('Unhandled API error:', err);
+  res.status(500).json({ error: 'Something went wrong. Please try again.', code: 'internal_error' });
 });
 
-export { app };
 export default app;
-

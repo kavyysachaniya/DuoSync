@@ -1,207 +1,205 @@
-import React, { useState } from 'react';
-import {
-  AlertCircle,
-  ArrowRight,
-  Eye,
-  EyeOff,
-  Loader2,
-  Lock,
-  Mail,
-  ShieldCheck,
-  User,
-} from 'lucide-react';
-import { api, AuthResponse, setStoredToken } from '../services/apiClient';
+import React, { useEffect, useState } from 'react';
+import { ArrowLeft, Eye, EyeOff, MailCheck } from 'lucide-react';
+import { api, ApiError } from '../services/apiClient';
+import { Me } from '../types';
+import { Button, Field, InlineError, TextInput } from './ui';
+
+type Mode = 'signin' | 'signup' | 'forgot' | 'inbox' | 'forgot_sent';
 
 interface AuthCardProps {
-  onSuccess?: (authData: AuthResponse) => void;
+  onSuccess: (me: Me) => void;
   initialMode?: 'signin' | 'signup';
 }
 
+const MIN_PASSWORD = 12;
+
 export const AuthCard: React.FC<AuthCardProps> = ({ onSuccess, initialMode = 'signin' }) => {
-  const [authMode, setAuthMode] = useState<'signin' | 'signup'>(initialMode);
+  const [mode, setMode] = useState<Mode>(initialMode);
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
-
   const [loading, setLoading] = useState(false);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [needsVerification, setNeedsVerification] = useState(false);
+  const [emailSent, setEmailSent] = useState(true);
+  const [cooldown, setCooldown] = useState(0);
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  useEffect(() => {
+    if (cooldown <= 0) return;
+    const t = window.setTimeout(() => setCooldown((c) => c - 1), 1000);
+    return () => window.clearTimeout(t);
+  }, [cooldown]);
+
+  const switchMode = (next: Mode) => {
+    setMode(next);
+    setError(null);
+    setNeedsVerification(false);
+  };
+
+  const cleanEmail = email.trim().toLowerCase();
+
+  const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setErrorMessage(null);
-
-    const cleanEmail = email.trim().toLowerCase();
-    const cleanPassword = password.trim();
-
-    if (!cleanEmail || !cleanEmail.includes('@')) {
-      setErrorMessage('Please enter a valid email address.');
-      return;
+    setError(null);
+    if (!cleanEmail.includes('@')) return setError('Please enter a valid email address.');
+    if (mode !== 'forgot' && !password) return setError('Please enter your password.');
+    if (mode === 'signup' && password.length < MIN_PASSWORD) {
+      return setError(`Use at least ${MIN_PASSWORD} characters. A short phrase of a few words works well.`);
     }
-
-    if (!cleanPassword || cleanPassword.length < 6) {
-      setErrorMessage('Password must be at least 6 characters long.');
-      return;
-    }
-
     setLoading(true);
-
     try {
-      let res: AuthResponse;
-      if (authMode === 'signup') {
-        const cleanName = name.trim().slice(0, 50) || 'My Profile';
-        res = await api.auth.register({
-          email: cleanEmail,
-          password: cleanPassword,
-          name: cleanName,
-        });
-      } else {
-        res = await api.auth.login({
-          email: cleanEmail,
-          password: cleanPassword,
-        });
+      if (mode === 'signup') {
+        const res = await api.auth.register({ email: cleanEmail, password, displayName: name.trim() || undefined });
+        setEmailSent(res.emailSent);
+        setCooldown(60);
+        setMode('inbox');
+      } else if (mode === 'signin') {
+        const res = await api.auth.login({ email: cleanEmail, password });
+        onSuccess(res.me);
+      } else if (mode === 'forgot') {
+        await api.auth.forgotPassword(cleanEmail);
+        setMode('forgot_sent');
       }
-
-      // Persist long-lived JWT token across browser sessions and refreshes
-      setStoredToken(res.token);
-      onSuccess?.(res);
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Authentication failed. Please try again.';
-      setErrorMessage(msg);
+    } catch (err) {
+      if (err instanceof ApiError && err.code === 'email_not_verified') {
+        setNeedsVerification(true);
+        setError('Please verify your email before signing in. We can send the link again.');
+      } else {
+        setError(err instanceof Error ? err.message : 'Something went wrong. Please try again.');
+      }
     } finally {
       setLoading(false);
     }
   };
 
-  return (
-    <div className="w-full max-w-md mx-auto rounded-3xl bg-[#0A0A0F] border border-white/10 p-4 sm:p-7 shadow-2xl shadow-black/60 space-y-5">
-      {/* Auth Mode Toggle Pill */}
-      <div className="flex items-center p-1 rounded-2xl bg-black border border-white/8 text-xs font-semibold">
-        <button
-          type="button"
-          onClick={() => {
-            setAuthMode('signin');
-            setErrorMessage(null);
-          }}
-          className={`flex-1 min-h-[44px] rounded-xl transition-all flex items-center justify-center gap-1.5 ${
-            authMode === 'signin'
-              ? 'bg-white text-zinc-950 font-bold shadow-sm'
-              : 'text-zinc-400 hover:text-white'
-          }`}
-        >
-          <span>Sign In</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            setAuthMode('signup');
-            setErrorMessage(null);
-          }}
-          className={`flex-1 min-h-[44px] rounded-xl transition-all flex items-center justify-center gap-1.5 ${
-            authMode === 'signup'
-              ? 'bg-white text-zinc-950 font-bold shadow-sm'
-              : 'text-zinc-400 hover:text-white'
-          }`}
-        >
-          <span>Create Account</span>
-        </button>
-      </div>
+  const resend = async () => {
+    setError(null);
+    setLoading(true);
+    try {
+      const res = await api.auth.resendVerification(cleanEmail);
+      setEmailSent(res.emailSent);
+      setCooldown(res.cooldownSeconds);
+      if (needsVerification) setMode('inbox');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not resend the email.');
+    } finally {
+      setLoading(false);
+    }
+  };
 
-      {/* Password-Based Form */}
-      <form onSubmit={handleSubmit} className="space-y-3.5">
-        {authMode === 'signup' && (
-          <div className="space-y-1">
-            <label className="block text-xs font-medium text-zinc-300">Your Name</label>
-            <div className="relative">
-              <User className="w-4 h-4 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <input
-                type="text"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder="e.g. Alex"
-                maxLength={40}
-                required
-                className="w-full min-h-[44px] bg-black border border-white/10 rounded-xl pl-9 pr-3 text-base sm:text-sm text-zinc-100 placeholder:text-zinc-600 focus:outline-none focus:border-rose-500/70"
-              />
-            </div>
-          </div>
-        )}
-
-        <div className="space-y-1">
-          <label className="block text-xs font-medium text-zinc-300">Email Address</label>
-          <div className="relative">
-            <Mail className="w-4 h-4 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              type="email"
-              required
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="you@example.com"
-              autoComplete="email"
-              className="w-full min-h-[44px] bg-black border border-white/10 rounded-xl pl-9 pr-3 text-base sm:text-sm text-zinc-100 placeholder:text-zinc-600 focus:outline-none focus:border-rose-500/70"
-            />
-          </div>
+  if (mode === 'inbox' || mode === 'forgot_sent') {
+    const isReset = mode === 'forgot_sent';
+    return (
+      <div className="space-y-5 text-center">
+        <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-white/[0.06] border border-white/10">
+          <MailCheck className="h-6 w-6 text-white" aria-hidden />
         </div>
-
-        <div className="space-y-1">
-          <label className="block text-xs font-medium text-zinc-300">Password</label>
-          <div className="relative">
-            <Lock className="w-4 h-4 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              type={showPassword ? 'text' : 'password'}
-              required
-              minLength={6}
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="Min. 6 characters"
-              autoComplete={authMode === 'signup' ? 'new-password' : 'current-password'}
-              className="w-full min-h-[44px] bg-black border border-white/10 rounded-xl pl-9 pr-12 text-base sm:text-sm text-zinc-100 placeholder:text-zinc-600 focus:outline-none focus:border-rose-500/70"
-            />
-            <button
-              type="button"
-              onClick={() => setShowPassword(!showPassword)}
-              className="absolute right-1 top-1/2 -translate-y-1/2 min-w-[44px] min-h-[44px] flex items-center justify-center text-zinc-500 hover:text-zinc-300"
-              aria-label={showPassword ? 'Hide password' : 'Show password'}
-            >
-              {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-            </button>
-          </div>
+        <div className="space-y-2">
+          <h3 className="text-xl font-semibold text-white">Check your inbox</h3>
+          <p className="text-sm text-zinc-400 leading-relaxed">
+            {isReset ? (
+              <>If an account exists for <span className="text-zinc-200 break-anywhere">{cleanEmail}</span>, a reset link is on its way.</>
+            ) : emailSent ? (
+              <>We sent a verification link to <span className="text-zinc-200 break-anywhere">{cleanEmail}</span>. Open it to finish creating your account.</>
+            ) : (
+              <>Your account is created, but we could not send the email just now. Try resending it below.</>
+            )}
+          </p>
         </div>
-
-        {/* Error message */}
-        {errorMessage && (
-          <div className="rounded-xl bg-rose-500/10 border border-rose-500/30 p-2.5 flex items-start gap-2 text-xs text-rose-300 leading-relaxed">
-            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-400" />
-            <span>{errorMessage}</span>
-          </div>
-        )}
-
-        <button
-          type="submit"
-          disabled={loading}
-          className="w-full min-h-[46px] rounded-2xl bg-gradient-to-r from-rose-500 to-rose-600 hover:from-rose-600 hover:to-rose-700 text-white text-xs sm:text-sm font-semibold flex items-center justify-center gap-2 transition-all shadow-lg shadow-rose-500/20 disabled:opacity-60"
-        >
-          {loading ? (
-            <Loader2 className="w-4 h-4 animate-spin text-white" />
-          ) : (
-            <>
-              <span>{authMode === 'signup' ? 'Create Account & Start' : 'Sign In'}</span>
-              <ArrowRight className="w-4 h-4" />
-            </>
+        <InlineError message={error} />
+        <div className="space-y-2">
+          {!isReset && (
+            <Button variant="secondary" block loading={loading} disabled={cooldown > 0} onClick={resend}>
+              {cooldown > 0 ? `Resend email in ${cooldown}s` : 'Resend email'}
+            </Button>
           )}
-        </button>
-      </form>
-
-      {/* Security Reassurance */}
-      <div className="pt-2 text-center border-t border-white/5 space-y-1">
-        <div className="flex items-center justify-center gap-1.5 text-[11px] text-zinc-400">
-          <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
-          <span>Persistent session · Stays signed in across refreshes</span>
+          <Button variant="ghost" block onClick={() => switchMode('signin')}>
+            Back to sign in
+          </Button>
         </div>
-        <p className="text-[10px] text-zinc-500">
-          Syncs bi-directionally between Partner 1 & Partner 2 via 6-digit code.
-        </p>
       </div>
+    );
+  }
+
+  const isSignup = mode === 'signup';
+  return (
+    <div className="space-y-5">
+      {mode === 'forgot' ? (
+        <div className="space-y-1">
+          <button type="button" onClick={() => switchMode('signin')} className="-ml-2 flex min-h-[44px] items-center gap-1.5 px-2 text-sm text-zinc-400 hover:text-white">
+            <ArrowLeft className="h-4 w-4" /> Back
+          </button>
+          <h3 className="text-xl font-semibold text-white">Reset your password</h3>
+          <p className="text-sm text-zinc-400 leading-relaxed">Enter your email and we will send you a link to choose a new one.</p>
+        </div>
+      ) : (
+        <div role="tablist" aria-label="Account" className="flex items-center rounded-2xl border border-white/10 bg-black p-1 text-sm font-semibold">
+          {(['signin', 'signup'] as const).map((m) => (
+            <button
+              key={m}
+              type="button"
+              role="tab"
+              aria-selected={mode === m}
+              onClick={() => switchMode(m)}
+              className={`min-h-[44px] flex-1 rounded-xl transition-colors ${mode === m ? 'bg-white text-zinc-950' : 'text-zinc-400 hover:text-white'}`}
+            >
+              {m === 'signin' ? 'Sign in' : 'Create account'}
+            </button>
+          ))}
+        </div>
+      )}
+
+      <form onSubmit={submit} className="space-y-4" noValidate>
+        {isSignup && (
+          <Field label="Your name" optional>
+            {(p) => <TextInput {...p} value={name} onChange={(e) => setName(e.target.value)} maxLength={50} autoComplete="given-name" placeholder="What should your partner see?" />}
+          </Field>
+        )}
+        <Field label="Email">
+          {(p) => <TextInput {...p} type="email" inputMode="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" placeholder="you@example.com" />}
+        </Field>
+        {mode !== 'forgot' && (
+          <Field label="Password" hint={isSignup ? `At least ${MIN_PASSWORD} characters. Longer is stronger.` : undefined}>
+            {(p) => (
+              <div className="relative">
+                <TextInput
+                  {...p}
+                  type={showPassword ? 'text' : 'password'}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  autoComplete={isSignup ? 'new-password' : 'current-password'}
+                  className="pr-12"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((s) => !s)}
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  className="absolute right-0 top-1/2 flex h-11 w-11 -translate-y-1/2 items-center justify-center text-zinc-500 hover:text-zinc-200"
+                >
+                  {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                </button>
+              </div>
+            )}
+          </Field>
+        )}
+
+        <InlineError message={error} />
+        {needsVerification && (
+          <Button variant="secondary" block loading={loading} disabled={cooldown > 0} onClick={resend}>
+            {cooldown > 0 ? `Resend email in ${cooldown}s` : 'Resend verification email'}
+          </Button>
+        )}
+
+        <Button type="submit" block loading={loading}>
+          {isSignup ? 'Create account' : mode === 'forgot' ? 'Send reset link' : 'Sign in'}
+        </Button>
+        {mode === 'signin' && (
+          <button type="button" onClick={() => switchMode('forgot')} className="block min-h-[44px] w-full text-center text-sm text-zinc-400 hover:text-white">
+            Forgot your password?
+          </button>
+        )}
+      </form>
     </div>
   );
 };

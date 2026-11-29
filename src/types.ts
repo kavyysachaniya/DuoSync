@@ -1,10 +1,10 @@
 export type AppTimestamp = string | Date | number | { seconds: number; nanoseconds: number };
 export type Timestamp = AppTimestamp;
 
-export type ProfileSlot = 'partner1' | 'partner2';
-export type ProductOwnerSlot = 'partner1' | 'partner2' | 'shared';
+export type ProfileSlot = 'self' | 'partner';
+export type ProductOwnerSlot = 'self' | 'partner' | 'shared';
 export type CareSegment = 'skincare' | 'haircare' | 'bodycare';
-export type ProductStatus = 'in_use' | 'unopened' | 'finished';
+export type UnitStatus = 'sealed' | 'in_use' | 'finished' | 'discarded';
 export type RoutineTime = 'am' | 'pm' | 'both' | 'weekly';
 export type TopNavSection = 'health' | 'skin' | 'wardrobe';
 export type FitnessAppId = 'manual';
@@ -37,65 +37,57 @@ export function getFitnessAppMeta(_id?: unknown): FitnessAppOption {
 }
 
 
-export interface UserDoc {
-  uid: string;
+export type Gender = 'male' | 'female';
+
+/** One authenticated account's own bundle. "Self" is whoever is signed in; "partner" is the other workspace member. */
+export interface MeProfile {
+  userId: string;
   displayName: string;
-  workspaceId: string;
-  defaultSlot: ProfileSlot;
-  onboardingCompleted: boolean;
-  createdAt: Timestamp;
-  updatedAt: Timestamp;
+  gender: Gender | null;
+  weightUnit: 'kg' | 'lbs';
+  startWeight: number;
+  targetWeight: number;
+  stepsGoal: number;
+  sleepGoalMinutes: number;
+  waterGoalMl: number;
 }
 
-export interface PairingCodeDoc {
-  code: string;
-  workspaceId: string;
-  ownerUid: string;
-  ownerName: string;
-  createdAt: Timestamp;
-}
-
-export interface WorkspaceDoc {
+export interface MeWorkspace {
   id: string;
-  ownerUid: string;
-  partnerUid: string;
-  pairingCode: string;
-  onboardingCompleted: boolean;
+  role: 'owner' | 'member';
   currency: string;
-
-  partner1Name: string;
-  partner1Role: string;
-  partner1WeightUnit: 'kg' | 'lbs';
-  partner1TargetWeight: number;
-  partner1StartWeight: number;
-  partner1StepsGoal: number;
-  partner1SleepGoalMinutes: number;
-  partner1WaterGoalMl: number;
-  partner1FitnessApp: FitnessAppId;
-
-  partner2Name: string;
-  partner2Role: string;
-  partner2WeightUnit: 'kg' | 'lbs';
-  partner2TargetWeight: number;
-  partner2StartWeight: number;
-  partner2StepsGoal: number;
-  partner2SleepGoalMinutes: number;
-  partner2WaterGoalMl: number;
-  partner2FitnessApp: FitnessAppId;
-
   skincareCategories: string[];
   haircareCategories: string[];
   bodycareCategories: string[];
-  wardrobeCategories?: string[];
-  productIds: string[];
+  wardrobeCategories: string[];
+}
 
-  createdAt: Timestamp;
-  updatedAt: Timestamp;
+export interface Me {
+  user: { id: string; email: string; emailVerified: boolean };
+  profile: MeProfile | null;
+  onboardingStep: 'profile' | 'workspace' | 'done';
+  needsGender: boolean;
+  workspace: MeWorkspace | null;
+  partner: (MeProfile & { present: true }) | null;
+  unreadNotifications: number;
+}
+
+/** "His Dashboard" / "Her Dashboard" is presentation derived from the viewed person's saved gender. */
+export function dashboardLabel(gender: Gender | null | undefined): string {
+  if (gender === 'male') return 'His Dashboard';
+  if (gender === 'female') return 'Her Dashboard';
+  return 'Dashboard';
+}
+
+export function possessive(name: string): string {
+  const n = name.trim();
+  if (!n) return '';
+  return /s$/i.test(n) ? `${n}’` : `${n}’s`;
 }
 
 export interface HealthLogDoc {
   id: string;
-  workspaceId: string;
+  ownerUserId: string;
   profileSlot: ProfileSlot;
   date: string; // YYYY-MM-DD
   weight: number;
@@ -103,36 +95,53 @@ export interface HealthLogDoc {
   sleepMinutes: number;
   waterMl: number;
   note: string;
-  updatedByUid: string;
-  createdAt?: Timestamp;
-  updatedAt?: Timestamp;
+  updatedAt?: Timestamp | null;
 }
 
-export interface CareProductDoc {
+export interface CareUnit {
   id: string;
-  workspaceId: string;
+  productId: string;
+  status: UnitStatus;
+  orderedOn: string | null;
+  deliveredOn: string | null;
+  openedOn: string | null;
+  expiryOn: string | null;
+  finishedOn: string | null;
+  discardedOn: string | null;
+  remainingPct: number | null;
+  batchNo: string;
+  price: number | null;
+  originalPrice: number | null;
+  store: string;
+  orderRef: string;
+  notes: string;
+  estimatedFields: string[];
+  createdAt?: string | null;
+  updatedAt?: string | null;
+}
+
+/** A product in the catalogue. Its physical bottles live in `units`. */
+export interface CareProduct {
+  id: string;
+  ownerUserId: string;
   profileSlot: ProductOwnerSlot;
+  shared: boolean;
   segment: CareSegment;
   subCategory: string;
   name: string;
   brand: string;
-  quantity: number;
-  orderedDate: string;
-  openedDate: string;
-  expiryDate: string;
-  saleInfo: string;
-  pricePaid: number;
-  originalPrice: number;
-  status: ProductStatus;
-  routineTime: RoutineTime;
-  scheduleType?: 'daily' | 'weekly';
-  scheduledDays?: WeekDay[];
-  imageUrl?: string;
-  thumbnailUrl?: string;
+  productType: string;
+  size: string;
+  imageUrl: string;
+  thumbnailUrl: string;
   notes: string;
-  updatedByUid: string;
-  createdAt?: Timestamp;
-  updatedAt?: Timestamp;
+  routineTime: RoutineTime;
+  scheduleType: 'daily' | 'weekly';
+  scheduledDays: WeekDay[];
+  archivedAt: string | null;
+  units: CareUnit[];
+  createdAt?: string | null;
+  updatedAt?: string | null;
 }
 
 export type WeekDay =
@@ -176,16 +185,14 @@ export function getDayDisplayName(dateStr: string): string {
 }
 
 export interface RoutineCompletionDoc {
-  id: string; // Deterministic: `${profileSlot}_${productId}_${date}`
-  workspaceId: string;
+  userId: string;
   profileSlot: ProfileSlot;
   productId: string;
   date: string; // YYYY-MM-DD
-  completed: boolean;
-  completedAt: Timestamp;
-  updatedByUid: string;
-  createdAt?: Timestamp;
-  updatedAt?: Timestamp;
+}
+
+export function completionKey(slot: ProfileSlot, productId: string, date: string): string {
+  return `${slot}_${productId}_${date}`;
 }
 
 export type WardrobeCategory = string;
@@ -257,8 +264,9 @@ export const WARDROBE_SEASONS: WardrobeSeason[] = [
 
 export interface WardrobeItemDoc {
   id: string;
-  workspaceId: string;
+  ownerUserId: string;
   profileSlot: ProductOwnerSlot;
+  shared: boolean;
   name: string;
   category: string;
   brand: string;
@@ -269,27 +277,29 @@ export interface WardrobeItemDoc {
   imageUrl: string;
   thumbnailUrl?: string;
   notes: string;
-  updatedByUid: string;
-  createdAt?: Timestamp;
-  updatedAt?: Timestamp;
+  createdAt?: Timestamp | null;
+  updatedAt?: Timestamp | null;
 }
 
 export interface OutfitDoc {
   id: string;
-  workspaceId: string;
+  ownerUserId: string;
   profileSlot: ProductOwnerSlot;
+  shared: boolean;
   name: string;
   occasion: string;
   itemIds: string[];
   notes: string;
-  updatedByUid: string;
-  createdAt?: Timestamp;
-  updatedAt?: Timestamp;
+  createdAt?: Timestamp | null;
+  updatedAt?: Timestamp | null;
 }
 
 export interface PartnerProfileView {
   slot: ProfileSlot;
+  userId: string;
   name: string;
+  gender: Gender | null;
+  /** Presentation label such as "His Dashboard". */
   role: string;
   weightUnit: 'kg' | 'lbs';
   targetWeight: number;
@@ -299,6 +309,55 @@ export interface PartnerProfileView {
   waterGoalMl: number;
   fitnessApp: FitnessAppId;
 }
+
+export type NotificationType =
+  | 'outfit_suggestion'
+  | 'partner_joined'
+  | 'partner_left'
+  | 'inventory_low'
+  | 'product_expiring'
+  | 'routine_update';
+
+export interface ApiNotification {
+  id: string;
+  type: NotificationType;
+  read: boolean;
+  createdAt: string;
+  sender: { userId: string; displayName: string; gender: Gender | null } | null;
+  payload: Record<string, any>;
+  suggestion: {
+    id: string;
+    occasion: string;
+    message: string;
+    reaction: 'love' | 'like' | 'maybe_later' | null;
+    savedOutfitId: string | null;
+    outfit: { id: string; name: string; items: { id: string; name: string; thumbnailUrl: string; category: string }[] } | null;
+  } | null;
+}
+
+export interface SyncSnapshot {
+  version: number;
+  me: Me;
+  healthLogs: HealthLogDoc[];
+  careProducts: CareProduct[];
+  routineCompletions: RoutineCompletionDoc[];
+  wardrobeItems: WardrobeItemDoc[];
+  outfits: OutfitDoc[];
+}
+
+export const OCCASIONS = [
+  'Date Night',
+  'Dinner',
+  'Casual Outing',
+  'Coffee Date',
+  'Wedding',
+  'Party',
+  'Vacation',
+  'Work',
+  'College',
+  'Festive Occasion',
+  'Special Event',
+] as const;
 
 export const DEFAULT_SKINCARE_CATEGORIES = [
   'Cleanser',
@@ -365,4 +424,27 @@ export function formatShortDate(dateStr: string): string {
   const d = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
   if (Number.isNaN(d.getTime())) return dateStr;
   return d.toLocaleDateString('en-US', { day: 'numeric', month: 'short', year: 'numeric' });
+}
+
+/** What the closet UI submits; ownership is decided by the server from the signed-in account. */
+export interface WardrobeItemInput {
+  name: string;
+  category: string;
+  brand: string;
+  color: string;
+  size: string;
+  season: string;
+  occasion: string;
+  imageUrl: string;
+  thumbnailUrl?: string;
+  notes: string;
+  profileSlot: ProductOwnerSlot;
+}
+
+export interface OutfitInput {
+  name: string;
+  occasion: string;
+  itemIds: string[];
+  notes: string;
+  profileSlot: ProductOwnerSlot;
 }

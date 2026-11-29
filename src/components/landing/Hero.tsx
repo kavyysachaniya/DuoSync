@@ -147,7 +147,7 @@ export const Hero: React.FC<HeroProps> = ({
           whileTap={shouldReduceMotion ? {} : { scale: 0.97 }}
           className="w-full h-10 min-h-[44px] text-[13px] text-white/50 hover:text-white/80 transition-colors flex items-center justify-center cursor-pointer"
         >
-          I have a code
+          I have an invitation
         </motion.button>
       </motion.div>
     </section>

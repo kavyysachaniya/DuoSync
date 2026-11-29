@@ -1,280 +1,351 @@
-import { Router, Request, Response, NextFunction } from 'express';
-import bcrypt from 'bcryptjs';
-import jwt from 'jsonwebtoken';
-import { getDb, isDbConfigured, JWT_SECRET } from './db.js';
+import { Router, Request, Response } from 'express';
+import { z } from 'zod';
+import {
+  RESEND_COOLDOWN_SECONDS,
+  RESET_TOKEN_TTL_SECONDS,
+  REAUTH_WINDOW_SECONDS,
+  VERIFY_TOKEN_TTL_SECONDS,
+  ACCESS_TOKEN_TTL_SECONDS,
+  isProduction,
+} from './config.js';
+import { sql, tx } from './db.js';
+import {
+  AuthenticatedRequest,
+  auth,
+  createSession,
+  requireAuth,
+  revokeAllSessions,
+  revokeSession,
+  rotateRefreshToken,
+  signAccessToken,
+} from './authn.js';
+import { emailProviderConfigured, passwordResetEmail, sendEmail, verificationEmail } from './email.js';
+import { buildMe } from './me.js';
+import { detachMember } from './membership.js';
+import {
+  HttpError,
+  REFRESH_COOKIE,
+  clearRefreshCookie,
+  clientIp,
+  fakeVerify,
+  handler,
+  hashPassword,
+  parse,
+  randomToken,
+  rateLimit,
+  readCookie,
+  setRefreshCookie,
+  sha256,
+  validatePasswordStrength,
+  verifyPassword,
+  zEmail,
+} from './security.js';
 
 export const authRouter = Router();
 
-export interface AuthenticatedRequest extends Request {
-  user?: {
-    userId: string;
-    email: string;
-    workspaceId: string | null;
+/** Browser-only guard for cookie-authenticated endpoints (SameSite=Strict is the primary CSRF defence). */
+function requireClientHeader(req: Request): void {
+  if (req.headers['x-duosync-client'] !== 'web') {
+    throw new HttpError(400, 'Missing client header.', 'bad_client');
+  }
+}
+
+async function issueSessionResponse(req: Request, res: Response, userId: string) {
+  const session = await createSession(userId, String(req.headers['user-agent'] || ''));
+  setRefreshCookie(res, session.refreshToken);
+  return {
+    accessToken: signAccessToken(userId, session.sessionId),
+    expiresIn: ACCESS_TOKEN_TTL_SECONDS,
+    me: await buildMe(userId),
   };
 }
 
-export function requireAuth(req: AuthenticatedRequest, res: Response, next: NextFunction): void {
-  const authHeader = req.headers.authorization;
-  if (!authHeader || !authHeader.startsWith('Bearer ')) {
-    res.status(401).json({ error: 'Authentication required. No Bearer token provided.' });
-    return;
-  }
-
-  const token = authHeader.split(' ')[1];
-  try {
-    const decoded = jwt.verify(token, JWT_SECRET) as {
-      userId: string;
-      email: string;
-      workspaceId: string | null;
-    };
-    req.user = decoded;
-    next();
-  } catch (_err) {
-    res.status(401).json({ error: 'Session expired or invalid token. Please log in again.' });
-  }
+async function createEmailToken(userId: string, kind: 'verify_email' | 'reset_password', ttlSeconds: number): Promise<string> {
+  const token = randomToken(32);
+  await sql`UPDATE email_tokens SET used_at = now() WHERE user_id = ${userId} AND kind = ${kind} AND used_at IS NULL`;
+  await sql`
+    INSERT INTO email_tokens (user_id, kind, token_hash, expires_at)
+    VALUES (${userId}, ${kind}, ${sha256(token)}, now() + make_interval(secs => ${ttlSeconds}))
+  `;
+  return token;
 }
 
-function sanitizeUser(user: Record<string, unknown>) {
-  const { password_hash, ...rest } = user;
-  return rest;
+/** Enforces the resend cooldown per user and kind. Returns false if still cooling down. */
+async function cooldownElapsed(userId: string, kind: string): Promise<boolean> {
+  const rows = await sql`
+    SELECT 1 FROM email_tokens
+    WHERE user_id = ${userId} AND kind = ${kind}
+      AND created_at > now() - make_interval(secs => ${RESEND_COOLDOWN_SECONDS})
+    LIMIT 1`;
+  return rows.length === 0;
 }
 
-const DEFAULT_SKINCARE = ['Cleanser', 'Toner', 'Serum', 'Moisturizer', 'Sunscreen', 'Lip Care'];
-const DEFAULT_HAIRCARE = ['Shampoo', 'Conditioner', 'Hair Mask', 'Hair Serum', 'Scalp Oil'];
-const DEFAULT_BODYCARE = ['Body Wash', 'Body Lotion', 'Body Scrub', 'Deodorant'];
+async function sendVerification(userId: string, email: string): Promise<boolean> {
+  if (!(await cooldownElapsed(userId, 'verify_email'))) return false;
+  const token = await createEmailToken(userId, 'verify_email', VERIFY_TOKEN_TTL_SECONDS);
+  const result = await sendEmail(verificationEmail(email, token));
+  return result.delivered;
+}
 
-// 1. REGISTER
-authRouter.post('/register', async (req: Request, res: Response) => {
-  try {
-    if (!isDbConfigured) {
-      res.status(503).json({
-        error: 'Database is not configured. Please set DATABASE_URL in Vercel or your .env file.',
+// 1. REGISTER ────────────────────────────────────────────────────────────────
+const registerSchema = z.object({
+  email: zEmail,
+  password: z.string().max(200),
+  displayName: z.string().trim().max(50).optional(),
+});
+
+authRouter.post(
+  '/register',
+  handler(async (req, res) => {
+    const body = parse(registerSchema, req.body);
+    await rateLimit(`register:ip:${clientIp(req)}`, 10, 3600);
+
+    const weak = validatePasswordStrength(body.password, body.email);
+    if (weak) throw new HttpError(400, weak, 'weak_password');
+    if (isProduction && !emailProviderConfigured()) {
+      throw new HttpError(503, 'Email delivery is not configured on this server, so accounts cannot be verified yet.', 'email_unavailable');
+    }
+
+    const existing = await sql`SELECT id, email_verified_at FROM users WHERE email = ${body.email}`;
+    let emailSent = false;
+    if (existing[0]) {
+      // Same response either way so registration cannot be used to discover registered emails.
+      if (!existing[0].email_verified_at) emailSent = await sendVerification(existing[0].id, body.email);
+    } else {
+      const passwordHash = await hashPassword(body.password);
+      const created = await tx(async (q) => {
+        const [u] = await q`INSERT INTO users (email, password_hash) VALUES (${body.email}, ${passwordHash}) RETURNING id`;
+        await q`INSERT INTO user_profiles (user_id, display_name) VALUES (${u.id}, ${body.displayName ?? ''})`;
+        return u.id as string;
+      }).catch((err) => {
+        if (String(err?.message || '').includes('users_email_key')) return null; // lost a registration race
+        throw err;
       });
-      return;
+      if (created) emailSent = await sendVerification(created, body.email);
     }
-
-    const { email, password, name, defaultSlot = 'partner1' } = req.body;
-    const cleanEmail = String(email || '').trim().toLowerCase();
-    const cleanPassword = String(password || '');
-    const cleanName = String(name || '').trim().slice(0, 50) || 'My Profile';
-
-    if (!cleanEmail || !cleanEmail.includes('@')) {
-      res.status(400).json({ error: 'Please enter a valid email address.' });
-      return;
-    }
-
-    if (cleanPassword.length < 6) {
-      res.status(400).json({ error: 'Password must be at least 6 characters long.' });
-      return;
-    }
-
-    const sql = getDb();
-
-    // Check existing user
-    const existing = await sql`SELECT id FROM public.users WHERE email = ${cleanEmail} LIMIT 1`;
-    if (existing.length > 0) {
-      res.status(409).json({ error: 'This email is already registered. Please sign in instead.' });
-      return;
-    }
-
-    const passwordHash = await bcrypt.hash(cleanPassword, 10);
-    const nowTs = Date.now();
-
-    // Create user
-    const [user] = await sql`
-      INSERT INTO public.users (email, password_hash, display_name, default_slot, onboarding_completed)
-      VALUES (${cleanEmail}, ${passwordHash}, ${cleanName}, ${defaultSlot}, false)
-      RETURNING *
-    `;
-
-    // Create workspace
-    const [workspace] = await sql`
-      INSERT INTO public.workspaces (
-        owner_id, currency, onboarding_completed,
-        skincare_categories, haircare_categories, bodycare_categories,
-        product_ids, last_sync_timestamp
-      ) VALUES (
-        ${user.id}, '₹', false,
-        ${DEFAULT_SKINCARE}, ${DEFAULT_HAIRCARE}, ${DEFAULT_BODYCARE},
-        ${[]}, ${nowTs}
-      )
-      RETURNING *
-    `;
-
-    // Link workspace to user
-    await sql`UPDATE public.users SET workspace_id = ${workspace.id} WHERE id = ${user.id}`;
-    user.workspace_id = workspace.id;
-
-    // Create workspace members (partner1 and partner2 slot)
-    await sql`
-      INSERT INTO public.workspace_members (
-        workspace_id, user_id, slot, name, role, weight_unit,
-        target_weight, start_weight, steps_goal, sleep_goal_minutes, water_goal_ml
-      ) VALUES (
-        ${workspace.id}, ${user.id}, 'partner1', ${cleanName},
-        ${cleanName + '’s Dashboard'}, 'kg', 62.0, 65.0, 8500, 480, 2500
-      )
-    `;
-
-    await sql`
-      INSERT INTO public.workspace_members (
-        workspace_id, user_id, slot, name, role, weight_unit,
-        target_weight, start_weight, steps_goal, sleep_goal_minutes, water_goal_ml
-      ) VALUES (
-        ${workspace.id}, NULL, 'partner2', 'Partner',
-        'Partner’s Dashboard', 'kg', 55.0, 58.0, 8500, 480, 2500
-      )
-    `;
-
-    // Generate 6-digit pairing code
-    const pairingCode = String(Math.floor(100000 + Math.random() * 900000));
-    await sql`
-      INSERT INTO public.pairing_codes (code, workspace_id, owner_id, owner_name)
-      VALUES (${pairingCode}, ${workspace.id}, ${user.id}, ${cleanName})
-    `;
-
-    const members = await sql`
-      SELECT * FROM public.workspace_members WHERE workspace_id = ${workspace.id} ORDER BY slot ASC
-    `;
-
-    const token = jwt.sign(
-      { userId: user.id, email: user.email, workspaceId: workspace.id },
-      JWT_SECRET,
-      { expiresIn: '60d' }
-    );
-
-    res.status(201).json({
-      token,
-      user: sanitizeUser(user),
-      workspace,
-      members,
-      pairingCode,
+    res.status(202).json({
+      ok: true,
+      needsVerification: true,
+      emailSent,
+      message: 'Check your inbox for a verification link.',
     });
-  } catch (error: unknown) {
-    console.error('Registration error:', error);
-    const msg = error instanceof Error ? error.message : 'Registration failed.';
-    res.status(500).json({ error: msg });
-  }
-});
+  })
+);
 
-// 2. LOGIN
-authRouter.post('/login', async (req: Request, res: Response) => {
-  try {
-    if (!isDbConfigured) {
-      res.status(503).json({
-        error: 'Database is not configured. Please set DATABASE_URL in Vercel or your .env file.',
-      });
-      return;
+// 2. VERIFY EMAIL ────────────────────────────────────────────────────────────
+authRouter.post(
+  '/verify-email',
+  handler(async (req, res) => {
+    const { token } = parse(z.object({ token: z.string().min(20).max(200) }), req.body);
+    await rateLimit(`verify:ip:${clientIp(req)}`, 30, 900);
+    const hash = sha256(token);
+    // Single atomic statement: only a live, unused token matches, and it is consumed in the same step.
+    const consumed = await sql`
+      UPDATE email_tokens SET used_at = now()
+      WHERE token_hash = ${hash} AND kind = 'verify_email' AND used_at IS NULL AND expires_at > now()
+      RETURNING user_id`;
+    if (!consumed[0]) {
+      throw new HttpError(400, 'This verification link is invalid, expired, or has already been used.', 'token_invalid');
     }
+    await sql`UPDATE users SET email_verified_at = coalesce(email_verified_at, now()), updated_at = now() WHERE id = ${consumed[0].user_id}`;
+    res.json({ ok: true });
+  })
+);
 
-    const { email, password } = req.body;
-    const cleanEmail = String(email || '').trim().toLowerCase();
-    const cleanPassword = String(password || '');
+authRouter.post(
+  '/resend-verification',
+  handler(async (req, res) => {
+    const { email } = parse(z.object({ email: zEmail }), req.body);
+    await rateLimit(`resend:ip:${clientIp(req)}`, 10, 3600);
+    await rateLimit(`resend:email:${email}`, 5, 3600);
+    const rows = await sql`SELECT id, email_verified_at FROM users WHERE email = ${email}`;
+    let emailSent = false;
+    if (rows[0] && !rows[0].email_verified_at) emailSent = await sendVerification(rows[0].id, email);
+    res.json({ ok: true, emailSent, cooldownSeconds: RESEND_COOLDOWN_SECONDS });
+  })
+);
 
-    if (!cleanEmail || !cleanPassword) {
-      res.status(400).json({ error: 'Email and password are required.' });
-      return;
-    }
+// 3. LOGIN ───────────────────────────────────────────────────────────────────
+authRouter.post(
+  '/login',
+  handler(async (req, res) => {
+    const { email, password } = parse(z.object({ email: zEmail, password: z.string().min(1).max(200) }), req.body);
+    await rateLimit(`login:ip:${clientIp(req)}`, 30, 900);
+    await rateLimit(`login:email:${email}`, 8, 900);
 
-    const sql = getDb();
-
-    const [user] = await sql`
-      SELECT * FROM public.users WHERE email = ${cleanEmail} LIMIT 1
-    `;
-
+    const [user] = await sql`SELECT id, password_hash, email_verified_at FROM users WHERE email = ${email}`;
     if (!user) {
-      res.status(401).json({ error: 'No account found with this email address.' });
-      return;
+      await fakeVerify(password);
+      throw new HttpError(401, 'Incorrect email or password.', 'invalid_credentials');
     }
-
-    const passwordMatch = await bcrypt.compare(cleanPassword, user.password_hash);
-    if (!passwordMatch) {
-      res.status(401).json({ error: 'Incorrect password. Please try again.' });
-      return;
+    if (!(await verifyPassword(password, user.password_hash))) {
+      throw new HttpError(401, 'Incorrect email or password.', 'invalid_credentials');
     }
-
-    let workspace = null;
-    let members: unknown[] = [];
-    let pairingCode = '';
-
-    if (user.workspace_id) {
-      const wsRows = await sql`SELECT * FROM public.workspaces WHERE id = ${user.workspace_id} LIMIT 1`;
-      workspace = wsRows[0] || null;
-
-      if (workspace) {
-        members = await sql`SELECT * FROM public.workspace_members WHERE workspace_id = ${workspace.id} ORDER BY slot ASC`;
-        const codeRows = await sql`SELECT code FROM public.pairing_codes WHERE workspace_id = ${workspace.id} LIMIT 1`;
-        pairingCode = codeRows[0]?.code || '';
-      }
+    if (!user.email_verified_at) {
+      throw new HttpError(403, 'Please verify your email before signing in.', 'email_not_verified');
     }
+    await sql`DELETE FROM sessions WHERE user_id = ${user.id} AND expires_at < now() - interval '7 days'`;
+    res.json(await issueSessionResponse(req, res, user.id));
+  })
+);
 
-    const token = jwt.sign(
-      { userId: user.id, email: user.email, workspaceId: user.workspace_id },
-      JWT_SECRET,
-      { expiresIn: '60d' }
+// 4. REFRESH (rotating, HttpOnly cookie) ─────────────────────────────────────
+authRouter.post(
+  '/refresh',
+  handler(async (req, res) => {
+    requireClientHeader(req);
+    const cookie = readCookie(req, REFRESH_COOKIE);
+    if (!cookie) throw new HttpError(401, 'Not signed in.', 'no_session');
+    try {
+      const { userId, session } = await rotateRefreshToken(cookie, String(req.headers['user-agent'] || ''));
+      const me = await buildMe(userId);
+      if (!me.user.emailVerified) throw new HttpError(403, 'Verify your email to continue.', 'email_not_verified');
+      setRefreshCookie(res, session.refreshToken);
+      res.json({ accessToken: signAccessToken(userId, session.sessionId), expiresIn: ACCESS_TOKEN_TTL_SECONDS, me });
+    } catch (err) {
+      clearRefreshCookie(res);
+      throw err;
+    }
+  })
+);
+
+// 5. LOGOUT / LOGOUT ALL ─────────────────────────────────────────────────────
+authRouter.post(
+  '/logout',
+  handler(async (req, res) => {
+    const cookie = readCookie(req, REFRESH_COOKIE);
+    const sessionId = cookie?.split('.')[0];
+    if (sessionId && /^[0-9a-f-]{36}$/i.test(sessionId)) await revokeSession(sessionId, 'logout');
+    clearRefreshCookie(res);
+    res.json({ ok: true });
+  })
+);
+
+authRouter.post(
+  '/logout-all',
+  requireAuth,
+  handler(async (req, res) => {
+    await revokeAllSessions(auth(req).userId, 'logout_all');
+    clearRefreshCookie(res);
+    res.json({ ok: true });
+  })
+);
+
+// 6. ME ──────────────────────────────────────────────────────────────────────
+authRouter.get(
+  '/me',
+  requireAuth,
+  handler(async (req, res) => {
+    res.json({ me: await buildMe(auth(req as AuthenticatedRequest).userId) });
+  })
+);
+
+// 7. FORGOT / RESET PASSWORD ─────────────────────────────────────────────────
+authRouter.post(
+  '/forgot-password',
+  handler(async (req, res) => {
+    const { email } = parse(z.object({ email: zEmail }), req.body);
+    await rateLimit(`forgot:ip:${clientIp(req)}`, 10, 3600);
+    await rateLimit(`forgot:email:${email}`, 5, 3600);
+    const [user] = await sql`SELECT id FROM users WHERE email = ${email}`;
+    if (user && (await cooldownElapsed(user.id, 'reset_password'))) {
+      const token = await createEmailToken(user.id, 'reset_password', RESET_TOKEN_TTL_SECONDS);
+      await sendEmail(passwordResetEmail(email, token));
+    }
+    // Identical response whether or not the account exists.
+    res.json({ ok: true, message: 'If an account exists for that email, a reset link is on its way.' });
+  })
+);
+
+authRouter.post(
+  '/reset-password',
+  handler(async (req, res) => {
+    const { token, password } = parse(
+      z.object({ token: z.string().min(20).max(200), password: z.string().max(200) }),
+      req.body
     );
+    await rateLimit(`reset:ip:${clientIp(req)}`, 20, 900);
+    const hash = sha256(token);
+    const [probe] = await sql`
+      SELECT t.user_id, u.email FROM email_tokens t JOIN users u ON u.id = t.user_id
+      WHERE t.token_hash = ${hash} AND t.kind = 'reset_password' AND t.used_at IS NULL AND t.expires_at > now()`;
+    if (!probe) throw new HttpError(400, 'This reset link is invalid, expired, or has already been used.', 'token_invalid');
+    const weak = validatePasswordStrength(password, probe.email);
+    if (weak) throw new HttpError(400, weak, 'weak_password');
 
-    res.json({
-      token,
-      user: sanitizeUser(user),
-      workspace,
-      members,
-      pairingCode,
+    const newHash = await hashPassword(password);
+    await tx(async (q) => {
+      const consumed = await q`
+        UPDATE email_tokens SET used_at = now()
+        WHERE token_hash = ${hash} AND used_at IS NULL AND expires_at > now() RETURNING user_id`;
+      if (!consumed[0]) throw new HttpError(400, 'This reset link is invalid, expired, or has already been used.', 'token_invalid');
+      await q`UPDATE users SET password_hash = ${newHash}, password_changed_at = now(),
+              email_verified_at = coalesce(email_verified_at, now()), updated_at = now() WHERE id = ${consumed[0].user_id}`;
+      await revokeAllSessions(consumed[0].user_id, 'password_reset', q);
     });
-  } catch (error: unknown) {
-    console.error('Login error:', error);
-    const msg = error instanceof Error ? error.message : 'Login failed.';
-    res.status(500).json({ error: msg });
-  }
-});
+    clearRefreshCookie(res);
+    res.json({ ok: true });
+  })
+);
 
-// 3. ME (SESSION RESTORATION)
-authRouter.get('/me', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
-  try {
-    if (!isDbConfigured) {
-      res.status(503).json({ error: 'Database is not configured.' });
-      return;
+// 8. CHANGE PASSWORD / RE-AUTH / ACCOUNT DELETION ────────────────────────────
+authRouter.post(
+  '/change-password',
+  requireAuth,
+  handler(async (req, res) => {
+    const { userId } = auth(req);
+    const { currentPassword, newPassword } = parse(
+      z.object({ currentPassword: z.string().max(200), newPassword: z.string().max(200) }),
+      req.body
+    );
+    await rateLimit(`chgpw:user:${userId}`, 10, 900);
+    const [user] = await sql`SELECT email, password_hash FROM users WHERE id = ${userId}`;
+    if (!(await verifyPassword(currentPassword, user.password_hash))) {
+      throw new HttpError(401, 'Current password is incorrect.', 'invalid_credentials');
     }
-
-    const userId = req.user?.userId;
-    if (!userId) {
-      res.status(401).json({ error: 'Invalid user session.' });
-      return;
-    }
-
-    const sql = getDb();
-    const [user] = await sql`SELECT * FROM public.users WHERE id = ${userId} LIMIT 1`;
-
-    if (!user) {
-      res.status(404).json({ error: 'User account not found.' });
-      return;
-    }
-
-    let workspace = null;
-    let members: unknown[] = [];
-    let pairingCode = '';
-
-    if (user.workspace_id) {
-      const wsRows = await sql`SELECT * FROM public.workspaces WHERE id = ${user.workspace_id} LIMIT 1`;
-      workspace = wsRows[0] || null;
-
-      if (workspace) {
-        members = await sql`SELECT * FROM public.workspace_members WHERE workspace_id = ${workspace.id} ORDER BY slot ASC`;
-        const codeRows = await sql`SELECT code FROM public.pairing_codes WHERE workspace_id = ${workspace.id} LIMIT 1`;
-        pairingCode = codeRows[0]?.code || '';
-      }
-    }
-
-    res.json({
-      user: sanitizeUser(user),
-      workspace,
-      members,
-      pairingCode,
+    const weak = validatePasswordStrength(newPassword, user.email);
+    if (weak) throw new HttpError(400, weak, 'weak_password');
+    const newHash = await hashPassword(newPassword);
+    await tx(async (q) => {
+      await q`UPDATE users SET password_hash = ${newHash}, password_changed_at = now(), updated_at = now() WHERE id = ${userId}`;
+      await revokeAllSessions(userId, 'password_changed', q);
     });
-  } catch (error: unknown) {
-    console.error('Auth verification error:', error);
-    const msg = error instanceof Error ? error.message : 'Verification failed.';
-    res.status(500).json({ error: msg });
-  }
-});
+    // Sign out everywhere else, but keep this device signed in with a fresh session.
+    res.json(await issueSessionResponse(req, res, userId));
+  })
+);
 
+authRouter.post(
+  '/reauth',
+  requireAuth,
+  handler(async (req, res) => {
+    const { userId, sessionId } = auth(req);
+    const { password } = parse(z.object({ password: z.string().max(200) }), req.body);
+    await rateLimit(`reauth:user:${userId}`, 10, 900);
+    const [user] = await sql`SELECT password_hash FROM users WHERE id = ${userId}`;
+    if (!(await verifyPassword(password, user.password_hash))) {
+      throw new HttpError(401, 'Password is incorrect.', 'invalid_credentials');
+    }
+    await sql`UPDATE sessions SET reauth_at = now() WHERE id = ${sessionId}`;
+    res.json({ ok: true, validForSeconds: REAUTH_WINDOW_SECONDS });
+  })
+);
+
+authRouter.delete(
+  '/account',
+  requireAuth,
+  handler(async (req, res) => {
+    const { userId, reauthAt } = auth(req);
+    const { confirm } = parse(z.object({ confirm: z.literal('DELETE MY ACCOUNT') }), req.body);
+    void confirm;
+    if (Date.now() - reauthAt.getTime() > REAUTH_WINDOW_SECONDS * 1000) {
+      throw new HttpError(403, 'Please confirm your password again before deleting your account.', 'reauth_required');
+    }
+    await tx(async (q) => {
+      await detachMember(q, userId, 'account_deleted');
+      await q`DELETE FROM users WHERE id = ${userId}`;
+    });
+    clearRefreshCookie(res);
+    res.json({ ok: true });
+  })
+);
