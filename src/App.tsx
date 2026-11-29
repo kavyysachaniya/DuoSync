@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { Activity, Bell, UserPlus } from 'lucide-react';
-import { api, onSessionEnded } from './services/apiClient';
+import { Activity, AlertCircle, Bell, RotateCcw } from 'lucide-react';
 import {
   CareSegment,
   DEFAULT_BODYCARE_CATEGORIES,
@@ -13,33 +12,34 @@ import {
   ProfileSlot,
   TopNavSection,
   WardrobeItemInput,
+  dashboardLabel,
   formatLocalDate,
 } from './types';
+import { api, onSessionEnded } from './services/apiClient';
 import { useWorkspace } from './state/useWorkspace';
 import { HealthDashboard } from './components/HealthDashboard';
 import { SkinDashboard } from './components/SkinDashboard';
 import { WardrobeDashboard } from './components/WardrobeDashboard';
-import { AccountSheet } from './components/AccountSheet';
-import { NotificationInbox } from './components/NotificationInbox';
-import { SuggestOutfitSheet } from './components/SuggestOutfitSheet';
-import { OnboardingFlow } from './components/OnboardingFlow';
+import { AccountModal } from './components/AccountModal';
 import { UserAvatar } from './components/UserAvatar';
+import { OnboardingFlow } from './components/OnboardingFlow';
 import { LandingPage } from './components/landing/LandingPage';
 import { ResetPasswordScreen, VerifyEmailScreen } from './components/EmailLinkScreens';
+import { NotificationInbox } from './components/NotificationInbox';
+import { SuggestOutfitSheet } from './components/SuggestOutfitSheet';
 import { ShampooBottleNavIcon, CollaredShirtNavIcon } from './components/SkinIcons';
-import { Button, Skeleton, ToastProvider, useToast } from './components/ui';
-import { fade, press, spring, tween } from './design/motion';
-import { useReduced } from './design/hooks';
+import { ToastProvider, useToast } from './components/ui';
 
-// ── Browser-side private state ───────────────────────────────────────────────
-// Nothing here authenticates anyone (the session is an HttpOnly cookie + an in-memory token).
-// These are only display preferences and device-local photos, and they never outlive the account that owns them.
+// Display preferences only. Nothing here authenticates anyone: the session is an HttpOnly cookie plus an
+// in-memory token, and private data is never cached in localStorage.
 const UI_PREF_KEYS = new Set([
   'duosync_active_section',
-  'duosync_skin_segment',
+  'duosync_skin_active_segment',
+  'duosync_skin_selected_subcategory',
   'duosync_wardrobe_active_tab',
   'duosync_wardrobe_selected_category',
 ]);
+const LAST_USER_KEY = 'duosync_last_user';
 
 function clearPrivateBrowserState(keepUserId?: string) {
   try {
@@ -57,21 +57,16 @@ function clearPrivateBrowserState(keepUserId?: string) {
   }
 }
 
-const LAST_USER_KEY = 'duosync_last_user';
-
-function readView(userId: string): ProfileSlot {
-  try {
-    return localStorage.getItem(`duosync_view_${userId}`) === 'partner' ? 'partner' : 'self';
-  } catch {
-    return 'self';
-  }
-}
-
-const SECTIONS: { id: TopNavSection; label: string; icon: (c: string) => React.ReactNode }[] = [
-  { id: 'health', label: 'Health', icon: (c) => <Activity className={c} strokeWidth={1.5} /> },
-  { id: 'skin', label: 'Skin', icon: (c) => <ShampooBottleNavIcon className={c} /> },
-  { id: 'wardrobe', label: 'Fits', icon: (c) => <CollaredShirtNavIcon className={c} /> },
-];
+const BootScreen = () => (
+  <div className="min-h-screen bg-black flex items-center justify-center p-6 select-none">
+    <div className="text-center space-y-3">
+      <div className="w-10 h-10 rounded-2xl bg-[#0A0A0F] border border-white/10 flex items-center justify-center mx-auto">
+        <span className="w-2 h-2 rounded-full bg-white animate-pulse" />
+      </div>
+      <p className="text-[11px] font-mono tracking-wider text-zinc-500 uppercase">DuoSync</p>
+    </div>
+  </div>
+);
 
 export default function App() {
   return (
@@ -92,31 +87,6 @@ function Root() {
     return null;
   });
 
-  // Establish the session once: legacy bearer tokens are purged, then the HttpOnly cookie restores the account.
-  useEffect(() => {
-    try {
-      localStorage.removeItem('duosync_auth_token');
-      localStorage.removeItem('duosync_cached_auth_user');
-      localStorage.removeItem('duosync_cached_user_doc');
-      localStorage.removeItem('duosync_cached_workspace');
-      localStorage.removeItem('duosync_active_slot');
-    } catch {
-      /* ignore */
-    }
-    if (link) {
-      setBooting(false);
-      return;
-    }
-    api.auth
-      .restore()
-      .then((restored) => {
-        if (restored) adopt(restored);
-      })
-      .finally(() => setBooting(false));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  /** A different account than the one last on this browser must never see its leftovers. */
   const adopt = useCallback((next: Me) => {
     try {
       const last = localStorage.getItem(LAST_USER_KEY);
@@ -139,7 +109,26 @@ function Root() {
     window.scrollTo({ top: 0, left: 0, behavior: 'instant' as ScrollBehavior });
   }, []);
 
-  // The server ended this session (logout elsewhere, password change, revoked): return to the sign-in screen.
+  useEffect(() => {
+    // Old builds kept a bearer token and cached account data in localStorage; remove them.
+    try {
+      ['duosync_auth_token', 'duosync_cached_auth_user', 'duosync_cached_user_doc', 'duosync_cached_workspace', 'duosync_active_slot'].forEach((k) =>
+        localStorage.removeItem(k)
+      );
+    } catch {
+      /* ignore */
+    }
+    if (link) {
+      setBooting(false);
+      return;
+    }
+    api.auth
+      .restore()
+      .then((restored) => restored && adopt(restored))
+      .finally(() => setBooting(false));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   useEffect(() => onSessionEnded(signedOut), [signedOut]);
 
   const clearLink = () => {
@@ -149,10 +138,8 @@ function Root() {
 
   if (link?.kind === 'verify') return <VerifyEmailScreen token={link.token} onDone={clearLink} />;
   if (link?.kind === 'reset') return <ResetPasswordScreen token={link.token} onDone={clearLink} />;
-
   if (booting) return <BootScreen />;
   if (!me) return <LandingPage onAuthSuccess={adopt} />;
-
   if (me.onboardingStep !== 'done' || !me.workspace || !me.profile?.gender) {
     return (
       <OnboardingFlow
@@ -166,22 +153,9 @@ function Root() {
       />
     );
   }
-
   return <Shell key={me.user.id} me={me} setMe={adopt} onSignedOut={signedOut} toastError={(m) => toast(m, 'error')} />;
 }
 
-const BootScreen = () => (
-  <div className="flex min-h-[100dvh] items-center justify-center bg-black select-none" role="status" aria-label="Loading DuoSync">
-    <div className="flex flex-col items-center gap-3">
-      <div className="flex h-10 w-10 items-center justify-center rounded-2xl border border-white/10 bg-[#0A0A0F]">
-        <span className="h-2 w-2 rounded-full bg-white motion-safe:animate-pulse" />
-      </div>
-      <p className="font-mono text-[11px] uppercase tracking-wider text-zinc-500">DuoSync</p>
-    </div>
-  </div>
-);
-
-// ── Signed-in application shell ──────────────────────────────────────────────
 interface ShellProps {
   me: Me;
   setMe: (me: Me) => void;
@@ -190,12 +164,13 @@ interface ShellProps {
 }
 
 function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
-  const reduced = useReduced();
   const todayDate = useMemo(() => formatLocalDate(new Date()), []);
   const ws = useWorkspace(me, setMe, toastError);
   const { snapshot, selfProfile, partnerProfile, actions } = ws;
+  const workspace = me.workspace!;
 
-  const [section, setSection] = useState<TopNavSection>(() => {
+  // Navigation & active dashboard (starts from where you left it). Switching dashboards never changes who is signed in.
+  const [activeSection, setActiveSection] = useState<TopNavSection>(() => {
     try {
       const saved = localStorage.getItem('duosync_active_section');
       if (saved === 'health' || saved === 'skin' || saved === 'wardrobe') return saved;
@@ -204,265 +179,455 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
     }
     return 'health';
   });
-  // Which dashboard is on screen. This is presentation only: it never changes who is signed in.
-  const [view, setView] = useState<ProfileSlot>(() => (me.partner ? readView(me.user.id) : 'self'));
-  const [selectedDate, setSelectedDate] = useState(todayDate);
-  const [accountOpen, setAccountOpen] = useState(false);
+  const viewKey = `duosync_view_${me.user.id}`;
+  const [activeSlot, setActiveSlot] = useState<ProfileSlot>(() => {
+    try {
+      return me.partner && localStorage.getItem(viewKey) === 'partner' ? 'partner' : 'self';
+    } catch {
+      return 'self';
+    }
+  });
+  const [isAccountModalOpen, setIsAccountModalOpen] = useState(false);
+  const [manualWizardOpen, setManualWizardOpen] = useState(false);
   const [inboxOpen, setInboxOpen] = useState(false);
-  const [suggestOutfitId, setSuggestOutfitId] = useState<string | null>(null);
   const [suggestOpen, setSuggestOpen] = useState(false);
-  const avatar = me.profile?.avatarUrl ?? null;
+  const [suggestOutfitId, setSuggestOutfitId] = useState<string | null>(null);
+  const [selectedDate, setSelectedDate] = useState<string>(todayDate);
+  const headerAvatarPhoto = me.profile?.avatarUrl ?? null;
 
   useEffect(() => {
     try {
-      localStorage.setItem('duosync_active_section', section);
+      localStorage.setItem('duosync_active_section', activeSection);
     } catch {
       /* ignore */
     }
-  }, [section]);
+  }, [activeSection]);
 
   useEffect(() => {
     try {
-      localStorage.setItem(`duosync_view_${me.user.id}`, view);
+      localStorage.setItem(viewKey, activeSlot);
     } catch {
       /* ignore */
     }
-  }, [view, me.user.id]);
+  }, [activeSlot, viewKey]);
 
-  // If the partner goes away while viewing their dashboard, fall back to your own.
   useEffect(() => {
-    if (!me.partner && view === 'partner') setView('self');
-  }, [me.partner, view]);
+    if (!me.partner && activeSlot === 'partner') setActiveSlot('self');
+  }, [me.partner, activeSlot]);
 
-
-  // Keep scroll position per section across reloads.
+  // Track and restore scroll position so the app starts where you left it
+  const isInitialMountRef = useRef(true);
+  const previousSectionRef = useRef<TopNavSection>(activeSection);
   useEffect(() => {
-    const onScroll = () => {
-      try {
-        sessionStorage.setItem(`duosync_scroll_${section}`, String(window.scrollY));
-      } catch {
-        /* ignore */
-      }
+    let timer: ReturnType<typeof setTimeout>;
+    const handleScroll = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        try {
+          sessionStorage.setItem(`duosync_scroll_${activeSection}`, String(window.scrollY));
+        } catch {
+          /* ignore */
+        }
+      }, 120);
     };
-    window.addEventListener('scroll', onScroll, { passive: true });
-    return () => window.removeEventListener('scroll', onScroll);
-  }, [section]);
-  const firstPaint = useRef(true);
+    window.addEventListener('scroll', handleScroll, { passive: true });
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener('scroll', handleScroll);
+    };
+  }, [activeSection]);
   useEffect(() => {
-    let y = 0;
-    try {
-      y = Number(sessionStorage.getItem(`duosync_scroll_${section}`)) || 0;
-    } catch {
-      /* ignore */
-    }
-    if (firstPaint.current && y === 0) {
-      firstPaint.current = false;
+    if (isInitialMountRef.current) {
+      isInitialMountRef.current = false;
+      const savedY = sessionStorage.getItem(`duosync_scroll_${activeSection}`);
+      if (savedY && parseFloat(savedY) > 0) {
+        requestAnimationFrame(() => requestAnimationFrame(() => window.scrollTo({ top: parseFloat(savedY), left: 0, behavior: 'instant' as ScrollBehavior })));
+      }
       return;
     }
-    firstPaint.current = false;
-    requestAnimationFrame(() => window.scrollTo({ top: y, left: 0, behavior: 'instant' as ScrollBehavior }));
-  }, [section]);
+    if (previousSectionRef.current !== activeSection) {
+      previousSectionRef.current = activeSection;
+      const savedY = sessionStorage.getItem(`duosync_scroll_${activeSection}`);
+      requestAnimationFrame(() => window.scrollTo({ top: savedY ? parseFloat(savedY) : 0, left: 0, behavior: 'instant' as ScrollBehavior }));
+    }
+  }, [activeSection, activeSlot]);
 
-  const activeProfile = view === 'partner' && partnerProfile ? partnerProfile : selfProfile;
+  const activeProfile = activeSlot === 'partner' && partnerProfile ? partnerProfile : selfProfile;
   const otherProfile = activeProfile?.slot === 'partner' ? selfProfile : partnerProfile;
   const readOnly = activeProfile?.slot === 'partner';
 
-  const workspace = me.workspace!;
-  const unread = me.unreadNotifications;
-  const setUnread = useCallback((n: number) => setMe({ ...me, unreadNotifications: n }), [me, setMe]);
+  // Compatibility with the dashboards' original completion lookups: `${slot}_${productId}_${date}`.
+  const routineCompletionsMap = useMemo(() => {
+    const map: Record<string, { completed: boolean }> = {};
+    ws.completionSet.forEach((k) => (map[k] = { completed: true }));
+    return map;
+  }, [ws.completionSet]);
 
-  const addSubCategory = useCallback(
-    async (segment: CareSegment, name: string) => {
-      const key = segment === 'skincare' ? 'skincareCategories' : segment === 'haircare' ? 'haircareCategories' : 'bodycareCategories';
-      const list = workspace[key];
-      if (!name.trim() || list.includes(name.trim())) return;
-      try {
-        setMe(await api.workspace.updateSettings({ [key]: [...list, name.trim()] }));
-      } catch (err) {
-        toastError(err instanceof Error ? err.message : 'Could not add that category.');
-      }
-    },
-    [workspace, setMe, toastError]
-  );
+  const categoryKey = (segment: CareSegment) =>
+    segment === 'skincare' ? 'skincareCategories' : segment === 'haircare' ? 'haircareCategories' : 'bodycareCategories';
 
-  const saveItem = useCallback(
-    (input: WardrobeItemInput, id?: string) => actions.saveWardrobeItem({ ...input, shared: input.profileSlot === 'shared' }, id).then(() => undefined),
-    [actions]
-  );
-  const saveOutfit = useCallback(
-    (input: OutfitInput, id?: string) => actions.saveOutfit({ ...input, shared: input.profileSlot === 'shared' }, id).then(() => undefined),
-    [actions]
-  );
-
-  if (!activeProfile || !selfProfile) return <BootScreen />;
-
-  const ready = Boolean(snapshot);
-  const switchView = (next: ProfileSlot) => {
-    if (next === 'partner' && !partnerProfile) return;
-    setView(next);
+  const handleAddSubCategory = async (segment: CareSegment, categoryName: string) => {
+    const key = categoryKey(segment);
+    const clean = categoryName.trim();
+    if (!clean || workspace[key].includes(clean)) return;
+    try {
+      setMe(await api.workspace.updateSettings({ [key]: [...workspace[key], clean] }));
+    } catch (err) {
+      toastError(err instanceof Error ? err.message : 'Could not add that category.');
+    }
   };
 
-  return (
-    <div className="flex min-h-screen flex-col bg-black pb-20 font-sans text-zinc-100 selection:bg-rose-500 selection:text-white sm:pb-8">
-      <header className="sticky top-0 z-40 border-b border-white/[0.06] bg-black/85 px-3 pb-2 pt-[max(0.6rem,env(safe-area-inset-top,0px))] backdrop-blur-xl sm:px-8">
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-2 sm:gap-3">
-          <a
-            href="#dashboard"
-            onClick={(e) => {
-              e.preventDefault();
-              window.scrollTo({ top: 0, behavior: 'smooth' });
-            }}
-            className="group flex shrink-0 items-center gap-2 select-none"
-            aria-label="DuoSync home"
-          >
-            <span className="flex h-4 w-4 items-center justify-center rounded-full border border-white/25 transition-colors group-hover:border-white/50">
-              <span className="h-1.5 w-1.5 rounded-full bg-white" />
-            </span>
-            <span className="whitespace-nowrap text-[17px] font-semibold tracking-[-0.025em] text-white">DuoSync</span>
-          </a>
+  const handleRemoveSubCategory = async (segment: CareSegment, categoryName: string) => {
+    const key = categoryKey(segment);
+    if (workspace[key].length <= 1) return;
+    try {
+      setMe(await api.workspace.updateSettings({ [key]: workspace[key].filter((c) => c !== categoryName) }));
+    } catch (err) {
+      toastError(err instanceof Error ? err.message : 'Could not remove that category.');
+    }
+  };
 
-          <SectionNav className="hidden sm:flex" section={section} onChange={setSection} size="sm" />
+  const handleSaveWardrobeItem = async (input: WardrobeItemInput, id?: string) => {
+    await actions.saveWardrobeItem({ ...input, shared: input.profileSlot === 'shared' }, id);
+  };
+  const handleSaveOutfit = async (input: OutfitInput, id?: string) => {
+    await actions.saveOutfit({ ...input, shared: input.profileSlot === 'shared' }, id);
+  };
 
-          <div className="flex shrink-0 items-center gap-1">
-            <motion.button
-              type="button"
-              {...press}
-              onClick={() => setInboxOpen(true)}
-              aria-label={unread > 0 ? `Notifications, ${unread} unread` : 'Notifications'}
-              className="relative flex h-11 w-11 items-center justify-center rounded-full text-zinc-300 transition-colors hover:bg-white/[0.06] hover:text-white"
-            >
-              <Bell className="h-[21px] w-[21px]" strokeWidth={1.6} />
-              <AnimatePresence>
-                {unread > 0 && (
-                  <motion.span
-                    key="badge"
-                    initial={{ scale: reduced ? 1 : 0.4, opacity: 0 }}
-                    animate={{ scale: 1, opacity: 1, transition: spring.snappy }}
-                    exit={{ scale: reduced ? 1 : 0.4, opacity: 0, transition: tween.fast }}
-                    className="absolute right-1 top-1 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-rose-500 px-1 text-[10px] font-bold leading-none text-white ring-2 ring-black"
-                  >
-                    {unread > 9 ? '9+' : unread}
-                  </motion.span>
-                )}
-              </AnimatePresence>
-            </motion.button>
-            <button
-              type="button"
-              onClick={() => setAccountOpen(true)}
-              aria-label="Account and partner settings"
-              className="flex h-11 w-11 items-center justify-center rounded-full transition-transform active:scale-95"
-            >
-              <UserAvatar name={selfProfile.name} photoUrl={avatar} size="md" />
-            </button>
+  // Partner switcher: you first, your partner second. Colour follows each person's dashboard (His = sky, Her = rose).
+  const pillTone = (gender: string | null | undefined) => (gender === 'female' ? 'bg-rose-500' : 'bg-sky-500');
+  const switchTo = (slot: ProfileSlot) => {
+    if (slot === 'partner' && !partnerProfile) {
+      setIsAccountModalOpen(true); // not linked yet: open pairing
+      return;
+    }
+    setActiveSlot(slot);
+  };
+
+  if (manualWizardOpen) {
+    return <OnboardingFlow me={me} onMeChange={setMe} editMode onClose={() => setManualWizardOpen(false)} />;
+  }
+
+  // Loading Dashboard State (first sync after sign-in)
+  if (!snapshot || !activeProfile || !selfProfile) {
+    const syncError = ws.loadError;
+    return (
+      <div className="min-h-screen bg-black text-zinc-100 flex items-center justify-center p-4 sm:p-6 select-none">
+        <div className="w-full max-w-sm rounded-3xl bg-[#0A0A0F] border border-white/[0.08] p-6 text-center space-y-4 shadow-2xl">
+          <div className="w-10 h-10 rounded-2xl bg-white/5 border border-white/10 flex items-center justify-center mx-auto">
+            {syncError ? <AlertCircle className="w-5 h-5 text-amber-400" /> : <span className="w-2 h-2 rounded-full bg-white animate-pulse" />}
           </div>
-        </div>
-
-        {/* Dashboard switcher: your own dashboard first, your partner's second. Labels come from each person's saved gender. */}
-        <div className="mx-auto mt-2 max-w-6xl sm:max-w-md">
-          {partnerProfile ? (
-            <div role="tablist" aria-label="Dashboard" className="relative grid grid-cols-2 rounded-full border border-white/10 bg-[#0A0A0F] p-1">
-              {[selfProfile, partnerProfile].map((p) => {
-                const on = activeProfile.slot === p.slot;
-                return (
-                  <button
-                    key={p.slot}
-                    type="button"
-                    role="tab"
-                    aria-selected={on}
-                    onClick={() => switchView(p.slot)}
-                    className={`relative flex min-h-[44px] min-w-0 flex-col items-center justify-center rounded-full px-2 transition-colors ${on ? 'text-zinc-950' : 'text-zinc-400 hover:text-white'}`}
-                  >
-                    {on && <motion.span layoutId="dashboardPill" transition={reduced ? { duration: 0 } : spring.sheet} className="absolute inset-0 rounded-full bg-white" />}
-                    <span className="relative z-10 text-[13px] font-semibold leading-tight">{p.role}</span>
-                    <span className={`relative z-10 max-w-full text-[10px] leading-tight line-clamp-1 ${on ? 'text-zinc-600' : 'text-zinc-500'}`}>{p.slot === 'self' ? `${p.name} (you)` : p.name}</span>
-                  </button>
-                );
-              })}
-            </div>
-          ) : (
+          <div className="space-y-1">
+            <h3 className="text-sm font-semibold text-white">{syncError ? 'Unable to Load Workspace' : 'Preparing DuoSync...'}</h3>
+            <p className="text-xs text-zinc-400 leading-relaxed">{syncError || 'Setting up your private shared space.'}</p>
+          </div>
+          {syncError && (
             <button
               type="button"
-              onClick={() => setAccountOpen(true)}
-              className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-full border border-dashed border-white/15 text-[13px] font-medium text-zinc-400 transition-colors hover:border-white/30 hover:text-white"
+              onClick={() => ws.refresh()}
+              className="w-full min-h-[38px] rounded-xl bg-black hover:bg-white/5 border border-white/10 text-xs font-medium text-zinc-300 hover:text-white flex items-center justify-center gap-1.5 transition-colors"
             >
-              <UserPlus className="h-4 w-4" /> Invite your partner to see their dashboard
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>Retry Connection</span>
             </button>
           )}
         </div>
+      </div>
+    );
+  }
+
+  // Active Main Dashboard
+  return (
+    <div className="min-h-screen bg-black text-zinc-100 flex flex-col font-sans selection:bg-rose-500 selection:text-white pb-20 sm:pb-8">
+      {/* Top Header */}
+      <header className="sticky top-0 z-40 bg-black/80 backdrop-blur-2xl border-b border-white/[0.06] px-2.5 sm:px-8 py-2.5 sm:py-3 pt-[max(0.65rem,env(safe-area-inset-top,0px))] flex items-center justify-between gap-1.5 sm:gap-3">
+        {/* Brand */}
+        <a
+          href="#dashboard"
+          onClick={(e) => {
+            e.preventDefault();
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+          }}
+          className="flex items-center gap-2 select-none shrink-0 group"
+          title="DuoSync"
+          aria-label="DuoSync Home"
+        >
+          <div className="w-4 h-4 rounded-full border border-white/25 flex items-center justify-center group-hover:border-white/50 transition-colors">
+            <span className="w-1.5 h-1.5 rounded-full bg-white" />
+          </div>
+          <span className="text-[17px] font-semibold tracking-[-0.025em] text-white whitespace-nowrap">
+            DuoSync
+          </span>
+        </a>
+
+        {/* Top Navbar Pill: Hidden on mobile, visible on tablet/desktop */}
+        <nav
+          aria-label="Primary View Switcher"
+          className="hidden sm:flex relative items-center p-1 rounded-full bg-[#0A0A0F] border border-white/10 overflow-hidden"
+        >
+          <motion.div
+            initial={false}
+            className="absolute top-1 bottom-1 rounded-full bg-white shadow-sm pointer-events-none"
+            style={{
+              width: 'calc((100% - 8px) / 3)',
+              left: '4px',
+            }}
+            animate={{
+              x: activeSection === 'health' ? '0%' : activeSection === 'skin' ? '100%' : '200%',
+            }}
+            transition={{ duration: 0.45, ease: [0.16, 1, 0.3, 1] }}
+          />
+
+          <button
+            type="button"
+            onClick={() => setActiveSection('health')}
+            className={`relative min-h-[34px] sm:min-h-[36px] px-3.5 sm:px-5 py-1 rounded-full text-xs font-semibold transition-colors whitespace-nowrap shrink-0 flex items-center gap-1.5 z-10 ${
+              activeSection === 'health' ? 'text-zinc-950 font-bold' : 'text-white/60 hover:text-white'
+            }`}
+          >
+            <Activity className="w-3.5 h-3.5" strokeWidth={1.5} />
+            <span>Health</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveSection('skin')}
+            className={`relative min-h-[34px] sm:min-h-[36px] px-3.5 sm:px-5 py-1 rounded-full text-xs font-semibold transition-colors whitespace-nowrap shrink-0 flex items-center gap-1.5 z-10 ${
+              activeSection === 'skin' ? 'text-zinc-950 font-bold' : 'text-white/60 hover:text-white'
+            }`}
+          >
+            <ShampooBottleNavIcon className="w-3.5 h-3.5" />
+            <span>Skin</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveSection('wardrobe')}
+            className={`relative min-h-[34px] sm:min-h-[36px] px-3.5 sm:px-5 py-1 rounded-full text-xs font-semibold transition-colors whitespace-nowrap shrink-0 flex items-center gap-1.5 z-10 ${
+              activeSection === 'wardrobe' ? 'text-zinc-950 font-bold' : 'text-white/60 hover:text-white'
+            }`}
+          >
+            <CollaredShirtNavIcon className="w-3.5 h-3.5" />
+            <span>Fits</span>
+          </button>
+        </nav>
+
+        {/* Partner Switcher & Actions */}
+        <div className="flex items-center gap-1 sm:gap-2 shrink-0">
+          <div className="flex items-center p-0.5 rounded-full bg-[#0A0A0F] border border-white/10">
+            <button
+              type="button"
+              onClick={() => switchTo('self')}
+              className={`min-h-[34px] px-2 sm:px-3 rounded-full text-[11px] sm:text-xs font-medium transition-colors whitespace-nowrap truncate max-w-[58px] sm:max-w-[130px] ${
+                activeSlot === 'self'
+                  ? `${pillTone(selfProfile.gender)} text-white font-semibold`
+                  : 'text-zinc-400 hover:text-white'
+              }`}
+              title={`View ${dashboardLabel(selfProfile.gender)} (${selfProfile.name})`}
+              aria-label={`View ${dashboardLabel(selfProfile.gender)}`}
+            >
+              {selfProfile.name}
+            </button>
+            <button
+              type="button"
+              onClick={() => switchTo('partner')}
+              className={`min-h-[34px] px-2 sm:px-3 rounded-full text-[11px] sm:text-xs font-medium transition-colors whitespace-nowrap truncate max-w-[58px] sm:max-w-[130px] ${
+                activeSlot === 'partner' && partnerProfile
+                  ? `${pillTone(partnerProfile.gender)} text-white font-semibold`
+                  : 'text-zinc-400 hover:text-white'
+              }`}
+              title={partnerProfile ? `View ${dashboardLabel(partnerProfile.gender)} (${partnerProfile.name})` : 'Invite your partner'}
+              aria-label={partnerProfile ? `View ${dashboardLabel(partnerProfile.gender)}` : 'Invite your partner'}
+            >
+              {partnerProfile ? partnerProfile.name : 'Partner'}
+            </button>
+          </div>
+
+          {/* Activity / notifications */}
+          <button
+            type="button"
+            onClick={() => setInboxOpen(true)}
+            className="relative w-11 h-11 min-w-[44px] min-h-[44px] rounded-full flex items-center justify-center shrink-0 text-zinc-300 hover:text-white hover:bg-white/5 active:scale-95 transition-colors cursor-pointer"
+            aria-label={me.unreadNotifications > 0 ? `Notifications, ${me.unreadNotifications} unread` : 'Notifications'}
+            title="Notifications"
+          >
+            <Bell className="w-5 h-5" strokeWidth={1.6} />
+            {me.unreadNotifications > 0 && (
+              <span className="absolute top-1.5 right-1.5 min-w-[17px] h-[17px] px-1 rounded-full bg-rose-500 text-white text-[10px] font-bold leading-none flex items-center justify-center ring-2 ring-black">
+                {me.unreadNotifications > 9 ? '9+' : me.unreadNotifications}
+              </span>
+            )}
+          </button>
+
+          {/* Account Profile Button: Pure circular avatar with NO outer oval or extra padding */}
+          <button
+            type="button"
+            onClick={() => setIsAccountModalOpen(true)}
+            className="w-11 h-11 min-w-[44px] min-h-[44px] rounded-full flex items-center justify-center shrink-0 active:scale-95 cursor-pointer transition-transform focus:outline-none"
+            title="Account & Partner Settings"
+            aria-label="Account & Partner Settings"
+          >
+            <UserAvatar
+              name={selfProfile.name}
+              photoUrl={headerAvatarPhoto}
+              size="md"
+            />
+          </button>
+        </div>
       </header>
 
-      <main className="mx-auto min-h-[calc(100dvh-12rem)] w-full max-w-6xl min-w-0 flex-1 px-3 pb-[calc(5.5rem+env(safe-area-inset-bottom,0px))] pt-3 sm:px-6 sm:pb-12 sm:pt-5">
-        {!ready ? (
-          <LoadingSkeleton error={ws.loadError} onRetry={ws.refresh} />
-        ) : (
-          <AnimatePresence mode="wait" initial={false}>
-            <motion.div key={`${section}-${activeProfile.slot}`} variants={fade} initial="hidden" animate="show" exit="exit">
-              {section === 'health' ? (
-                <HealthDashboard
-                  profile={activeProfile}
-                  partnerProfile={otherProfile}
-                  readOnly={readOnly}
-                  selectedDate={selectedDate}
-                  todayDate={todayDate}
-                  onSelectDate={setSelectedDate}
-                  logsByDate={ws.healthLogsBySlot[activeProfile.slot]}
-                  partnerTodayLog={otherProfile ? ws.healthLogsBySlot[otherProfile.slot][todayDate] : undefined}
-                  onSaveHealthLog={actions.saveHealthLog}
-                  onUpdateProfileGoals={(g) => actions.updateGoals(g)}
-                  onSwitchToPartner={() => switchView(activeProfile.slot === 'self' ? 'partner' : 'self')}
-                />
-              ) : section === 'skin' ? (
-                <SkinDashboard
-                  profile={activeProfile}
-                  readOnly={readOnly}
-                  canShare={Boolean(me.partner)}
-                  currency={workspace.currency || '₹'}
-                  todayDate={todayDate}
-                  products={ws.products}
-                  completionSet={ws.completionSet}
-                  skincareCategories={workspace.skincareCategories || DEFAULT_SKINCARE_CATEGORIES}
-                  haircareCategories={workspace.haircareCategories || DEFAULT_HAIRCARE_CATEGORIES}
-                  bodycareCategories={workspace.bodycareCategories || DEFAULT_BODYCARE_CATEGORIES}
-                  actions={actions}
-                  onAddSubCategory={addSubCategory}
-                />
-              ) : (
-                <WardrobeDashboard
-                  profile={activeProfile}
-                  partnerProfile={otherProfile}
-                  readOnly={readOnly}
-                  items={ws.wardrobeItems}
-                  outfits={ws.outfits}
-                  wardrobeCategories={workspace.wardrobeCategories || DEFAULT_WARDROBE_CATEGORIES}
-                  onSaveItem={saveItem}
-                  onDeleteItem={actions.deleteWardrobeItem}
-                  onSaveOutfit={saveOutfit}
-                  onDeleteOutfit={actions.deleteOutfit}
-                  onSuggestOutfit={(id) => {
-                    setSuggestOutfitId(id);
-                    setSuggestOpen(true);
-                  }}
-                />
-              )}
-            </motion.div>
-          </AnimatePresence>
-        )}
+      {/* Main Content Area */}
+      <main className="max-w-6xl w-full mx-auto flex-1 px-3 sm:px-6 pt-3 sm:pt-5 pb-[calc(5.5rem+env(safe-area-inset-bottom,0px))] sm:pb-12 min-w-0 min-h-[calc(100dvh-9.5rem)]">
+        <AnimatePresence mode="wait" initial={false}>
+          <motion.div
+            key={`${activeSection}-${activeSlot}`}
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.32, ease: [0.16, 1, 0.3, 1] }}
+          >
+            {activeSection === 'health' ? (
+              <HealthDashboard
+                profile={activeProfile}
+                partnerProfile={otherProfile}
+                readOnly={readOnly}
+                selectedDate={selectedDate}
+                todayDate={todayDate}
+                onSelectDate={setSelectedDate}
+                logsByDate={ws.healthLogsBySlot[activeProfile.slot]}
+                partnerTodayLog={otherProfile ? ws.healthLogsBySlot[otherProfile.slot][todayDate] : undefined}
+                onSaveHealthLog={actions.saveHealthLog}
+                onUpdateProfileGoals={(g) => actions.updateGoals(g)}
+                onSwitchToPartner={() => switchTo(activeSlot === 'partner' ? 'self' : 'partner')}
+              />
+            ) : activeSection === 'skin' ? (
+              <SkinDashboard
+                profile={activeProfile}
+                partnerProfile={otherProfile}
+                readOnly={readOnly}
+                canShare={Boolean(me.partner)}
+                currency={workspace.currency || '₹'}
+                products={ws.products}
+                skincareCategories={workspace.skincareCategories || DEFAULT_SKINCARE_CATEGORIES}
+                haircareCategories={workspace.haircareCategories || DEFAULT_HAIRCARE_CATEGORIES}
+                bodycareCategories={workspace.bodycareCategories || DEFAULT_BODYCARE_CATEGORIES}
+                todayDate={todayDate}
+                routineCompletionsMap={routineCompletionsMap}
+                onToggleRoutineCompletion={actions.toggleRoutine}
+                inventory={actions}
+                onAddSubCategory={handleAddSubCategory}
+                onRemoveSubCategory={handleRemoveSubCategory}
+              />
+            ) : (
+              <WardrobeDashboard
+                profile={activeProfile}
+                partnerProfile={otherProfile}
+                readOnly={readOnly}
+                items={ws.wardrobeItems}
+                outfits={ws.outfits}
+                wardrobeCategories={workspace.wardrobeCategories || DEFAULT_WARDROBE_CATEGORIES}
+                onSaveItem={handleSaveWardrobeItem}
+                onDeleteItem={actions.deleteWardrobeItem}
+                onSaveOutfit={handleSaveOutfit}
+                onDeleteOutfit={actions.deleteOutfit}
+                onSuggestOutfit={(id) => {
+                  setSuggestOutfitId(id);
+                  setSuggestOpen(true);
+                }}
+              />
+            )}
+          </motion.div>
+        </AnimatePresence>
       </main>
 
-      {/* Mobile floating navigation */}
-      <div className="fixed inset-x-0 bottom-[max(0.75rem,env(safe-area-inset-bottom,0px))] z-40 mx-auto w-[min(92%,360px)] sm:hidden">
-        <SectionNav section={section} onChange={setSection} size="lg" floating />
+      {/* Premium Top Blur Effect (diffuses content scrolling under top header) */}
+      <div
+        className="fixed top-0 inset-x-0 h-24 bg-gradient-to-b from-black via-black/85 to-transparent pointer-events-none z-30 backdrop-blur-[8px]"
+        style={{
+          WebkitMaskImage: 'linear-gradient(to bottom, black 50%, transparent)',
+          maskImage: 'linear-gradient(to bottom, black 50%, transparent)',
+        }}
+      />
+
+      {/* Premium Bottom Blur Effect (obscures content behind bottom nav so it is not visible) */}
+      <div
+        className="fixed bottom-0 inset-x-0 h-32 bg-gradient-to-t from-black via-black/95 to-transparent pointer-events-none z-30 backdrop-blur-[12px]"
+        style={{
+          WebkitMaskImage: 'linear-gradient(to top, black 55%, transparent)',
+          maskImage: 'linear-gradient(to top, black 55%, transparent)',
+        }}
+      />
+
+      {/* Mobile-Only Floating Bottom Navbar Pill [ Health | Skin | Fits ] */}
+      <div className="sm:hidden fixed bottom-[max(0.75rem,env(safe-area-inset-bottom,0px))] inset-x-0 mx-auto w-[min(92%,360px)] z-40">
+        <div className="relative bg-[#0A0A0F]/95 backdrop-blur-2xl border border-white/12 shadow-2xl shadow-black rounded-full p-1.5 flex items-center justify-between gap-1 overflow-hidden">
+          {/* Smooth hardware-accelerated horizontal sliding indicator (purely horizontal, zero vertical bounce) */}
+          <motion.div
+            initial={false}
+            className="absolute top-1.5 bottom-1.5 rounded-full bg-white shadow-md pointer-events-none"
+            style={{
+              width: 'calc((100% - 12px) / 3)',
+              left: '6px',
+            }}
+            animate={{
+              x: activeSection === 'health' ? '0%' : activeSection === 'skin' ? '100%' : '200%',
+            }}
+            transition={{ duration: 0.45, ease: [0.16, 1, 0.3, 1] }}
+          />
+
+          <button
+            type="button"
+            onClick={() => setActiveSection('health')}
+            className={`relative flex-1 min-h-[46px] rounded-full text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors z-10 ${
+              activeSection === 'health' ? 'text-zinc-950 font-bold' : 'text-white/60 hover:text-white'
+            }`}
+          >
+            <Activity className="w-4 h-4" strokeWidth={1.5} />
+            <span className="text-xs">Health</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveSection('skin')}
+            className={`relative flex-1 min-h-[46px] rounded-full text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors z-10 ${
+              activeSection === 'skin' ? 'text-zinc-950 font-bold' : 'text-white/60 hover:text-white'
+            }`}
+          >
+            <ShampooBottleNavIcon className="w-4 h-4" />
+            <span className="text-xs">Skin</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveSection('wardrobe')}
+            className={`relative flex-1 min-h-[46px] rounded-full text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors z-10 ${
+              activeSection === 'wardrobe' ? 'text-zinc-950 font-bold' : 'text-white/60 hover:text-white'
+            }`}
+          >
+            <CollaredShirtNavIcon className="w-4 h-4" />
+            <span className="text-xs">Fits</span>
+          </button>
+        </div>
       </div>
 
-      <AccountSheet open={accountOpen} onClose={() => setAccountOpen(false)} me={me} onMeChange={setMe} onSignedOut={onSignedOut} />
+      {/* Account Profile, Partner Pairing & Preferences Modal */}
+      <AccountModal
+        isOpen={isAccountModalOpen}
+        onClose={() => setIsAccountModalOpen(false)}
+        me={me}
+        onMeChange={setMe}
+        onOpenEditOnboarding={() => setManualWizardOpen(true)}
+        onSignOut={onSignedOut}
+      />
+
       <NotificationInbox
         open={inboxOpen}
         onClose={() => setInboxOpen(false)}
-        syncVersion={snapshot?.version ?? 0}
-        onUnreadChange={setUnread}
+        syncVersion={snapshot.version}
+        onUnreadChange={(n) => setMe({ ...me, unreadNotifications: n })}
         onOpenFits={() => {
-          setSection('wardrobe');
-          if (partnerProfile) setView('partner');
+          setActiveSection('wardrobe');
+          if (partnerProfile) setActiveSlot('partner');
         }}
       />
       <SuggestOutfitSheet
@@ -475,59 +640,5 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
       />
     </div>
   );
+
 }
-
-const SectionNav: React.FC<{
-  section: TopNavSection;
-  onChange: (s: TopNavSection) => void;
-  size: 'sm' | 'lg';
-  floating?: boolean;
-  className?: string;
-}> = ({ section, onChange, size, floating, className = '' }) => {
-  const reduced = useReduced();
-  const id = floating ? 'navPillMobile' : 'navPillDesktop';
-  return (
-    <nav
-      aria-label="Primary"
-      className={`relative items-center overflow-hidden rounded-full border ${floating ? 'flex border-white/10 bg-[#0A0A0F]/95 p-1.5 shadow-2xl shadow-black backdrop-blur-xl' : 'border-white/10 bg-[#0A0A0F] p-1'} ${className}`}
-    >
-      {SECTIONS.map((s) => {
-        const on = section === s.id;
-        return (
-          <button
-            key={s.id}
-            type="button"
-            aria-current={on ? 'page' : undefined}
-            onClick={() => onChange(s.id)}
-            className={`relative z-10 flex items-center justify-center gap-1.5 rounded-full text-xs font-semibold transition-colors ${size === 'lg' ? 'min-h-[46px] flex-1' : 'min-h-[44px] px-5'} ${on ? 'text-zinc-950' : 'text-white/60 hover:text-white'}`}
-          >
-            {on && <motion.span layoutId={id} transition={reduced ? { duration: 0 } : spring.sheet} className="absolute inset-0 -z-10 rounded-full bg-white" />}
-            {s.icon(size === 'lg' ? 'h-4 w-4' : 'h-3.5 w-3.5')}
-            <span>{s.label}</span>
-          </button>
-        );
-      })}
-    </nav>
-  );
-};
-
-const LoadingSkeleton: React.FC<{ error: string | null; onRetry: () => void }> = ({ error, onRetry }) => (
-  <div className="space-y-4" aria-busy={!error}>
-    {error ? (
-      <div role="alert" className="space-y-3 rounded-3xl border border-white/10 bg-[#0A0A0F] p-6 text-center">
-        <p className="text-base font-semibold text-white">We couldn’t load your data</p>
-        <p className="mx-auto max-w-sm text-sm leading-relaxed text-zinc-400">{error}</p>
-        <Button variant="secondary" onClick={onRetry}>Try again</Button>
-      </div>
-    ) : (
-      <>
-        <Skeleton className="h-16" />
-        <Skeleton className="h-12" />
-        <div className="grid grid-cols-2 gap-3">
-          <Skeleton className="h-56" />
-          <Skeleton className="h-56" />
-        </div>
-      </>
-    )}
-  </div>
-);

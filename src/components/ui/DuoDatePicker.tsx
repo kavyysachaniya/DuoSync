@@ -258,7 +258,7 @@ export const DuoDatePicker: React.FC<DuoDatePickerProps> = ({
           aria-expanded={isOpen}
           aria-label="Open date calendar"
           title="Open date calendar"
-          className={`w-11 h-11 min-w-[44px] min-h-[44px] rounded-2xl border flex items-center justify-center transition-all outline-none active:scale-95 cursor-pointer ${
+          className={`w-10 h-10 min-w-[40px] min-h-[40px] rounded-2xl border flex items-center justify-center transition-all outline-none active:scale-95 cursor-pointer ${
             disabled
               ? 'opacity-50 cursor-not-allowed border-white/5 bg-zinc-950 text-zinc-600'
               : isOpen

@@ -24,13 +24,12 @@ import {
 import { CircularProgressRing } from './CircularProgressRing';
 import { DuoDatePicker } from './ui/DuoDatePicker';
 import { ScreenHeader } from './shared';
-import { possessive } from '../types';
 
 interface HealthDashboardProps {
   profile: PartnerProfileView;
   partnerProfile: PartnerProfileView | null;
-  /** Viewing someone else's dashboard: values are visible, nothing can be changed. */
-  readOnly: boolean;
+  /** Viewing your partner's dashboard: values visible, editing controls hidden (the server refuses edits). */
+  readOnly?: boolean;
   selectedDate: string;
   todayDate: string;
   onSelectDate: (date: string) => void;
@@ -42,6 +41,7 @@ interface HealthDashboardProps {
   ) => Promise<void>;
   onUpdateProfileGoals: (goals: {
     name: string;
+    role: string;
     weightUnit: 'kg' | 'lbs';
     targetWeight: number;
     startWeight: number;
@@ -92,7 +92,7 @@ function calculateWeightProgress(
 export const HealthDashboard: React.FC<HealthDashboardProps> = ({
   profile,
   partnerProfile,
-  readOnly,
+  readOnly = false,
   selectedDate,
   todayDate,
   onSelectDate,
@@ -118,6 +118,7 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
   // Goals customization drawer state
   const [isGoalsOpen, setIsGoalsOpen] = useState(false);
   const [goalName, setGoalName] = useState(profile.name);
+  const [goalRole, setGoalRole] = useState(profile.role);
   const [goalWeightUnit, setGoalWeightUnit] = useState<'kg' | 'lbs'>(profile.weightUnit);
   const [goalTargetWeight, setGoalTargetWeight] = useState(String(profile.targetWeight));
   const [goalStartWeight, setGoalStartWeight] = useState(String(profile.startWeight));
@@ -150,6 +151,7 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
 
   useEffect(() => {
     setGoalName(profile.name);
+    setGoalRole(profile.role);
     setGoalWeightUnit(profile.weightUnit);
     setGoalTargetWeight(String(profile.targetWeight));
     setGoalStartWeight(String(profile.startWeight));
@@ -330,6 +332,7 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
 
       await onUpdateProfileGoals({
         name: goalName.trim() || profile.name,
+        role: goalRole.trim() || profile.role,
         weightUnit: goalWeightUnit,
         targetWeight: Math.round(targetW * 10) / 10,
         startWeight: Math.round(startW * 10) / 10,
@@ -366,8 +369,8 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
       >
         {/* 1. PERSONAL HEADER (Matching Skin and Fits) */}
         <ScreenHeader
-          eyebrow={`DAILY HEALTH · ${profile.role.toUpperCase()}`}
-          title={`${possessive(profile.name)} Daily Health`}
+          eyebrow="DAILY HEALTH STUDIO"
+          title={`${profile.name}’s Daily Health`}
           subtitle="Track and sync your daily vitals in real time."
           badge={
             savedToast ? (
@@ -381,44 +384,44 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
 
         {/* 2. BUTTON ROW (Switch to Partner + Targets, 16px gap below header) */}
         <div className="flex items-center gap-2.5 sm:gap-3 w-full">
-          {partnerProfile ? (
-            <button
-              type="button"
-              onClick={onSwitchToPartner}
-              style={{ flex: 6 }}
-              className="h-11 sm:h-12 min-h-[44px] px-3 sm:px-3.5 rounded-full bg-[#0A0A0F] hover:bg-white/5 border border-white/10 text-left flex items-center gap-2 sm:gap-2.5 transition-colors overflow-hidden active:scale-95 cursor-pointer shadow-sm"
-            >
-              <div className="w-7 h-7 rounded-full bg-white/5 flex items-center justify-center text-xs font-bold text-zinc-200 shrink-0">
-                {partnerProfile.name.slice(0, 1).toUpperCase()}
-              </div>
-              <div className="min-w-0 flex-1">
-                <div className="text-xs font-semibold text-white line-clamp-1">
-                  {readOnly ? 'Back to my dashboard' : `View ${partnerProfile.role}`}
-                </div>
-                <div className="text-[10px] font-mono tabular-nums text-white/50 line-clamp-1">
-                  {readOnly
-                    ? 'Your own data'
-                    : `${partnerProfile.name} today: ${partnerTodayLog?.steps ? `${partnerTodayLog.steps.toLocaleString()} steps` : 'no steps yet'}`}
-                </div>
-              </div>
-            </button>
-          ) : (
-            <div style={{ flex: 6 }} className="h-11 sm:h-12 min-h-[44px] px-4 rounded-full border border-dashed border-white/10 flex items-center text-xs text-zinc-500">
-              Invite your partner from Account
+          {/* Left: Switch to Partner (60% / flex: 6) */}
+          <button
+            type="button"
+            onClick={onSwitchToPartner}
+            style={{ flex: 6 }}
+            className="h-11 sm:h-12 min-h-[44px] px-3 sm:px-3.5 rounded-full bg-[#0A0A0F] hover:bg-white/5 border border-white/10 text-left flex items-center gap-2 sm:gap-2.5 transition-colors overflow-hidden active:scale-95 cursor-pointer shadow-sm"
+          >
+            <div className="w-7 h-7 rounded-full bg-white/5 flex items-center justify-center text-xs font-bold text-zinc-200 shrink-0">
+              {(partnerProfile?.name || '+').slice(0, 1).toUpperCase()}
             </div>
-          )}
+            <div className="min-w-0 flex-1">
+              <div className="text-xs font-semibold text-white truncate">
+                {partnerProfile ? `Switch to ${partnerProfile.name}` : 'Invite your partner'}
+              </div>
+              <div className="text-[10px] font-mono tabular-nums text-white/50 truncate">
+                Today:{' '}
+                {partnerTodayLog?.steps
+                  ? `${partnerTodayLog.steps.toLocaleString()} steps`
+                  : 'No steps yet'}{' '}
+                ·{' '}
+                {partnerTodayLog?.waterMl
+                  ? `${(partnerTodayLog.waterMl / 1000).toFixed(1)}L`
+                  : '0L'}
+              </div>
+            </div>
+          </button>
 
-          {!readOnly && (
-            <button
-              type="button"
-              onClick={() => setIsGoalsOpen(true)}
-              style={{ flex: 4 }}
-              className="h-11 sm:h-12 min-h-[44px] px-3.5 rounded-full bg-[#0A0A0F] hover:bg-white/5 border border-white/10 text-xs font-semibold text-white flex items-center justify-center gap-2 transition-colors overflow-hidden active:scale-95 cursor-pointer shadow-sm"
-            >
-              <SlidersHorizontal className="w-4 h-4 text-rose-400 shrink-0" />
-              <span>Targets</span>
-            </button>
-          )}
+          {/* Right: Targets (40% / flex: 4) */}
+          <button
+            type="button"
+            onClick={() => !readOnly && setIsGoalsOpen(true)}
+            disabled={readOnly}
+            style={{ flex: 4 }}
+            className="h-11 sm:h-12 min-h-[44px] px-3.5 rounded-full bg-[#0A0A0F] hover:bg-white/5 border border-white/10 text-xs font-semibold text-white flex items-center justify-center gap-2 transition-colors overflow-hidden active:scale-95 cursor-pointer shadow-sm"
+          >
+            <SlidersHorizontal className="w-4 h-4 text-rose-400 shrink-0" />
+            <span className="truncate">Targets</span>
+          </button>
         </div>
 
         {/* 2. SECOND CARD (date strip + 2x2 progress rings) */}
@@ -633,9 +636,9 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
         >
           {/* Header Row: Clean metric title & goal info */}
           <div className="shrink-0 flex items-center justify-between gap-2 pb-1.5">
-            <div className="flex items-center gap-1.5 text-xs text-rose-400 font-semibold min-w-0">
+            <div className="flex items-center gap-1.5 text-xs text-rose-400 font-semibold min-w-0 truncate">
               <Scale className="w-3.5 h-3.5 shrink-0" />
-              <span>Body Weight</span>
+              <span className="truncate">Body Weight</span>
             </div>
             <div className="text-[11px] font-mono tabular-nums text-zinc-400 flex items-center gap-1.5 shrink-0">
               <span>Goal: {profile.targetWeight} {profile.weightUnit}</span>
@@ -789,7 +792,7 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
         >
           {/* Header Row: Clean metric title & goal info */}
           <div className="shrink-0 flex items-center justify-between gap-2 pb-1.5">
-            <div className="flex items-center gap-1.5 text-xs text-emerald-400 font-semibold min-w-0">
+            <div className="flex items-center gap-1.5 text-xs text-emerald-400 font-semibold min-w-0 truncate">
               <Footprints className="w-3.5 h-3.5 shrink-0" />
               <span className="truncate">Daily Steps</span>
             </div>
@@ -938,9 +941,9 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
         >
           {/* Header Row: Clean metric title & goal info */}
           <div className="shrink-0 flex items-center justify-between gap-2 pb-1.5">
-            <div className="flex items-center gap-1.5 text-xs text-indigo-400 font-semibold min-w-0">
+            <div className="flex items-center gap-1.5 text-xs text-indigo-400 font-semibold min-w-0 truncate">
               <Moon className="w-3.5 h-3.5 shrink-0" />
-              <span>Sleep Duration</span>
+              <span className="truncate">Sleep Duration</span>
             </div>
             <div className="text-[11px] font-mono tabular-nums text-zinc-400 flex items-center gap-1.5 shrink-0">
               <span>Goal: {formatSleepDuration(profile.sleepGoalMinutes)}</span>
@@ -1092,7 +1095,7 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
         >
           {/* Header Row: Clean metric title & goal info */}
           <div className="shrink-0 flex items-center justify-between gap-2 pb-1.5">
-            <div className="flex items-center gap-1.5 text-xs text-sky-400 font-semibold min-w-0">
+            <div className="flex items-center gap-1.5 text-xs text-sky-400 font-semibold min-w-0 truncate">
               <Droplets className="w-3.5 h-3.5 shrink-0" />
               <span className="truncate">Hydration</span>
             </div>

@@ -31,7 +31,7 @@ import {
   OutfitDoc,
   OutfitInput,
   WardrobeItemInput,
-  possessive,
+
   PartnerProfileView,
   ProductOwnerSlot,
   WARDROBE_CATEGORIES,
@@ -496,8 +496,8 @@ export const WardrobeDashboard: React.FC<WardrobeDashboardProps> = ({
 
       {/* 1. PERSONAL HEADER */}
       <ScreenHeader
-        eyebrow={`CLOSET · ${profile.role.toUpperCase()}`}
-        title={`${possessive(profile.name)} Closet`}
+        eyebrow="PERSONAL CLOSET STUDIO"
+        title={`${profile.name}’s Closet`}
         subtitle="Your wardrobe pieces, outfits and daily looks, in one place."
       />
 
@@ -507,7 +507,7 @@ export const WardrobeDashboard: React.FC<WardrobeDashboardProps> = ({
           <button
             type="button"
             onClick={() => setActiveTab('closet')}
-            className={`relative flex-1 min-h-[44px] px-2 sm:px-4 rounded-full text-xs font-semibold flex items-center justify-center transition-colors ${
+            className={`relative flex-1 min-h-[40px] px-2 sm:px-4 rounded-full text-xs font-semibold flex items-center justify-center transition-colors ${
               activeTab === 'closet' ? 'text-zinc-950 font-bold' : 'text-zinc-400 hover:text-white'
             }`}
           >
@@ -524,7 +524,7 @@ export const WardrobeDashboard: React.FC<WardrobeDashboardProps> = ({
           <button
             type="button"
             onClick={() => setActiveTab('fits')}
-            className={`relative flex-1 min-h-[44px] px-2 sm:px-4 rounded-full text-xs font-semibold flex items-center justify-center transition-colors ${
+            className={`relative flex-1 min-h-[40px] px-2 sm:px-4 rounded-full text-xs font-semibold flex items-center justify-center transition-colors ${
               activeTab === 'fits' ? 'text-zinc-950 font-bold' : 'text-zinc-400 hover:text-white'
             }`}
           >
@@ -541,7 +541,7 @@ export const WardrobeDashboard: React.FC<WardrobeDashboardProps> = ({
           {!readOnly && (<button
             type="button"
             onClick={() => handleStartOutfitBuilder()}
-            className={`relative flex-1 min-h-[44px] px-2 sm:px-4 rounded-full text-xs font-semibold flex items-center justify-center transition-colors ${
+            className={`relative flex-1 min-h-[40px] px-2 sm:px-4 rounded-full text-xs font-semibold flex items-center justify-center transition-colors ${
               activeTab === 'builder' ? 'text-zinc-950 font-bold' : 'text-zinc-400 hover:text-white'
             }`}
           >
@@ -696,7 +696,7 @@ export const WardrobeDashboard: React.FC<WardrobeDashboardProps> = ({
               <span className="text-[10px] sm:text-xs font-medium text-zinc-400 uppercase tracking-wider block">
                 Top Occasion
               </span>
-              <span className="text-sm sm:text-lg font-bold text-white block text-balance leading-tight">
+              <span className="text-sm sm:text-lg font-bold text-white truncate block">
                 {fitsStats.topOccasion}
               </span>
             </div>
@@ -759,7 +759,7 @@ export const WardrobeDashboard: React.FC<WardrobeDashboardProps> = ({
                           <button
                             type="button"
                             onClick={() => handleStartOutfitBuilder(outfit)}
-                            className="min-w-[44px] min-h-[44px] rounded-xl bg-white/5 hover:bg-white/10 text-zinc-400 hover:text-white flex items-center justify-center transition-colors active:scale-90"
+                            className="min-w-[36px] min-h-[36px] rounded-xl bg-white/5 hover:bg-white/10 text-zinc-400 hover:text-white flex items-center justify-center transition-colors active:scale-90"
                             title="Edit Fit"
                             aria-label="Edit Fit"
                           >
@@ -768,7 +768,7 @@ export const WardrobeDashboard: React.FC<WardrobeDashboardProps> = ({
                           <button
                             type="button"
                             onClick={() => onDeleteOutfit(outfit.id)}
-                            className="min-w-[44px] min-h-[44px] rounded-xl bg-white/5 hover:bg-rose-500/15 text-zinc-400 hover:text-rose-400 flex items-center justify-center transition-colors active:scale-90"
+                            className="min-w-[36px] min-h-[36px] rounded-xl bg-white/5 hover:bg-rose-500/15 text-zinc-400 hover:text-rose-400 flex items-center justify-center transition-colors active:scale-90"
                             title="Delete Fit"
                             aria-label="Delete Fit"
                           >

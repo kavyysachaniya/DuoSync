@@ -46,7 +46,7 @@ export const SyncSection: React.FC = () => {
         style={{ y: shouldReduceMotion ? 0 : phoneY }}
         className="relative w-full max-w-[340px] flex items-center justify-center select-none"
       >
-        {/* PHONE 1 (first account) */}
+        {/* PHONE 1 (Partner 1 / Kavy) */}
         <div className="w-[128px] sm:w-[136px] h-[220px] rounded-[24px] bg-[#0E0E13] border border-white/[0.12] backdrop-blur-xl p-2.5 flex flex-col justify-between shadow-2xl relative shrink-0">
           {/* Top Notch + Label */}
           <div className="flex flex-col items-center gap-1">
@@ -120,7 +120,7 @@ export const SyncSection: React.FC = () => {
           )}
         </div>
 
-        {/* PHONE 2 (second account) */}
+        {/* PHONE 2 (Partner 2 / Sneha) */}
         <div className="w-[128px] sm:w-[136px] h-[220px] rounded-[24px] bg-[#0E0E13] border border-white/[0.12] backdrop-blur-xl p-2.5 flex flex-col justify-between shadow-2xl relative shrink-0">
           {/* Top Notch + Label */}
           <div className="flex flex-col items-center gap-1">
