@@ -256,7 +256,7 @@ describe('surface area', () => {
     const routes: [string, string][] = [
       ['GET', '/api/sync/all'], ['GET', '/api/sync/poll'], ['GET', '/api/notifications'], ['GET', '/api/auth/me'],
       ['PUT', '/api/data/health-log'], ['POST', '/api/data/care-products'], ['POST', '/api/data/outfits'],
-      ['POST', '/api/workspace/create'], ['POST', '/api/workspace/join'], ['POST', '/api/upload'],
+      ['POST', '/api/workspace/create'], ['POST', '/api/workspace/join'], ['POST', '/api/media'], ['GET', '/api/media/00000000-0000-0000-0000-000000000000/url'], ['PUT', '/api/media/avatar'],
       ['POST', '/api/notifications/outfit-suggestions'], ['DELETE', '/api/auth/account'],
     ];
     for (const [method, url] of routes) {

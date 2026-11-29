@@ -42,7 +42,10 @@ export function toUnit(r: Row) {
   };
 }
 
-export function toProduct(r: Row, viewerId: string, units: ReturnType<typeof toUnit>[]) {
+export type UrlMap = Map<string, string>;
+
+export function toProduct(r: Row, viewerId: string, units: ReturnType<typeof toUnit>[], urls?: UrlMap) {
+  const imageUrl = (r.image_media_id && urls?.get(r.image_media_id)) || '';
   return {
     id: r.id as string,
     ownerUserId: r.owner_user_id as string,
@@ -54,8 +57,9 @@ export function toProduct(r: Row, viewerId: string, units: ReturnType<typeof toU
     brand: r.brand as string,
     productType: r.product_type as string,
     size: r.size as string,
-    imageUrl: r.image_url as string,
-    thumbnailUrl: (r.thumbnail_url || r.image_url) as string,
+    imageMediaId: (r.image_media_id as string | null) ?? null,
+    imageUrl,
+    thumbnailUrl: imageUrl,
     notes: r.notes as string,
     routineTime: r.routine_time as 'am' | 'pm' | 'both' | 'weekly',
     scheduleType: r.schedule_type as 'daily' | 'weekly',
@@ -67,7 +71,8 @@ export function toProduct(r: Row, viewerId: string, units: ReturnType<typeof toU
   };
 }
 
-export function toWardrobeItem(r: Row, viewerId: string) {
+export function toWardrobeItem(r: Row, viewerId: string, urls?: UrlMap) {
+  const imageUrl = (r.image_media_id && urls?.get(r.image_media_id)) || '';
   return {
     id: r.id as string,
     ownerUserId: r.owner_user_id as string,
@@ -80,15 +85,16 @@ export function toWardrobeItem(r: Row, viewerId: string) {
     size: r.size as string,
     season: r.season as string,
     occasion: r.occasion as string,
-    imageUrl: r.image_url as string,
-    thumbnailUrl: (r.thumbnail_url || r.image_url) as string,
+    imageMediaId: (r.image_media_id as string | null) ?? null,
+    imageUrl,
+    thumbnailUrl: imageUrl,
     notes: r.notes as string,
     createdAt: iso(r.created_at),
     updatedAt: iso(r.updated_at),
   };
 }
 
-export function toOutfit(r: Row, viewerId: string) {
+export function toOutfit(r: Row, viewerId: string, urls?: UrlMap) {
   return {
     id: r.id as string,
     ownerUserId: r.owner_user_id as string,
@@ -97,6 +103,8 @@ export function toOutfit(r: Row, viewerId: string) {
     name: r.name as string,
     occasion: r.occasion as string,
     itemIds: (r.item_ids as string[]) ?? [],
+    coverMediaId: (r.cover_media_id as string | null) ?? null,
+    coverUrl: (r.cover_media_id && urls?.get(r.cover_media_id)) || '',
     notes: r.notes as string,
     createdAt: iso(r.created_at),
     updatedAt: iso(r.updated_at),

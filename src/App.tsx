@@ -211,7 +211,7 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
   const [inboxOpen, setInboxOpen] = useState(false);
   const [suggestOutfitId, setSuggestOutfitId] = useState<string | null>(null);
   const [suggestOpen, setSuggestOpen] = useState(false);
-  const [avatar, setAvatar] = useState<string | null>(null);
+  const avatar = me.profile?.avatarUrl ?? null;
 
   useEffect(() => {
     try {
@@ -234,18 +234,6 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
     if (!me.partner && view === 'partner') setView('self');
   }, [me.partner, view]);
 
-  useEffect(() => {
-    const read = () => {
-      try {
-        setAvatar(localStorage.getItem(`duosync_avatar_${me.user.id}`));
-      } catch {
-        setAvatar(null);
-      }
-    };
-    read();
-    window.addEventListener('duosync-avatar-updated', read);
-    return () => window.removeEventListener('duosync-avatar-updated', read);
-  }, [me.user.id]);
 
   // Keep scroll position per section across reloads.
   useEffect(() => {

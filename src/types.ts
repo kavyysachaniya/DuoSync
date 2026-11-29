@@ -50,6 +50,8 @@ export interface MeProfile {
   stepsGoal: number;
   sleepGoalMinutes: number;
   waterGoalMl: number;
+  /** Short-lived signed URL to the private profile photo, if any. */
+  avatarUrl: string | null;
 }
 
 export interface MeWorkspace {
@@ -132,6 +134,8 @@ export interface CareProduct {
   brand: string;
   productType: string;
   size: string;
+  imageMediaId: string | null;
+  /** Short-lived signed URL (empty when there is no photo). */
   imageUrl: string;
   thumbnailUrl: string;
   notes: string;
@@ -274,6 +278,7 @@ export interface WardrobeItemDoc {
   size: string;
   season: string;
   occasion: string;
+  imageMediaId: string | null;
   imageUrl: string;
   thumbnailUrl?: string;
   notes: string;
@@ -289,6 +294,8 @@ export interface OutfitDoc {
   name: string;
   occasion: string;
   itemIds: string[];
+  coverMediaId: string | null;
+  coverUrl: string;
   notes: string;
   createdAt?: Timestamp | null;
   updatedAt?: Timestamp | null;
@@ -437,6 +444,8 @@ export interface WardrobeItemInput {
   occasion: string;
   imageUrl: string;
   thumbnailUrl?: string;
+  /** undefined = keep, null = remove, string = new stored object */
+  imageMediaId?: string | null;
   notes: string;
   profileSlot: ProductOwnerSlot;
 }

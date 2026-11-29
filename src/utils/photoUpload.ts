@@ -1,14 +1,11 @@
 import { api } from '../services/apiClient';
 import { cropImageTo3by4 } from './imageCropper';
 
-/** Crops to 3:4, uploads to object storage when the server has it, and otherwise keeps the cropped data URL. */
-export async function processAndUploadPhoto(file: File): Promise<{ imageUrl: string; thumbnailUrl: string }> {
-  const { dataUrl, filename } = await cropImageTo3by4(file, 750, 0.86);
-  try {
-    const res = await api.upload.uploadImage(dataUrl, filename);
-    if (res?.imageUrl) return { imageUrl: res.imageUrl, thumbnailUrl: res.thumbnailUrl || res.imageUrl };
-  } catch (err) {
-    console.warn('Photo upload fell back to an embedded image:', err);
-  }
-  return { imageUrl: dataUrl, thumbnailUrl: dataUrl };
+export type MediaKind = 'profile' | 'wardrobe' | 'outfit' | 'skincare';
+
+/** Crops to 3:4 and uploads to private object storage. Returns the stored object id and a short-lived view URL. */
+export async function processAndUploadPhoto(file: File, kind: MediaKind): Promise<{ mediaId: string; url: string }> {
+  const { dataUrl } = await cropImageTo3by4(file, 750, 0.86);
+  const media = await api.media.upload(kind, dataUrl);
+  return { mediaId: media.id, url: media.url };
 }

@@ -13,12 +13,13 @@ import {
 import { HttpError, handler, parse, zDate, zUuid } from './security.js';
 import { toHealthLog, toOutfit, toProduct, toUnit, toWardrobeItem, ymd } from './serialize.js';
 import { InventoryRuleError, applyAction, summarizeUnits, UnitAction } from '../shared/inventory.js';
+import { assertOwnMedia, purgeMedia, signMedia } from './media.js';
 
 export const dataRouter = Router();
 dataRouter.use(requireAuth);
 
 const todayUtc = () => new Date().toISOString().slice(0, 10);
-const image = z.string().max(3_000_000);
+const mediaRef = zUuid.nullable();
 const text = (max: number) => z.string().trim().max(max);
 const money = z.coerce.number().finite().min(0).max(10_000_000);
 const FIELDS = ['orderedOn', 'deliveredOn', 'openedOn', 'expiryOn', 'finishedOn', 'discardedOn'] as const;
@@ -100,8 +101,7 @@ const productFields = {
   brand: text(80),
   productType: text(60),
   size: text(40),
-  imageUrl: image,
-  thumbnailUrl: image,
+  imageMediaId: mediaRef,
   notes: text(1000),
   routineTime: z.enum(['am', 'pm', 'both', 'weekly']),
   scheduleType: z.enum(['daily', 'weekly']),
@@ -114,8 +114,7 @@ const productCreate = z.object({
   brand: productFields.brand.default(''),
   productType: productFields.productType.default(''),
   size: productFields.size.default(''),
-  imageUrl: productFields.imageUrl.default(''),
-  thumbnailUrl: productFields.thumbnailUrl.default(''),
+  imageMediaId: productFields.imageMediaId.default(null),
   notes: productFields.notes.default(''),
   routineTime: productFields.routineTime.default('am'),
   scheduleType: productFields.scheduleType.default('daily'),
@@ -149,6 +148,14 @@ async function insertUnits(q: Sql, productId: string, actorId: string, input: Un
   return ids;
 }
 
+/** Adds a short-lived signed image URL to a product returned by a mutation. */
+async function withProductMedia<T extends { imageMediaId?: string | null } | null>(p: T): Promise<T> {
+  if (!p || !p.imageMediaId) return p;
+  const urls = await signMedia([p.imageMediaId]);
+  const url = urls.get(p.imageMediaId) ?? '';
+  return { ...p, imageUrl: url, thumbnailUrl: url };
+}
+
 async function loadProduct(q: Sql, viewerId: string, productId: string) {
   const [p] = await q`SELECT * FROM care_products WHERE id = ${productId}`;
   if (!p) return null;
@@ -175,11 +182,12 @@ dataRouter.post(
     const product = await tx(async (q) => {
       const m = await resolveWorkspaceMember(userId, null, q);
       const ws = sharedWorkspace(b.shared, m) ?? null;
+      if (b.imageMediaId) await assertOwnMedia(q, userId, b.imageMediaId, 'skincare');
       const [row] = await q`
         INSERT INTO care_products (owner_user_id, workspace_id, shared, segment, sub_category, name, brand, product_type,
-          size, image_url, thumbnail_url, notes, routine_time, schedule_type, scheduled_days)
+          size, image_media_id, notes, routine_time, schedule_type, scheduled_days)
         VALUES (${userId}, ${ws}, ${b.shared}, ${b.segment}, ${b.subCategory}, ${b.name}, ${b.brand}, ${b.productType},
-          ${b.size}, ${b.imageUrl}, ${b.thumbnailUrl || b.imageUrl}, ${b.notes}, ${b.routineTime}, ${b.scheduleType}, ${b.scheduledDays})
+          ${b.size}, ${b.imageMediaId}, ${b.notes}, ${b.routineTime}, ${b.scheduleType}, ${b.scheduledDays})
         RETURNING id`;
       let inUseSeen = false;
       for (const u of b.units) {
@@ -192,7 +200,7 @@ dataRouter.post(
       await bumpUser(q, userId);
       return loadProduct(q, userId, row.id);
     });
-    res.status(201).json({ product });
+    res.status(201).json({ product: await withProductMedia(product) });
   })
 );
 
@@ -202,8 +210,11 @@ dataRouter.put(
     const userId = me(req);
     const id = parse(zUuid, req.params.id);
     const b = parse(productUpdate, req.body);
+    let replaced: string | null = null;
     const product = await tx(async (q) => {
       const { row, membership } = await writableProduct(q, userId, id, true);
+      if (b.imageMediaId) await assertOwnMedia(q, userId, b.imageMediaId, 'skincare');
+      if (b.imageMediaId !== undefined && row.image_media_id && row.image_media_id !== b.imageMediaId) replaced = row.image_media_id;
       if (b.shared !== undefined && row.owner_user_id !== userId) {
         throw new HttpError(403, 'Only the owner can change sharing.', 'read_only');
       }
@@ -213,7 +224,7 @@ dataRouter.put(
           segment = coalesce(${b.segment ?? null}, segment), sub_category = coalesce(${b.subCategory ?? null}, sub_category),
           name = coalesce(${b.name ?? null}, name), brand = coalesce(${b.brand ?? null}, brand),
           product_type = coalesce(${b.productType ?? null}, product_type), size = coalesce(${b.size ?? null}, size),
-          image_url = coalesce(${b.imageUrl ?? null}, image_url), thumbnail_url = coalesce(${b.thumbnailUrl ?? null}, thumbnail_url),
+          image_media_id = CASE WHEN ${b.imageMediaId === undefined} THEN image_media_id ELSE ${b.imageMediaId ?? null}::uuid END,
           notes = coalesce(${b.notes ?? null}, notes), routine_time = coalesce(${b.routineTime ?? null}, routine_time),
           schedule_type = coalesce(${b.scheduleType ?? null}, schedule_type),
           scheduled_days = coalesce(${b.scheduledDays ?? null}, scheduled_days),
@@ -225,7 +236,8 @@ dataRouter.put(
       await bumpUser(q, row.owner_user_id);
       return loadProduct(q, userId, id);
     });
-    res.json({ product });
+    if (replaced) await purgeMedia([replaced]);
+    res.json({ product: await withProductMedia(product) });
   })
 );
 
@@ -242,7 +254,7 @@ for (const [path, archive] of [['archive', true], ['restore', false]] as const) 
         await bumpUser(q, row.owner_user_id);
         return loadProduct(q, userId, id);
       });
-      res.json({ product });
+      res.json({ product: await withProductMedia(product) });
     })
   );
 }
@@ -252,11 +264,13 @@ dataRouter.delete(
   handler(async (req, res) => {
     const userId = me(req);
     const id = parse(zUuid, req.params.id);
-    await tx(async (q) => {
+    const media = await tx(async (q) => {
       const { row } = await writableProduct(q, userId, id, true);
       await q`DELETE FROM care_products WHERE id = ${id}`;
       await bumpUser(q, row.owner_user_id);
+      return row.image_media_id as string | null;
     });
+    await purgeMedia([media]);
     res.json({ ok: true });
   })
 );
@@ -278,7 +292,7 @@ dataRouter.post(
       await bumpUser(q, row.owner_user_id);
       return loadProduct(q, userId, id);
     });
-    res.status(201).json({ product });
+    res.status(201).json({ product: await withProductMedia(product) });
   })
 );
 
@@ -353,7 +367,7 @@ for (const action of ['open', 'finish', 'discard'] as const) {
                   ON CONFLICT (recipient_id, dedupe_key) DO NOTHING`;
         }
         await bumpUser(q, product.owner_user_id);
-        return { product: after, backupsAvailable: summary.sealed, needsBackup: (action === 'finish' || action === 'discard') && summary.inUse === 0 };
+        return { product: await withProductMedia(after), backupsAvailable: summary.sealed, needsBackup: (action === 'finish' || action === 'discard') && summary.inUse === 0 };
       });
       res.json(result);
     })
@@ -415,7 +429,7 @@ dataRouter.patch(
       await bumpUser(q, product.owner_user_id);
       return loadProduct(q, userId, unit.product_id);
     });
-    res.json({ product });
+    res.json({ product: await withProductMedia(product) });
   })
 );
 
@@ -430,7 +444,7 @@ dataRouter.delete(
       await bumpUser(q, product.owner_user_id);
       return loadProduct(q, userId, unit.product_id);
     });
-    res.json({ product });
+    res.json({ product: await withProductMedia(product) });
   })
 );
 
@@ -477,8 +491,7 @@ const wardrobeFields = {
   size: text(20).default(''),
   season: text(30).default('All Season'),
   occasion: text(40).default('Casual'),
-  imageUrl: image.default(''),
-  thumbnailUrl: image.default(''),
+  imageMediaId: mediaRef.default(null),
   notes: text(1000).default(''),
   shared: z.boolean().default(false),
 };
@@ -497,6 +510,12 @@ async function writableOwned(q: Sql, table: 'wardrobe_items' | 'outfits', userId
   return { row, membership: m };
 }
 
+async function withItemMedia<T extends { imageMediaId?: string | null }>(item: T): Promise<T> {
+  if (!item.imageMediaId) return item;
+  const url = (await signMedia([item.imageMediaId])).get(item.imageMediaId) ?? '';
+  return { ...item, imageUrl: url, thumbnailUrl: url };
+}
+
 dataRouter.post(
   '/wardrobe-items',
   handler(async (req, res) => {
@@ -505,16 +524,17 @@ dataRouter.post(
     const item = await tx(async (q) => {
       const m = await resolveWorkspaceMember(userId, null, q);
       const ws = sharedWorkspace(b.shared, m) ?? null;
+      if (b.imageMediaId) await assertOwnMedia(q, userId, b.imageMediaId, 'wardrobe');
       const [row] = await q`
         INSERT INTO wardrobe_items (owner_user_id, workspace_id, shared, name, category, brand, color, size, season, occasion,
-          image_url, thumbnail_url, notes)
+          image_media_id, notes)
         VALUES (${userId}, ${ws}, ${b.shared}, ${b.name}, ${b.category}, ${b.brand}, ${b.color}, ${b.size}, ${b.season},
-          ${b.occasion}, ${b.imageUrl}, ${b.thumbnailUrl || b.imageUrl}, ${b.notes})
+          ${b.occasion}, ${b.imageMediaId}, ${b.notes})
         RETURNING *`;
       await bumpUser(q, userId);
       return toWardrobeItem(row, userId);
     });
-    res.status(201).json({ item });
+    res.status(201).json({ item: await withItemMedia(item) });
   })
 );
 
@@ -524,8 +544,11 @@ dataRouter.put(
     const userId = me(req);
     const id = parse(zUuid, req.params.id);
     const b = parse(wardrobeUpdate.partial(), req.body);
+    let replaced: string | null = null;
     const item = await tx(async (q) => {
       const { row, membership } = await writableOwned(q, 'wardrobe_items', userId, id);
+      if (b.imageMediaId) await assertOwnMedia(q, userId, b.imageMediaId, 'wardrobe');
+      if (b.imageMediaId !== undefined && row.image_media_id && row.image_media_id !== b.imageMediaId) replaced = row.image_media_id;
       if (b.shared !== undefined && row.owner_user_id !== userId) throw new HttpError(403, 'Only the owner can change sharing.', 'read_only');
       const ws = sharedWorkspace(b.shared, membership);
       const [r] = await q`
@@ -533,8 +556,9 @@ dataRouter.put(
           name = coalesce(${b.name ?? null}, name), category = coalesce(${b.category ?? null}, category),
           brand = coalesce(${b.brand ?? null}, brand), color = coalesce(${b.color ?? null}, color),
           size = coalesce(${b.size ?? null}, size), season = coalesce(${b.season ?? null}, season),
-          occasion = coalesce(${b.occasion ?? null}, occasion), image_url = coalesce(${b.imageUrl ?? null}, image_url),
-          thumbnail_url = coalesce(${b.thumbnailUrl ?? null}, thumbnail_url), notes = coalesce(${b.notes ?? null}, notes),
+          occasion = coalesce(${b.occasion ?? null}, occasion),
+          image_media_id = CASE WHEN ${b.imageMediaId === undefined} THEN image_media_id ELSE ${b.imageMediaId ?? null}::uuid END,
+          notes = coalesce(${b.notes ?? null}, notes),
           shared = coalesce(${b.shared ?? null}, shared),
           workspace_id = CASE WHEN ${ws === undefined} THEN workspace_id ELSE ${ws ?? null}::uuid END,
           updated_at = now()
@@ -542,7 +566,8 @@ dataRouter.put(
       await bumpUser(q, row.owner_user_id);
       return toWardrobeItem(r, userId);
     });
-    res.json({ item });
+    if (replaced) await purgeMedia([replaced]);
+    res.json({ item: await withItemMedia(item) });
   })
 );
 
@@ -551,12 +576,14 @@ dataRouter.delete(
   handler(async (req, res) => {
     const userId = me(req);
     const id = parse(zUuid, req.params.id);
-    await tx(async (q) => {
+    const media = await tx(async (q) => {
       const { row } = await writableOwned(q, 'wardrobe_items', userId, id);
       await q`UPDATE outfits SET item_ids = array_remove(item_ids, ${id}::uuid), updated_at = now() WHERE ${id}::uuid = ANY(item_ids)`;
       await q`DELETE FROM wardrobe_items WHERE id = ${id}`;
       await bumpUser(q, row.owner_user_id);
+      return row.image_media_id as string | null;
     });
+    await purgeMedia([media]);
     res.json({ ok: true });
   })
 );
@@ -567,6 +594,7 @@ const outfitFields = {
   occasion: text(40).default('Casual'),
   itemIds: z.array(zUuid).max(30).default([]),
   notes: text(1000).default(''),
+  coverMediaId: mediaRef.default(null),
   shared: z.boolean().default(false),
 };
 
@@ -589,9 +617,10 @@ dataRouter.post(
       const m = await resolveWorkspaceMember(userId, null, q);
       const ws = sharedWorkspace(b.shared, m) ?? null;
       await assertUsableItems(q, userId, m, b.itemIds);
+      if (b.coverMediaId) await assertOwnMedia(q, userId, b.coverMediaId, 'outfit');
       const [row] = await q`
-        INSERT INTO outfits (owner_user_id, workspace_id, shared, name, occasion, item_ids, notes)
-        VALUES (${userId}, ${ws}, ${b.shared}, ${b.name}, ${b.occasion}, ${b.itemIds}::uuid[], ${b.notes}) RETURNING *`;
+        INSERT INTO outfits (owner_user_id, workspace_id, shared, name, occasion, item_ids, notes, cover_media_id)
+        VALUES (${userId}, ${ws}, ${b.shared}, ${b.name}, ${b.occasion}, ${b.itemIds}::uuid[], ${b.notes}, ${b.coverMediaId}) RETURNING *`;
       await bumpUser(q, userId);
       return toOutfit(row, userId);
     });
@@ -605,14 +634,18 @@ dataRouter.put(
     const userId = me(req);
     const id = parse(zUuid, req.params.id);
     const b = parse(z.object(outfitFields).partial(), req.body);
+    let replacedCover: string | null = null;
     const outfit = await tx(async (q) => {
       const { row, membership } = await writableOwned(q, 'outfits', userId, id);
       if (b.shared !== undefined && row.owner_user_id !== userId) throw new HttpError(403, 'Only the owner can change sharing.', 'read_only');
       const ws = sharedWorkspace(b.shared, membership);
       if (b.itemIds) await assertUsableItems(q, userId, membership, b.itemIds);
+      if (b.coverMediaId) await assertOwnMedia(q, userId, b.coverMediaId, 'outfit');
+      if (b.coverMediaId !== undefined && row.cover_media_id && row.cover_media_id !== b.coverMediaId) replacedCover = row.cover_media_id;
       const [r] = await q`
         UPDATE outfits SET name = coalesce(${b.name ?? null}, name), occasion = coalesce(${b.occasion ?? null}, occasion),
           item_ids = coalesce(${b.itemIds ?? null}::uuid[], item_ids), notes = coalesce(${b.notes ?? null}, notes),
+          cover_media_id = CASE WHEN ${b.coverMediaId === undefined} THEN cover_media_id ELSE ${b.coverMediaId ?? null}::uuid END,
           shared = coalesce(${b.shared ?? null}, shared),
           workspace_id = CASE WHEN ${ws === undefined} THEN workspace_id ELSE ${ws ?? null}::uuid END,
           updated_at = now()
@@ -620,6 +653,7 @@ dataRouter.put(
       await bumpUser(q, row.owner_user_id);
       return toOutfit(r, userId);
     });
+    if (replacedCover) await purgeMedia([replacedCover]);
     res.json({ outfit });
   })
 );
@@ -629,13 +663,15 @@ dataRouter.delete(
   handler(async (req, res) => {
     const userId = me(req);
     const id = parse(zUuid, req.params.id);
-    await tx(async (q) => {
+    const cover = await tx(async (q) => {
       const { row } = await writableOwned(q, 'outfits', userId, id);
       // Suggestions cascade with the outfit; drop their inbox rows too so nothing points at a missing outfit.
       await q`DELETE FROM notifications WHERE type = 'outfit_suggestion' AND payload->>'outfitId' = ${id}`;
       await q`DELETE FROM outfits WHERE id = ${id}`;
       await bumpUser(q, row.owner_user_id);
+      return row.cover_media_id as string | null;
     });
+    await purgeMedia([cover]);
     res.json({ ok: true });
   })
 );

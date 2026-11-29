@@ -176,6 +176,8 @@ export const WardrobeDashboard: React.FC<WardrobeDashboardProps> = ({
   const [formOccasion, setFormOccasion] = useState<WardrobeOccasion>('Casual');
   const [formImageUrl, setFormImageUrl] = useState('');
   const [formThumbnailUrl, setFormThumbnailUrl] = useState('');
+  // undefined = unchanged, null = removed, string = newly uploaded object
+  const [formImageMediaId, setFormImageMediaId] = useState<string | null | undefined>(undefined);
   const [isUploadingPhoto, setIsUploadingPhoto] = useState(false);
   const [formNotes, setFormNotes] = useState('');
   const [formOwnerSlot, setFormOwnerSlot] = useState<ProductOwnerSlot>(profile.slot);
@@ -309,15 +311,16 @@ export const WardrobeDashboard: React.FC<WardrobeDashboardProps> = ({
       setIsUploadingPhoto(true);
 
       try {
-        const uploadRes = await api.upload.uploadImage(dataUrl, filename);
-        if (uploadRes?.imageUrl) {
-          setFormImageUrl(uploadRes.imageUrl);
-          setFormThumbnailUrl(uploadRes.thumbnailUrl || uploadRes.imageUrl);
-          showToast('Photo cropped to 3:4 & uploaded!');
-        }
-      } catch (uploadErr) {
-        console.warn('Cloud upload notice:', uploadErr);
-        showToast('Photo cropped to 3:4 locally!');
+        void filename;
+        const media = await api.media.upload('wardrobe', dataUrl);
+        setFormImageUrl(media.url);
+        setFormThumbnailUrl(media.url);
+        setFormImageMediaId(media.id);
+        showToast('Photo uploaded');
+      } catch (uploadErr: any) {
+        setFormImageUrl('');
+        setFormThumbnailUrl('');
+        showToast(uploadErr?.message || 'Could not upload the photo');
       } finally {
         setIsUploadingPhoto(false);
       }
@@ -339,6 +342,7 @@ export const WardrobeDashboard: React.FC<WardrobeDashboardProps> = ({
     setFormOccasion('Casual');
     setFormImageUrl('');
     setFormThumbnailUrl('');
+    setFormImageMediaId(undefined);
     setFormNotes('');
     setFormOwnerSlot(profile.slot);
     setIsItemModalOpen(true);
@@ -355,6 +359,7 @@ export const WardrobeDashboard: React.FC<WardrobeDashboardProps> = ({
     setFormSeason(item.season as WardrobeSeason);
     setFormOccasion(item.occasion as WardrobeOccasion);
     setFormImageUrl(item.imageUrl || '');
+    setFormImageMediaId(undefined);
     setFormThumbnailUrl(item.thumbnailUrl || item.imageUrl || '');
     setFormNotes(item.notes || '');
     setFormOwnerSlot(item.profileSlot);
@@ -380,6 +385,7 @@ export const WardrobeDashboard: React.FC<WardrobeDashboardProps> = ({
           occasion: formOccasion,
           imageUrl: formImageUrl,
           thumbnailUrl: formThumbnailUrl || formImageUrl,
+          imageMediaId: formImageMediaId,
           notes: formNotes.trim().slice(0, 500),
           profileSlot: formOwnerSlot,
         },
@@ -1305,13 +1311,7 @@ export const WardrobeDashboard: React.FC<WardrobeDashboardProps> = ({
                           )}
                         </button>
 
-                        <input
-                          type="url"
-                          placeholder="Or paste image web link..."
-                          value={formImageUrl.startsWith('data:') ? '' : formImageUrl}
-                          onChange={(e) => setFormImageUrl(e.target.value)}
-                          className="w-full min-h-[44px] px-3 rounded-xl bg-zinc-900 border border-white/10 text-base sm:text-xs text-zinc-200 placeholder-zinc-500 focus:outline-none focus:border-rose-400"
-                        />
+
                       </div>
                     </div>
                   </div>

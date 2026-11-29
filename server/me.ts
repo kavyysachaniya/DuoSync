@@ -1,6 +1,7 @@
 import { sql } from './db.js';
 import { resolveWorkspaceMember } from './membership.js';
 import { HttpError } from './security.js';
+import { signMedia } from './media.js';
 
 export interface PublicProfile {
   userId: string;
@@ -12,9 +13,10 @@ export interface PublicProfile {
   stepsGoal: number;
   sleepGoalMinutes: number;
   waterGoalMl: number;
+  avatarUrl: string | null;
 }
 
-function toProfile(row: Record<string, any>): PublicProfile {
+function toProfile(row: Record<string, any>, urls?: Map<string, string>): PublicProfile {
   return {
     userId: row.user_id,
     displayName: row.display_name || '',
@@ -25,6 +27,7 @@ function toProfile(row: Record<string, any>): PublicProfile {
     stepsGoal: Number(row.steps_goal),
     sleepGoalMinutes: Number(row.sleep_goal_minutes),
     waterGoalMl: Number(row.water_goal_ml),
+    avatarUrl: (row.avatar_media_id && urls?.get(row.avatar_media_id)) || null,
   };
 }
 
@@ -47,6 +50,8 @@ export async function buildMe(userId: string) {
   if (!user) throw new HttpError(401, 'Account no longer exists.', 'unauthenticated');
   const profile = profileRows[0];
 
+  // Avatars are visible to the account and its current partner only (both rows are loaded through membership).
+  let partnerRow: Record<string, any> | undefined;
   let workspace: Record<string, any> | null = null;
   let partner: (PublicProfile & { present: true }) | null = null;
   if (membership) {
@@ -63,14 +68,16 @@ export async function buildMe(userId: string) {
       wardrobeCategories: ws.wardrobe_categories,
     };
     if (membership.partnerId) {
-      const [pp] = await profileSelect(membership.partnerId);
-      if (pp) partner = { ...toProfile(pp), present: true };
+      [partnerRow] = await profileSelect(membership.partnerId);
     }
   }
 
+  const urls = await signMedia([profile?.avatar_media_id, partnerRow?.avatar_media_id]);
+  if (partnerRow) partner = { ...toProfile(partnerRow, urls), present: true };
+
   return {
     user: { id: user.id as string, email: user.email as string, emailVerified: Boolean(user.email_verified_at) },
-    profile: profile ? toProfile(profile) : null,
+    profile: profile ? toProfile(profile, urls) : null,
     onboardingStep: (profile?.onboarding_step ?? 'profile') as 'profile' | 'workspace' | 'done',
     // Missing gender means the profile must be completed — it is never guessed.
     needsGender: !profile?.gender,

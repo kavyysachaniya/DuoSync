@@ -1,0 +1,154 @@
+import { Router } from 'express';
+import { z } from 'zod';
+import { Sql, sql, tx } from './db.js';
+import { AuthenticatedRequest, auth, requireAuth } from './authn.js';
+import { bumpUser, canReadOwner, resolveWorkspaceMember } from './membership.js';
+import { HttpError, handler, parse, rateLimit, zUuid } from './security.js';
+import { MAX_MEDIA_BYTES, MediaKind, buildObjectKey, sniffImageType, storage, storageConfigured } from './storage.js';
+
+export const mediaRouter = Router();
+mediaRouter.use(requireAuth);
+
+const KINDS = ['profile', 'wardrobe', 'outfit', 'skincare'] as const;
+
+// ── Helpers used by other routers ──────────────────────────────────────────
+/** A media id may only be attached by the account that uploaded it, and only to the matching kind of record. */
+export async function assertOwnMedia(q: Sql, userId: string, mediaId: string, kind: MediaKind): Promise<void> {
+  const [m] = await q`SELECT owner_user_id, kind FROM media_objects WHERE id = ${mediaId}`;
+  if (!m || m.owner_user_id !== userId || m.kind !== kind) {
+    throw new HttpError(400, 'That image is not available. Upload it again.', 'invalid_media');
+  }
+}
+
+/** Presigns read URLs for media the caller is already authorised to see (the caller checked the owning row). */
+export async function signMedia(ids: (string | null | undefined)[]): Promise<Map<string, string>> {
+  const unique = [...new Set(ids.filter((x): x is string => Boolean(x)))];
+  const out = new Map<string, string>();
+  if (!unique.length || !storageConfigured()) return out;
+  const rows = await sql`SELECT id, object_key FROM media_objects WHERE id = ANY(${unique}::uuid[])`;
+  await Promise.all(
+    rows.map(async (r) => {
+      try {
+        out.set(r.id, await storage().signedGetUrl(r.object_key));
+      } catch (err) {
+        console.error('[media] could not sign URL', err);
+      }
+    })
+  );
+  return out;
+}
+
+/** Deletes stored objects and their rows. Storage failures are logged, never surfaced as data loss elsewhere. */
+export async function purgeMedia(ids: (string | null | undefined)[]): Promise<void> {
+  const unique = [...new Set(ids.filter((x): x is string => Boolean(x)))];
+  if (!unique.length) return;
+  const rows = await sql`DELETE FROM media_objects WHERE id = ANY(${unique}::uuid[]) RETURNING object_key`;
+  await removeObjects(rows.map((r) => r.object_key as string));
+}
+
+export async function removeObjects(keys: string[]): Promise<void> {
+  if (!keys.length || !storageConfigured()) return;
+  await Promise.all(
+    keys.map((k) =>
+      storage()
+        .remove(k)
+        .catch((err) => console.error('[media] delete failed for an object; it can be retried by key', err))
+    )
+  );
+}
+
+// ── Upload ─────────────────────────────────────────────────────────────────
+const uploadSchema = z.object({
+  kind: z.enum(KINDS),
+  // data URL or raw base64; ~3.4 MB of base64 for the 2.5 MB byte limit
+  data: z.string().min(16).max(3_500_000),
+  declaredType: z.string().max(40).optional(),
+});
+
+mediaRouter.post(
+  '/',
+  handler(async (req, res) => {
+    const { userId } = auth(req as AuthenticatedRequest);
+    if (!storageConfigured()) {
+      throw new HttpError(503, 'Photo storage is not configured on this server yet.', 'storage_unavailable');
+    }
+    await rateLimit(`media:${userId}`, 60, 3600);
+    const b = parse(uploadSchema, req.body);
+    const base64 = b.data.replace(/^data:[^;]+;base64,/, '');
+    if (!/^[A-Za-z0-9+/=\s]+$/.test(base64)) throw new HttpError(400, 'The image data is not valid.', 'bad_image');
+    const body = Buffer.from(base64, 'base64');
+    if (body.length === 0) throw new HttpError(400, 'The image is empty.', 'bad_image');
+    if (body.length > MAX_MEDIA_BYTES) throw new HttpError(413, 'Image is too large. Please choose one under 2.5 MB.', 'too_large');
+    const contentType = sniffImageType(body);
+    if (!contentType) throw new HttpError(415, 'Only JPEG, PNG or WebP images are supported.', 'unsupported_type');
+
+    const key = buildObjectKey(b.kind, userId, contentType);
+    try {
+      await storage().put(key, body, contentType);
+    } catch (err) {
+      console.error('[media] upload failed', err);
+      throw new HttpError(502, 'Could not store the photo right now. Please try again.', 'storage_error');
+    }
+    let id: string;
+    try {
+      const [row] = await sql`
+        INSERT INTO media_objects (owner_user_id, kind, object_key, content_type, byte_size)
+        VALUES (${userId}, ${b.kind}, ${key}, ${contentType}, ${body.length}) RETURNING id`;
+      id = row.id;
+    } catch (err) {
+      await removeObjects([key]); // never leave an unreferenced object behind
+      throw err;
+    }
+    const url = await storage().signedGetUrl(key);
+    res.status(201).json({ media: { id, url, contentType, byteSize: body.length } });
+  })
+);
+
+// Fresh signed URL for one object. Allowed for the owner and the owner's current partner only.
+mediaRouter.get(
+  '/:id/url',
+  handler(async (req, res) => {
+    const { userId } = auth(req as AuthenticatedRequest);
+    const id = parse(zUuid, req.params.id);
+    const [m] = await sql`SELECT owner_user_id, object_key FROM media_objects WHERE id = ${id}`;
+    const membership = await resolveWorkspaceMember(userId);
+    if (!m || !canReadOwner(userId, m.owner_user_id, membership)) throw new HttpError(404, 'Not found.', 'not_found');
+    if (!storageConfigured()) throw new HttpError(503, 'Photo storage is not configured.', 'storage_unavailable');
+    if (!(await storage().exists(m.object_key))) throw new HttpError(404, 'This photo is no longer available.', 'missing_object');
+    res.json({ url: await storage().signedGetUrl(m.object_key) });
+  })
+);
+
+mediaRouter.delete(
+  '/:id',
+  handler(async (req, res) => {
+    const { userId } = auth(req as AuthenticatedRequest);
+    const id = parse(zUuid, req.params.id);
+    const [m] = await sql`SELECT owner_user_id FROM media_objects WHERE id = ${id}`;
+    if (!m || m.owner_user_id !== userId) throw new HttpError(404, 'Not found.', 'not_found');
+    await purgeMedia([id]); // references are cleared by ON DELETE SET NULL
+    await sql`UPDATE users SET data_version = nextval('sync_version_seq') WHERE id = ${userId}`;
+    res.json({ ok: true });
+  })
+);
+
+// Profile photo: stored like every other image, visible to you and your partner.
+mediaRouter.put(
+  '/avatar',
+  handler(async (req, res) => {
+    const { userId } = auth(req as AuthenticatedRequest);
+    const { mediaId } = parse(z.object({ mediaId: zUuid.nullable() }), req.body);
+    const previous = await tx(async (q) => {
+      if (mediaId) await assertOwnMedia(q, userId, mediaId, 'profile');
+      const [p] = await q`SELECT avatar_media_id FROM user_profiles WHERE user_id = ${userId} FOR UPDATE`;
+      await q`UPDATE user_profiles SET avatar_media_id = ${mediaId}, updated_at = now() WHERE user_id = ${userId}`;
+      await bumpUser(q, userId);
+      const m = await resolveWorkspaceMember(userId, null, q);
+      if (m?.partnerId) await bumpUser(q, m.partnerId);
+      return p?.avatar_media_id as string | null;
+    });
+    if (previous && previous !== mediaId) await purgeMedia([previous]);
+    const urls = await signMedia([mediaId]);
+    res.json({ avatarUrl: mediaId ? urls.get(mediaId) ?? null : null });
+  })
+);

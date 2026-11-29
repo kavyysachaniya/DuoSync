@@ -6,6 +6,7 @@ import { AuthenticatedRequest, auth, requireAuth } from './authn.js';
 import { OwnedRow, bumpUser, canReadOwner, canWriteRow, requireMembership, resolveWorkspaceMember } from './membership.js';
 import { HttpError, handler, parse, rateLimit, zUuid } from './security.js';
 import { iso } from './serialize.js';
+import { signMedia } from './media.js';
 
 export const notificationsRouter = Router();
 notificationsRouter.use(requireAuth);
@@ -160,10 +161,14 @@ notificationsRouter.get(
     const outfits = outfitIds.length ? await sql`SELECT id, name, item_ids FROM outfits WHERE id = ANY(${outfitIds}::uuid[])` : [];
     const itemIds = [...new Set(outfits.flatMap((o) => (o.item_ids as string[]).slice(0, 4)))];
     const items = itemIds.length
-      ? await sql`SELECT id, name, coalesce(nullif(thumbnail_url, ''), image_url) AS thumb, category
+      ? await sql`SELECT id, name, image_media_id, category
                   FROM wardrobe_items WHERE id = ANY(${itemIds}::uuid[])`
       : [];
-    const itemById = new Map(items.map((i) => [i.id, i]));
+    // Only items of an outfit the viewer may see (sender is still the partner) are signed.
+    const thumbUrls = await signMedia(items.map((i) => i.image_media_id));
+    const itemById = new Map<string, { id: string; name: string; category: string; thumb: string }>(
+      items.map((i) => [i.id, { id: i.id, name: i.name, category: i.category, thumb: (i.image_media_id && thumbUrls.get(i.image_media_id)) || '' }])
+    );
     const outfitById = new Map(outfits.map((o) => [o.id, o]));
 
     const unread = await sql`SELECT count(*)::int AS n FROM notifications WHERE recipient_id = ${userId} AND read_at IS NULL AND expires_at > now()`;

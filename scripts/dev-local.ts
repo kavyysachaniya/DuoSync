@@ -20,6 +20,16 @@ const { setTestDatabase, tx, sql } = await import('../server/db.js');
 const { seedMessageTemplates } = await import('../server/messageTemplates.js');
 const { memoryOutbox } = await import('../server/email.js');
 const { default: app } = await import('../server/app.js');
+const { setTestStorage } = await import('../server/storage.js');
+
+// Local stand-in for the private bucket so photos work offline; served from the dev helper port.
+const objects = new Map<string, { body: Buffer; contentType: string }>();
+setTestStorage({
+  async put(key, body, contentType) { objects.set(key, { body, contentType }); },
+  async remove(key) { objects.delete(key); },
+  async exists(key) { return objects.has(key); },
+  async signedGetUrl(key) { return `http://localhost:3102/media/${encodeURI(key)}`; },
+});
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const pg = new PGlite();
@@ -34,6 +44,12 @@ await tx(async (q) => {
 app.listen(3101, () => console.log('API (PGlite) on http://localhost:3101'));
 http
   .createServer(async (req, res) => {
+    if (req.url?.startsWith('/media/')) {
+      const obj = objects.get(decodeURI(req.url.slice('/media/'.length)));
+      if (!obj) { res.statusCode = 404; return void res.end(); }
+      res.setHeader('Content-Type', obj.contentType);
+      return void res.end(obj.body);
+    }
     res.setHeader('Content-Type', 'application/json');
     if (req.url === '/outbox') return void res.end(JSON.stringify(memoryOutbox));
     if (req.url === '/reset-limits') {

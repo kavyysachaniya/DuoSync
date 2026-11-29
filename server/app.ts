@@ -5,7 +5,7 @@ import { workspaceRouter } from './workspace.js';
 import { dataRouter } from './data.js';
 import { syncRouter } from './sync.js';
 import { notificationsRouter } from './notifications.js';
-import { uploadRouter } from './upload.js';
+import { mediaRouter } from './media.js';
 import { adminRouter } from './admin.js';
 import { HttpError } from './security.js';
 
@@ -47,7 +47,7 @@ mount('workspace', workspaceRouter);
 mount('data', dataRouter);
 mount('sync', syncRouter);
 mount('notifications', notificationsRouter);
-mount('upload', uploadRouter);
+mount('media', mediaRouter);
 mount('admin', adminRouter);
 
 app.get(['/api', '/api/index'], (_req, res) => {

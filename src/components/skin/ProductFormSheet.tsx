@@ -36,6 +36,7 @@ export const ProductFormSheet: React.FC<Props> = ({ open, onClose, product, segm
   const [notes, setNotes] = useState('');
   const [imageUrl, setImageUrl] = useState('');
   const [thumbUrl, setThumbUrl] = useState('');
+  const [mediaId, setMediaId] = useState<string | null | undefined>(undefined);
   const [shared, setShared] = useState(false);
   const [timeOfDay, setTimeOfDay] = useState<'am' | 'pm' | 'both'>('both');
   const [weekly, setWeekly] = useState(false);
@@ -62,6 +63,7 @@ export const ProductFormSheet: React.FC<Props> = ({ open, onClose, product, segm
     if (!open) return;
     setError(null);
     setMoreOpen(false);
+    setMediaId(undefined);
     if (product) {
       setName(product.name);
       setBrand(product.brand);
@@ -89,9 +91,10 @@ export const ProductFormSheet: React.FC<Props> = ({ open, onClose, product, segm
     if (!file) return;
     setUploading(true);
     try {
-      const res = await processAndUploadPhoto(file);
-      setImageUrl(res.imageUrl);
-      setThumbUrl(res.thumbnailUrl);
+      const res = await processAndUploadPhoto(file, 'skincare');
+      setImageUrl(res.url);
+      setThumbUrl(res.url);
+      setMediaId(res.mediaId);
     } catch (err) {
       toast(err instanceof Error ? err.message : 'Could not use that photo.', 'error');
     } finally {
@@ -110,8 +113,7 @@ export const ProductFormSheet: React.FC<Props> = ({ open, onClose, product, segm
       brand: brand.trim(),
       size: size.trim(),
       notes: notes.trim(),
-      imageUrl,
-      thumbnailUrl: thumbUrl || imageUrl,
+      ...(mediaId !== undefined ? { imageMediaId: mediaId } : {}),
       scheduleType: weekly ? 'weekly' : 'daily',
       scheduledDays: weekly ? days : [],
       routineTime: weekly ? 'weekly' : timeOfDay,
@@ -180,7 +182,7 @@ export const ProductFormSheet: React.FC<Props> = ({ open, onClose, product, segm
           <Field label="Brand" optional>{(p) => <TextInput {...p} value={brand} onChange={(e) => setBrand(e.target.value)} maxLength={80} placeholder="Minimalist" />}</Field>
         </div>
       </div>
-      {imageUrl && <Button variant="ghost" size="sm" leading={<Trash2 className="h-4 w-4" />} onClick={() => { setImageUrl(''); setThumbUrl(''); }}>Remove photo</Button>}
+      {imageUrl && <Button variant="ghost" size="sm" leading={<Trash2 className="h-4 w-4" />} onClick={() => { setImageUrl(''); setThumbUrl(''); setMediaId(null); }}>Remove photo</Button>}
 
       <section className="space-y-2">
         <h3 className="text-[13px] font-medium text-zinc-200">Category</h3>

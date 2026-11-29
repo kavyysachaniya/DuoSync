@@ -22,6 +22,7 @@ import {
 import { emailProviderConfigured, passwordResetEmail, sendEmail, verificationEmail } from './email.js';
 import { buildMe } from './me.js';
 import { detachMember } from './membership.js';
+import { removeObjects } from './media.js';
 import {
   HttpError,
   REFRESH_COOKIE,
@@ -341,10 +342,13 @@ authRouter.delete(
     if (Date.now() - reauthAt.getTime() > REAUTH_WINDOW_SECONDS * 1000) {
       throw new HttpError(403, 'Please confirm your password again before deleting your account.', 'reauth_required');
     }
-    await tx(async (q) => {
+    const keys = await tx(async (q) => {
       await detachMember(q, userId, 'account_deleted');
-      await q`DELETE FROM users WHERE id = ${userId}`;
+      const media = await q`SELECT object_key FROM media_objects WHERE owner_user_id = ${userId}`;
+      await q`DELETE FROM users WHERE id = ${userId}`; // media rows cascade
+      return media.map((m) => m.object_key as string);
     });
+    await removeObjects(keys); // stored files go with the account
     clearRefreshCookie(res);
     res.json({ ok: true });
   })

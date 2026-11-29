@@ -16,6 +16,16 @@ const { setTestDatabase, tx } = await import('../server/db.js');
 const { seedMessageTemplates } = await import('../server/messageTemplates.js');
 const { memoryOutbox } = await import('../server/email.js');
 const { default: app } = await import('../server/app.js');
+const { setTestStorage } = await import('../server/storage.js');
+
+/** In-memory object store standing in for the bucket in automated tests (the real bucket is checked by scripts/storage-check.ts). */
+export const memoryBucket = new Map<string, { body: Buffer; contentType: string }>();
+setTestStorage({
+  async put(key, body, contentType) { memoryBucket.set(key, { body, contentType }); },
+  async remove(key) { memoryBucket.delete(key); },
+  async exists(key) { return memoryBucket.has(key); },
+  async signedGetUrl(key) { return `memory://duosync-media/${key}?sig=test`; },
+});
 
 export const PASSWORD = 'correct horse battery staple';
 

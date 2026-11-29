@@ -103,8 +103,8 @@ export interface ProductInput {
   brand?: string;
   productType?: string;
   size?: string;
-  imageUrl?: string;
-  thumbnailUrl?: string;
+  /** Stored object id; null removes the photo. */
+  imageMediaId?: string | null;
   notes?: string;
   routineTime?: 'am' | 'pm' | 'both' | 'weekly';
   scheduleType?: 'daily' | 'weekly';
@@ -256,9 +256,11 @@ export const api = {
       request<{ savedOutfitId: string; already: boolean }>('POST', `/api/notifications/outfit-suggestions/${suggestionId}/save`, {}),
   },
 
-  upload: {
-    uploadImage: (imageBase64: string, filename: string) =>
-      request<{ imageUrl: string; thumbnailUrl: string; provider: string }>('POST', '/api/upload', { imageBase64, filename }),
+  media: {
+    upload: (kind: 'profile' | 'wardrobe' | 'outfit' | 'skincare', data: string) =>
+      request<{ media: { id: string; url: string } }>('POST', '/api/media', { kind, data }).then((r) => r.media),
+    setAvatar: (mediaId: string | null) => request<{ avatarUrl: string | null }>('PUT', '/api/media/avatar', { mediaId }),
+    remove: (id: string) => request('DELETE', `/api/media/${id}`),
   },
 };
 

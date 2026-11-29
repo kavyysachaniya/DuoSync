@@ -61,6 +61,15 @@ Each user and workspace row has a `data_version` drawn from one Postgres sequenc
 - `notification_templates` holds separate collections for male and female senders, generic and per-occasion (seeded by `server/messageTemplates.ts`). Selection prefers occasion-specific wording and excludes the last 12 templates sent to the same recipient. A custom message overrides the template.
 - Duplicate protection: an identical suggestion within 2 minutes returns the existing one.
 
+## Media (Neon Object Storage)
+
+- `media_objects (id, owner_user_id, kind, object_key, content_type, byte_size)` stores metadata only. A check constraint ties each `object_key` to `<kind>/<owner_user_id>/…`.
+- References: `user_profiles.avatar_media_id`, `care_products.image_media_id`, `wardrobe_items.image_media_id`, `outfits.cover_media_id`, all `ON DELETE SET NULL`.
+- Upload: authenticated, rate limited, type detected from magic bytes, 2.5 MB limit. If the database insert fails, the stored object is deleted again.
+- Attach: only your own upload, of the matching kind, and only to a record you can write.
+- Read: presigned GET URLs (2-hour lifetime, signed at the top of the hour so browsers can cache them), issued only alongside records the viewer may already read. `GET /api/media/:id/url` serves the owner and the owner's partner only, and reports a missing object as 404.
+- Delete: replacing an image, deleting its record, or deleting the account removes the object. Storage errors are logged, never treated as success.
+
 ## UI system
 
 - `src/design/motion.ts`: one set of durations, easing, springs and variants (sheet, fade, list, press). Animations use transform and opacity only, and `useReducedMotion` swaps them for opacity-only changes.

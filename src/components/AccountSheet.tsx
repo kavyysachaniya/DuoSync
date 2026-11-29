@@ -26,14 +26,7 @@ const Section: React.FC<{ title: string; children: React.ReactNode }> = ({ title
 export const AccountSheet: React.FC<Props> = ({ open, onClose, me, onMeChange, onSignedOut }) => {
   const toast = useToast();
   const fileRef = useRef<HTMLInputElement>(null);
-  const avatarKey = `duosync_avatar_${me.user.id}`;
-  const [avatar, setAvatar] = useState<string | null>(() => {
-    try {
-      return localStorage.getItem(avatarKey);
-    } catch {
-      return null;
-    }
-  });
+  const avatar = me.profile?.avatarUrl ?? null;
   const [invite, setInvite] = useState<{ code: string; expiresAt: string } | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -63,14 +56,13 @@ export const AccountSheet: React.FC<Props> = ({ open, onClose, me, onMeChange, o
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
-    try {
+    await run('avatar', async () => {
       const cropped = await cropImageToSquare(file, 320);
-      localStorage.setItem(avatarKey, cropped.dataUrl);
-      setAvatar(cropped.dataUrl);
-      window.dispatchEvent(new Event('duosync-avatar-updated'));
-    } catch {
-      toast('Could not use that photo.', 'error');
-    }
+      const media = await api.media.upload('profile', cropped.dataUrl);
+      await api.media.setAvatar(media.id);
+      onMeChange(await api.auth.me());
+      toast('Profile photo updated');
+    });
   };
 
   const setGender = (gender: Gender) =>
@@ -140,11 +132,6 @@ export const AccountSheet: React.FC<Props> = ({ open, onClose, me, onMeChange, o
     run('delete', async () => {
       await api.auth.reauth(password);
       await api.auth.deleteAccount();
-      try {
-        localStorage.removeItem(avatarKey);
-      } catch {
-        /* ignore */
-      }
       onSignedOut();
     });
 

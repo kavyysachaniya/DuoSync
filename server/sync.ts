@@ -5,6 +5,7 @@ import { buildMe } from './me.js';
 import { resolveWorkspaceMember } from './membership.js';
 import { handler } from './security.js';
 import { toHealthLog, toOutfit, toProduct, toUnit, toWardrobeItem, ymd } from './serialize.js';
+import { signMedia } from './media.js';
 
 export const syncRouter = Router();
 syncRouter.use(requireAuth);
@@ -82,19 +83,26 @@ syncRouter.get(
       unitsByProduct.set(u.product_id, list);
     }
 
+    // Rows above are already scoped to what this account may read; sign their images for a short time.
+    const urls = await signMedia([
+      ...productRows.map((p) => p.image_media_id),
+      ...wardrobeRows.map((w) => w.image_media_id),
+      ...outfitRows.map((o) => o.cover_media_id),
+    ]);
+
     res.json({
       version,
       me,
       healthLogs: healthRows.map((r) => toHealthLog(r, userId)),
-      careProducts: productRows.map((p) => toProduct(p, userId, unitsByProduct.get(p.id) ?? [])),
+      careProducts: productRows.map((p) => toProduct(p, userId, unitsByProduct.get(p.id) ?? [], urls)),
       routineCompletions: completionRows.map((r) => ({
         userId: r.user_id as string,
         profileSlot: r.user_id === userId ? 'self' : 'partner',
         productId: r.product_id as string,
         date: ymd(r.date) as string,
       })),
-      wardrobeItems: wardrobeRows.map((r) => toWardrobeItem(r, userId)),
-      outfits: outfitRows.map((r) => toOutfit(r, userId)),
+      wardrobeItems: wardrobeRows.map((r) => toWardrobeItem(r, userId, urls)),
+      outfits: outfitRows.map((r) => toOutfit(r, userId, urls)),
     });
   })
 );

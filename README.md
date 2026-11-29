@@ -13,7 +13,7 @@ A mobile-first app for two people: each partner has their own account and dashbo
 
 ## Stack
 
-React 19 + TypeScript + Vite + Tailwind v4 + Motion · Express API on Vercel Functions · Neon Postgres · Zod validation · Resend for email.
+React 19 + TypeScript + Vite + Tailwind v4 + Motion · Express API on Vercel Functions · Neon Postgres + Neon Object Storage (private bucket, signed URLs) · Zod validation · Resend for email.
 
 ## Getting started
 
@@ -36,7 +36,9 @@ DUOSYNC_API_PROXY=http://localhost:3101 npx vite --port 3100
 | Command | What it does |
 |---|---|
 | `npm run lint` | Type-check |
-| `npm test` | 68 API integration tests (identity, pairing, sessions, inventory, Fits) on an in-process Postgres |
+| `npm test` | 75 API integration tests (identity, pairing, sessions, inventory, Fits, media rules) on an in-process Postgres |
+| `npx tsx scripts/e2e-neon.ts` | Real API against the real dev database (needs `DUOSYNC_E2E_TARGET_HOST`) |
+| `npx tsx scripts/storage-check.ts` | Upload/read/delete against the real private bucket |
 | `npm run build` | Production build |
 | `npm run db:migrate` | Apply pending migrations (never destructive) |
 | `npm run db:reset` | **Guarded** reset of a disposable database (see docs) |
