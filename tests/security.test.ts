@@ -79,6 +79,28 @@ describe('email verification', () => {
   });
 });
 
+describe('verification switch', () => {
+  it('EMAIL_VERIFICATION=off lets a new account sign in immediately; default stays on', async () => {
+    await resetLimits();
+    process.env.EMAIL_VERIFICATION = 'off';
+    try {
+      const c = new Client(srv.base);
+      const reg = await c.post('/api/auth/register', { email: 'noverify@example.com', password: PASSWORD });
+      assert.equal(reg.status, 202);
+      assert.equal(reg.body.needsVerification, false);
+      assert.equal(reg.body.emailSent, false);
+      assert.equal(memoryOutbox.some((m) => m.to === 'noverify@example.com'), false, 'no email is sent');
+      assert.equal((await c.post('/api/auth/login', { email: 'noverify@example.com', password: PASSWORD })).status, 200);
+    } finally {
+      delete process.env.EMAIL_VERIFICATION;
+    }
+    const d = new Client(srv.base);
+    const reg2 = await d.post('/api/auth/register', { email: 'verifyon@example.com', password: PASSWORD });
+    assert.equal(reg2.body.needsVerification, true);
+    assert.equal((await d.post('/api/auth/login', { email: 'verifyon@example.com', password: PASSWORD })).status, 403);
+  });
+});
+
 describe('passwords & login', () => {
   it('rejects short, repetitive and email-derived passwords', async () => {
     await resetLimits();

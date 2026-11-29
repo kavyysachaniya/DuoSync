@@ -53,3 +53,15 @@ export const RESET_TOKEN_TTL_SECONDS = 60 * 60;
 export const INVITE_TTL_SECONDS = 48 * 60 * 60;
 export const RESEND_COOLDOWN_SECONDS = 60;
 export const REAUTH_WINDOW_SECONDS = 10 * 60;
+
+/**
+ * Email verification is on unless EMAIL_VERIFICATION=off is set explicitly (e.g. before an email provider exists).
+ * When off, new accounts are marked verified at registration. Remove the variable to turn verification back on.
+ */
+export function emailVerificationRequired(): boolean {
+  return (process.env.EMAIL_VERIFICATION || '').trim().toLowerCase() !== 'off';
+}
+
+if (!emailVerificationRequired() && !isTest) {
+  console.warn('[config] EMAIL_VERIFICATION=off: new accounts are not email-verified.');
+}

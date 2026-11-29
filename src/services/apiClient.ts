@@ -148,7 +148,7 @@ export type UnitEdit = Partial<{
 export const api = {
   auth: {
     register: (d: { email: string; password: string; displayName?: string }) =>
-      publicRequest<{ ok: true; emailSent: boolean; needsVerification: true }>('/api/auth/register', d),
+      publicRequest<{ ok: true; emailSent: boolean; needsVerification: boolean }>('/api/auth/register', d),
     verifyEmail: (token: string) => publicRequest<{ ok: true }>('/api/auth/verify-email', { token }),
     resendVerification: (email: string) =>
       publicRequest<{ ok: true; emailSent: boolean; cooldownSeconds: number }>('/api/auth/resend-verification', { email }),

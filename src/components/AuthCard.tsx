@@ -51,6 +51,12 @@ export const AuthCard: React.FC<AuthCardProps> = ({ onSuccess, initialMode = 'si
     try {
       if (mode === 'signup') {
         const res = await api.auth.register({ email: cleanEmail, password, displayName: name.trim() || undefined });
+        if (!res.needsVerification) {
+          // Verification is switched off on this server: sign straight in.
+          const session = await api.auth.login({ email: cleanEmail, password });
+          onSuccess(session.me);
+          return;
+        }
         setEmailSent(res.emailSent);
         setCooldown(60);
         setMode('inbox');

@@ -10,6 +10,7 @@ See [`.env.example`](../.env.example). In production (`NODE_ENV=production` or `
 | `JWT_SECRET` | prod | Signs 15-minute access tokens. Dev uses a random per-process secret if unset. |
 | `APP_URL` | prod | Base URL for links in verification / reset emails |
 | `RESEND_API_KEY`, `EMAIL_FROM` | prod | Email delivery |
+| `EMAIL_VERIFICATION` | no | Set to `off` to skip email verification until an email provider is set up. New accounts are then marked verified at sign-up. Remove it to require verification again. |
 | `ALLOWED_ORIGINS` | no | Cross-origin API callers (normally empty) |
 | `MEDIA_BUCKET`, `AWS_ENDPOINT_URL_S3`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_REGION` | for photos | Neon Object Storage (private bucket). Without them uploads return 503 and items simply have no photo. |
 

@@ -7,6 +7,7 @@ import {
   VERIFY_TOKEN_TTL_SECONDS,
   ACCESS_TOKEN_TTL_SECONDS,
   isProduction,
+  emailVerificationRequired,
 } from './config.js';
 import { sql, tx } from './db.js';
 import {
@@ -103,7 +104,8 @@ authRouter.post(
 
     const weak = validatePasswordStrength(body.password, body.email);
     if (weak) throw new HttpError(400, weak, 'weak_password');
-    if (isProduction && !emailProviderConfigured()) {
+    const verify = emailVerificationRequired();
+    if (verify && isProduction && !emailProviderConfigured()) {
       throw new HttpError(503, 'Email delivery is not configured on this server, so accounts cannot be verified yet.', 'email_unavailable');
     }
 
@@ -111,24 +113,26 @@ authRouter.post(
     let emailSent = false;
     if (existing[0]) {
       // Same response either way so registration cannot be used to discover registered emails.
-      if (!existing[0].email_verified_at) emailSent = await sendVerification(existing[0].id, body.email);
+      if (verify && !existing[0].email_verified_at) emailSent = await sendVerification(existing[0].id, body.email);
     } else {
       const passwordHash = await hashPassword(body.password);
       const created = await tx(async (q) => {
-        const [u] = await q`INSERT INTO users (email, password_hash) VALUES (${body.email}, ${passwordHash}) RETURNING id`;
+        // With verification switched off (EMAIL_VERIFICATION=off) the account is usable immediately.
+        const [u] = await q`INSERT INTO users (email, password_hash, email_verified_at)
+                            VALUES (${body.email}, ${passwordHash}, ${verify ? null : new Date().toISOString()}) RETURNING id`;
         await q`INSERT INTO user_profiles (user_id, display_name) VALUES (${u.id}, ${body.displayName ?? ''})`;
         return u.id as string;
       }).catch((err) => {
         if (String(err?.message || '').includes('users_email_key')) return null; // lost a registration race
         throw err;
       });
-      if (created) emailSent = await sendVerification(created, body.email);
+      if (created && verify) emailSent = await sendVerification(created, body.email);
     }
     res.status(202).json({
       ok: true,
-      needsVerification: true,
+      needsVerification: verify,
       emailSent,
-      message: 'Check your inbox for a verification link.',
+      message: verify ? 'Check your inbox for a verification link.' : 'Account ready. You can sign in now.',
     });
   })
 );
