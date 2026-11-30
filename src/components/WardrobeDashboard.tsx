@@ -201,6 +201,15 @@ export const WardrobeDashboard: React.FC<WardrobeDashboardProps> = ({
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
+  // The piece or fit waiting for its second "delete" tap. It lapses on its own, or when the editor closes.
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  useEffect(() => {
+    if (!confirmDeleteId) return;
+    const timer = setTimeout(() => setConfirmDeleteId(null), 4000);
+    return () => clearTimeout(timer);
+  }, [confirmDeleteId]);
+  useEffect(() => setConfirmDeleteId(null), [isItemModalOpen]);
+
   const showToast = (msg: string) => {
     setToastMessage(msg);
     setTimeout(() => {
@@ -408,6 +417,28 @@ export const WardrobeDashboard: React.FC<WardrobeDashboardProps> = ({
     } finally {
       setItemSaving(false);
     }
+  };
+
+  // Deleting is permanent, so it takes two taps.
+  const handleDeleteItem = async (id: string) => {
+    if (confirmDeleteId !== id) {
+      setConfirmDeleteId(id);
+      return;
+    }
+    setConfirmDeleteId(null);
+    setIsItemModalOpen(false);
+    await onDeleteItem(id);
+    showToast('Piece removed from your closet');
+  };
+
+  const handleDeleteOutfit = async (id: string) => {
+    if (confirmDeleteId !== id) {
+      setConfirmDeleteId(id);
+      return;
+    }
+    setConfirmDeleteId(null);
+    await onDeleteOutfit(id);
+    showToast('Fit deleted');
   };
 
   // Outfit Builder Actions
@@ -772,12 +803,17 @@ export const WardrobeDashboard: React.FC<WardrobeDashboardProps> = ({
                           </button>
                           <button
                             type="button"
-                            onClick={() => onDeleteOutfit(outfit.id)}
-                            className="min-w-[36px] min-h-[36px] rounded-xl bg-white/5 hover:bg-rose-500/15 text-zinc-400 hover:text-rose-400 flex items-center justify-center transition-colors active:scale-90"
+                            onClick={() => handleDeleteOutfit(outfit.id)}
+                            className={`min-w-[36px] min-h-[36px] rounded-xl flex items-center justify-center gap-1 text-xs font-semibold transition-colors active:scale-90 ${
+                              confirmDeleteId === outfit.id
+                                ? 'bg-rose-600 text-white px-2.5'
+                                : 'bg-white/5 hover:bg-rose-500/15 text-zinc-400 hover:text-rose-400'
+                            }`}
                             title="Delete Fit"
-                            aria-label="Delete Fit"
+                            aria-label={confirmDeleteId === outfit.id ? 'Confirm delete fit' : 'Delete Fit'}
                           >
                             <Trash2 className="w-4 h-4" />
+                            {confirmDeleteId === outfit.id && <span>Confirm</span>}
                           </button>
                         </div>
                         )}
@@ -1336,6 +1372,20 @@ export const WardrobeDashboard: React.FC<WardrobeDashboardProps> = ({
 
                 {/* Sticky Footer */}
                 <div className="shrink-0 p-3.5 sm:p-4 border-t border-white/10 bg-[#0A0A0F]/95 backdrop-blur-xl flex items-center justify-end gap-2.5 z-10 pb-[max(0.85rem,env(safe-area-inset-bottom,0px))]">
+                  {editingItemId && (
+                    <button
+                      type="button"
+                      disabled={itemSaving}
+                      onClick={() => handleDeleteItem(editingItemId)}
+                      className={`mr-auto min-h-[44px] min-w-[44px] px-3.5 rounded-2xl text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap transition-colors disabled:opacity-50 ${
+                        confirmDeleteId === editingItemId ? 'bg-rose-600 text-white' : 'bg-rose-500/10 text-rose-300 hover:bg-rose-500/20'
+                      }`}
+                      aria-label={confirmDeleteId === editingItemId ? 'Confirm delete piece' : 'Delete piece'}
+                    >
+                      <Trash2 className="w-4 h-4" />
+                      <span>{confirmDeleteId === editingItemId ? 'Tap to confirm' : 'Delete'}</span>
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => setIsItemModalOpen(false)}
