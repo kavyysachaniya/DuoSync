@@ -588,7 +588,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
 
                 <InlineError message={settingsError} />
                 <Button type="submit" block loading={savingSettings} disabled={!myGender} leading={settingsSuccess ? <Check className="h-4 w-4" /> : undefined}>
-                  {savingSettings ? 'Saving settings…' : settingsSuccess ? 'Saved' : 'Save Workspace Settings'}
+                  {savingSettings ? 'Saving…' : settingsSuccess ? 'Saved' : 'Save Profile'}
                 </Button>
               </form>
             </Section>
