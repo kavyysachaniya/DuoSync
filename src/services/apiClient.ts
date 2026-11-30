@@ -75,6 +75,8 @@ async function request<T>(method: string, url: string, body?: unknown): Promise<
   let res = await raw(method, url, body, accessToken);
   if (res.status === 401) {
     const code = (await res.clone().json().catch(() => null))?.code;
+    // A wrong password typed into a confirmation field says nothing about the session: show it, stay signed in.
+    if (code === 'invalid_credentials') return parse<T>(res);
     if (code !== 'email_not_verified' && (await refreshSession())) {
       res = await raw(method, url, body, accessToken);
     }
@@ -170,9 +172,10 @@ export const api = {
       return data.me;
     },
     me: () => request<{ me: Me }>('GET', '/api/auth/me').then((r) => r.me),
+    /** Resolves false if the server did not end the session; rejects if it could not be reached. */
     logout: async () => {
       try {
-        await raw('POST', '/api/auth/logout', {}, accessToken);
+        return (await raw('POST', '/api/auth/logout', {}, accessToken)).ok;
       } finally {
         accessToken = null;
       }
@@ -192,6 +195,18 @@ export const api = {
     deleteAccount: async () => {
       await request('DELETE', '/api/auth/account', { confirm: 'DELETE MY ACCOUNT' });
       accessToken = null;
+    },
+  },
+
+  system: {
+    /** True only when the server could actually query the database just now. */
+    databaseHealthy: async (): Promise<boolean> => {
+      try {
+        const res = await raw('GET', '/api/admin/health');
+        return res.ok && (await res.json())?.status === 'healthy';
+      } catch {
+        return false;
+      }
     },
   },
 
