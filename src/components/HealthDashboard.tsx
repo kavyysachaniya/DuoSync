@@ -217,9 +217,25 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
     }
   }, [selectedDate]);
 
-  // Short phones get a smaller ring in the detail cards, so each pair stays whole.
+  // The detail cards are all the same size, so one is measured for all four rings.
   const shortScreen = useMediaQuery('(max-height: 740px)');
-  const cardRing = shortScreen ? { size: 96, strokeWidth: 8 } : { size: 116, strokeWidth: 9.5 };
+  const [cardBox, setCardBox] = useState({ width: 0, height: 0 });
+  useEffect(() => {
+    const card = document.getElementById('card-weight');
+    if (!card) return;
+    const observer = new ResizeObserver(() => setCardBox({ width: card.clientWidth, height: card.clientHeight }));
+    observer.observe(card);
+    return () => observer.disconnect();
+  }, []);
+  // The height left beside a base-size ring is split: 40% makes the ring bigger, 60% stays with the 7-day bars.
+  // The ring never takes more than is free, or more than its half of the card.
+  const baseRing = shortScreen ? 96 : 116;
+  const padding = shortScreen ? 24 : 32;
+  const otherRows = padding + 22 + 36 + (shortScreen ? 4 : 16); // padding, header, bar labels, ring row spacing
+  const spare = Math.max(0, cardBox.height - otherRows - baseRing);
+  const widest = Math.max(baseRing, Math.floor((cardBox.width - padding) / 2) - 2);
+  const ringSize = Math.round(Math.min(baseRing + spare * 0.4, widest, 200));
+  const cardRing = { size: ringSize, strokeWidth: Math.round(ringSize * 0.164) / 2 };
 
   // Tapping a ring brings up its card and outlines it for a moment.
   const [focusedCard, setFocusedCard] = useState<string | null>(null);
