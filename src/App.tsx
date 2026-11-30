@@ -16,6 +16,7 @@ import {
   formatLocalDate,
 } from './types';
 import { api, onSessionEnded } from './services/apiClient';
+import { categoryError, normalizeCategory } from '../shared/careProduct';
 import { useWorkspace } from './state/useWorkspace';
 import { HealthDashboard } from './components/HealthDashboard';
 import { SkinDashboard } from './components/SkinDashboard';
@@ -266,14 +267,15 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
   const categoryKey = (segment: CareSegment) =>
     segment === 'skincare' ? 'skincareCategories' : segment === 'haircare' ? 'haircareCategories' : 'bodycareCategories';
 
-  const handleAddSubCategory = async (segment: CareSegment, categoryName: string) => {
+  const handleAddSubCategory = async (segment: CareSegment, categoryName: string): Promise<boolean> => {
     const key = categoryKey(segment);
-    const clean = categoryName.trim();
-    if (!clean || workspace[key].includes(clean)) return;
+    if (categoryError(workspace[key], categoryName)) return false;
     try {
-      setMe(await api.workspace.updateSettings({ [key]: [...workspace[key], clean] }));
+      setMe(await api.workspace.updateSettings({ [key]: [...workspace[key], normalizeCategory(categoryName)] }));
+      return true;
     } catch (err) {
       toastError(err instanceof Error ? err.message : 'Could not add that category.');
+      return false;
     }
   };
 

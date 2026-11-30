@@ -111,6 +111,8 @@ export interface ProductInput {
   scheduledDays?: string[];
   shared?: boolean;
   units?: UnitInput[];
+  /** Same id on a retry: the server will not create the product twice. */
+  requestId?: string;
 }
 
 export interface UnitInput {
@@ -127,6 +129,8 @@ export interface UnitInput {
   batchNo?: string;
   notes?: string;
   estimatedFields?: string[];
+  /** Same id on a retry: the server will not add the bottles twice. */
+  requestId?: string;
 }
 
 export type UnitEdit = Partial<{

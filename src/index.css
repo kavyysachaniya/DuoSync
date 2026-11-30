@@ -140,3 +140,17 @@ section::-webkit-scrollbar {
     scroll-behavior: auto !important;
   }
 }
+
+/* Keeps a compact visual size while guaranteeing a 44x44px touch target. */
+.hit-44 {
+  position: relative;
+}
+.hit-44::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: max(100%, 44px);
+  height: max(100%, 44px);
+  transform: translate(-50%, -50%);
+}

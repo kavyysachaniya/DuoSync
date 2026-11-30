@@ -13,7 +13,7 @@
     "db:migrate": "tsx scripts/migrate.ts",
     "db:reset": "tsx scripts/reset-database.ts",
     "dev:local": "tsx scripts/dev-local.ts",
-    "audit:ui": "tsx scripts/ui-check.ts"
+    "audit:skin": "tsx scripts/skin-ui-check.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1179.0",

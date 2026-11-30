@@ -76,7 +76,7 @@ DUOSYNC_API_PROXY=http://localhost:3101 npx vite --port 3100
 npm run lint       # TypeScript
 npm test           # API integration tests on PGlite (identity, security, skincare, Fits)
 npm run build
-npm run audit:ui   # with dev:local + vite running: screenshots + layout audit at 320–1440px
+npm run audit:skin  # with dev:local + vite running: screenshots + layout audit at 320–1440px
 DUOSYNC_E2E_TARGET_HOST=<db host> npx tsx scripts/e2e-neon.ts   # real API against the real dev database (creates and deletes throwaway accounts)
 ```
 

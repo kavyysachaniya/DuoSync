@@ -42,7 +42,7 @@ DUOSYNC_API_PROXY=http://localhost:3101 npx vite --port 3100
 | `npm run build` | Production build |
 | `npm run db:migrate` | Apply pending migrations (never destructive) |
 | `npm run db:reset` | **Guarded** reset of a disposable database (see docs) |
-| `npm run audit:ui` | Browser screenshots + layout audit at 320–1440px (needs `dev:local` + vite) |
+| `npm run audit:skin` | Browser screenshots + layout audit at 320–1440px (needs `dev:local` + vite) |
 
 ## Documentation
 

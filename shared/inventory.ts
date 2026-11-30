@@ -151,3 +151,41 @@ export function buildTimeline(units: (UnitLike & { id: string })[]): TimelineEnt
   const order = { ordered: 0, delivered: 1, opened: 2, finished: 3, discarded: 3 };
   return out.sort((a, b) => a.date.localeCompare(b.date) || order[a.kind] - order[b.kind]);
 }
+
+export interface PurchaseDates {
+  orderedOn?: string | null;
+  deliveredOn?: string | null;
+  openedOn?: string | null;
+}
+
+/** Why a set of purchase dates is impossible, or null if it is fine. Unknown dates are always allowed. */
+export function purchaseDateError(d: PurchaseDates): string | null {
+  if (d.orderedOn && d.deliveredOn && d.deliveredOn < d.orderedOn) return 'Delivery date cannot be before the purchase date.';
+  if (d.openedOn && d.deliveredOn && d.openedOn < d.deliveredOn) return 'Opening date cannot be before the delivery date.';
+  if (d.openedOn && d.orderedOn && d.openedOn < d.orderedOn) return 'Opening date cannot be before the purchase date.';
+  return null;
+}
+
+export interface BottleHistoryEntry {
+  kind: TimelineEntry['kind'];
+  /** Null when the step happened but its date was never recorded. */
+  date: string | null;
+  estimated: boolean;
+}
+
+/**
+ * One bottle's life in lifecycle order. A step appears if its date is recorded, or if the status proves it happened
+ * (an in-use bottle was opened), in which case the date stays unknown. Nothing is inferred from elapsed time.
+ */
+export function bottleHistory(u: UnitLike): BottleHistoryEntry[] {
+  const out: BottleHistoryEntry[] = [];
+  const add = (kind: TimelineEntry['kind'], date: string | null, field: string, happened = false) => {
+    if (date || happened) out.push({ kind, date, estimated: Boolean(date) && u.estimatedFields.includes(field) });
+  };
+  add('ordered', u.orderedOn, 'orderedOn');
+  add('delivered', u.deliveredOn, 'deliveredOn');
+  add('opened', u.openedOn, 'openedOn', u.status === 'in_use' || u.status === 'finished');
+  add('finished', u.finishedOn, 'finishedOn', u.status === 'finished');
+  add('discarded', u.discardedOn, 'discardedOn', u.status === 'discarded');
+  return out;
+}

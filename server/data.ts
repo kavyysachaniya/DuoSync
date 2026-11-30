@@ -12,7 +12,8 @@ import {
 } from './membership.js';
 import { HttpError, handler, parse, zDate, zUuid } from './security.js';
 import { toHealthLog, toOutfit, toProduct, toUnit, toWardrobeItem, ymd } from './serialize.js';
-import { InventoryRuleError, applyAction, summarizeUnits, UnitAction } from '../shared/inventory.js';
+import { InventoryRuleError, applyAction, purchaseDateError, summarizeUnits, UnitAction } from '../shared/inventory.js';
+import { isAcceptableSize } from '../shared/careProduct.js';
 import { assertOwnMedia, purgeMedia, signMedia } from './media.js';
 
 export const dataRouter = Router();
@@ -91,6 +92,11 @@ const unitInput = z.object({
   batchNo: text(60).default(''),
   notes: text(500).default(''),
   estimatedFields: z.array(z.enum(FIELDS)).default([]),
+  /** Client-generated id so a retried purchase never records the bottles twice. */
+  requestId: zUuid.optional(),
+}).superRefine((u, ctx) => {
+  const problem = purchaseDateError({ ...u, openedOn: u.status === 'in_use' ? u.openedOn : null });
+  if (problem) ctx.addIssue({ code: 'custom', message: problem, path: ['dates'] });
 });
 type UnitInput = z.infer<typeof unitInput>;
 
@@ -100,7 +106,7 @@ const productFields = {
   name: text(120).min(1),
   brand: text(80),
   productType: text(60),
-  size: text(40),
+  size: text(40).refine(isAcceptableSize, 'Size must be between 0 and 5000 g or ml.'),
   imageMediaId: mediaRef,
   notes: text(1000),
   routineTime: z.enum(['am', 'pm', 'both', 'weekly']),
@@ -121,29 +127,31 @@ const productCreate = z.object({
   scheduledDays: productFields.scheduledDays.default([]),
   shared: productFields.shared.default(false),
   units: z.array(unitInput).max(10).default([]),
+  requestId: zUuid.optional(),
 });
 const productUpdate = z.object(productFields).partial();
 
+// An in-use bottle with no known opening date is allowed: the date stays empty rather than invented.
 async function insertUnits(q: Sql, productId: string, actorId: string, input: UnitInput) {
   const ids: string[] = [];
-  if (input.status === 'in_use' && !input.openedOn) {
-    // An in-use bottle with no known opening date is allowed; the date stays empty rather than invented.
-  }
   for (let i = 0; i < input.quantity; i++) {
     const inUse = input.status === 'in_use' && i === 0;
+    // A sealed bottle has no opening or finishing date, so it must not carry an "approximate" flag for one.
+    const estimated = input.estimatedFields.filter((f) => f !== 'finishedOn' && f !== 'discardedOn' && (inUse || f !== 'openedOn'));
+    // clock_timestamp() (not now()) keeps bottles added together in a stable order, so "Bottle 2" stays Bottle 2.
     const rows = await q`
       INSERT INTO care_product_units
         (product_id, status, ordered_on, delivered_on, opened_on, expiry_on, price, original_price,
-         store, order_ref, batch_no, notes, estimated_fields)
+         store, order_ref, batch_no, notes, estimated_fields, created_at)
       VALUES (${productId}, ${inUse ? 'in_use' : 'sealed'}, ${input.orderedOn ?? null}, ${input.deliveredOn ?? null},
               ${inUse ? input.openedOn ?? null : null}, ${input.expiryOn ?? null}, ${input.price ?? null},
               ${input.originalPrice ?? null}, ${input.store}, ${input.orderRef}, ${input.batchNo}, ${input.notes},
-              ${input.estimatedFields})
+              ${estimated}, clock_timestamp())
       RETURNING id`;
     ids.push(rows[0].id);
     await q`INSERT INTO care_product_events (product_id, unit_id, actor_user_id, type, occurred_on, detail)
             VALUES (${productId}, ${rows[0].id}, ${actorId}, 'purchased', ${input.orderedOn ?? todayUtc()},
-                    ${JSON.stringify({ store: input.store, price: input.price ?? null })}::jsonb)`;
+                    ${JSON.stringify({ store: input.store, price: input.price ?? null, dateKnown: Boolean(input.orderedOn), requestId: input.requestId ?? null })}::jsonb)`;
   }
   return ids;
 }
@@ -159,7 +167,7 @@ async function withProductMedia<T extends { imageMediaId?: string | null } | nul
 async function loadProduct(q: Sql, viewerId: string, productId: string) {
   const [p] = await q`SELECT * FROM care_products WHERE id = ${productId}`;
   if (!p) return null;
-  const units = await q`SELECT * FROM care_product_units WHERE product_id = ${productId} ORDER BY coalesce(ordered_on, created_at::date), created_at`;
+  const units = await q`SELECT * FROM care_product_units WHERE product_id = ${productId} ORDER BY created_at, id`;
   return toProduct(p, viewerId, units.map(toUnit));
 }
 
@@ -180,6 +188,13 @@ dataRouter.post(
     const userId = me(req);
     const b = parse(productCreate, req.body);
     const product = await tx(async (q) => {
+      if (b.requestId) {
+        // Serialise retries of the same submission and hand back the product the first attempt created.
+        await q`SELECT pg_advisory_xact_lock(hashtext(${userId + b.requestId}))`;
+        const [done] = await q`SELECT product_id FROM care_product_events
+                               WHERE actor_user_id = ${userId} AND detail->>'createRequestId' = ${b.requestId} LIMIT 1`;
+        if (done) return loadProduct(q, userId, done.product_id);
+      }
       const m = await resolveWorkspaceMember(userId, null, q);
       const ws = sharedWorkspace(b.shared, m) ?? null;
       if (b.imageMediaId) await assertOwnMedia(q, userId, b.imageMediaId, 'skincare');
@@ -196,6 +211,10 @@ dataRouter.post(
           inUseSeen = true;
         }
         await insertUnits(q, row.id, userId, u);
+      }
+      if (b.requestId) {
+        await q`INSERT INTO care_product_events (product_id, actor_user_id, type, detail)
+                VALUES (${row.id}, ${userId}, 'edited', ${JSON.stringify({ createRequestId: b.requestId })}::jsonb)`;
       }
       await bumpUser(q, userId);
       return loadProduct(q, userId, row.id);
@@ -249,6 +268,8 @@ for (const [path, archive] of [['archive', true], ['restore', false]] as const) 
       const id = parse(zUuid, req.params.id);
       const product = await tx(async (q) => {
         const { row } = await writableProduct(q, userId, id, true);
+        // Repeating an archive or restore changes nothing and records nothing.
+        if (Boolean(row.archived_at) === archive) return loadProduct(q, userId, id);
         await q`UPDATE care_products SET archived_at = ${archive ? new Date().toISOString() : null}, updated_at = now() WHERE id = ${id}`;
         await q`INSERT INTO care_product_events (product_id, actor_user_id, type) VALUES (${id}, ${userId}, ${archive ? 'archived' : 'restored'})`;
         await bumpUser(q, row.owner_user_id);
@@ -284,6 +305,12 @@ dataRouter.post(
     const b = parse(unitInput, req.body);
     const product = await tx(async (q) => {
       const { row } = await writableProduct(q, userId, id, true);
+      if (b.requestId) {
+        // The product row is locked, so a concurrent retry waits here and then sees the first attempt.
+        const [done] = await q`SELECT 1 FROM care_product_events
+                               WHERE product_id = ${id} AND type = 'purchased' AND detail->>'requestId' = ${b.requestId} LIMIT 1`;
+        if (done) return loadProduct(q, userId, id);
+      }
       if (b.status === 'in_use') {
         const cur = await q`SELECT 1 FROM care_product_units WHERE product_id = ${id} AND status = 'in_use'`;
         if (cur[0]) throw new HttpError(409, 'A bottle is already in use. Finish it first or add this one as a sealed backup.', 'current_in_use');
@@ -337,7 +364,8 @@ for (const action of ['open', 'finish', 'discard'] as const) {
             }
             // Atomically retire the current bottle as part of opening the backup.
             const done = asRule(toUnit(current), 'finish', date);
-            await q`UPDATE care_product_units SET status = 'finished', finished_on = ${done.finishedOn}, remaining_pct = 0, updated_at = now() WHERE id = ${current.id}`;
+            await q`UPDATE care_product_units SET status = 'finished', finished_on = ${done.finishedOn}, remaining_pct = 0,
+                    estimated_fields = array_remove(estimated_fields, 'finishedOn'), updated_at = now() WHERE id = ${current.id}`;
             await q`INSERT INTO care_product_events (product_id, unit_id, actor_user_id, type, occurred_on)
                     VALUES (${unit.product_id}, ${current.id}, ${userId}, 'finished', ${date})`;
           }
@@ -349,6 +377,7 @@ for (const action of ['open', 'finish', 'discard'] as const) {
             finished_on = coalesce(${patch.finishedOn ?? null}, finished_on),
             discarded_on = coalesce(${patch.discardedOn ?? null}, discarded_on),
             remaining_pct = coalesce(${patch.remainingPct ?? null}, remaining_pct),
+            estimated_fields = array_remove(estimated_fields, ${action === 'open' ? 'openedOn' : action === 'finish' ? 'finishedOn' : 'discardedOn'}),
             updated_at = now()
           WHERE id = ${unitId} AND status = ${unit.status} RETURNING id`;
         if (!updated[0]) throw new HttpError(409, 'This bottle just changed. Refresh and try again.', 'stale');
@@ -367,9 +396,10 @@ for (const action of ['open', 'finish', 'discard'] as const) {
                   ON CONFLICT (recipient_id, dedupe_key) DO NOTHING`;
         }
         await bumpUser(q, product.owner_user_id);
-        return { product: await withProductMedia(after), backupsAvailable: summary.sealed, needsBackup: (action === 'finish' || action === 'discard') && summary.inUse === 0 };
+        return { product: after, backupsAvailable: summary.sealed, needsBackup: (action === 'finish' || action === 'discard') && summary.inUse === 0 };
       });
-      res.json(result);
+      // Signed outside the transaction: signing reads the database and must not run while rows are locked.
+      res.json({ ...result, product: await withProductMedia(result.product) });
     })
   );
 }
@@ -414,6 +444,18 @@ dataRouter.patch(
         throw new HttpError(400, 'A finished bottle needs a finish date.', 'invalid_date');
       }
       const pick = <K extends keyof typeof b>(k: K, current: unknown) => (has(k) ? (b[k] as unknown) ?? null : current ?? null);
+      const stored = u as unknown as Record<string, unknown>;
+      const changed = (Object.keys(b) as string[]).filter((k) => JSON.stringify((b as Record<string, unknown>)[k] ?? null) !== JSON.stringify(stored[k] ?? null));
+      if (changed.length === 0) return loadProduct(q, userId, unit.product_id); // retried or empty edit: nothing to record
+      // Only edits that move a date are policed, so an older record can still have its price or notes corrected.
+      if (changed.some((k) => k === 'orderedOn' || k === 'deliveredOn' || k === 'openedOn')) {
+        const problem = purchaseDateError({
+          orderedOn: pick('orderedOn', u.orderedOn) as string | null,
+          deliveredOn: pick('deliveredOn', u.deliveredOn) as string | null,
+          openedOn: pick('openedOn', u.openedOn) as string | null,
+        });
+        if (problem) throw new HttpError(400, problem, 'invalid_date');
+      }
       await q`
         UPDATE care_product_units SET
           ordered_on = ${pick('orderedOn', u.orderedOn)}, delivered_on = ${pick('deliveredOn', u.deliveredOn)},

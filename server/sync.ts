@@ -74,7 +74,7 @@ syncRouter.get(
     const productIds = productRows.map((p) => p.id);
     const unitRows = productIds.length
       ? await sql`SELECT * FROM care_product_units WHERE product_id = ANY(${productIds}::uuid[])
-                  ORDER BY coalesce(ordered_on, created_at::date), created_at`
+                  ORDER BY created_at, id`
       : [];
     const unitsByProduct = new Map<string, ReturnType<typeof toUnit>[]>();
     for (const u of unitRows) {

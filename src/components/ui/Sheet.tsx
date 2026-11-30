@@ -21,6 +21,9 @@ interface SheetProps {
 
 const WIDTH = { md: 'sm:max-w-md', lg: 'sm:max-w-xl', full: 'sm:max-w-3xl' } as const;
 
+/** Open sheets, oldest first, so Esc only closes the one on top. */
+const openStack: string[] = [];
+
 /**
  * One presentation for every dialog: a bottom sheet on phones, a centred card from 640px up.
  * Scrolls internally, respects safe areas and the on-screen keyboard (dvh), closes with Esc or a backdrop tap.
@@ -42,20 +45,28 @@ export const Sheet: React.FC<SheetProps> = ({
   const panelRef = useRef<HTMLDivElement>(null);
   useScrollLock(open);
 
+  // Kept in a ref so a parent re-render (e.g. a background sync) never re-runs the effect and steals input focus.
+  const latest = useRef({ onClose, dismissible });
+  latest.current = { onClose, dismissible };
+
   useEffect(() => {
     if (!open) return;
     const previous = document.activeElement as HTMLElement | null;
+    openStack.push(titleId);
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && dismissible) onClose();
+      if (e.key === 'Escape' && openStack[openStack.length - 1] === titleId && latest.current.dismissible) latest.current.onClose();
     };
     document.addEventListener('keydown', onKey);
-    const t = window.setTimeout(() => panelRef.current?.focus({ preventScroll: true }), 30);
+    const t = window.setTimeout(() => {
+      if (!panelRef.current?.contains(document.activeElement)) panelRef.current?.focus({ preventScroll: true });
+    }, 30);
     return () => {
+      openStack.splice(openStack.indexOf(titleId), 1);
       document.removeEventListener('keydown', onKey);
       window.clearTimeout(t);
       previous?.focus?.({ preventScroll: true });
     };
-  }, [open, onClose, dismissible]);
+  }, [open, titleId]);
 
   if (typeof document === 'undefined') return null;
   return createPortal(

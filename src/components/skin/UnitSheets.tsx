@@ -1,9 +1,10 @@
-import React, { useEffect, useState } from 'react';
-import { Minus, Plus } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
 import { UnitEdit, UnitInput } from '../../services/apiClient';
 import { CareUnit } from '../../types';
 import { DuoDatePicker } from '../ui/DuoDatePicker';
 import { Button, Field, InlineError, Sheet, TextArea, TextInput, useToast } from '../ui';
+import { newRequestId, Stepper, Toggle } from './formControls';
+import { EMPTY_PURCHASE, PurchaseFields, purchaseProblem, PurchaseState, toUnitInput } from './PurchaseFields';
 
 const num = (v: string) => (v.trim() === '' ? null : Number(v));
 
@@ -14,50 +15,44 @@ interface AddProps {
   productName: string;
   hasInUse: boolean;
   currency: string;
+  today: string;
+  /** Start with "open it now" switched on (e.g. right after finishing the last bottle). */
+  defaultOpenNow?: boolean;
   onSubmit: (input: UnitInput) => Promise<unknown>;
 }
 
-export const AddBottlesSheet: React.FC<AddProps> = ({ open, onClose, productName, hasInUse, currency, onSubmit }) => {
+export const AddBottlesSheet: React.FC<AddProps> = ({ open, onClose, productName, hasInUse, currency, today, defaultOpenNow = false, onSubmit }) => {
   const toast = useToast();
+  const requestId = useRef('');
   const [quantity, setQuantity] = useState(1);
   const [openNow, setOpenNow] = useState(false);
-  const [orderedOn, setOrderedOn] = useState('');
-  const [deliveredOn, setDeliveredOn] = useState('');
-  const [openedOn, setOpenedOn] = useState('');
-  const [expiryOn, setExpiryOn] = useState('');
-  const [price, setPrice] = useState('');
-  const [originalPrice, setOriginalPrice] = useState('');
-  const [store, setStore] = useState('');
-  const [orderRef, setOrderRef] = useState('');
-  const [approx, setApprox] = useState(false);
+  const [purchase, setPurchase] = useState<PurchaseState>(EMPTY_PURCHASE);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // Reset only when the sheet opens, so a background sync cannot clear what is being typed.
   useEffect(() => {
-    if (open) {
-      setQuantity(1); setOpenNow(false); setOrderedOn(''); setDeliveredOn(''); setOpenedOn(''); setExpiryOn('');
-      setPrice(''); setOriginalPrice(''); setStore(''); setOrderRef(''); setApprox(false); setError(null);
-    }
+    if (!open) return;
+    requestId.current = newRequestId();
+    const startOpen = defaultOpenNow && !hasInUse;
+    setQuantity(1);
+    setOpenNow(startOpen);
+    // "Open it now" suggests today's date, visibly and editably; otherwise nothing is filled in.
+    setPurchase({ ...EMPTY_PURCHASE, openedOn: startOpen ? today : '' });
+    setBusy(false);
+    setError(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
+  const openOne = openNow && !hasInUse;
+
   const submit = async () => {
+    const problem = purchaseProblem(purchase, openOne);
+    if (problem) return setError(problem);
     setBusy(true);
     setError(null);
     try {
-      const est = approx ? ([['orderedOn', orderedOn], ['deliveredOn', deliveredOn], ['openedOn', openedOn], ['expiryOn', expiryOn]] as const).filter(([, v]) => v).map(([k]) => k) : [];
-      const res = await onSubmit({
-        status: openNow && !hasInUse ? 'in_use' : 'sealed',
-        quantity,
-        orderedOn: orderedOn || null,
-        deliveredOn: deliveredOn || null,
-        openedOn: openNow && !hasInUse ? openedOn || null : null,
-        expiryOn: expiryOn || null,
-        price: num(price),
-        originalPrice: num(originalPrice),
-        store: store.trim(),
-        orderRef: orderRef.trim(),
-        estimatedFields: [...est],
-      });
+      const res = await onSubmit({ ...toUnitInput(purchase, quantity, openOne), requestId: requestId.current });
       if (res) {
         toast(quantity === 1 ? 'Bottle added' : `${quantity} bottles added`);
         onClose();
@@ -70,39 +65,30 @@ export const AddBottlesSheet: React.FC<AddProps> = ({ open, onClose, productName
   };
 
   return (
-    <Sheet open={open} onClose={onClose} size="lg" eyebrow={productName} title="Add bottles" description="Record a purchase. Everything except the quantity is optional." dismissible={!busy}
-      footer={<Button block loading={busy} onClick={submit}>{quantity === 1 ? 'Add 1 bottle' : `Add ${quantity} bottles`}</Button>}>
-      <div className="flex items-center justify-between gap-3 rounded-2xl border border-white/10 bg-white/[0.03] p-4">
-        <span className="text-sm text-zinc-300">Quantity</span>
-        <div className="flex items-center gap-2">
-          <Button size="icon" variant="secondary" aria-label="Fewer" disabled={quantity <= 1} onClick={() => setQuantity((q) => Math.max(1, q - 1))}><Minus className="h-4 w-4" /></Button>
-          <span className="w-8 text-center font-mono text-lg text-white" aria-live="polite">{quantity}</span>
-          <Button size="icon" variant="secondary" aria-label="More" disabled={quantity >= 24} onClick={() => setQuantity((q) => Math.min(24, q + 1))}><Plus className="h-4 w-4" /></Button>
+    <Sheet open={open} onClose={onClose} size="lg" eyebrow={productName} title={quantity === 1 ? 'Add new bottle' : 'Add bottles'} description="Record a purchase. Everything except the quantity is optional." dismissible={!busy}
+      footer={<div className="space-y-2"><InlineError message={error} /><Button block loading={busy} onClick={submit}>{quantity === 1 ? 'Add 1 bottle' : `Add ${quantity} bottles`}</Button></div>}>
+      <div className="rounded-2xl border border-white/10 bg-white/[0.03] px-3.5 py-2">
+        <div className="flex items-center justify-between gap-3 py-1">
+          <span className="text-[13px] text-zinc-200">How many</span>
+          <Stepper label="Bottles" value={quantity} min={1} max={24} onChange={setQuantity} />
         </div>
+        {!hasInUse && (
+          <>
+            <Toggle
+              label={quantity > 1 ? 'Open one of them now' : 'Open it now'}
+              checked={openNow}
+              onChange={(v) => { setOpenNow(v); setPurchase((p) => ({ ...p, openedOn: v ? p.openedOn || today : '' })); }}
+            />
+            {openNow && (
+              <div className="pb-2">
+                <DuoDatePicker label="Opened on" value={purchase.openedOn} onChange={(v) => setPurchase((p) => ({ ...p, openedOn: v }))} placeholder="Date unknown" />
+              </div>
+            )}
+          </>
+        )}
+        {hasInUse && <p className="pb-1 text-[11px] text-zinc-500">A bottle is in use, so these are added as sealed backups.</p>}
       </div>
-      {!hasInUse && (
-        <label className="flex min-h-[44px] cursor-pointer items-center justify-between gap-3 text-sm text-zinc-300">
-          <span className="text-pretty">Start using one of them now</span>
-          <input type="checkbox" checked={openNow} onChange={(e) => setOpenNow(e.target.checked)} className="h-5 w-5 accent-white" />
-        </label>
-      )}
-      <div className="grid grid-cols-2 gap-3">
-        <DuoDatePicker label="Ordered" value={orderedOn} onChange={setOrderedOn} placeholder="Date" />
-        <DuoDatePicker label="Delivered" value={deliveredOn} onChange={setDeliveredOn} placeholder="Date" />
-        {openNow && !hasInUse && <DuoDatePicker label="Opened" value={openedOn} onChange={setOpenedOn} placeholder="Date" />}
-        <DuoDatePicker label="Expires" value={expiryOn} onChange={setExpiryOn} placeholder="Date" />
-      </div>
-      <div className="grid grid-cols-2 gap-3">
-        <Field label={`Price each (${currency})`} optional>{(p) => <TextInput {...p} inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value)} />}</Field>
-        <Field label="Original price" optional>{(p) => <TextInput {...p} inputMode="decimal" value={originalPrice} onChange={(e) => setOriginalPrice(e.target.value)} />}</Field>
-        <Field label="Store" optional>{(p) => <TextInput {...p} value={store} onChange={(e) => setStore(e.target.value)} maxLength={80} />}</Field>
-        <Field label="Order ref" optional>{(p) => <TextInput {...p} value={orderRef} onChange={(e) => setOrderRef(e.target.value)} maxLength={80} />}</Field>
-      </div>
-      <label className="flex min-h-[44px] cursor-pointer items-center justify-between gap-3 text-sm text-zinc-300">
-        <span className="text-pretty">These dates are approximate</span>
-        <input type="checkbox" checked={approx} onChange={(e) => setApprox(e.target.checked)} className="h-5 w-5 accent-white" />
-      </label>
-      <InlineError message={error} />
+      <PurchaseFields value={purchase} onChange={setPurchase} currency={currency} opened={false} quantity={quantity} />
     </Sheet>
   );
 };
@@ -207,7 +193,7 @@ export const UnitEditSheet: React.FC<EditProps> = ({ open, onClose, unit, label,
         <Field label="Order ref" optional>{(p) => <TextInput {...p} value={orderRef} onChange={(e) => setOrderRef(e.target.value)} maxLength={80} />}</Field>
         <Field label="Batch / lot" optional>{(p) => <TextInput {...p} value={batch} onChange={(e) => setBatch(e.target.value)} maxLength={60} />}</Field>
       </div>
-      <Field label="Notes" optional>{(p) => <TextArea {...p} rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={500} />}</Field>
+      <Field label="Offer or bottle note" optional>{(p) => <TextArea {...p} rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={500} />}</Field>
       <InlineError message={error} />
 
       <div className="space-y-2 border-t border-white/10 pt-4">

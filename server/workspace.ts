@@ -4,6 +4,7 @@ import { INVITE_TTL_SECONDS } from './config.js';
 import { sql, tx } from './db.js';
 import { AuthenticatedRequest, auth, requireAuth } from './authn.js';
 import { buildMe } from './me.js';
+import { dedupeCategories } from '../shared/careProduct.js';
 import { bumpUser, bumpWorkspace, detachMember, requireMembership, resolveWorkspaceMember } from './membership.js';
 import {
   HttpError,
@@ -113,11 +114,12 @@ workspaceRouter.post(
   })
 );
 
+const categoryList = (max: number) => z.array(z.string().trim().min(1).max(40)).max(max).transform(dedupeCategories);
 const categoriesSchema = z.object({
-  skincareCategories: z.array(z.string().trim().min(1).max(40)).max(50).optional(),
-  haircareCategories: z.array(z.string().trim().min(1).max(40)).max(50).optional(),
-  bodycareCategories: z.array(z.string().trim().min(1).max(40)).max(50).optional(),
-  wardrobeCategories: z.array(z.string().trim().min(1).max(40)).max(60).optional(),
+  skincareCategories: categoryList(50).optional(),
+  haircareCategories: categoryList(50).optional(),
+  bodycareCategories: categoryList(50).optional(),
+  wardrobeCategories: categoryList(60).optional(),
   currency: z.string().trim().min(1).max(4).optional(),
 });
 
