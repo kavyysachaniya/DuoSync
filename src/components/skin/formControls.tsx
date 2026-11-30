@@ -54,7 +54,7 @@ export function Segmented<T extends string>({
             onClick={() => onChange(o.id)}
             className={`hit-44 relative min-h-[40px] flex-1 rounded-xl px-2 text-xs font-semibold transition-colors ${on ? 'text-zinc-950' : 'text-zinc-400 hover:text-white'}`}
           >
-            {on && <motion.span layoutId={layout} transition={spring.snappy} className="absolute inset-0 rounded-xl bg-white" />}
+            {on && <motion.span layoutId={layout} transition={spring.pill} className="absolute inset-0 rounded-xl bg-white" />}
             <span className="relative z-10 whitespace-nowrap">{o.label}</span>
           </button>
         );

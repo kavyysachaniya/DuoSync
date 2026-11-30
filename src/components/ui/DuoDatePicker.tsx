@@ -1,6 +1,7 @@
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { Calendar as CalendarIcon, ChevronLeft, ChevronRight, RotateCcw, X } from 'lucide-react';
+import { spring } from '../../design/motion';
 
 export interface DuoDatePickerProps {
   value: string; // 'YYYY-MM-DD' or ''
@@ -338,7 +339,7 @@ export const DuoDatePicker: React.FC<DuoDatePickerProps> = ({
             initial={{ opacity: 0, y: -4, scale: 0.98 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: -4, scale: 0.98 }}
-            transition={{ duration: 0.14, ease: [0.16, 1, 0.3, 1] }}
+            transition={spring.snappy}
             className={`absolute top-full mt-2 ${
               align === 'right' ? 'right-0' : 'left-0'
             } max-w-[calc(100vw-1.5rem)] w-[min(290px,calc(100vw-1.5rem))] z-50 rounded-3xl bg-[#0A0A0F] border border-white/12 shadow-2xl shadow-black/95 p-3.5 sm:p-4 backdrop-blur-2xl select-none`}

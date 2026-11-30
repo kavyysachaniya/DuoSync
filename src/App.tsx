@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AnimatePresence, motion } from 'motion/react';
+import { AnimatePresence, motion, MotionConfig } from 'motion/react';
 import { Activity, AlertCircle, Bell, RotateCcw } from 'lucide-react';
 import {
   CareSegment,
@@ -22,6 +22,7 @@ import { HealthDashboard } from './components/HealthDashboard';
 import { SkinDashboard } from './components/SkinDashboard';
 import { WardrobeDashboard } from './components/WardrobeDashboard';
 import { AccountModal } from './components/AccountModal';
+import { screen, spring } from './design/motion';
 import { UserAvatar } from './components/UserAvatar';
 import { OnboardingFlow } from './components/OnboardingFlow';
 import { LandingPage } from './components/landing/LandingPage';
@@ -71,9 +72,11 @@ const BootScreen = () => (
 
 export default function App() {
   return (
-    <ToastProvider>
-      <Root />
-    </ToastProvider>
+    <MotionConfig reducedMotion="user">
+      <ToastProvider>
+        <Root />
+      </ToastProvider>
+    </MotionConfig>
   );
 }
 
@@ -310,29 +313,29 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
     return <OnboardingFlow me={me} onMeChange={setMe} editMode onClose={() => setManualWizardOpen(false)} />;
   }
 
-  // Loading Dashboard State (first sync after sign-in)
+  // First sync after sign-in: the start-up animation simply carries on until the data is here.
   if (!snapshot || !activeProfile || !selfProfile) {
     const syncError = ws.loadError;
+    if (!syncError) return <BootScreen />;
+    // Only a failure needs a card, because it needs a way to retry.
     return (
       <div className="min-h-screen bg-black text-zinc-100 flex items-center justify-center p-4 sm:p-6 select-none">
         <div className="w-full max-w-sm rounded-3xl bg-[#0A0A0F] border border-white/[0.08] p-6 text-center space-y-4 shadow-2xl">
           <div className="w-10 h-10 rounded-2xl bg-white/5 border border-white/10 flex items-center justify-center mx-auto">
-            {syncError ? <AlertCircle className="w-5 h-5 text-amber-400" /> : <span className="w-2 h-2 rounded-full bg-white animate-pulse" />}
+            <AlertCircle className="w-5 h-5 text-amber-400" />
           </div>
           <div className="space-y-1">
-            <h3 className="text-sm font-semibold text-white">{syncError ? 'Unable to Load Workspace' : 'Preparing DuoSync...'}</h3>
-            <p className="text-xs text-zinc-400 leading-relaxed">{syncError || 'Setting up your private shared space.'}</p>
+            <h3 className="text-sm font-semibold text-white">Unable to Load Workspace</h3>
+            <p className="text-xs text-zinc-400 leading-relaxed">{syncError}</p>
           </div>
-          {syncError && (
-            <button
-              type="button"
-              onClick={() => ws.refresh()}
-              className="w-full min-h-[38px] rounded-xl bg-black hover:bg-white/5 border border-white/10 text-xs font-medium text-zinc-300 hover:text-white flex items-center justify-center gap-1.5 transition-colors"
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-              <span>Retry Connection</span>
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={() => ws.refresh()}
+            className="w-full min-h-[44px] rounded-xl bg-black hover:bg-white/5 border border-white/10 text-xs font-medium text-zinc-300 hover:text-white flex items-center justify-center gap-1.5 transition-colors"
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+            <span>Retry Connection</span>
+          </button>
         </div>
       </div>
     );
@@ -365,7 +368,7 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
         {/* Top Navbar Pill: Hidden on mobile, visible on tablet/desktop */}
         <nav
           aria-label="Primary View Switcher"
-          className="hidden sm:flex relative items-center p-1 rounded-full bg-[#0A0A0F] border border-white/10 overflow-hidden"
+          className="hidden sm:grid grid-cols-3 relative items-center p-1 rounded-full bg-[#0A0A0F] border border-white/10 overflow-hidden"
         >
           <motion.div
             initial={false}
@@ -377,13 +380,13 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
             animate={{
               x: activeSection === 'health' ? '0%' : activeSection === 'skin' ? '100%' : '200%',
             }}
-            transition={{ duration: 0.45, ease: [0.16, 1, 0.3, 1] }}
+            transition={spring.pill}
           />
 
           <button
             type="button"
             onClick={() => setActiveSection('health')}
-            className={`relative min-h-[34px] sm:min-h-[36px] px-3.5 sm:px-5 py-1 rounded-full text-xs font-semibold transition-colors whitespace-nowrap shrink-0 flex items-center gap-1.5 z-10 ${
+            className={`relative min-h-[34px] sm:min-h-[36px] px-3.5 sm:px-5 py-1 rounded-full text-xs font-semibold transition-colors whitespace-nowrap flex items-center justify-center gap-1.5 z-10 ${
               activeSection === 'health' ? 'text-zinc-950 font-bold' : 'text-white/60 hover:text-white'
             }`}
           >
@@ -394,7 +397,7 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
           <button
             type="button"
             onClick={() => setActiveSection('skin')}
-            className={`relative min-h-[34px] sm:min-h-[36px] px-3.5 sm:px-5 py-1 rounded-full text-xs font-semibold transition-colors whitespace-nowrap shrink-0 flex items-center gap-1.5 z-10 ${
+            className={`relative min-h-[34px] sm:min-h-[36px] px-3.5 sm:px-5 py-1 rounded-full text-xs font-semibold transition-colors whitespace-nowrap flex items-center justify-center gap-1.5 z-10 ${
               activeSection === 'skin' ? 'text-zinc-950 font-bold' : 'text-white/60 hover:text-white'
             }`}
           >
@@ -405,7 +408,7 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
           <button
             type="button"
             onClick={() => setActiveSection('wardrobe')}
-            className={`relative min-h-[34px] sm:min-h-[36px] px-3.5 sm:px-5 py-1 rounded-full text-xs font-semibold transition-colors whitespace-nowrap shrink-0 flex items-center gap-1.5 z-10 ${
+            className={`relative min-h-[34px] sm:min-h-[36px] px-3.5 sm:px-5 py-1 rounded-full text-xs font-semibold transition-colors whitespace-nowrap flex items-center justify-center gap-1.5 z-10 ${
               activeSection === 'wardrobe' ? 'text-zinc-950 font-bold' : 'text-white/60 hover:text-white'
             }`}
           >
@@ -416,34 +419,36 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
 
         {/* Partner Switcher & Actions */}
         <div className="flex items-center gap-1 sm:gap-2 shrink-0">
-          <div className="flex items-center p-0.5 rounded-full bg-[#0A0A0F] border border-white/10">
+          <motion.div layoutRoot className="flex items-center p-0.5 rounded-full bg-[#0A0A0F] border border-white/10">
             <button
               type="button"
               onClick={() => switchTo('self')}
-              className={`min-h-[34px] px-2 sm:px-3 rounded-full text-[11px] sm:text-xs font-medium transition-colors whitespace-nowrap truncate max-w-[58px] sm:max-w-[130px] ${
-                activeSlot === 'self'
-                  ? `${pillTone(selfProfile.gender)} text-white font-semibold`
-                  : 'text-zinc-400 hover:text-white'
+              className={`relative min-h-[34px] px-2 sm:px-3 rounded-full text-[11px] sm:text-xs font-medium transition-colors max-w-[58px] sm:max-w-[130px] ${
+                activeSlot === 'self' ? 'text-white font-semibold' : 'text-zinc-400 hover:text-white'
               }`}
               title={`View ${dashboardLabel(selfProfile.gender)} (${selfProfile.name})`}
               aria-label={`View ${dashboardLabel(selfProfile.gender)}`}
             >
-              {selfProfile.name}
+              {activeSlot === 'self' && (
+                <motion.span layoutId="partnerPill" transition={spring.pill} className={`absolute inset-0 rounded-full ${pillTone(selfProfile.gender)}`} />
+              )}
+              <span className="relative block truncate">{selfProfile.name}</span>
             </button>
             <button
               type="button"
               onClick={() => switchTo('partner')}
-              className={`min-h-[34px] px-2 sm:px-3 rounded-full text-[11px] sm:text-xs font-medium transition-colors whitespace-nowrap truncate max-w-[58px] sm:max-w-[130px] ${
-                activeSlot === 'partner' && partnerProfile
-                  ? `${pillTone(partnerProfile.gender)} text-white font-semibold`
-                  : 'text-zinc-400 hover:text-white'
+              className={`relative min-h-[34px] px-2 sm:px-3 rounded-full text-[11px] sm:text-xs font-medium transition-colors max-w-[58px] sm:max-w-[130px] ${
+                activeSlot === 'partner' && partnerProfile ? 'text-white font-semibold' : 'text-zinc-400 hover:text-white'
               }`}
               title={partnerProfile ? `View ${dashboardLabel(partnerProfile.gender)} (${partnerProfile.name})` : 'Invite your partner'}
               aria-label={partnerProfile ? `View ${dashboardLabel(partnerProfile.gender)}` : 'Invite your partner'}
             >
-              {partnerProfile ? partnerProfile.name : 'Partner'}
+              {activeSlot === 'partner' && partnerProfile && (
+                <motion.span layoutId="partnerPill" transition={spring.pill} className={`absolute inset-0 rounded-full ${pillTone(partnerProfile.gender)}`} />
+              )}
+              <span className="relative block truncate">{partnerProfile ? partnerProfile.name : 'Partner'}</span>
             </button>
-          </div>
+          </motion.div>
 
           {/* Activity / notifications */}
           <button
@@ -481,13 +486,7 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
       {/* Main Content Area */}
       <main className="max-w-6xl w-full mx-auto flex-1 px-3 sm:px-6 pt-3 sm:pt-5 pb-[calc(5.5rem+env(safe-area-inset-bottom,0px))] sm:pb-12 min-w-0 min-h-[calc(100dvh-9.5rem)]">
         <AnimatePresence mode="wait" initial={false}>
-          <motion.div
-            key={`${activeSection}-${activeSlot}`}
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.32, ease: [0.16, 1, 0.3, 1] }}
-          >
+          <motion.div key={`${activeSection}-${activeSlot}`} variants={screen} initial="hidden" animate="show" exit="exit">
             {activeSection === 'health' ? (
               <HealthDashboard
                 profile={activeProfile}
@@ -561,7 +560,7 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
 
       {/* Mobile-Only Floating Bottom Navbar Pill [ Health | Skin | Fits ] */}
       <div className="sm:hidden fixed bottom-[max(0.75rem,env(safe-area-inset-bottom,0px))] inset-x-0 mx-auto w-[min(92%,360px)] z-40">
-        <div className="relative bg-[#0A0A0F]/95 backdrop-blur-2xl border border-white/12 shadow-2xl shadow-black rounded-full p-1.5 flex items-center justify-between gap-1 overflow-hidden">
+        <div className="relative bg-[#0A0A0F]/95 backdrop-blur-2xl border border-white/12 shadow-2xl shadow-black rounded-full p-1.5 grid grid-cols-3 items-center overflow-hidden">
           {/* Smooth hardware-accelerated horizontal sliding indicator (purely horizontal, zero vertical bounce) */}
           <motion.div
             initial={false}
@@ -573,13 +572,13 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
             animate={{
               x: activeSection === 'health' ? '0%' : activeSection === 'skin' ? '100%' : '200%',
             }}
-            transition={{ duration: 0.45, ease: [0.16, 1, 0.3, 1] }}
+            transition={spring.pill}
           />
 
           <button
             type="button"
             onClick={() => setActiveSection('health')}
-            className={`relative flex-1 min-h-[46px] rounded-full text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors z-10 ${
+            className={`relative min-h-[46px] rounded-full text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors z-10 ${
               activeSection === 'health' ? 'text-zinc-950 font-bold' : 'text-white/60 hover:text-white'
             }`}
           >
@@ -590,7 +589,7 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
           <button
             type="button"
             onClick={() => setActiveSection('skin')}
-            className={`relative flex-1 min-h-[46px] rounded-full text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors z-10 ${
+            className={`relative min-h-[46px] rounded-full text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors z-10 ${
               activeSection === 'skin' ? 'text-zinc-950 font-bold' : 'text-white/60 hover:text-white'
             }`}
           >
@@ -601,7 +600,7 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
           <button
             type="button"
             onClick={() => setActiveSection('wardrobe')}
-            className={`relative flex-1 min-h-[46px] rounded-full text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors z-10 ${
+            className={`relative min-h-[46px] rounded-full text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors z-10 ${
               activeSection === 'wardrobe' ? 'text-zinc-950 font-bold' : 'text-white/60 hover:text-white'
             }`}
           >

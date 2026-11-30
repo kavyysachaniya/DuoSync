@@ -27,6 +27,7 @@ import {
   EmptyState,
   FilterSheet,
 } from './shared';
+import { spring } from '../design/motion';
 import {
   OutfitDoc,
   OutfitInput,
@@ -150,6 +151,10 @@ export const WardrobeDashboard: React.FC<WardrobeDashboardProps> = ({
       localStorage.setItem('duosync_wardrobe_active_tab', activeTab);
     }
   }, [activeTab]);
+
+  useEffect(() => {
+    if (readOnly && activeTab === 'builder') setActiveTab('closet');
+  }, [readOnly, activeTab]);
 
   useEffect(() => {
     if (typeof localStorage !== 'undefined') {
@@ -514,7 +519,7 @@ export const WardrobeDashboard: React.FC<WardrobeDashboardProps> = ({
             {activeTab === 'closet' && (
               <motion.span
                 layoutId="closetNavPill"
-                transition={{ duration: 0.42, ease: [0.16, 1, 0.3, 1] }}
+                transition={spring.pill}
                 className="absolute inset-0 rounded-full bg-white shadow-md"
               />
             )}
@@ -531,7 +536,7 @@ export const WardrobeDashboard: React.FC<WardrobeDashboardProps> = ({
             {activeTab === 'fits' && (
               <motion.span
                 layoutId="closetNavPill"
-                transition={{ duration: 0.42, ease: [0.16, 1, 0.3, 1] }}
+                transition={spring.pill}
                 className="absolute inset-0 rounded-full bg-white shadow-md"
               />
             )}
@@ -548,7 +553,7 @@ export const WardrobeDashboard: React.FC<WardrobeDashboardProps> = ({
             {activeTab === 'builder' && (
               <motion.span
                 layoutId="closetNavPill"
-                transition={{ duration: 0.42, ease: [0.16, 1, 0.3, 1] }}
+                transition={spring.pill}
                 className="absolute inset-0 rounded-full bg-white shadow-md"
               />
             )}

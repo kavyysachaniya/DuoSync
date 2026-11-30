@@ -365,7 +365,7 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
           Fills 100dvh minus header, top card, and floating bottom nav with NO peeking!
           ══════════════════════════════════════════════════════════════════════ */}
       <div
-        className="snap-start flex flex-col gap-4 scroll-mt-[68px] sm:scroll-mt-[76px] h-[calc(100dvh-9.75rem-env(safe-area-inset-bottom,0px))] sm:h-[calc(100dvh-7.5rem)]"
+        className="health-today snap-start flex flex-col gap-4 scroll-mt-[68px] sm:scroll-mt-[76px] h-[calc(100dvh-9.75rem-env(safe-area-inset-bottom,0px))] sm:h-[calc(100dvh-7.5rem)]"
       >
         {/* 1. PERSONAL HEADER (Matching Skin and Fits) */}
         <ScreenHeader
@@ -514,7 +514,7 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
           </div>
 
           {/* 2×2 Grid of Large Circular Progress Rings */}
-          <div className="flex-1 min-h-0 grid grid-cols-2 grid-rows-2 gap-2 sm:gap-3 pt-2">
+          <div className="health-rings flex-1 min-h-0 grid grid-cols-2 grid-rows-2 gap-2 sm:gap-3 pt-2">
             {/* 1. Weight Ring */}
             <div
               className="w-full h-full min-h-0 rounded-2xl bg-[#0A0A0F] border border-white/[0.08] p-1.5 sm:p-2.5 flex flex-col items-center justify-center text-center overflow-hidden"

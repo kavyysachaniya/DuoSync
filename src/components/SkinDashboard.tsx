@@ -9,6 +9,7 @@ import {
   ItemCard,
   EmptyState,
 } from './shared';
+import { spring } from '../design/motion';
 import { ProductDetailSheet } from './skin/ProductDetailSheet';
 import { ProductFormSheet } from './skin/ProductFormSheet';
 import {
@@ -168,7 +169,7 @@ export const SkinDashboard: React.FC<SkinDashboardProps> = ({
                 {isActive && (
                   <motion.span
                     layoutId="skinSegmentPill"
-                    transition={{ duration: 0.42, ease: [0.16, 1, 0.3, 1] }}
+                    transition={spring.pill}
                     className="absolute inset-0 rounded-full bg-white shadow-md"
                   />
                 )}
@@ -200,7 +201,7 @@ export const SkinDashboard: React.FC<SkinDashboardProps> = ({
         }
       >
         {todayScheduledProducts.length > 0 && (
-          <div className="flex items-center gap-2 overflow-x-auto no-scrollbar py-1">
+          <div className="flex items-center gap-2 overflow-x-auto no-scrollbar py-1.5">
             {sortedChecklist.map((prod) => {
               const isDone = Boolean(
                 routineCompletionsMap[`${profile.slot}_${prod.id}_${todayDate}`]?.completed

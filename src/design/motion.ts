@@ -13,13 +13,17 @@ export const duration = {
 export const ease = {
   out: [0.22, 1, 0.36, 1] as [number, number, number, number],
   inOut: [0.65, 0, 0.35, 1] as [number, number, number, number],
+  /** The iOS view-presentation curve: quick to start, long soft landing. Mirrors --ease-ios in index.css. */
+  ios: [0.32, 0.72, 0, 1] as [number, number, number, number],
 };
 
 export const spring = {
-  /** Sheets, toggles and indicators. Critically damped: no wobble. */
-  sheet: { type: 'spring', stiffness: 420, damping: 40, mass: 0.9 } as Transition,
-  /** Small controls (press, switch thumbs). */
-  snappy: { type: 'spring', stiffness: 520, damping: 38, mass: 0.7 } as Transition,
+  /** Sheets and large surfaces. No overshoot. */
+  sheet: { type: 'spring', duration: 0.5, bounce: 0 } as Transition,
+  /** Selection pills sliding between segments, with the slight give of an iOS segmented control. */
+  pill: { type: 'spring', duration: 0.45, bounce: 0.16 } as Transition,
+  /** Small controls (press, switch thumbs, menus). */
+  snappy: { type: 'spring', duration: 0.32, bounce: 0.12 } as Transition,
 };
 
 export const tween = {
@@ -59,7 +63,7 @@ export const sheetVariants = (isDesktop: boolean, reduced: boolean): Variants =>
     ? { opacity: 0, transition: tween.fast }
     : isDesktop
     ? { opacity: 0, scale: 0.98, transition: tween.fast }
-    : { y: '100%', transition: { duration: duration.base, ease: ease.inOut } },
+    : { y: '100%', transition: { duration: duration.base, ease: ease.ios } },
 });
 
 export const list = {
@@ -68,6 +72,13 @@ export const list = {
     hidden: (reduced: boolean) => ({ opacity: 0, y: reduced ? 0 : 6 }),
     show: { opacity: 1, y: 0, transition: tween.base },
   } as Variants,
+};
+
+/** Switching screens: the old one leaves quickly so the new one can settle without a pause. */
+export const screen: Variants = {
+  hidden: { opacity: 0, y: 8 },
+  show: { opacity: 1, y: 0, transition: { duration: duration.slow, ease: ease.ios } },
+  exit: { opacity: 0, transition: { duration: duration.instant, ease: 'linear' } },
 };
 
 /** Press feedback shared by every tappable surface. */

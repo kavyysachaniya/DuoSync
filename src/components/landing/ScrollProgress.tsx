@@ -28,7 +28,7 @@ export const ScrollProgress: React.FC<ScrollProgressProps> = ({
       transition={{ duration: 0.3 }}
       style={{ pointerEvents: isVisible ? 'auto' : 'none' }}
       aria-label="Chapter navigation"
-      className="fixed right-3 sm:right-6 top-1/2 -translate-y-1/2 z-30 flex flex-col items-center gap-3 select-none"
+      className="fixed right-0 sm:right-6 top-1/2 -translate-y-1/2 z-30 flex flex-col items-center gap-3 select-none"
     >
       {/* 2px Background Track Line */}
       <div className="absolute top-2 bottom-2 w-[1.5px] bg-white/[0.08] -z-10 rounded-full" />

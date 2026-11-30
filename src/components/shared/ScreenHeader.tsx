@@ -34,8 +34,8 @@ export const ScreenHeader: React.FC<ScreenHeaderProps> = ({
             initial={{ opacity: 0, y: 2 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -2 }}
-            transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
-            className="text-2xl sm:text-3xl font-light tracking-tight text-white truncate"
+            transition={{ duration: 0.25, ease: [0.32, 0.72, 0, 1] }}
+            className="text-[clamp(1.15rem,6.35vw,1.5rem)] sm:text-3xl font-light tracking-tight text-white truncate"
           >
             {title}
           </motion.h1>

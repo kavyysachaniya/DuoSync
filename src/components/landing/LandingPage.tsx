@@ -13,6 +13,7 @@ import { FeatureChapters } from './FeatureChapters';
 import { SyncSection } from './SyncSection';
 import { StickyCTA } from './StickyCTA';
 import { Aurora } from './Aurora';
+import { spring } from '../../design/motion';
 
 interface LandingPageProps {
   onAuthSuccess: (me: Me) => void;
@@ -135,7 +136,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onAuthSuccess }) => {
               initial={{ opacity: 0, scale: 0.96, y: 16 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.96, y: 16 }}
-              transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+              transition={spring.sheet}
               className="relative w-full max-w-sm rounded-[28px] bg-[#0E0E13] border border-white/[0.08] shadow-2xl p-4 sm:p-5 my-auto"
             >
               {/* Close Button */}

@@ -165,7 +165,7 @@ export const ProductDetailSheet: React.FC<Props> = ({ product, onClose, today, o
 
         {/* Identity */}
         <section className="flex items-start gap-3.5" aria-label="Product">
-          <div className="shrink-0 space-y-1">
+          <div className="relative shrink-0">
             <div className="relative h-[152px] w-[114px] overflow-hidden rounded-2xl border border-white/10 bg-zinc-950">
               {photo ? (
                 <img src={photo} alt={p.name} className="h-full w-full object-cover" />
@@ -181,16 +181,20 @@ export const ProductDetailSheet: React.FC<Props> = ({ product, onClose, today, o
               )}
             </div>
             {!readOnly && (
-              <div className="flex w-[114px] justify-center gap-1">
-                <button type="button" disabled={uploading} onClick={() => fileRef.current?.click()} aria-label={photo ? 'Change photo' : 'Add photo'} className="flex h-11 flex-1 items-center justify-center rounded-xl text-zinc-300 hover:bg-white/10 hover:text-white">
-                  <CameraUploadIcon className="h-4 w-4" />
+              <>
+                <button type="button" disabled={uploading} onClick={() => fileRef.current?.click()} aria-label={photo ? 'Change photo' : 'Add photo'} className="absolute bottom-0 right-0 flex h-11 w-11 items-center justify-center text-white active:scale-90">
+                  <span className="flex h-8 w-8 items-center justify-center rounded-full border border-white/15 bg-black/75">
+                    <CameraUploadIcon className="h-4 w-4" />
+                  </span>
                 </button>
                 {photo && (
-                  <button type="button" disabled={uploading} onClick={removePhoto} aria-label="Remove photo" className="flex h-11 flex-1 items-center justify-center rounded-xl text-zinc-400 hover:bg-rose-500/10 hover:text-rose-400">
-                    <Trash2 className="h-4 w-4" />
+                  <button type="button" disabled={uploading} onClick={removePhoto} aria-label="Remove photo" className="absolute bottom-0 left-0 flex h-11 w-11 items-center justify-center text-zinc-300 hover:text-rose-400 active:scale-90">
+                    <span className="flex h-8 w-8 items-center justify-center rounded-full border border-white/15 bg-black/75">
+                      <Trash2 className="h-4 w-4" />
+                    </span>
                   </button>
                 )}
-              </div>
+              </>
             )}
           </div>
           <div className="min-w-0 flex-1 space-y-2">

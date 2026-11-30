@@ -1,6 +1,13 @@
 @import "tailwindcss";
 @custom-variant dark (&:where(.dark, .dark *));
 
+/* One iOS-like feel for every CSS transition in the app (see also src/design/motion.ts). */
+@theme {
+  --ease-ios: cubic-bezier(0.32, 0.72, 0, 1);
+  --default-transition-timing-function: cubic-bezier(0.32, 0.72, 0, 1);
+  --default-transition-duration: 250ms;
+}
+
 @layer base {
   :root {
     --font-display: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
@@ -127,6 +134,33 @@ section::-webkit-scrollbar {
 
 .pr-safe {
   padding-right: max(0.75rem, env(safe-area-inset-right, 0px));
+}
+
+/* Buttons ease into a press and back out instead of snapping. `transform` is left to the animation library. */
+button:not(:disabled) {
+  touch-action: manipulation;
+  transition-property: color, background-color, border-color, outline-color, fill, stroke, opacity, box-shadow, scale, translate;
+  transition-timing-function: var(--ease-ios);
+  transition-duration: 280ms;
+}
+button:not(:disabled):active {
+  transition-duration: 90ms;
+}
+
+/* On short phones the rings keep their size and the first Health screen scrolls, instead of being cut off. */
+@media (max-height: 740px) and (max-width: 639px) {
+  .health-today {
+    height: auto;
+  }
+  .health-today > :last-child {
+    flex: none;
+  }
+  .health-rings {
+    grid-template-rows: auto auto;
+  }
+  .health-rings > div {
+    min-height: 128px;
+  }
 }
 
 /* Respect prefers-reduced-motion */

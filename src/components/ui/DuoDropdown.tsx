@@ -1,6 +1,7 @@
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { Check, ChevronDown, Plus, Search, X } from 'lucide-react';
+import { spring } from '../../design/motion';
 
 export interface DropdownOption {
   value: string;
@@ -211,7 +212,7 @@ export const DuoDropdown: React.FC<DuoDropdownProps> = ({
             initial={{ opacity: 0, y: -4, scale: 0.98 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: -4, scale: 0.98 }}
-            transition={{ duration: 0.14, ease: [0.16, 1, 0.3, 1] }}
+            transition={spring.snappy}
             className={`absolute top-full mt-1.5 ${
               align === 'right' ? 'right-0' : 'left-0'
             } w-full min-w-[200px] max-w-[calc(100vw-1.5rem)] z-50 rounded-2xl bg-[#0A0A0F] border border-white/12 shadow-2xl shadow-black/90 p-1.5 backdrop-blur-2xl ${menuClassName}`}

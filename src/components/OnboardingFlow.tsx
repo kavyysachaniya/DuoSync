@@ -306,8 +306,8 @@ export const OnboardingFlow: React.FC<Props> = ({ me, onMeChange, onSignOut, edi
     <div className="min-h-[100dvh] bg-black text-zinc-100 flex flex-col p-3 sm:p-8 pt-[max(0.75rem,env(safe-area-inset-top,0px))] pb-[max(1rem,env(safe-area-inset-bottom,0px))]">
       <div className="max-w-xl w-full mx-auto my-auto space-y-4 sm:space-y-6 pb-6">
         <div className="flex items-center justify-between gap-4 pt-1">
-          <div className="flex items-center gap-2">
-            <span className="text-base sm:text-lg font-bold tracking-tight text-white font-display">{editMode ? 'Edit setup' : 'DuoSync Setup'}</span>
+          <div className="flex items-center gap-1.5 sm:gap-2 whitespace-nowrap">
+            <span className="text-sm min-[360px]:text-base sm:text-lg font-bold tracking-tight text-white font-display">{editMode ? 'Edit setup' : 'DuoSync Setup'}</span>
             <span className="text-xs text-zinc-500">·</span>
             <span className="text-xs text-zinc-400 font-mono tabular-nums">Step {shownStep} of {totalSteps}</span>
           </div>
@@ -560,14 +560,12 @@ export const OnboardingFlow: React.FC<Props> = ({ me, onMeChange, onSignOut, edi
                   <button type="button" onClick={() => { setError(null); setStep((s) => (s - 1) as Step); }} className="min-h-[46px] px-4 rounded-2xl bg-white/5 hover:bg-white/10 text-xs font-medium text-zinc-300 flex items-center gap-2 transition-colors">
                     <ArrowLeft className="w-4 h-4" /><span>Back</span>
                   </button>
-                ) : (
-                  <div />
-                )}
+                ) : null}
                 <button
                   type="button"
                   disabled={busy}
                   onClick={step === 5 ? finishOwn : step === 6 ? openDashboard : next}
-                  className="flex-1 sm:flex-initial min-h-[48px] px-6 rounded-2xl bg-white text-zinc-950 hover:bg-zinc-200 text-xs sm:text-sm font-semibold flex items-center justify-center gap-2 transition-colors disabled:opacity-50"
+                  className="flex-1 sm:flex-initial sm:ml-auto min-h-[48px] px-6 rounded-2xl bg-white text-zinc-950 hover:bg-zinc-200 text-xs sm:text-sm font-semibold flex items-center justify-center gap-2 transition-colors disabled:opacity-50"
                 >
                   {step === 5 ? (
                     <><Check className="w-4 h-4" /><span>{busy ? 'Saving…' : editMode ? 'Save changes' : 'Save & continue'}</span></>
