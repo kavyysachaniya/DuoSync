@@ -1,8 +1,8 @@
 // Compact controls shared by the care product form and the bottle sheets.
-import React, { useEffect, useId, useRef, useState } from 'react';
+import React, { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { Check, Minus, Plus, X } from 'lucide-react';
-import { categoryError, normalizeCategory, parseSize, formatSize, stepSize, SIZE_MAX, SizeUnit } from '../../../shared/careProduct';
+import { categoryError, normalizeCategory, packPills, parseSize,formatSize, stepSize, SIZE_MAX, SizeUnit } from '../../../shared/careProduct';
 import { spring, tween } from '../../design/motion';
 
 export const fieldClass =
@@ -179,6 +179,38 @@ export const SizeSelector: React.FC<{ value: string; onChange: (v: string) => vo
   );
 };
 
+const PILL_GAP = 6; // gap-x-1.5
+
+/** Measures the rendered pills and returns the display order that packs them most tightly at the current width. */
+function usePackedOrder(list: string[], withAdd: boolean) {
+  const ref = useRef<HTMLDivElement>(null);
+  const natural = Array.from({ length: list.length + (withAdd ? 1 : 0) }, (_, i) => i);
+  const key = `${list.join('\n')}|${withAdd}`;
+  const [packed, setPacked] = useState<{ key: string; order: number[] } | null>(null);
+
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const measure = () => {
+      // offsetWidth ignores the sheet's open animation (transforms), so measurements are stable.
+      const widths = new Map(Array.from(el.querySelectorAll<HTMLElement>('[data-pill]'), (n) => [Number(n.dataset.pill), n.offsetWidth + 0.5]));
+      if (!el.clientWidth || list.some((_, i) => !widths.has(i))) return;
+      const order = packPills(list.map((_, i) => widths.get(i)!), el.clientWidth, PILL_GAP, withAdd ? widths.get(list.length) ?? 36 : undefined);
+      setPacked((prev) => (prev?.key === key && prev.order.join() === order.join() ? prev : { key, order }));
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    void document.fonts?.ready.then(measure); // the web font arriving changes pill widths
+    return () => observer.disconnect();
+    // `key` stands for list and withAdd
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key]);
+
+  // Until a changed list has been measured, fall back to list order.
+  return { ref, order: packed?.key === key ? packed.order : natural };
+}
+
 /** Category pills with a trailing "+" that reveals an inline input. Persists through the caller's `onAdd`. */
 export const CategoryPicker: React.FC<{
   categories: string[];
@@ -191,6 +223,7 @@ export const CategoryPicker: React.FC<{
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const list = value && !categories.includes(value) ? [...categories, value] : categories;
+  const { ref, order } = usePackedOrder(list, !adding);
 
   const close = () => {
     setAdding(false);
@@ -211,36 +244,55 @@ export const CategoryPicker: React.FC<{
     close();
   };
 
+  const pill = (index: number) => {
+    const c = list[index];
+    const on = c === value;
+    return (
+      <button
+        key={c}
+        data-pill={index}
+        type="button"
+        role="radio"
+        aria-checked={on}
+        onClick={() => onChange(c)}
+        className={`hit-44 min-h-[36px] max-w-full rounded-full border px-3.5 py-1.5 text-xs font-semibold transition-colors active:scale-95 ${
+          on ? 'border-rose-500 bg-rose-500 text-white' : 'border-white/10 bg-black text-zinc-400 hover:text-white'
+        }`}
+      >
+        {c}
+      </button>
+    );
+  };
+
+  const addPill = (
+    <button
+      key="__add"
+      data-pill={list.length}
+      type="button"
+      aria-label="Add a new category"
+      onClick={() => setAdding(true)}
+      className="hit-44 flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-dashed border-white/25 text-zinc-300 transition-colors hover:border-white/50 hover:text-white active:scale-95"
+    >
+      <Plus className="h-4 w-4" />
+    </button>
+  );
+
   return (
     <div className="space-y-2">
-      <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Category">
-        {list.map((c) => {
-          const on = c === value;
+      {/* Pills keep their own width; rows are packed so short names fill gaps. The row gap keeps touch targets apart. */}
+      <div ref={ref} className="flex flex-wrap gap-x-1.5 gap-y-2" role="radiogroup" aria-label="Category">
+        {order.map((index, at) => {
+          // The "+" wraps together with the pill before it, so it is never left alone on a row.
+          if (order[at + 1] === list.length) return null;
+          if (index !== list.length) return pill(index);
+          if (at === 0) return addPill;
           return (
-            <button
-              key={c}
-              type="button"
-              role="radio"
-              aria-checked={on}
-              onClick={() => onChange(c)}
-              className={`hit-44 min-h-[36px] rounded-full border px-3.5 text-xs font-semibold transition-colors active:scale-95 ${
-                on ? 'border-rose-500 bg-rose-500 text-white' : 'border-white/10 bg-black text-zinc-400 hover:text-white'
-              }`}
-            >
-              {c}
-            </button>
+            <span key="__tail" className="flex max-w-full gap-x-1.5">
+              {pill(order[at - 1])}
+              {addPill}
+            </span>
           );
         })}
-        {!adding && (
-          <button
-            type="button"
-            aria-label="Add a new category"
-            onClick={() => setAdding(true)}
-            className="hit-44 flex h-9 w-9 items-center justify-center rounded-full border border-dashed border-white/25 text-zinc-300 transition-colors hover:border-white/50 hover:text-white active:scale-95"
-          >
-            <Plus className="h-4 w-4" />
-          </button>
-        )}
       </div>
       <AnimatePresence initial={false}>
         {adding && (

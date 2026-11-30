@@ -1,7 +1,7 @@
 import { after, before, beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
-import { categoryError, dedupeCategories, formatSize, isAcceptableSize, parseSize, SIZE_MAX, stepSize } from '../shared/careProduct.ts';
+import { categoryError, dedupeCategories, formatSize, isAcceptableSize, packPills, parseSize,SIZE_MAX, stepSize } from '../shared/careProduct.ts';
 import { bottleHistory, purchaseDateError } from '../shared/inventory.ts';
 import { Client, memoryBucket, pairedCouple, startServer } from './helpers.ts';
 import { pngDataUrl } from './png.ts';
@@ -49,6 +49,41 @@ describe('categories', () => {
     assert.ok(categoryError(list, 'x'.repeat(41)));
     assert.equal(categoryError(list, 'Essence'), null);
     assert.deepEqual(dedupeCategories(['Serum', 'SERUM', ' Toner ', 'toner']), ['Serum', 'Toner']);
+  });
+});
+
+describe('category pill packing', () => {
+  /** How a flex-wrap container would break the given order into rows. */
+  const rows = (order: number[], widths: number[], rowWidth: number, gap: number) => {
+    const out: number[][] = [[]];
+    let used = -gap;
+    for (const i of order) {
+      if (used + gap + widths[i] > rowWidth && out[out.length - 1].length) {
+        out.push([]);
+        used = -gap;
+      }
+      used += gap + widths[i];
+      out[out.length - 1].push(i);
+    }
+    return out;
+  };
+
+  it('pulls a later short pill into an earlier gap, keeping every pill once', () => {
+    const widths = [100, 100, 120, 70];
+    const order = packPills(widths, 290, 6);
+    assert.deepEqual([...order].sort(), [0, 1, 2, 3]);
+    assert.deepEqual(rows(order, widths, 290, 6), [[0, 1, 3], [2]]);
+  });
+
+  it('keeps the add pill in a row with room instead of alone', () => {
+    const widths = [100, 100, 280];
+    assert.deepEqual(rows(packPills(widths, 290, 6, 36), [...widths, 36], 290, 6), [[0, 1, 3], [2]]);
+    assert.deepEqual(rows(packPills([290], 290, 6, 36), [290, 36], 290, 6), [[0], [1]], 'its own row only when nothing fits');
+  });
+
+  it('copes with a pill wider than the row and with no pills', () => {
+    assert.deepEqual(packPills([400, 50], 290, 6), [0, 1]);
+    assert.deepEqual(packPills([], 290, 6, 36), [0]);
   });
 });
 

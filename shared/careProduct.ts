@@ -69,3 +69,39 @@ export function categoryError(list: string[], name: string): string | null {
   if (list.length >= CATEGORY_MAX_COUNT) return 'You have reached the category limit.';
   return null;
 }
+
+/**
+ * Order in which wrapping pills should be laid out so rows are filled as tightly as possible.
+ * Each row starts with the earliest unplaced pill (so the list stays recognisable) and is then topped up with the
+ * combination of later pills that leaves the least space. `trailing` (the "+" pill) goes into the lowest row with
+ * room, so it only gets a row of its own when no row has space.
+ * Returns item indices in display order; the index `widths.length` stands for the trailing pill.
+ */
+export function packPills(widths: number[], rowWidth: number, gap: number, trailing?: number): number[] {
+  const rows: { items: number[]; used: number }[] = [];
+  let remaining = widths.map((_, i) => i);
+  while (remaining.length) {
+    const [first, ...rest] = remaining;
+    const room = Math.max(0, Math.floor(rowWidth - widths[first]));
+    // best[w] = a set of later pills whose total (including gaps) is exactly w
+    const best: (number[] | undefined)[] = [[]];
+    for (const i of rest) {
+      const cost = Math.ceil(widths[i] + gap);
+      for (let w = room; w >= cost; w--) {
+        const base = best[w - cost];
+        if (best[w] === undefined && base !== undefined) best[w] = [...base, i];
+      }
+    }
+    let fill = room;
+    while (best[fill] === undefined) fill--;
+    const items = [first, ...best[fill]!];
+    rows.push({ items, used: widths[first] + fill });
+    remaining = remaining.filter((i) => !items.includes(i));
+  }
+  if (trailing !== undefined) {
+    const row = [...rows].reverse().find((r) => r.used + gap + trailing <= rowWidth);
+    if (row) row.items.push(widths.length);
+    else rows.push({ items: [widths.length], used: trailing });
+  }
+  return rows.flatMap((r) => r.items);
+}
