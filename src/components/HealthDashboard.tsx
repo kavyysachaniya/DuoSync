@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { useBackLayer } from '../design/backStack';
 import { accentHex } from '../design/accent';
+import { useMediaQuery } from '../design/hooks';
 import {
   FitnessAppId,
   formatLocalDate,
@@ -90,6 +91,21 @@ function calculateWeightProgress(
   const progressed = currentWeight - startWeight;
   return Math.max(15, Math.min(100, Math.round((progressed / totalDelta) * 100)));
 }
+
+/** Fills the half of a card where your own view has its inputs. */
+const WeekSummary: React.FC<{ rows: [string, string][] }> = ({ rows }) => (
+  <div className="w-1/2 flex-1 min-w-0">
+    <p className="pb-1 text-[10px] font-semibold uppercase tracking-wider text-zinc-500">7-day summary</p>
+    <dl className="divide-y divide-white/[0.06]">
+      {rows.map(([term, value]) => (
+        <div key={term} className="flex min-h-[28px] [@media(max-height:600px)]:min-h-6 items-center justify-between gap-2">
+          <dt className="min-w-0 truncate text-[11px] text-zinc-400">{term}</dt>
+          <dd className="shrink-0 font-mono text-sm font-bold tabular-nums text-white">{value}</dd>
+        </div>
+      ))}
+    </dl>
+  </div>
+);
 
 export const HealthDashboard: React.FC<HealthDashboardProps> = ({
   profile,
@@ -201,13 +217,22 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
     }
   }, [selectedDate]);
 
-  // Smooth scroll helper for tapping rings
-  const scrollToCard = (cardId: string) => {
-    const el = document.getElementById(cardId);
-    if (el) {
-      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    }
+  // Short phones get a smaller ring in the detail cards, so each pair stays whole.
+  const shortScreen = useMediaQuery('(max-height: 740px)');
+  const cardRing = shortScreen ? { size: 96, strokeWidth: 8 } : { size: 116, strokeWidth: 9.5 };
+
+  // Tapping a ring brings up its card and outlines it for a moment.
+  const [focusedCard, setFocusedCard] = useState<string | null>(null);
+  const focusTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(focusTimer.current), []);
+  const openCard = (cardId: string) => {
+    // Cards come in screen-high pairs, so the pair is scrolled to and both stay whole.
+    document.getElementById(cardId)?.parentElement?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    setFocusedCard(cardId);
+    clearTimeout(focusTimer.current);
+    focusTimer.current = setTimeout(() => setFocusedCard(null), 1800);
   };
+  const outline = (cardId: string, ring: string) => (focusedCard === cardId ? `ring-2 ring-inset ${ring}` : '');
 
   // 7-day trend window ending on selectedDate
   const sevenDayDates = getLastNDates(7, selectedDate);
@@ -360,6 +385,24 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
       ? Math.round((loggedWeightsIn7d[loggedWeightsIn7d.length - 1] - loggedWeightsIn7d[0]) * 10) /
         10
       : null;
+
+  // Averages count only the days that were logged.
+  const mean = (values: number[]) => values.reduce((sum, v) => sum + v, 0) / values.length;
+  const weekOf = (key: 'steps' | 'sleepMinutes' | 'waterMl', goal: number, show: (v: number) => string): [string, string][] => {
+    const values = sevenDayDates.map((d) => logsByDate[d]?.[key] ?? 0).filter((v) => v > 0);
+    return [
+      ['Daily avg', values.length ? show(Math.round(mean(values))) : '—'],
+      ['Best day', values.length ? show(Math.max(...values)) : '—'],
+      ['Goal met', goal > 0 ? `${values.filter((v) => v >= goal).length} of 7` : '—'],
+    ];
+  };
+  const latestWeight = loggedWeightsIn7d[loggedWeightsIn7d.length - 1];
+  const toTarget = latestWeight && profile.targetWeight > 0 ? Math.abs(latestWeight - profile.targetWeight) : null;
+  const weightWeek: [string, string][] = [
+    ['Average', latestWeight ? `${mean(loggedWeightsIn7d).toFixed(1)} ${profile.weightUnit}` : '—'],
+    ['Change', weightDelta7d === null ? '—' : `${weightDelta7d > 0 ? '+' : ''}${weightDelta7d} ${profile.weightUnit}`],
+    ['To target', toTarget === null ? '—' : toTarget < 0.05 ? 'Reached' : `${toTarget.toFixed(1)} ${profile.weightUnit}`],
+  ];
 
   return (
     <div className="health-dashboard-root space-y-4" data-scroll-snap>
@@ -519,8 +562,11 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
           {/* 2×2 Grid of Large Circular Progress Rings */}
           <div className="health-rings flex-1 min-h-0 grid grid-cols-2 grid-rows-2 gap-2 sm:gap-3 pt-2">
             {/* 1. Weight Ring */}
-            <div
-              className="w-full h-full min-h-0 rounded-2xl bg-[#0A0A0F] border border-white/[0.08] p-1.5 sm:p-2.5 flex flex-col items-center justify-center text-center overflow-hidden"
+            <button
+              type="button"
+              onClick={() => openCard('card-weight')}
+              aria-label="Show weight details"
+              className="w-full h-full min-h-0 rounded-2xl bg-[#0A0A0F] border border-white/[0.08] hover:border-white/20 p-1.5 sm:p-2.5 flex flex-col items-center justify-center text-center overflow-hidden cursor-pointer transition-colors active:scale-[0.97]"
             >
               <CircularProgressRing
                 percentage={weightPct}
@@ -541,11 +587,14 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
                 <span className="text-xs font-semibold text-zinc-200">Weight</span>
                 <span className="text-[10px] font-mono font-bold text-accent-400">· {weightPct}%</span>
               </div>
-            </div>
+            </button>
 
             {/* 2. Steps Ring */}
-            <div
-              className="w-full h-full min-h-0 rounded-2xl bg-[#0A0A0F] border border-white/[0.08] p-1.5 sm:p-2.5 flex flex-col items-center justify-center text-center overflow-hidden"
+            <button
+              type="button"
+              onClick={() => openCard('card-steps')}
+              aria-label="Show steps details"
+              className="w-full h-full min-h-0 rounded-2xl bg-[#0A0A0F] border border-white/[0.08] hover:border-white/20 p-1.5 sm:p-2.5 flex flex-col items-center justify-center text-center overflow-hidden cursor-pointer transition-colors active:scale-[0.97]"
             >
               <CircularProgressRing
                 percentage={stepsPct}
@@ -570,11 +619,14 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
                 <span className="text-xs font-semibold text-zinc-200">Steps</span>
                 <span className="text-[10px] font-mono font-bold text-emerald-400">· {stepsPct}%</span>
               </div>
-            </div>
+            </button>
 
             {/* 3. Sleep Ring */}
-            <div
-              className="w-full h-full min-h-0 rounded-2xl bg-[#0A0A0F] border border-white/[0.08] p-1.5 sm:p-2.5 flex flex-col items-center justify-center text-center overflow-hidden"
+            <button
+              type="button"
+              onClick={() => openCard('card-sleep')}
+              aria-label="Show sleep details"
+              className="w-full h-full min-h-0 rounded-2xl bg-[#0A0A0F] border border-white/[0.08] hover:border-white/20 p-1.5 sm:p-2.5 flex flex-col items-center justify-center text-center overflow-hidden cursor-pointer transition-colors active:scale-[0.97]"
             >
               <CircularProgressRing
                 percentage={sleepPct}
@@ -595,11 +647,14 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
                 <span className="text-xs font-semibold text-zinc-200">Sleep</span>
                 <span className="text-[10px] font-mono font-bold text-indigo-400">· {sleepPct}%</span>
               </div>
-            </div>
+            </button>
 
             {/* 4. Water Ring */}
-            <div
-              className="w-full h-full min-h-0 rounded-2xl bg-[#0A0A0F] border border-white/[0.08] p-1.5 sm:p-2.5 flex flex-col items-center justify-center text-center overflow-hidden"
+            <button
+              type="button"
+              onClick={() => openCard('card-water')}
+              aria-label="Show water details"
+              className="w-full h-full min-h-0 rounded-2xl bg-[#0A0A0F] border border-white/[0.08] hover:border-white/20 p-1.5 sm:p-2.5 flex flex-col items-center justify-center text-center overflow-hidden cursor-pointer transition-colors active:scale-[0.97]"
             >
               <CircularProgressRing
                 percentage={waterPct}
@@ -620,7 +675,7 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
                 <span className="text-xs font-semibold text-zinc-200">Water</span>
                 <span className="text-[10px] font-mono font-bold text-sky-400">· {waterPct}%</span>
               </div>
-            </div>
+            </button>
           </div>
         </div>
       </div>
@@ -635,7 +690,7 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
         {/* Card: Body Weight (50% of available viewport) */}
         <section
           id="card-weight"
-          className="flex-1 min-h-0 scroll-mt-[68px] sm:scroll-mt-[76px] rounded-3xl bg-[#0A0A0F] border border-white/[0.08] p-4 flex flex-col justify-between overflow-y-auto no-scrollbar"
+          className={`flex-1 min-h-0 scroll-mt-[68px] sm:scroll-mt-[76px] rounded-3xl bg-[#0A0A0F] border border-white/[0.08] p-4 [@media(max-height:740px)]:p-3 [@media(max-height:600px)]:!p-2.5 flex flex-col overflow-y-auto no-scrollbar ${outline('card-weight', 'ring-accent-500')}`}
         >
           {/* Header Row: Clean metric title & goal info */}
           <div className="shrink-0 flex items-center justify-between gap-2 pb-1.5">
@@ -665,13 +720,12 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
           </div>
 
           {/* Two-Column Main Row: Left 50% Circle, Right 50% Other */}
-          <div className="flex items-center gap-3 w-full my-auto py-1">
+          <div className="shrink-0 flex items-center gap-3 w-full py-2 [@media(max-height:740px)]:py-0.5">
             {/* LEFT 50%: Circular Progress Ring centered */}
             <div className="w-1/2 shrink-0 flex items-center justify-center">
               <CircularProgressRing
                 percentage={weightPct}
-                size={116}
-                strokeWidth={9.5}
+                {...cardRing}
                 color={accentHex(profile.gender)}
               >
                 <span className="text-xl font-bold font-mono tabular-nums text-white leading-none">
@@ -687,7 +741,7 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
             </div>
 
             {/* RIGHT 50%: Vertical Stack (Input + 3 Equal Action Buttons) */}
-            <div className={`w-1/2 flex-1 min-w-0 flex flex-col gap-2 ${readOnly ? 'hidden' : ''}`} {...(readOnly ? { inert: true } : {})}>
+            <div className={`w-1/2 flex-1 min-w-0 flex flex-col gap-2 [@media(max-height:600px)]:gap-1 ${readOnly ? 'hidden' : ''}`} {...(readOnly ? { inert: true } : {})}>
               {/* Full-width 48px high weight input with unit inside (kg) */}
               <div className="relative w-full">
                 <input
@@ -739,15 +793,16 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
                 </button>
               </div>
             </div>
+            {readOnly && <WeekSummary rows={weightWeek} />}
           </div>
 
           {/* 7-Day Weight Sparkline */}
-          <div className="shrink-0 pt-1.5 border-t border-white/6 space-y-1">
+          <div className="flex-1 min-h-[56px] flex flex-col gap-1 pt-1.5 border-t border-white/6">
             <div className="flex items-center justify-between text-[10px] text-zinc-400">
               <span>7-Day Trend</span>
               <span className="font-mono">Target: {profile.targetWeight} {profile.weightUnit}</span>
             </div>
-            <div className="grid grid-cols-7 gap-1 items-end h-9">
+            <div className="flex-1 min-h-0 grid grid-cols-7 grid-rows-1 gap-1">
               {sevenDayDates.map((dStr) => {
                 const w = logsByDate[dStr]?.weight ?? 0;
                 const dayLabel = new Date(`${dStr}T12:00:00`).toLocaleDateString('en-US', {
@@ -760,11 +815,11 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
                     key={dStr}
                     type="button"
                     onClick={() => onSelectDate(dStr)}
-                    className="flex flex-col items-center gap-0.5 group h-full justify-end cursor-pointer"
+                    className="flex min-h-0 flex-col items-center gap-0.5 group cursor-pointer"
                   >
-                    <div className="w-full bg-zinc-900 rounded-sm h-5 flex items-end overflow-hidden p-0.5">
+                    <div className="relative w-full flex-1 min-h-0 bg-zinc-900 rounded-md overflow-hidden">
                       <div
-                        className={`w-full rounded-[1px] transition-all ${
+                        className={`absolute inset-x-0.5 bottom-0.5 max-h-[calc(100%-4px)] rounded-[3px] transition-all ${
                           isSelected
                             ? 'bg-accent-500'
                             : w > 0
@@ -791,7 +846,7 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
         {/* Card: Daily Steps (50% of available viewport) */}
         <section
           id="card-steps"
-          className="flex-1 min-h-0 scroll-mt-[68px] sm:scroll-mt-[76px] rounded-3xl bg-[#0A0A0F] border border-white/[0.08] p-4 flex flex-col justify-between overflow-y-auto no-scrollbar"
+          className={`flex-1 min-h-0 scroll-mt-[68px] sm:scroll-mt-[76px] rounded-3xl bg-[#0A0A0F] border border-white/[0.08] p-4 [@media(max-height:740px)]:p-3 [@media(max-height:600px)]:!p-2.5 flex flex-col overflow-y-auto no-scrollbar ${outline('card-steps', 'ring-emerald-500')}`}
         >
           {/* Header Row: Clean metric title & goal info */}
           <div className="shrink-0 flex items-center justify-between gap-2 pb-1.5">
@@ -807,13 +862,12 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
           </div>
 
           {/* Two-Column Main Row: Left 50% Circle, Right 50% Other */}
-          <div className="flex items-center gap-3 w-full my-auto py-1">
+          <div className="shrink-0 flex items-center gap-3 w-full py-2 [@media(max-height:740px)]:py-0.5">
             {/* LEFT 50%: Circular Progress Ring centered */}
             <div className="w-1/2 shrink-0 flex items-center justify-center">
               <CircularProgressRing
                 percentage={stepsPct}
-                size={116}
-                strokeWidth={9.5}
+                {...cardRing}
                 color="#10B981"
               >
                 <span className="text-xl font-bold font-mono tabular-nums text-white leading-none">
@@ -833,7 +887,7 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
             </div>
 
             {/* RIGHT 50%: Vertical Stack (Input + 3 Equal Action Buttons) */}
-            <div className={`w-1/2 flex-1 min-w-0 flex flex-col gap-2 ${readOnly ? 'hidden' : ''}`} {...(readOnly ? { inert: true } : {})}>
+            <div className={`w-1/2 flex-1 min-w-0 flex flex-col gap-2 [@media(max-height:600px)]:gap-1 ${readOnly ? 'hidden' : ''}`} {...(readOnly ? { inert: true } : {})}>
               {/* Full-width 48px high steps input with unit inside */}
               <div className="relative w-full">
                 <input
@@ -879,15 +933,16 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
                 </button>
               </div>
             </div>
+            {readOnly && <WeekSummary rows={weekOf('steps', profile.stepsGoal, (v) => v.toLocaleString())} />}
           </div>
 
           {/* 7-Day Steps Sparkline */}
-          <div className="shrink-0 pt-1.5 border-t border-white/6 space-y-1">
+          <div className="flex-1 min-h-[56px] flex flex-col gap-1 pt-1.5 border-t border-white/6">
             <div className="flex items-center justify-between text-[10px] text-zinc-400">
               <span>7-Day History</span>
               <span className="font-mono">Goal: {profile.stepsGoal.toLocaleString()}</span>
             </div>
-            <div className="grid grid-cols-7 gap-1 items-end h-9">
+            <div className="flex-1 min-h-0 grid grid-cols-7 grid-rows-1 gap-1">
               {sevenDayDates.map((dStr) => {
                 const st = logsByDate[dStr]?.steps ?? 0;
                 const pct =
@@ -901,11 +956,11 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
                     key={dStr}
                     type="button"
                     onClick={() => onSelectDate(dStr)}
-                    className="flex flex-col items-center gap-0.5 group h-full justify-end cursor-pointer"
+                    className="flex min-h-0 flex-col items-center gap-0.5 group cursor-pointer"
                   >
-                    <div className="w-full bg-zinc-900 rounded-sm h-5 flex items-end overflow-hidden p-0.5">
+                    <div className="relative w-full flex-1 min-h-0 bg-zinc-900 rounded-md overflow-hidden">
                       <div
-                        className={`w-full rounded-[1px] transition-all ${
+                        className={`absolute inset-x-0.5 bottom-0.5 max-h-[calc(100%-4px)] rounded-[3px] transition-all ${
                           isSelected
                             ? 'bg-emerald-500'
                             : st > 0
@@ -940,7 +995,7 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
         {/* Card: Sleep Duration (50% of available viewport) */}
         <section
           id="card-sleep"
-          className="flex-1 min-h-0 scroll-mt-[68px] sm:scroll-mt-[76px] rounded-3xl bg-[#0A0A0F] border border-white/[0.08] p-4 flex flex-col justify-between overflow-y-auto no-scrollbar"
+          className={`flex-1 min-h-0 scroll-mt-[68px] sm:scroll-mt-[76px] rounded-3xl bg-[#0A0A0F] border border-white/[0.08] p-4 [@media(max-height:740px)]:p-3 [@media(max-height:600px)]:!p-2.5 flex flex-col overflow-y-auto no-scrollbar ${outline('card-sleep', 'ring-indigo-400')}`}
         >
           {/* Header Row: Clean metric title & goal info */}
           <div className="shrink-0 flex items-center justify-between gap-2 pb-1.5">
@@ -956,13 +1011,12 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
           </div>
 
           {/* Two-Column Main Row: Left 50% Circle, Right 50% Other */}
-          <div className="flex items-center gap-3 w-full my-auto py-1">
+          <div className="shrink-0 flex items-center gap-3 w-full py-2 [@media(max-height:740px)]:py-0.5">
             {/* LEFT 50%: Circular Progress Ring centered */}
             <div className="w-1/2 shrink-0 flex items-center justify-center">
               <CircularProgressRing
                 percentage={sleepPct}
-                size={116}
-                strokeWidth={9.5}
+                {...cardRing}
                 color="#818CF8"
               >
                 <span className="text-base sm:text-lg font-bold font-mono tabular-nums text-white leading-none">
@@ -978,7 +1032,7 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
             </div>
 
             {/* RIGHT 50%: Vertical Stack (Inputs + 3 Equal Action Buttons) */}
-            <div className={`w-1/2 flex-1 min-w-0 flex flex-col gap-2 ${readOnly ? 'hidden' : ''}`} {...(readOnly ? { inert: true } : {})}>
+            <div className={`w-1/2 flex-1 min-w-0 flex flex-col gap-2 [@media(max-height:600px)]:gap-1 ${readOnly ? 'hidden' : ''}`} {...(readOnly ? { inert: true } : {})}>
               {/* Side-by-side 48px inputs for Hours and Minutes */}
               <div className="grid grid-cols-2 gap-1.5 w-full">
                 <div className="relative">
@@ -1039,15 +1093,16 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
                 </button>
               </div>
             </div>
+            {readOnly && <WeekSummary rows={weekOf('sleepMinutes', profile.sleepGoalMinutes, formatSleepDuration)} />}
           </div>
 
           {/* 7-Day Sleep Sparkline */}
-          <div className="shrink-0 pt-1.5 border-t border-white/6 space-y-1">
+          <div className="flex-1 min-h-[56px] flex flex-col gap-1 pt-1.5 border-t border-white/6">
             <div className="flex items-center justify-between text-[10px] text-zinc-400">
               <span>7-Day History</span>
               <span className="font-mono">Goal: {formatSleepDuration(profile.sleepGoalMinutes)}</span>
             </div>
-            <div className="grid grid-cols-7 gap-1 items-end h-9">
+            <div className="flex-1 min-h-0 grid grid-cols-7 grid-rows-1 gap-1">
               {sevenDayDates.map((dStr) => {
                 const sl = logsByDate[dStr]?.sleepMinutes ?? 0;
                 const pct =
@@ -1063,11 +1118,11 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
                     key={dStr}
                     type="button"
                     onClick={() => onSelectDate(dStr)}
-                    className="flex flex-col items-center gap-0.5 group h-full justify-end cursor-pointer"
+                    className="flex min-h-0 flex-col items-center gap-0.5 group cursor-pointer"
                   >
-                    <div className="w-full bg-zinc-900 rounded-sm h-5 flex items-end overflow-hidden p-0.5">
+                    <div className="relative w-full flex-1 min-h-0 bg-zinc-900 rounded-md overflow-hidden">
                       <div
-                        className={`w-full rounded-[1px] transition-all ${
+                        className={`absolute inset-x-0.5 bottom-0.5 max-h-[calc(100%-4px)] rounded-[3px] transition-all ${
                           isSelected
                             ? 'bg-indigo-400'
                             : sl > 0
@@ -1094,7 +1149,7 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
         {/* Card: Hydration (50% of available viewport) */}
         <section
           id="card-water"
-          className="flex-1 min-h-0 scroll-mt-[68px] sm:scroll-mt-[76px] rounded-3xl bg-[#0A0A0F] border border-white/[0.08] p-4 flex flex-col justify-between overflow-y-auto no-scrollbar"
+          className={`flex-1 min-h-0 scroll-mt-[68px] sm:scroll-mt-[76px] rounded-3xl bg-[#0A0A0F] border border-white/[0.08] p-4 [@media(max-height:740px)]:p-3 [@media(max-height:600px)]:!p-2.5 flex flex-col overflow-y-auto no-scrollbar ${outline('card-water', 'ring-sky-400')}`}
         >
           {/* Header Row: Clean metric title & goal info */}
           <div className="shrink-0 flex items-center justify-between gap-2 pb-1.5">
@@ -1110,13 +1165,12 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
           </div>
 
           {/* Two-Column Main Row: Left 50% Circle, Right 50% Other */}
-          <div className="flex items-center gap-3 w-full my-auto py-1">
+          <div className="shrink-0 flex items-center gap-3 w-full py-2 [@media(max-height:740px)]:py-0.5">
             {/* LEFT 50%: Circular Progress Ring centered */}
             <div className="w-1/2 shrink-0 flex items-center justify-center">
               <CircularProgressRing
                 percentage={waterPct}
-                size={116}
-                strokeWidth={9.5}
+                {...cardRing}
                 color="#38BDF8"
               >
                 <span className="text-xl font-bold font-mono tabular-nums text-white leading-none">
@@ -1132,7 +1186,7 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
             </div>
 
             {/* RIGHT 50%: Vertical Stack (Input + 3 Equal Action Buttons) */}
-            <div className={`w-1/2 flex-1 min-w-0 flex flex-col gap-2 ${readOnly ? 'hidden' : ''}`} {...(readOnly ? { inert: true } : {})}>
+            <div className={`w-1/2 flex-1 min-w-0 flex flex-col gap-2 [@media(max-height:600px)]:gap-1 ${readOnly ? 'hidden' : ''}`} {...(readOnly ? { inert: true } : {})}>
               {/* Full-width 48px high water input with unit inside (ml) */}
               <div className="relative w-full">
                 <input
@@ -1178,15 +1232,16 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
                 </button>
               </div>
             </div>
+            {readOnly && <WeekSummary rows={weekOf('waterMl', profile.waterGoalMl, (v) => `${(v / 1000).toFixed(1)}L`)} />}
           </div>
 
           {/* 7-Day Water Sparkline */}
-          <div className="shrink-0 pt-1.5 border-t border-white/6 space-y-1">
+          <div className="flex-1 min-h-[56px] flex flex-col gap-1 pt-1.5 border-t border-white/6">
             <div className="flex items-center justify-between text-[10px] text-zinc-400">
               <span>7-Day History</span>
               <span className="font-mono">Goal: {(profile.waterGoalMl / 1000).toFixed(1)}L</span>
             </div>
-            <div className="grid grid-cols-7 gap-1 items-end h-9">
+            <div className="flex-1 min-h-0 grid grid-cols-7 grid-rows-1 gap-1">
               {sevenDayDates.map((dStr) => {
                 const wt = logsByDate[dStr]?.waterMl ?? 0;
                 const pct =
@@ -1202,11 +1257,11 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
                     key={dStr}
                     type="button"
                     onClick={() => onSelectDate(dStr)}
-                    className="flex flex-col items-center gap-0.5 group h-full justify-end cursor-pointer"
+                    className="flex min-h-0 flex-col items-center gap-0.5 group cursor-pointer"
                   >
-                    <div className="w-full bg-zinc-900 rounded-sm h-5 flex items-end overflow-hidden p-0.5">
+                    <div className="relative w-full flex-1 min-h-0 bg-zinc-900 rounded-md overflow-hidden">
                       <div
-                        className={`w-full rounded-[1px] transition-all ${
+                        className={`absolute inset-x-0.5 bottom-0.5 max-h-[calc(100%-4px)] rounded-[3px] transition-all ${
                           isSelected
                             ? 'bg-sky-400'
                             : wt > 0
