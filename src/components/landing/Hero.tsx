@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence, useReducedMotion, type Variants } from 'motion/react';
-import { DuoOrb, Pillar } from './DuoOrb';
+import { DuoOrbit, Pillar } from './DuoOrbit';
 
 interface HeroProps {
   onGetStarted: () => void;
@@ -24,7 +24,7 @@ export const Hero: React.FC<HeroProps> = ({
   const [index, setIndex] = useState(0);
   const slide = SLIDES[index];
 
-  // The headline, the orb emblem and the progress bar move together. Choosing a bar restarts the timer.
+  // The headline, the centre emblem and the progress bar move together. Choosing a bar restarts the timer.
   useEffect(() => {
     if (shouldReduceMotion) return;
     const timer = setTimeout(() => setIndex((i) => (i + 1) % SLIDES.length), SLIDE_MS);
@@ -84,14 +84,7 @@ export const Hero: React.FC<HeroProps> = ({
       <div className="flex-1 flex flex-col items-center justify-center gap-5 py-3 text-center [@media(max-height:720px)]:gap-2 [@media(max-height:720px)]:py-1">
         {/* 2. Positioning, rotating headline and subtext */}
         <div className="w-full space-y-3 [@media(max-height:720px)]:space-y-2">
-          <motion.p
-            variants={itemVariants}
-            className="mx-auto inline-flex items-center gap-2 rounded-full border border-white/[0.12] bg-white/[0.04] px-3.5 py-1.5 text-[10.5px] font-semibold uppercase tracking-[0.18em] text-white/80 backdrop-blur-md"
-          >
-            <span className="flex -space-x-0.5" aria-hidden>
-              <span className="h-1.5 w-1.5 rounded-full bg-rose-400" />
-              <span className="h-1.5 w-1.5 rounded-full bg-sky-400" />
-            </span>
+          <motion.p variants={itemVariants} className="text-[10.5px] font-medium uppercase tracking-[0.22em] text-white/45">
             Lifestyle app for duos
           </motion.p>
 
@@ -102,16 +95,16 @@ export const Hero: React.FC<HeroProps> = ({
                 initial={
                   shouldReduceMotion
                     ? { opacity: 0 }
-                    : { y: 26, opacity: 0, filter: 'blur(6px)' }
+                    : { y: 26, opacity: 0, filter: 'blur(3px)' }
                 }
                 animate={{ y: 0, opacity: 1, filter: 'blur(0px)' }}
                 exit={
                   shouldReduceMotion
                     ? { opacity: 0 }
-                    : { y: -26, opacity: 0, filter: 'blur(6px)' }
+                    : { y: -26, opacity: 0, filter: 'blur(3px)' }
                 }
                 transition={{ duration: 0.45, ease: [0.16, 1, 0.3, 1] }}
-                className="bg-gradient-to-b from-white from-45% to-white/65 bg-clip-text text-[39px] sm:text-[43px] leading-tight tracking-[-0.04em] font-light text-transparent text-center whitespace-nowrap px-1"
+                className="text-[36px] sm:text-[40px] leading-tight tracking-[-0.035em] font-light text-white text-center whitespace-nowrap"
               >
                 {slide.line}
               </motion.h1>
@@ -127,7 +120,7 @@ export const Hero: React.FC<HeroProps> = ({
         </div>
 
         {/* 3. Visual centrepiece */}
-        <DuoOrb pillar={slide.pillar} />
+        <DuoOrbit pillar={slide.pillar} />
 
         {/* 4. Which part of life is showing; tap to jump */}
         <motion.div variants={itemVariants} className="flex items-center justify-center gap-2" role="group" aria-label="Highlights">
@@ -139,14 +132,14 @@ export const Hero: React.FC<HeroProps> = ({
                 type="button"
                 onClick={() => setIndex(i)}
                 aria-pressed={on}
-                className={`flex min-h-[44px] w-[76px] flex-col items-center justify-center gap-2 text-[11px] font-medium tracking-wide transition-colors cursor-pointer ${on ? 'text-white' : 'text-white/40 hover:text-white/70'}`}
+                className={`flex min-h-[44px] w-[56px] flex-col items-center justify-center gap-2 text-[11px] transition-colors cursor-pointer ${on ? 'text-white/90' : 'text-white/35 hover:text-white/70'}`}
               >
                 <span>{s.label}</span>
-                <span className="h-[2px] w-full overflow-hidden rounded-full bg-white/10">
+                <span className="h-px w-full overflow-hidden rounded-full bg-white/10">
                   {on && (
                     <motion.span
                       key={`${s.pillar}-fill`}
-                      className="block h-full w-full origin-left rounded-full bg-gradient-to-r from-rose-400 via-white to-sky-400"
+                      className="block h-full w-full origin-left rounded-full bg-white/80"
                       initial={{ scaleX: shouldReduceMotion ? 1 : 0 }}
                       animate={{ scaleX: 1 }}
                       transition={{ duration: shouldReduceMotion ? 0 : SLIDE_MS / 1000, ease: 'linear' }}
@@ -165,7 +158,7 @@ export const Hero: React.FC<HeroProps> = ({
           type="button"
           onClick={onGetStarted}
           whileTap={shouldReduceMotion ? {} : { scale: 0.97 }}
-          className="w-full h-[52px] min-h-[48px] rounded-full bg-white text-zinc-950 font-medium text-sm flex items-center justify-center transition-colors shadow-[0_8px_32px_rgba(255,255,255,0.16)] hover:bg-white/90 cursor-pointer"
+          className="w-full h-12 min-h-[48px] rounded-full bg-white text-zinc-950 font-medium text-sm flex items-center justify-center transition-colors shadow-lg shadow-white/10 hover:bg-white/90 cursor-pointer"
         >
           Get started
         </motion.button>
