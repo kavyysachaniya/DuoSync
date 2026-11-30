@@ -1,10 +1,9 @@
 // Add / edit a catalogue product. Physical bottles are only entered when the product is first added;
 // afterwards they are managed one by one from the product screen.
 import React, { useEffect, useRef, useState } from 'react';
-import { Camera, Loader2, Trash2 } from 'lucide-react';
-import { api, ProductInput } from '../../services/apiClient';
+import { ProductInput } from '../../services/apiClient';
 import { CareProduct, CareSegment, WEEKDAY_OPTIONS, WeekDay } from '../../types';
-import { cropImageTo3by4 } from '../../utils/imageCropper';
+import { PhotoField, usePhotoUpload } from '../forms/photo';
 import { ProductPhotoSilhouette } from '../SkinIcons';
 import { Button, InlineError, Sheet, useToast } from '../ui';
 import { CategoryPicker, fieldClass, Labelled, newRequestId, SectionLabel, Segmented, SizeSelector, Stepper, Toggle } from './formControls';
@@ -45,11 +44,8 @@ export const ProductFormSheet: React.FC<Props> = ({
 }) => {
   const toast = useToast();
   const editing = Boolean(product);
-  const fileRef = useRef<HTMLInputElement>(null);
   const requestId = useRef('');
-  /** Photos uploaded in this session that are not (yet) attached to a saved product. */
-  const drafts = useRef<string[]>([]);
-  const session = useRef(0);
+  const upload = usePhotoUpload('skincare');
 
   const [segment, setSegment] = useState<CareSegment>(initialSegment);
   const [name, setName] = useState('');
@@ -64,10 +60,6 @@ export const ProductFormSheet: React.FC<Props> = ({
   const [bottles, setBottles] = useState(1);
   const [openOne, setOpenOne] = useState(true);
   const [purchase, setPurchase] = useState<PurchaseState>(EMPTY_PURCHASE);
-  const [photo, setPhoto] = useState('');
-  // undefined = unchanged, null = removed, string = newly uploaded
-  const [mediaId, setMediaId] = useState<string | null | undefined>(undefined);
-  const [uploading, setUploading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [formKey, setFormKey] = useState(0);
@@ -75,9 +67,7 @@ export const ProductFormSheet: React.FC<Props> = ({
   // Reset only when the sheet opens: background syncs must not wipe what is being typed.
   useEffect(() => {
     if (!open) return;
-    session.current += 1;
     requestId.current = newRequestId();
-    drafts.current = [];
     const seg = product?.segment ?? initialSegment;
     setSegment(seg);
     setName(product?.name ?? '');
@@ -92,60 +82,23 @@ export const ProductFormSheet: React.FC<Props> = ({
     setBottles(1);
     setOpenOne(true);
     setPurchase(EMPTY_PURCHASE);
-    setPhoto(product?.thumbnailUrl || product?.imageUrl || '');
-    setMediaId(undefined);
-    setUploading(false);
+    upload.reset(product?.thumbnailUrl || product?.imageUrl || '');
     setSaving(false);
     setError(null);
     setFormKey((k) => k + 1);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
-  const discardDrafts = (keep?: string | null) => {
-    const ids = drafts.current.filter((id) => id !== keep);
-    drafts.current = [];
-    ids.forEach((id) => void api.media.remove(id).catch(() => undefined));
-  };
-
   const close = () => {
-    session.current += 1;
-    discardDrafts();
+    upload.cancel();
     onClose();
-  };
-
-  const pickPhoto = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
-    const mine = session.current;
-    const previous = photo;
-    setUploading(true);
-    setError(null);
-    try {
-      const { dataUrl } = await cropImageTo3by4(file, 750, 0.86);
-      if (session.current === mine) setPhoto(dataUrl);
-      const media = await api.media.upload('skincare', dataUrl);
-      if (session.current !== mine) {
-        void api.media.remove(media.id).catch(() => undefined); // form was closed mid-upload
-        return;
-      }
-      drafts.current.push(media.id);
-      setPhoto(media.url);
-      setMediaId(media.id);
-    } catch (err) {
-      if (session.current !== mine) return;
-      setPhoto(previous);
-      setError(err instanceof Error ? err.message : 'Photo upload failed.');
-    } finally {
-      if (session.current === mine) setUploading(false);
-    }
   };
 
   const toggleDay = (d: WeekDay) => setDays((prev) => (prev.includes(d) ? (prev.length > 1 ? prev.filter((x) => x !== d) : prev) : [...prev, d]));
 
   const submit = async (e?: React.FormEvent) => {
     e?.preventDefault();
-    if (saving || uploading) return;
+    if (saving || upload.uploading) return;
     setError(null);
     if (!name.trim()) return setError('Give the product a name.');
     if (!editing) {
@@ -162,7 +115,7 @@ export const ProductFormSheet: React.FC<Props> = ({
       scheduleType: weekly,
       scheduledDays: weekly === 'weekly' ? days : [],
       routineTime: weekly === 'weekly' ? 'weekly' : time,
-      ...(mediaId !== undefined ? { imageMediaId: mediaId } : {}),
+      ...(upload.mediaId !== undefined ? { imageMediaId: upload.mediaId } : {}),
       ...(canShare && shared !== (product?.shared ?? false) ? { shared } : {}),
       ...(!editing ? { units: [toUnitInput(purchase, bottles, openOne)], requestId: requestId.current } : {}),
     };
@@ -170,7 +123,7 @@ export const ProductFormSheet: React.FC<Props> = ({
     try {
       const saved = await onSubmit(input, product?.id);
       if (!saved) return;
-      discardDrafts(mediaId);
+      upload.saved();
       toast(editing ? 'Product updated' : 'Added to your shelf');
       onClose();
     } finally {
@@ -190,9 +143,9 @@ export const ProductFormSheet: React.FC<Props> = ({
       dismissible={!saving}
       footer={
         <div className="space-y-2">
-          <InlineError message={error} />
-          <Button block loading={saving} disabled={uploading} onClick={() => void submit()}>
-            {uploading ? 'Uploading photo…' : editing ? 'Save changes' : 'Add to my shelf'}
+          <InlineError message={error || upload.error} />
+          <Button block loading={saving} disabled={upload.uploading} onClick={() => void submit()}>
+            {upload.uploading ? 'Uploading photo…' : editing ? 'Save changes' : 'Add to my shelf'}
           </Button>
         </div>
       }
@@ -200,51 +153,13 @@ export const ProductFormSheet: React.FC<Props> = ({
       <form key={formKey} onSubmit={submit} autoComplete="off" className="space-y-5">
         {/* Enter in a text field submits, without a visible second button */}
         <button type="submit" className="hidden" aria-hidden tabIndex={-1} />
-        <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={pickPhoto} />
 
         {!editing && <Segmented<CareSegment> label="Care type" value={segment} options={SEGMENTS} onChange={(s) => { setSegment(s); setCategory(categoriesBySegment[s][0] ?? ''); }} />}
 
         <section className="space-y-2.5">
           <SectionLabel>Product</SectionLabel>
           <div className="flex items-start gap-3 max-[339px]:flex-col max-[339px]:items-center">
-            <div className="shrink-0 space-y-1">
-              <button
-                type="button"
-                onClick={() => fileRef.current?.click()}
-                disabled={uploading}
-                aria-label={photo ? 'Change product photo' : 'Add product photo'}
-                className="relative block h-[136px] w-[102px] overflow-hidden rounded-2xl border border-white/10 bg-black transition-colors hover:border-white/30 active:scale-[0.98]"
-              >
-                {photo ? (
-                  <img src={photo} alt="" className="h-full w-full object-cover" />
-                ) : (
-                  <span className="flex h-full w-full flex-col items-center justify-center gap-1.5 text-zinc-500">
-                    <ProductPhotoSilhouette className="h-9 w-9 text-zinc-600" />
-                    <span className="text-[11px] font-medium">Add photo</span>
-                  </span>
-                )}
-                {!uploading && (
-                  <span className="absolute bottom-1.5 right-1.5 flex h-7 w-7 items-center justify-center rounded-full border border-white/20 bg-black/80 text-white">
-                    <Camera className="h-3.5 w-3.5" />
-                  </span>
-                )}
-                {uploading && (
-                  <span role="status" className="absolute inset-0 flex flex-col items-center justify-center gap-1.5 bg-black/75 text-[11px] text-white">
-                    <Loader2 className="h-5 w-5 animate-spin text-rose-400" />
-                    Uploading
-                  </span>
-                )}
-              </button>
-              {photo && !uploading && (
-                <button
-                  type="button"
-                  onClick={() => { setPhoto(''); setMediaId(null); }}
-                  className="flex min-h-[44px] w-[102px] items-center justify-center gap-1 text-[11px] font-medium text-zinc-400 hover:text-rose-400"
-                >
-                  <Trash2 className="h-3.5 w-3.5" /> Remove
-                </button>
-              )}
-            </div>
+            <PhotoField upload={upload} noun="product" placeholder={<ProductPhotoSilhouette className="h-9 w-9 text-zinc-600" />} />
             <div className="min-w-0 flex-1 space-y-2 max-[339px]:w-full">
               <Labelled label="Product name">
                 {(id) => <input id={id} type="text" maxLength={120} value={name} onChange={(e) => setName(e.target.value)} placeholder="Vitamin C Serum" className={fieldClass} />}

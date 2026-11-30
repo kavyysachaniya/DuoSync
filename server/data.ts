@@ -603,7 +603,7 @@ dataRouter.put(
       const { row, membership } = await writableOwned(q, 'wardrobe_items', userId, id);
       if (b.imageMediaId) await assertOwnMedia(q, userId, b.imageMediaId, 'wardrobe');
       if (b.imageMediaId !== undefined && row.image_media_id && row.image_media_id !== b.imageMediaId) replaced = row.image_media_id;
-      if (b.shared !== undefined && row.owner_user_id !== userId) throw new HttpError(403, 'Only the owner can change sharing.', 'read_only');
+      if (b.shared !== undefined && b.shared !== row.shared && row.owner_user_id !== userId) throw new HttpError(403, 'Only the owner can change sharing.', 'read_only');
       const ws = sharedWorkspace(b.shared, membership);
       const [r] = await q`
         UPDATE wardrobe_items SET
@@ -700,9 +700,10 @@ dataRouter.put(
     let replacedCover: string | null = null;
     const outfit = await tx(async (q) => {
       const { row, membership } = await writableOwned(q, 'outfits', userId, id);
-      if (b.shared !== undefined && row.owner_user_id !== userId) throw new HttpError(403, 'Only the owner can change sharing.', 'read_only');
+      if (b.shared !== undefined && b.shared !== row.shared && row.owner_user_id !== userId) throw new HttpError(403, 'Only the owner can change sharing.', 'read_only');
       const ws = sharedWorkspace(b.shared, membership);
-      if (b.itemIds) await assertUsableItems(q, userId, membership, b.itemIds);
+      // Pieces already in the fit may stay (a partner editing a shared fit); only newly added ones are checked.
+      if (b.itemIds) await assertUsableItems(q, userId, membership, b.itemIds.filter((i) => !(row as unknown as { item_ids: string[] }).item_ids.includes(i)));
       if (b.coverMediaId) await assertOwnMedia(q, userId, b.coverMediaId, 'outfit');
       if (b.coverMediaId !== undefined && row.cover_media_id && row.cover_media_id !== b.coverMediaId) replacedCover = row.cover_media_id;
       const [r] = await q`

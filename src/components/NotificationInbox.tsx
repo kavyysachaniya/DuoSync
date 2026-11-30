@@ -5,6 +5,7 @@ import { api } from '../services/apiClient';
 import { ApiNotification } from '../types';
 import { list as listMotion, tween } from '../design/motion';
 import { useReduced } from '../design/hooks';
+import { useBackLayer } from '../design/backStack';
 import { UserAvatar } from './UserAvatar';
 import { Badge, Button, Sheet, Skeleton, useToast } from './ui';
 
@@ -24,7 +25,7 @@ interface Props {
   syncVersion: number;
   /** Lets the shell update its badge immediately. */
   onUnreadChange: (count: number) => void;
-  onOpenFits: () => void;
+  onOpenFits: (whose: 'self' | 'partner') => void;
 }
 
 export const NotificationInbox: React.FC<Props> = ({ open, onClose, syncVersion, onUnreadChange, onOpenFits }) => {
@@ -53,6 +54,8 @@ export const NotificationInbox: React.FC<Props> = ({ open, onClose, syncVersion,
 
   const unread = useMemo(() => items?.filter((n) => !n.read).length ?? 0, [items]);
   const selected = items?.find((n) => n.id === selectedId) ?? null;
+  // Inside one suggestion, Back returns to the activity list.
+  useBackLayer(open && selectedId !== null, () => setSelectedId(null));
 
   const markRead = async (n: ApiNotification) => {
     if (n.read) return;
@@ -112,7 +115,7 @@ export const NotificationInbox: React.FC<Props> = ({ open, onClose, syncVersion,
       onClose={onClose}
       size="lg"
       eyebrow="Activity"
-      title={selected ? 'Outfit suggestion' : 'Notifications'}
+      title={selected ? (selected.suggestion?.intent === 'wearing' ? 'Today’s fit' : 'Outfit suggestion') : 'Notifications'}
       footer={
         !selected && unread > 0 ? (
           <Button variant="secondary" block onClick={markAll}>Mark all as read</Button>
@@ -129,7 +132,8 @@ export const NotificationInbox: React.FC<Props> = ({ open, onClose, syncVersion,
               <div className="min-w-0">
                 <p className="font-semibold text-white break-anywhere">{selected.sender?.displayName || 'Your partner'}</p>
                 <p className="text-sm text-zinc-500">
-                  Suggested an outfit for <span className="text-zinc-300">{selected.suggestion.occasion}</span>
+                  {selected.suggestion.intent === 'wearing' ? 'Is wearing this for' : selected.suggestion.ownOutfit ? 'Picked one of your fits for' : 'Suggested an outfit for'}{' '}
+                  <span className="text-zinc-300">{selected.suggestion.occasion}</span>
                 </p>
               </div>
             </div>
@@ -160,13 +164,28 @@ export const NotificationInbox: React.FC<Props> = ({ open, onClose, syncVersion,
               <Button variant={selected.suggestion.reaction === 'love' ? 'primary' : 'secondary'} leading={<Heart className="h-4 w-4" />} onClick={() => react(selected, 'love')}>
                 {selected.suggestion.reaction === 'love' ? 'Loved' : 'Love it'}
               </Button>
-              <Button variant={selected.suggestion.reaction === 'maybe_later' ? 'primary' : 'secondary'} leading={<Clock className="h-4 w-4" />} onClick={() => react(selected, 'maybe_later')}>
-                Maybe later
+              {selected.suggestion.intent === 'suggest' && (
+                <Button variant={selected.suggestion.reaction === 'maybe_later' ? 'primary' : 'secondary'} leading={<Clock className="h-4 w-4" />} onClick={() => react(selected, 'maybe_later')}>
+                  Maybe later
+                </Button>
+              )}
+              {selected.suggestion.intent === 'suggest' && !selected.suggestion.ownOutfit && (
+                <Button variant="secondary" loading={busy} disabled={Boolean(selected.suggestion.savedOutfitId) || !selected.suggestion.outfit} leading={<Bookmark className="h-4 w-4" />} onClick={() => save(selected)}>
+                  {selected.suggestion.savedOutfitId ? 'Saved' : 'Save outfit'}
+                </Button>
+              )}
+              <Button
+                variant="secondary"
+                className={selected.suggestion.intent === 'suggest' && selected.suggestion.ownOutfit ? 'col-span-2' : ''}
+                leading={<Shirt className="h-4 w-4" />}
+                onClick={() => {
+                  const whose = selected.suggestion?.ownOutfit ? 'self' : 'partner';
+                  onClose();
+                  onOpenFits(whose);
+                }}
+              >
+                Open Fits
               </Button>
-              <Button variant="secondary" loading={busy} disabled={Boolean(selected.suggestion.savedOutfitId) || !selected.suggestion.outfit} leading={<Bookmark className="h-4 w-4" />} onClick={() => save(selected)}>
-                {selected.suggestion.savedOutfitId ? 'Saved' : 'Save outfit'}
-              </Button>
-              <Button variant="secondary" leading={<Shirt className="h-4 w-4" />} onClick={() => { onClose(); onOpenFits(); }}>Open Fits</Button>
             </div>
           </motion.div>
         ) : (
@@ -245,7 +264,7 @@ function describe(n: ApiNotification): { icon: React.ReactNode; title: string; b
     case 'outfit_suggestion':
       return {
         icon: <Shirt className="h-5 w-5" />,
-        title: `${who} wants you to wear this`,
+        title: n.suggestion?.intent === 'wearing' ? `${who} is wearing this` : `${who} wants you to wear this`,
         body: n.suggestion ? `“${n.suggestion.message}”` : 'Outfit suggestion',
         tone: 'bg-white/10 text-white',
       };

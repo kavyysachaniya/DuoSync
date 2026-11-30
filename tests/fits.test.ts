@@ -139,8 +139,13 @@ describe('outfit suggestions & notifications', () => {
   it('identity safety: recipient cannot be chosen, only own outfits can be sent, partner required', async () => {
     const hers = await makeOutfit(her, 'Hers only');
     const mine = await makeOutfit(him, 'Mine');
-    // He cannot send HER outfit as his suggestion.
-    assert.equal((await him.post('/api/notifications/outfit-suggestions', { outfitId: hers.id, occasion: 'Work', message: 'x' })).status, 404);
+    // He cannot claim to be wearing HER private outfit.
+    assert.equal((await him.post('/api/notifications/outfit-suggestions', { intent: 'wearing', outfitId: hers.id, occasion: 'Work' })).status, 404);
+    // Nobody outside the couple can send it, as either kind.
+    const outsider = await pairedCouple(srv.base, { email: 'fits.other.a@example.com', name: 'A', gender: 'male' }, { email: 'fits.other.b@example.com', name: 'B', gender: 'female' });
+    for (const intent of ['suggest', 'wearing']) {
+      assert.equal((await outsider.a.post('/api/notifications/outfit-suggestions', { intent, outfitId: hers.id, occasion: 'Work', message: 'x' })).status, 404, intent);
+    }
     // Supplying a recipient or sender is ignored: delivery is always to the workspace partner.
     const spoof = await him.post('/api/notifications/outfit-suggestions', { outfitId: mine.id, occasion: 'Work', message: 'spoof', recipientId: 'someone-else', senderId: 'x' });
     assert.equal(spoof.status, 201);
@@ -155,6 +160,38 @@ describe('outfit suggestions & notifications', () => {
     const r = await loner.post('/api/notifications/outfit-suggestions', { outfitId: lo.id, occasion: 'Work', message: 'hi' });
     assert.equal(r.status, 409);
     assert.equal(r.body.code, 'no_partner');
+  });
+
+  it('"I am wearing this" reaches the partner with a default note, for either person', async () => {
+    for (const [from, to, name] of [[him, her, 'Kavy'], [her, him, 'Sneha']] as const) {
+      const o = await makeOutfit(from, `${name} today`);
+      const r = await from.post('/api/notifications/outfit-suggestions', { intent: 'wearing', outfitId: o.id, occasion: 'Casual' });
+      assert.equal(r.status, 201);
+      assert.match(r.body.message, /wearing this/);
+      const n = (await inbox(to)).notifications.find((x: any) => x.suggestion?.id === r.body.id);
+      assert.equal(n.sender.displayName, name);
+      assert.equal(n.read, false);
+      assert.equal(n.suggestion.intent, 'wearing');
+      assert.equal(n.suggestion.ownOutfit, false);
+      assert.equal(n.suggestion.outfit.name, `${name} today`);
+    }
+  });
+
+  it('either person can suggest one of the partner’s own fits back to them', async () => {
+    for (const [from, to, name] of [[him, her, 'Kavy'], [her, him, 'Sneha']] as const) {
+      const o = await makeOutfit(to, `Picked by ${name}`);
+      const r = await from.post('/api/notifications/outfit-suggestions', { intent: 'suggest', outfitId: o.id, occasion: 'Party' });
+      assert.equal(r.status, 201, JSON.stringify(r.body));
+      const n = (await inbox(to)).notifications.find((x: any) => x.suggestion?.id === r.body.id);
+      assert.equal(n.suggestion.intent, 'suggest');
+      assert.equal(n.suggestion.ownOutfit, true);
+      assert.equal(n.suggestion.outfit.items.length, 1);
+      // Saving a fit that is already yours must not duplicate it.
+      const before = (await to.get('/api/sync/all')).body.outfits.length;
+      const saved = await to.post(`/api/notifications/outfit-suggestions/${r.body.id}/save`);
+      assert.equal(saved.body.savedOutfitId, o.id);
+      assert.equal((await to.get('/api/sync/all')).body.outfits.length, before);
+    }
   });
 
   it('recipient can react and save; only the recipient may', async () => {

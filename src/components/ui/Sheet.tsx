@@ -4,6 +4,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import { X } from 'lucide-react';
 import { backdrop, sheetVariants } from '../../design/motion';
 import { useIsDesktop, useReduced, useScrollLock } from '../../design/hooks';
+import { useBackLayer } from '../../design/backStack';
 
 interface SheetProps {
   open: boolean;
@@ -44,6 +45,7 @@ export const Sheet: React.FC<SheetProps> = ({
   const titleId = useId();
   const panelRef = useRef<HTMLDivElement>(null);
   useScrollLock(open);
+  useBackLayer(open, onClose, dismissible);
 
   // Kept in a ref so a parent re-render (e.g. a background sync) never re-runs the effect and steals input focus.
   const latest = useRef({ onClose, dismissible });

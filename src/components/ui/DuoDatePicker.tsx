@@ -1,6 +1,7 @@
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { Calendar as CalendarIcon, ChevronLeft, ChevronRight, RotateCcw, X } from 'lucide-react';
+import { useBackLayer } from '../../design/backStack';
 import { spring } from '../../design/motion';
 
 export interface DuoDatePickerProps {
@@ -72,6 +73,7 @@ export const DuoDatePicker: React.FC<DuoDatePickerProps> = ({
   iconOnly = false,
 }) => {
   const [isOpen, setIsOpen] = useState(false);
+  useBackLayer(isOpen, () => setIsOpen(false));
   const containerRef = useRef<HTMLDivElement>(null);
   const datePickerId = useId();
 

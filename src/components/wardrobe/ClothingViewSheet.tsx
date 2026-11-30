@@ -1,0 +1,52 @@
+// A partner's piece: everything about it, nothing to change.
+import React, { useRef } from 'react';
+import { WardrobeItemDoc } from '../../types';
+import { CollaredShirtNavIcon } from '../SkinIcons';
+import { Badge, Sheet } from '../ui';
+
+export const ClothingViewSheet: React.FC<{ item: WardrobeItemDoc | null; ownerName: string; onClose: () => void }> = ({ item, ownerName, onClose }) => {
+  // Keep showing the last piece while the sheet animates away.
+  const last = useRef<WardrobeItemDoc | null>(null);
+  if (item) last.current = item;
+  const piece = last.current;
+  const photo = piece?.thumbnailUrl || piece?.imageUrl;
+  const details = piece
+    ? [
+        ['Brand', piece.brand],
+        ['Colour', piece.color],
+        ['Size', piece.size],
+        ['Occasion', piece.occasion],
+        ['Season', piece.season],
+      ].filter(([, value]) => value)
+    : [];
+
+  return (
+    <Sheet open={Boolean(item)} onClose={onClose} eyebrow={piece?.category} title={piece?.name ?? ''}>
+      {piece && (
+        <>
+          <div className="mx-auto aspect-[3/4] w-full max-w-[240px] overflow-hidden rounded-2xl border border-white/10 bg-zinc-950">
+            {photo ? (
+              <img src={photo} alt={piece.name} className="h-full w-full object-cover" />
+            ) : (
+              <div className="flex h-full w-full items-center justify-center text-zinc-700">
+                <CollaredShirtNavIcon className="h-10 w-10" />
+              </div>
+            )}
+          </div>
+          <div className="flex justify-center gap-1.5">
+            <Badge>{piece.shared ? 'Shared' : ownerName}</Badge>
+          </div>
+          <dl className="divide-y divide-white/[0.06] rounded-2xl border border-white/10 bg-white/[0.03] px-4">
+            {details.map(([term, value]) => (
+              <div key={term} className="flex min-h-[44px] items-center justify-between gap-4 py-2">
+                <dt className="text-[13px] text-zinc-400">{term}</dt>
+                <dd className="min-w-0 text-right text-sm text-zinc-200">{value}</dd>
+              </div>
+            ))}
+          </dl>
+          {piece.notes && <p className="text-sm leading-relaxed text-zinc-400">{piece.notes}</p>}
+        </>
+      )}
+    </Sheet>
+  );
+};

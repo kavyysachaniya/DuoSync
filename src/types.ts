@@ -324,6 +324,9 @@ export type NotificationType =
   | 'product_expiring'
   | 'routine_update';
 
+/** suggest: "wear this". wearing: "this is what I have on". */
+export type SuggestionIntent = 'suggest' | 'wearing';
+
 export interface ApiNotification {
   id: string;
   type: NotificationType;
@@ -333,6 +336,9 @@ export interface ApiNotification {
   payload: Record<string, any>;
   suggestion: {
     id: string;
+    intent: SuggestionIntent;
+    /** The fit belongs to the person reading the notification. */
+    ownOutfit: boolean;
     occasion: string;
     message: string;
     reaction: 'love' | 'like' | 'maybe_later' | null;
@@ -441,12 +447,11 @@ export interface WardrobeItemInput {
   size: string;
   season: string;
   occasion: string;
-  imageUrl: string;
-  thumbnailUrl?: string;
   /** undefined = keep, null = remove, string = new stored object */
   imageMediaId?: string | null;
   notes: string;
-  profileSlot: ProductOwnerSlot;
+  /** Sent only when it changes; only the owner may change it. */
+  shared?: boolean;
 }
 
 export interface OutfitInput {
@@ -454,5 +459,6 @@ export interface OutfitInput {
   occasion: string;
   itemIds: string[];
   notes: string;
-  profileSlot: ProductOwnerSlot;
+  /** Sent only when it changes; only the owner may change it. */
+  shared?: boolean;
 }

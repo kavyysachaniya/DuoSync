@@ -217,12 +217,18 @@ export const CategoryPicker: React.FC<{
   value: string;
   onChange: (v: string) => void;
   onAdd: (name: string) => Promise<boolean>;
-}> = ({ categories, value, onChange, onAdd }) => {
+  /** Show this many at first, with a button for the rest. For long lists such as clothing. */
+  limit?: number;
+}> = ({ categories, value, onChange, onAdd, limit }) => {
+  const [showAll, setShowAll] = useState(false);
   const [adding, setAdding] = useState(false);
   const [draft, setDraft] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  const list = value && !categories.includes(value) ? [...categories, value] : categories;
+  const all = value && !categories.includes(value) ? [...categories, value] : categories;
+  const folds = limit !== undefined && all.length > limit + 2;
+  // Folded, the first few are shown plus whichever one is chosen.
+  const list = folds && !showAll ? all.filter((c, i) => i < limit! || c === value) : all;
   const { ref, order } = usePackedOrder(list, !adding);
 
   const close = () => {
@@ -294,6 +300,11 @@ export const CategoryPicker: React.FC<{
           );
         })}
       </div>
+      {folds && (
+        <button type="button" aria-expanded={showAll} onClick={() => setShowAll((v) => !v)} className="min-h-[44px] text-xs font-semibold text-zinc-400 hover:text-white">
+          {showAll ? 'Show fewer' : `Show all ${all.length} categories`}
+        </button>
+      )}
       <AnimatePresence initial={false}>
         {adding && (
           <motion.div initial={{ opacity: 0, y: -4 }} animate={{ opacity: 1, y: 0, transition: tween.fast }} exit={{ opacity: 0, transition: tween.fast }} className="space-y-1">

@@ -1,24 +1,6 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import {
-  Camera,
-  Check,
-  Edit3,
-  Image as ImageIcon,
-  Layers,
-  Loader2,
-  Plus,
-  Send,
-  Sparkles,
-  Tag,
-  Trash2,
-  Upload,
-  X,
-} from 'lucide-react';
-import { CollaredShirtNavIcon } from './SkinIcons';
-import { AnimatePresence, motion } from 'motion/react';
-import { DuoDropdown } from './ui/DuoDropdown';
-import { api } from '../services/apiClient';
-import { cropImageTo3by4 } from '../utils/imageCropper';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Edit3, Layers, Plus, Send, Sparkles, Trash2 } from 'lucide-react';
+import { motion } from 'motion/react';
 import {
   ScreenHeader,
   ChipBar,
@@ -27,67 +9,45 @@ import {
   EmptyState,
   FilterSheet,
 } from './shared';
+import { ClothingFormSheet } from './wardrobe/ClothingFormSheet';
+import { ClothingViewSheet } from './wardrobe/ClothingViewSheet';
+import { FitFormSheet } from './wardrobe/FitFormSheet';
+import { PRESET_COLORS } from './wardrobe/colours';
+import { useToast } from './ui';
+import { useBackLayer } from '../design/backStack';
 import { spring } from '../design/motion';
 import { matchesColour } from '../../shared/colour';
 import {
   OutfitDoc,
   OutfitInput,
   WardrobeItemInput,
-
   PartnerProfileView,
-  ProductOwnerSlot,
   WARDROBE_CATEGORIES,
   WARDROBE_OCCASIONS,
-  WARDROBE_SEASONS,
   WardrobeCategory,
   WardrobeItemDoc,
-  WardrobeOccasion,
-  WardrobeSeason,
 } from '../types';
-
-
 
 interface WardrobeDashboardProps {
   profile: PartnerProfileView;
   partnerProfile: PartnerProfileView | null;
   /** Viewing the partner: browse only. */
   readOnly: boolean;
-  /** Opens the "suggest to partner" sheet for one of my outfits. */
+  /** A partner is connected, so your pieces and fits can be shared. */
+  canShare: boolean;
+  /** Sends a fit to the other person: "I'm wearing this" from my fits, a suggestion from theirs. */
   onSuggestOutfit?: (outfitId: string) => void;
   items: WardrobeItemDoc[];
   outfits: OutfitDoc[];
   wardrobeCategories?: string[];
-  onSaveItem: (
-    item: WardrobeItemInput,
-    existingId?: string
-  ) => Promise<void>;
-  onDeleteItem: (itemId: string) => Promise<void>;
-  onSaveOutfit: (
-    outfit: OutfitInput,
-    existingId?: string
-  ) => Promise<void>;
-  onDeleteOutfit: (outfitId: string) => Promise<void>;
+  /** Resolves true once the category is saved to the workspace. */
+  onAddCategory: (name: string) => Promise<boolean>;
+  /** Resolves with the saved record, or nothing if saving failed. */
+  onSaveItem: (item: WardrobeItemInput, existingId?: string) => Promise<WardrobeItemDoc | undefined>;
+  onDeleteItem: (itemId: string) => Promise<unknown>;
+  onSaveOutfit: (outfit: OutfitInput, existingId?: string) => Promise<OutfitDoc | undefined>;
+  onDeleteOutfit: (outfitId: string) => Promise<unknown>;
 }
-
-// Preset color palette for clothing
-const PRESET_COLORS = [
-  { name: 'Black', hex: '#09090b', border: 'border-white/20' },
-  { name: 'White', hex: '#f8fafc', border: 'border-white/30' },
-  { name: 'Heather Grey', hex: '#64748b', border: 'border-slate-500/30' },
-  { name: 'Navy Blue', hex: '#1e3a8a', border: 'border-blue-700/40' },
-  { name: 'Sky Blue', hex: '#38bdf8', border: 'border-sky-400/40' },
-  { name: 'Beige / Cream', hex: '#d6c7a1', border: 'border-amber-200/30' },
-  { name: 'Olive Green', hex: '#4d7c0f', border: 'border-lime-700/40' },
-  { name: 'Forest Green', hex: '#14532d', border: 'border-emerald-800/40' },
-  { name: 'Earth Brown', hex: '#78350f', border: 'border-amber-900/40' },
-  { name: 'Burgundy / Wine', hex: '#881337', border: 'border-rose-900/40' },
-  { name: 'Soft Pink', hex: '#f472b6', border: 'border-pink-400/40' },
-  { name: 'Charcoal', hex: '#27272a', border: 'border-zinc-700/50' },
-];
-
-const PRESET_SIZES = ['XS', 'S', 'M', 'L', 'XL', 'XXL', 'Free Size'];
-
-
 
 // Occasion badge color mapper
 function getOccasionColor(occasion: string) {
@@ -113,20 +73,24 @@ export const WardrobeDashboard: React.FC<WardrobeDashboardProps> = ({
   profile,
   partnerProfile,
   readOnly,
+  canShare,
   onSuggestOutfit,
   items,
   outfits,
   wardrobeCategories,
+  onAddCategory,
   onSaveItem,
   onDeleteItem,
   onSaveOutfit,
   onDeleteOutfit,
 }) => {
+  const toast = useToast();
+
   // Main view toggle: Closet vs Fits (starts from where user left it)
-  const [activeTab, setActiveTab] = useState<'closet' | 'fits' | 'builder'>(() => {
+  const [activeTab, setActiveTab] = useState<'closet' | 'fits'>(() => {
     if (typeof localStorage !== 'undefined') {
       const saved = localStorage.getItem('duosync_wardrobe_active_tab');
-      if (saved === 'closet' || saved === 'fits' || saved === 'builder') return saved;
+      if (saved === 'fits' || saved === 'builder') return 'fits';
     }
     return 'closet';
   });
@@ -154,69 +118,38 @@ export const WardrobeDashboard: React.FC<WardrobeDashboardProps> = ({
   }, [activeTab]);
 
   useEffect(() => {
-    if (readOnly && activeTab === 'builder') setActiveTab('closet');
-  }, [readOnly, activeTab]);
-
-  useEffect(() => {
     if (typeof localStorage !== 'undefined') {
       localStorage.setItem('duosync_wardrobe_selected_category', selectedCategory);
     }
   }, [selectedCategory]);
   const [selectedOccasionFilter, setSelectedOccasionFilter] = useState<string>('All');
   const [selectedColorFilter, setSelectedColorFilter] = useState<string>('All');
-  const [ownerFilter, setOwnerFilter] = useState<'all' | 'me' | 'partner' | 'shared'>('all');
+  const [ownerFilter] = useState<'all' | 'me' | 'partner' | 'shared'>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [isFilterSheetOpen, setIsFilterSheetOpen] = useState(false);
+  useBackLayer(isSearchOpen, () => {
+    setIsSearchOpen(false);
+    setSearchQuery('');
+  });
 
+  // Sheets. The last id is kept while a sheet closes, so its content does not change mid-animation.
+  const [itemSheet, setItemSheet] = useState<{ open: boolean; id: string | null }>({ open: false, id: null });
+  const [fitSheet, setFitSheet] = useState<{ open: boolean; id: string | null }>({ open: false, id: null });
+  const [viewItemId, setViewItemId] = useState<string | null>(null);
+  const [newPieceId, setNewPieceId] = useState<string | null>(null);
 
-  // Item Modal State (Add / Edit)
-  const [isItemModalOpen, setIsItemModalOpen] = useState(false);
-  const [editingItemId, setEditingItemId] = useState<string | null>(null);
-  const [formName, setFormName] = useState('');
-  const [formCategory, setFormCategory] = useState<WardrobeCategory>(() => activeCategories[0] || 'Shirts');
-  const [formBrand, setFormBrand] = useState('');
-  const [formColor, setFormColor] = useState('Black');
-  const [formSize, setFormSize] = useState('M');
-  const [formSeason, setFormSeason] = useState<WardrobeSeason>('All Season');
-  const [formOccasion, setFormOccasion] = useState<WardrobeOccasion>('Casual');
-  const [formImageUrl, setFormImageUrl] = useState('');
-  const [formThumbnailUrl, setFormThumbnailUrl] = useState('');
-  // undefined = unchanged, null = removed, string = newly uploaded object
-  const [formImageMediaId, setFormImageMediaId] = useState<string | null | undefined>(undefined);
-  const [isUploadingPhoto, setIsUploadingPhoto] = useState(false);
-  const [formNotes, setFormNotes] = useState('');
-  const [formOwnerSlot, setFormOwnerSlot] = useState<ProductOwnerSlot>(profile.slot);
-  const [itemSaving, setItemSaving] = useState(false);
-  const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const editingItem = items.find((i) => i.id === itemSheet.id) ?? null;
+  const editingFit = outfits.find((o) => o.id === fitSheet.id) ?? null;
+  const viewedItem = items.find((i) => i.id === viewItemId) ?? null;
 
-  // Outfit Builder State
-  const [editingOutfitId, setEditingOutfitId] = useState<string | null>(null);
-  const [outfitName, setOutfitName] = useState('');
-  const [outfitOccasion, setOutfitOccasion] = useState<WardrobeOccasion>('Casual');
-  const [outfitSelectedIds, setOutfitSelectedIds] = useState<string[]>([]);
-  const [outfitNotes, setOutfitNotes] = useState('');
-  const [outfitOwnerSlot, setOutfitOwnerSlot] = useState<ProductOwnerSlot>(profile.slot);
-  const [outfitSaving, setOutfitSaving] = useState(false);
-  const [builderCategoryFilter, setBuilderCategoryFilter] = useState<string>('All');
-
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
-
-  // The piece or fit waiting for its second "delete" tap. It lapses on its own, or when the editor closes.
+  // The fit waiting for its second "delete" tap.
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   useEffect(() => {
     if (!confirmDeleteId) return;
     const timer = setTimeout(() => setConfirmDeleteId(null), 4000);
     return () => clearTimeout(timer);
   }, [confirmDeleteId]);
-  useEffect(() => setConfirmDeleteId(null), [isItemModalOpen]);
-
-  const showToast = (msg: string) => {
-    setToastMessage(msg);
-    setTimeout(() => {
-      setToastMessage((prev) => (prev === msg ? null : prev));
-    }, 2200);
-  };
 
   // Filtered wardrobe items
   const filteredItems = useMemo(() => {
@@ -301,134 +234,13 @@ export const WardrobeDashboard: React.FC<WardrobeDashboardProps> = ({
     };
   }, [filteredOutfits]);
 
-  // Items filtered for outfit builder closet selector
-  const builderFilteredItems = useMemo(() => {
-    if (builderCategoryFilter === 'All') return items;
-    return items.filter((item) => item.category === builderCategoryFilter);
-  }, [items, builderCategoryFilter]);
-
-  // Handle client-side 3:4 portrait crop and cloud object storage upload
-  const handleImageFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-
-    if (!file.type.startsWith('image/')) {
-      showToast('Please select a valid image file');
-      return;
-    }
-
-    try {
-      const { dataUrl, filename } = await cropImageTo3by4(file, 750, 0.88);
-      // Show instant local preview
-      setFormImageUrl(dataUrl);
-      setFormThumbnailUrl(dataUrl);
-      setIsUploadingPhoto(true);
-
-      try {
-        void filename;
-        const media = await api.media.upload('wardrobe', dataUrl);
-        setFormImageUrl(media.url);
-        setFormThumbnailUrl(media.url);
-        setFormImageMediaId(media.id);
-        showToast('Photo uploaded');
-      } catch (uploadErr: any) {
-        setFormImageUrl('');
-        setFormThumbnailUrl('');
-        showToast(uploadErr?.message || 'Could not upload the photo');
-      } finally {
-        setIsUploadingPhoto(false);
-      }
-    } catch (err: any) {
-      console.error('Image crop error:', err);
-      showToast(err?.message || 'Failed to process image');
-    }
+  const openItem = (id: string | null) => {
+    if (!readOnly) setItemSheet({ open: true, id });
   };
-
-  const handleOpenAddItem = () => {
+  const openFit = (id: string | null) => {
     if (readOnly) return;
-    setEditingItemId(null);
-    setFormName('');
-    setFormCategory(activeCategories[0] || 'Shirts');
-    setFormBrand('');
-    setFormColor('Black');
-    setFormSize('M');
-    setFormSeason('All Season');
-    setFormOccasion('Casual');
-    setFormImageUrl('');
-    setFormThumbnailUrl('');
-    setFormImageMediaId(undefined);
-    setFormNotes('');
-    setFormOwnerSlot(profile.slot);
-    setIsItemModalOpen(true);
-  };
-
-  const handleOpenEditItem = (item: WardrobeItemDoc) => {
-    if (readOnly) return;
-    setEditingItemId(item.id);
-    setFormName(item.name);
-    setFormCategory(item.category as WardrobeCategory);
-    setFormBrand(item.brand || '');
-    setFormColor(item.color || 'Black');
-    setFormSize(item.size || 'M');
-    setFormSeason(item.season as WardrobeSeason);
-    setFormOccasion(item.occasion as WardrobeOccasion);
-    setFormImageUrl(item.imageUrl || '');
-    setFormImageMediaId(undefined);
-    setFormThumbnailUrl(item.thumbnailUrl || item.imageUrl || '');
-    setFormNotes(item.notes || '');
-    setFormOwnerSlot(item.profileSlot);
-    setIsItemModalOpen(true);
-  };
-
-  const handleSaveItemSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!formName.trim()) {
-      showToast('Please enter a clothing item name');
-      return;
-    }
-    setItemSaving(true);
-    try {
-      await onSaveItem(
-        {
-          name: formName.trim().slice(0, 100),
-          category: formCategory,
-          brand: formBrand.trim().slice(0, 80),
-          color: formColor.slice(0, 40),
-          size: formSize.slice(0, 20),
-          season: formSeason,
-          occasion: formOccasion,
-          imageUrl: formImageUrl,
-          thumbnailUrl: formThumbnailUrl || formImageUrl,
-          imageMediaId: formImageMediaId,
-          notes: formNotes.trim().slice(0, 500),
-          profileSlot: formOwnerSlot,
-        },
-        editingItemId || undefined
-      );
-      setIsItemModalOpen(false);
-      if (formOwnerSlot === 'shared') {
-        showToast('Saved as Shared Piece');
-      } else {
-        showToast(editingItemId ? 'Item updated in wardrobe' : 'Item added to your wardrobe!');
-      }
-    } catch (err) {
-      console.error(err);
-      showToast('Error saving item. Please try again.');
-    } finally {
-      setItemSaving(false);
-    }
-  };
-
-  // Deleting is permanent, so it takes two taps.
-  const handleDeleteItem = async (id: string) => {
-    if (confirmDeleteId !== id) {
-      setConfirmDeleteId(id);
-      return;
-    }
-    setConfirmDeleteId(null);
-    setIsItemModalOpen(false);
-    await onDeleteItem(id);
-    showToast('Piece removed from your closet');
+    setNewPieceId(null);
+    setFitSheet({ open: true, id });
   };
 
   const handleDeleteOutfit = async (id: string) => {
@@ -438,98 +250,11 @@ export const WardrobeDashboard: React.FC<WardrobeDashboardProps> = ({
     }
     setConfirmDeleteId(null);
     await onDeleteOutfit(id);
-    showToast('Fit deleted');
-  };
-
-  // Outfit Builder Actions
-  const handleStartOutfitBuilder = (existingOutfit?: OutfitDoc) => {
-    if (readOnly) return;
-    if (existingOutfit) {
-      setEditingOutfitId(existingOutfit.id);
-      setOutfitName(existingOutfit.name);
-      setOutfitOccasion((existingOutfit.occasion as WardrobeOccasion) || 'Casual');
-      setOutfitSelectedIds(existingOutfit.itemIds || []);
-      setOutfitNotes(existingOutfit.notes || '');
-      setOutfitOwnerSlot(existingOutfit.profileSlot);
-    } else {
-      setEditingOutfitId(null);
-      setOutfitName('');
-      setOutfitOccasion('Casual');
-      setOutfitSelectedIds([]);
-      setOutfitNotes('');
-      setOutfitOwnerSlot(profile.slot);
-    }
-    setActiveTab('builder');
-  };
-
-  const handleToggleItemInOutfit = (itemId: string) => {
-    setOutfitSelectedIds((prev) => {
-      if (prev.includes(itemId)) {
-        return prev.filter((id) => id !== itemId);
-      }
-      if (prev.length >= 30) {
-        showToast('Maximum 30 items per outfit');
-        return prev;
-      }
-      return [...prev, itemId];
-    });
-  };
-
-  const handleSaveOutfitSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!outfitName.trim()) {
-      showToast('Please give your outfit a name');
-      return;
-    }
-    if (outfitSelectedIds.length === 0) {
-      showToast('Please select at least 1 clothing item for this fit');
-      return;
-    }
-
-    setOutfitSaving(true);
-    try {
-      await onSaveOutfit(
-        {
-          name: outfitName.trim().slice(0, 100),
-          occasion: outfitOccasion,
-          itemIds: outfitSelectedIds,
-          notes: outfitNotes.trim().slice(0, 500),
-          profileSlot: outfitOwnerSlot,
-        },
-        editingOutfitId || undefined
-      );
-      if (outfitOwnerSlot === 'shared') {
-        showToast('Saved as Shared Fit');
-      } else {
-        showToast(editingOutfitId ? 'Outfit updated!' : 'New fit saved to your closet!');
-      }
-      setActiveTab('fits');
-    } catch (err) {
-      console.error(err);
-      showToast('Failed to save outfit. Please try again.');
-    } finally {
-      setOutfitSaving(false);
-    }
+    toast('Fit deleted');
   };
 
   return (
     <div className="space-y-4 pb-28 sm:pb-16 text-zinc-100 min-w-0">
-      {/* Toast Feedback */}
-      <AnimatePresence>
-        {toastMessage && (
-          <motion.div
-            initial={{ opacity: 0, y: -16 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -16 }}
-            transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
-            className="fixed top-18 right-4 sm:right-8 z-50 px-4 py-2.5 rounded-2xl bg-zinc-900 border border-white/20 text-white text-xs font-semibold shadow-2xl flex items-center gap-2"
-          >
-            <span className="w-2 h-2 rounded-full bg-rose-400" />
-            <span>{toastMessage}</span>
-          </motion.div>
-        )}
-      </AnimatePresence>
-
       {/* 1. PERSONAL HEADER */}
       <ScreenHeader
         eyebrow="PERSONAL CLOSET STUDIO"
@@ -574,34 +299,19 @@ export const WardrobeDashboard: React.FC<WardrobeDashboardProps> = ({
             <span className="relative z-10">Fits</span>
           </button>
 
-          {!readOnly && (<button
-            type="button"
-            onClick={() => handleStartOutfitBuilder()}
-            className={`relative flex-1 min-h-[40px] px-2 sm:px-4 rounded-full text-xs font-semibold flex items-center justify-center transition-colors ${
-              activeTab === 'builder' ? 'text-zinc-950 font-bold' : 'text-zinc-400 hover:text-white'
-            }`}
-          >
-            {activeTab === 'builder' && (
-              <motion.span
-                layoutId="closetNavPill"
-                transition={spring.pill}
-                className="absolute inset-0 rounded-full bg-white shadow-md"
-              />
-            )}
-            <span className="relative z-10">Create Fit</span>
-          </button>)}
         </div>
 
-        {!readOnly && (<>        {/* Round White "+" Add Button */}
-        <button
-          type="button"
-          onClick={handleOpenAddItem}
-          className="w-11 h-11 rounded-full bg-white hover:bg-zinc-200 text-zinc-950 flex items-center justify-center shadow-lg transition-transform active:scale-95 shrink-0 cursor-pointer"
-          title="Add Clothing Piece"
-          aria-label="Add Clothing Piece"
-        >
-          <Plus className="w-4 h-4 stroke-[2.5]" />
-        </button></>)}
+        {!readOnly && (
+          <button
+            type="button"
+            onClick={() => (activeTab === 'fits' ? openFit(null) : openItem(null))}
+            className="w-11 h-11 rounded-full bg-white hover:bg-zinc-200 text-zinc-950 flex items-center justify-center shadow-lg transition-transform active:scale-95 shrink-0 cursor-pointer"
+            title={activeTab === 'fits' ? 'Create Fit' : 'Add Clothing Piece'}
+            aria-label={activeTab === 'fits' ? 'Create Fit' : 'Add Clothing Piece'}
+          >
+            <Plus className="w-4 h-4 stroke-[2.5]" />
+          </button>
+        )}
       </div>
 
       {/* TAB 1: CLOSET INVENTORY */}
@@ -642,8 +352,8 @@ export const WardrobeDashboard: React.FC<WardrobeDashboardProps> = ({
             <EmptyState
               title="No clothing pieces yet"
               subtitle="Add your first piece to start building fits."
-              actionLabel="+ Add Clothing"
-              onAction={handleOpenAddItem}
+              actionLabel={readOnly ? undefined : '+ Add Clothing'}
+              onAction={readOnly ? undefined : () => openItem(null)}
             />
           ) : (
             <div className="grid grid-cols-2 gap-3">
@@ -658,7 +368,7 @@ export const WardrobeDashboard: React.FC<WardrobeDashboardProps> = ({
                   imageUrl={item.imageUrl}
                   thumbnailUrl={item.thumbnailUrl}
                   index={idx}
-                  onClick={readOnly ? undefined : () => handleOpenEditItem(item)}
+                  onClick={() => (readOnly ? setViewItemId(item.id) : openItem(item.id))}
                 />
               ))}
             </div>
@@ -691,7 +401,7 @@ export const WardrobeDashboard: React.FC<WardrobeDashboardProps> = ({
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div>
               <div className="flex items-center gap-2">
-                <h2 className="text-lg sm:text-xl font-bold text-white tracking-tight">Your Saved Fits</h2>
+                <h2 className="text-lg sm:text-xl font-bold text-white tracking-tight">{readOnly ? `${profile.name}’s Saved Fits` : 'Your Saved Fits'}</h2>
                 <span className="px-2.5 py-0.5 rounded-full bg-rose-500/15 border border-rose-500/30 text-rose-300 text-xs font-semibold">
                   {filteredOutfits.length}
                 </span>
@@ -700,14 +410,14 @@ export const WardrobeDashboard: React.FC<WardrobeDashboardProps> = ({
                 Complete coordinated looks and styled combinations ready to wear.
               </p>
             </div>
-            <button
+            {!readOnly && <button
               type="button"
-              onClick={() => handleStartOutfitBuilder()}
+              onClick={() => openFit(null)}
               className="min-h-[44px] px-5 rounded-2xl bg-white hover:bg-zinc-200 text-zinc-950 text-xs font-bold transition-all shadow-lg shadow-white/5 flex items-center justify-center gap-2 active:scale-95 shrink-0 self-start sm:self-auto"
             >
               <Sparkles className="w-4 h-4 text-rose-500" />
               <span>Create New Fit</span>
-            </button>
+            </button>}
           </div>
 
           {/* Metric Summary Cards */}
@@ -749,14 +459,14 @@ export const WardrobeDashboard: React.FC<WardrobeDashboardProps> = ({
                   Combine tops, bottoms, shoes, and outerwear from your closet into complete curated looks for any occasion.
                 </p>
               </div>
-              <button
+              {!readOnly && <button
                 type="button"
-                onClick={() => handleStartOutfitBuilder()}
+                onClick={() => openFit(null)}
                 className="min-h-[44px] px-6 rounded-2xl bg-white text-zinc-950 hover:bg-zinc-200 text-xs font-bold inline-flex items-center gap-2 transition-all shadow-lg shadow-white/5 active:scale-95"
               >
                 <Sparkles className="w-4 h-4 text-rose-500" />
-                <span>Open Outfit Studio</span>
-              </button>
+                <span>Create your first fit</span>
+              </button>}
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -781,20 +491,9 @@ export const WardrobeDashboard: React.FC<WardrobeDashboardProps> = ({
                         </span>
                         {!readOnly && (
                         <div className="flex items-center gap-1.5">
-                          {partnerProfile && onSuggestOutfit && outfit.profileSlot === 'self' && (
-                            <button
-                              type="button"
-                              onClick={() => onSuggestOutfit(outfit.id)}
-                              className="min-h-[44px] px-3.5 rounded-xl bg-white text-zinc-950 hover:bg-zinc-200 text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors active:scale-95"
-                              title={`Suggest to ${partnerProfile.name}`}
-                            >
-                              <Send className="w-3.5 h-3.5" />
-                              <span>Suggest</span>
-                            </button>
-                          )}
                           <button
                             type="button"
-                            onClick={() => handleStartOutfitBuilder(outfit)}
+                            onClick={() => openFit(outfit.id)}
                             className="min-w-[36px] min-h-[36px] rounded-xl bg-white/5 hover:bg-white/10 text-zinc-400 hover:text-white flex items-center justify-center transition-colors active:scale-90"
                             title="Edit Fit"
                             aria-label="Edit Fit"
@@ -876,6 +575,17 @@ export const WardrobeDashboard: React.FC<WardrobeDashboardProps> = ({
                         </div>
                       )}
                     </div>
+
+                    {partnerProfile && onSuggestOutfit && (
+                      <button
+                        type="button"
+                        onClick={() => onSuggestOutfit(outfit.id)}
+                        className="w-full min-h-[44px] px-4 rounded-2xl bg-white text-zinc-950 hover:bg-zinc-200 text-xs font-bold flex items-center justify-center gap-2 transition-colors active:scale-[0.98]"
+                      >
+                        <Send className="w-3.5 h-3.5 shrink-0" />
+                        <span className="truncate">{readOnly ? `Suggest to ${profile.name}` : 'I’m wearing this'}</span>
+                      </button>
+                    )}
                   </div>
                 );
               })}
@@ -884,529 +594,31 @@ export const WardrobeDashboard: React.FC<WardrobeDashboardProps> = ({
         </div>
       )}
 
-      {/* TAB 3: OUTFIT BUILDER STUDIO */}
-      {activeTab === 'builder' && (
-        <form onSubmit={handleSaveOutfitSubmit} className="space-y-6">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-white/8 pb-4">
-            <div>
-              <h2 className="text-lg sm:text-xl font-bold text-white tracking-tight">
-                {editingOutfitId ? 'Edit Outfit' : 'Create Your Fit'}
-              </h2>
-              <p className="text-xs text-zinc-400 mt-0.5">
-                Select items from your closet to arrange and style a coordinated look.
-              </p>
-            </div>
-            <div className="flex items-center gap-2 self-start sm:self-auto">
-              <button
-                type="button"
-                onClick={() => setActiveTab('fits')}
-                className="min-h-[44px] px-4 rounded-2xl bg-zinc-900 border border-white/10 text-xs font-semibold text-zinc-300 hover:text-white transition-colors active:scale-95"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                disabled={outfitSaving}
-                className="min-h-[44px] px-5 rounded-2xl bg-white hover:bg-zinc-200 text-zinc-950 text-xs font-bold flex items-center gap-2 shadow-lg shadow-white/5 transition-all active:scale-95 disabled:opacity-50"
-              >
-                <Sparkles className="w-4 h-4 text-rose-500" />
-                <span>{outfitSaving ? 'Saving Fit...' : 'Save Fit'}</span>
-              </button>
-            </div>
-          </div>
+      <FitFormSheet
+        open={fitSheet.open}
+        onClose={() => setFitSheet((s) => ({ ...s, open: false }))}
+        outfit={editingFit}
+        items={items}
+        canShare={canShare && (!editingFit || editingFit.ownerUserId === profile.userId)}
+        newPieceId={newPieceId}
+        onAddPiece={() => setItemSheet({ open: true, id: null })}
+        onSubmit={onSaveOutfit}
+      />
 
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-            {/* Left: Fit Meta Details (Name, Occasion, Notes, Owner) */}
-            <div className="lg:col-span-5 rounded-3xl bg-[#0A0A0F] border border-white/10 p-5 sm:p-6 space-y-4 shadow-xl">
-              <h3 className="text-sm font-bold text-white flex items-center gap-2 pb-2 border-b border-white/8">
-                <Tag className="w-4 h-4 text-rose-400" />
-                <span>Fit Configuration</span>
-              </h3>
+      <ClothingFormSheet
+        open={itemSheet.open}
+        onClose={() => setItemSheet((s) => ({ ...s, open: false }))}
+        item={editingItem}
+        categories={activeCategories}
+        initialCategory={selectedCategory}
+        canShare={canShare && (!editingItem || editingItem.ownerUserId === profile.userId)}
+        onAddCategory={onAddCategory}
+        onSubmit={onSaveItem}
+        onDelete={onDeleteItem}
+        onCreated={(item) => setNewPieceId(item.id)}
+      />
 
-              <div className="space-y-1.5">
-                <label className="text-xs font-semibold text-zinc-300">Outfit Name *</label>
-                <input
-                  type="text"
-                  required
-                  placeholder="e.g. Sunset Rooftop Dinner, Campus Casual..."
-                  value={outfitName}
-                  onChange={(e) => setOutfitName(e.target.value)}
-                  className="w-full min-h-[44px] px-4 rounded-2xl bg-black border border-white/10 text-xs text-zinc-100 placeholder-zinc-500 focus:outline-none focus:border-rose-400 transition-colors"
-                />
-              </div>
-
-              <div className="space-y-1.5">
-                <label className="text-xs font-semibold text-zinc-300">Occasion</label>
-                <div className="grid grid-cols-2 gap-2">
-                  {WARDROBE_OCCASIONS.map((occ) => (
-                    <button
-                      key={occ}
-                      type="button"
-                      onClick={() => setOutfitOccasion(occ)}
-                      className={`min-h-[40px] px-3 rounded-xl text-xs font-semibold transition-all flex items-center justify-between active:scale-95 ${
-                        outfitOccasion === occ
-                          ? 'bg-rose-500 text-white shadow-md shadow-rose-500/20'
-                          : 'bg-black text-zinc-400 hover:text-white border border-white/6'
-                      }`}
-                    >
-                      <span>{occ}</span>
-                      {outfitOccasion === occ && <Check className="w-3.5 h-3.5 stroke-[2.5]" />}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="space-y-1.5">
-                <label className="text-xs font-semibold text-zinc-300">Who is this fit for?</label>
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setOutfitOwnerSlot(profile.slot)}
-                    className={`min-h-[40px] rounded-xl text-xs font-semibold transition-all active:scale-95 ${
-                      outfitOwnerSlot === profile.slot
-                        ? 'bg-sky-500 text-white shadow-md shadow-sky-500/20'
-                        : 'bg-black text-zinc-400 border border-white/6'
-                    }`}
-                  >
-                    {profile.name}
-                  </button>
-                  
-                  <button
-                    type="button"
-                    onClick={() => setOutfitOwnerSlot('shared')}
-                    className={`min-h-[40px] rounded-xl text-xs font-semibold transition-all active:scale-95 ${
-                      outfitOwnerSlot === 'shared'
-                        ? 'bg-amber-500 text-zinc-950 font-bold shadow-md shadow-amber-500/20'
-                        : 'bg-black text-zinc-400 border border-white/6'
-                    }`}
-                  >
-                    Shared
-                  </button>
-                </div>
-              </div>
-
-              <div className="space-y-1.5">
-                <label className="text-xs font-semibold text-zinc-300">Styling Notes</label>
-                <textarea
-                  rows={3}
-                  placeholder="e.g. Roll sleeves, pair with silver necklace, wear with light socks..."
-                  value={outfitNotes}
-                  onChange={(e) => setOutfitNotes(e.target.value)}
-                  className="w-full p-3.5 rounded-2xl bg-black border border-white/10 text-xs text-zinc-100 placeholder-zinc-500 focus:outline-none focus:border-rose-400 resize-none transition-colors"
-                />
-              </div>
-
-              {/* Selected Pieces Counter Preview */}
-              <div className="pt-3 border-t border-white/8 space-y-2.5">
-                <div className="flex items-center justify-between text-xs font-semibold text-zinc-200">
-                  <span>Selected Pieces ({outfitSelectedIds.length})</span>
-                  {outfitSelectedIds.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => setOutfitSelectedIds([])}
-                      className="text-[11px] text-rose-400 hover:underline"
-                    >
-                      Clear All
-                    </button>
-                  )}
-                </div>
-
-                {outfitSelectedIds.length === 0 ? (
-                  <p className="text-xs text-zinc-500 italic py-1">
-                    No items selected yet. Tap pieces from the right to build this fit.
-                  </p>
-                ) : (
-                  <div className="space-y-1.5 max-h-52 overflow-y-auto no-scrollbar pr-1">
-                    {outfitSelectedIds.map((id) => {
-                      const piece = itemsById.get(id);
-                      if (!piece) return null;
-                      return (
-                        <div
-                          key={id}
-                          className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-black border border-white/6 text-xs"
-                        >
-                          <div className="flex items-center gap-2.5 truncate">
-                            {piece.imageUrl ? (
-                              <img
-                                src={piece.thumbnailUrl || piece.imageUrl}
-                                alt={piece.name}
-                                loading="lazy"
-                                decoding="async"
-                                className="w-8 h-8 rounded-lg object-cover shrink-0"
-                              />
-                            ) : (
-                              <div className="w-8 h-8 rounded-lg bg-zinc-900 border border-white/6 flex items-center justify-center shrink-0">
-                                <CollaredShirtNavIcon className="w-4 h-4 text-zinc-500" />
-                              </div>
-                            )}
-                            <div className="truncate">
-                              <span className="truncate text-white font-medium block">{piece.name}</span>
-                              <span className="text-[10px] text-zinc-500 font-mono">{piece.category}</span>
-                            </div>
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() => handleToggleItemInOutfit(id)}
-                            className="min-w-[32px] min-h-[32px] rounded-lg text-zinc-500 hover:text-rose-400 hover:bg-rose-500/10 flex items-center justify-center transition-colors shrink-0"
-                            aria-label={`Remove ${piece.name}`}
-                          >
-                            <X className="w-4 h-4" />
-                          </button>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-            </div>
-
-            {/* Right: Interactive Closet Selector */}
-            <div className="lg:col-span-7 rounded-3xl bg-[#0A0A0F] border border-white/10 p-5 sm:p-6 space-y-4 shadow-xl">
-              <div className="space-y-2">
-                <div className="flex items-center justify-between">
-                  <h3 className="text-sm font-bold text-white">Select Pieces from Closet</h3>
-                  <span className="text-xs text-rose-400 font-mono font-semibold">
-                    {outfitSelectedIds.length} styled
-                  </span>
-                </div>
-                <p className="text-xs text-zinc-400">
-                  Tap any piece below to toggle it in or out of this look.
-                </p>
-
-                {/* Category quick filter strip */}
-                <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pt-1 pb-1">
-                  {['All', ...activeCategories].map((cat) => (
-                    <button
-                      key={cat}
-                      type="button"
-                      onClick={() => setBuilderCategoryFilter(cat)}
-                      className={`min-h-[32px] px-3 rounded-xl text-xs font-semibold whitespace-nowrap transition-colors active:scale-95 ${
-                        builderCategoryFilter === cat
-                          ? 'bg-rose-500 text-white shadow-md'
-                          : 'bg-black text-zinc-400 hover:text-white border border-white/6'
-                      }`}
-                    >
-                      {cat}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {builderFilteredItems.length === 0 ? (
-                <div className="p-8 text-center text-xs text-zinc-400 bg-black rounded-2xl border border-white/6 space-y-2">
-                  <CollaredShirtNavIcon className="w-6 h-6 text-zinc-600 mx-auto" />
-                  <p>No wardrobe items match this category.</p>
-                </div>
-              ) : (
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 max-h-[580px] overflow-y-auto no-scrollbar pr-1">
-                  {builderFilteredItems.map((item) => {
-                    const isSelected = outfitSelectedIds.includes(item.id);
-                    return (
-                      <button
-                        key={item.id}
-                        type="button"
-                        onClick={() => handleToggleItemInOutfit(item.id)}
-                        className={`relative rounded-2xl p-2.5 text-left border transition-all flex flex-col justify-between active:scale-95 ${
-                          isSelected
-                            ? 'bg-rose-500/15 border-rose-500 shadow-md ring-2 ring-rose-500/40'
-                            : 'bg-black border-white/8 hover:border-white/20'
-                        }`}
-                      >
-                        {isSelected && (
-                          <div className="absolute top-2 right-2 w-5 h-5 rounded-full bg-rose-500 text-white flex items-center justify-center z-10 shadow">
-                            <Check className="w-3 h-3 stroke-[3]" />
-                          </div>
-                        )}
-
-                        <div className="aspect-[3/4] w-full rounded-xl bg-zinc-950 overflow-hidden mb-2 relative">
-                          {item.imageUrl ? (
-                            <img
-                              src={item.thumbnailUrl || item.imageUrl}
-                              alt={item.name}
-                              loading="lazy"
-                              decoding="async"
-                              className="w-full h-full object-cover"
-                            />
-                          ) : (
-                            <div className="w-full h-full flex items-center justify-center text-zinc-600">
-                              <CollaredShirtNavIcon className="w-6 h-6" />
-                            </div>
-                          )}
-                          <span className="absolute bottom-1.5 left-1.5 px-1.5 py-0.5 rounded bg-black/75 text-[9px] font-semibold text-white">
-                            {item.category}
-                          </span>
-                        </div>
-
-                        <div>
-                          {item.brand && (
-                            <div className="text-[10px] text-zinc-400 font-mono truncate">
-                              {item.brand}
-                            </div>
-                          )}
-                          <div className="text-xs font-bold text-white truncate">{item.name}</div>
-                          <div className="text-[10px] text-zinc-400">{item.color}</div>
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          </div>
-        </form>
-      )}
-
-      {/* CLOTHING ITEM ADD / EDIT MODAL */}
-      <AnimatePresence>
-        {isItemModalOpen && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-0 sm:p-4 bg-black/80 sm:backdrop-blur-sm">
-            <motion.div
-              initial={{ opacity: 0, scale: 0.98, y: 12 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.98, y: 12 }}
-              transition={{ duration: 0.32, ease: [0.16, 1, 0.3, 1] }}
-              className="w-full h-full sm:h-auto sm:max-w-xl sm:max-h-[90dvh] flex flex-col rounded-none sm:rounded-3xl bg-[#0A0A0F] sm:border sm:border-white/10 text-zinc-100 shadow-2xl overflow-hidden"
-            >
-              {/* Modal Header */}
-              <div className="shrink-0 p-4 sm:p-5 border-b border-white/10 bg-[#0A0A0F]/95 backdrop-blur-md flex items-center justify-between z-10 pt-[max(0.85rem,env(safe-area-inset-top,0px))]">
-                <div className="flex items-center gap-2.5">
-                  <div className="w-9 h-9 rounded-xl bg-rose-500/15 border border-rose-500/30 flex items-center justify-center text-rose-400">
-                    <CollaredShirtNavIcon className="w-4 h-4" />
-                  </div>
-                  <div>
-                    <h3 className="text-base font-bold text-white">
-                      {editingItemId ? 'Edit Clothing Item' : 'Add Clothing to Closet'}
-                    </h3>
-                    <p className="text-xs text-zinc-400">
-                      Record pieces, categories, colors, occasions & images.
-                    </p>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setIsItemModalOpen(false)}
-                  aria-label="Close Clothing Modal"
-                  className="min-w-[44px] min-h-[44px] rounded-xl flex items-center justify-center text-zinc-400 hover:text-white hover:bg-white/5 transition-colors"
-                >
-                  <X className="w-5 h-5" />
-                </button>
-              </div>
-
-              {/* Modal Body & Form */}
-              <form onSubmit={handleSaveItemSubmit} autoComplete="off" className="flex-1 flex flex-col min-h-0 overflow-hidden">
-                <div className="overflow-y-auto overscroll-contain flex-1 p-4 sm:p-5 space-y-4 pb-36 no-scrollbar">
-                  {/* Item Name */}
-                  <div className="space-y-1.5">
-                    <label className="text-xs font-semibold text-zinc-300">Clothing Name *</label>
-                    <input
-                      type="text"
-                      required
-                      placeholder="e.g. Crisp White Poplin Shirt, Straight Indigo Jeans..."
-                      value={formName}
-                      onChange={(e) => setFormName(e.target.value)}
-                      className="w-full min-h-[44px] px-3.5 rounded-2xl bg-zinc-900 border border-white/10 text-base sm:text-xs text-zinc-100 placeholder-zinc-500 focus:outline-none focus:border-rose-400"
-                    />
-                  </div>
-
-                  {/* Category & Brand */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div className="space-y-1.5">
-                      <label className="text-xs font-semibold text-zinc-300">Category *</label>
-                      <DuoDropdown
-                        value={formCategory}
-                        onChange={(val) => setFormCategory(val as WardrobeCategory)}
-                        options={activeCategories.map((cat) => ({ value: cat, label: cat }))}
-                        searchable={true}
-                      />
-                    </div>
-
-                    <div className="space-y-1.5">
-                      <label className="text-xs font-semibold text-zinc-300">Brand (Optional)</label>
-                      <input
-                        type="text"
-                        placeholder="e.g. Zara, Uniqlo, Nike, Levi's..."
-                        value={formBrand}
-                        onChange={(e) => setFormBrand(e.target.value)}
-                        className="w-full min-h-[44px] px-3.5 rounded-2xl bg-zinc-900 border border-white/10 text-base sm:text-xs text-zinc-100 placeholder-zinc-500 focus:outline-none focus:border-rose-400"
-                      />
-                    </div>
-                  </div>
-
-                  {/* Color & Size */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div className="space-y-1.5">
-                      <label className="text-xs font-semibold text-zinc-300">Colour</label>
-                      <input
-                        type="text"
-                        placeholder="e.g. Black, Navy, Off-White..."
-                        value={formColor}
-                        onChange={(e) => setFormColor(e.target.value)}
-                        className="w-full min-h-[44px] px-3.5 rounded-2xl bg-zinc-900 border border-white/10 text-base sm:text-xs text-zinc-100 placeholder-zinc-500 focus:outline-none focus:border-rose-400"
-                      />
-                    </div>
-
-                    <div className="space-y-1.5">
-                      <label className="text-xs font-semibold text-zinc-300">Size</label>
-                      <input
-                        type="text"
-                        placeholder="e.g. M, L, 32/30, 42..."
-                        value={formSize}
-                        onChange={(e) => setFormSize(e.target.value)}
-                        className="w-full min-h-[44px] px-3.5 rounded-2xl bg-zinc-900 border border-white/10 text-base sm:text-xs text-zinc-100 placeholder-zinc-500 focus:outline-none focus:border-rose-400"
-                      />
-                    </div>
-                  </div>
-
-                  {/* Occasion & Season */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div className="space-y-1.5">
-                      <label className="text-xs font-semibold text-zinc-300">Occasion</label>
-                      <DuoDropdown
-                        value={formOccasion}
-                        onChange={(val) => setFormOccasion(val as WardrobeOccasion)}
-                        options={WARDROBE_OCCASIONS.map((occ) => ({ value: occ, label: occ }))}
-                      />
-                    </div>
-
-                    <div className="space-y-1.5">
-                      <label className="text-xs font-semibold text-zinc-300">Season</label>
-                      <DuoDropdown
-                        value={formSeason}
-                        onChange={(val) => setFormSeason(val as WardrobeSeason)}
-                        options={WARDROBE_SEASONS.map((s) => ({ value: s, label: s }))}
-                      />
-                    </div>
-                  </div>
-
-                  {/* Profile Ownership */}
-                  <div className="space-y-1.5">
-                    <label className="text-xs font-semibold text-zinc-300">Closet Owner</label>
-                    <div className="grid grid-cols-2 gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setFormOwnerSlot(profile.slot)}
-                        className={`min-h-[44px] rounded-xl text-xs font-semibold transition-colors ${
-                          formOwnerSlot === profile.slot
-                            ? 'bg-sky-500 text-white'
-                            : 'bg-zinc-900 text-zinc-400 border border-white/6'
-                        }`}
-                      >
-                        {profile.name}
-                      </button>
-                      
-                      <button
-                        type="button"
-                        onClick={() => setFormOwnerSlot('shared')}
-                        className={`min-h-[44px] rounded-xl text-xs font-semibold transition-colors ${
-                          formOwnerSlot === 'shared'
-                            ? 'bg-amber-500 text-zinc-950 font-bold'
-                            : 'bg-zinc-900 text-zinc-400 border border-white/6'
-                        }`}
-                      >
-                        Shared
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Clothing Photo / Image Upload or URL */}
-                  <div className="space-y-2">
-                    <label className="text-xs font-semibold text-zinc-300">Clothing Image</label>
-                    <div className="flex items-center gap-3">
-                      {/* Thumbnail preview */}
-                      <div className="w-[54px] h-[72px] aspect-[3/4] rounded-2xl bg-zinc-900 border border-white/10 overflow-hidden flex items-center justify-center shrink-0">
-                        {formImageUrl ? (
-                          <img
-                            src={formImageUrl}
-                            alt="Preview"
-                            className="w-full h-full object-cover"
-                          />
-                        ) : (
-                          <ImageIcon className="w-6 h-6 text-zinc-600" />
-                        )}
-                      </div>
-
-                      <div className="flex-1 space-y-2">
-                        <input
-                          type="file"
-                          ref={fileInputRef}
-                          accept="image/*"
-                          onChange={handleImageFileChange}
-                          className="hidden"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => fileInputRef.current?.click()}
-                          disabled={isUploadingPhoto}
-                          className="w-full min-h-[44px] px-3 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-white/10 text-xs font-semibold text-zinc-200 flex items-center justify-center gap-2 transition-colors disabled:opacity-50"
-                        >
-                          {isUploadingPhoto ? (
-                            <>
-                              <Loader2 className="w-3.5 h-3.5 animate-spin text-rose-400" />
-                              <span>Uploading to Cloud Storage...</span>
-                            </>
-                          ) : (
-                            <>
-                              <Upload className="w-3.5 h-3.5" />
-                              <span>Upload Photo from Device</span>
-                            </>
-                          )}
-                        </button>
-
-
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Notes */}
-                  <div className="space-y-1.5">
-                    <label className="text-xs font-semibold text-zinc-300">Notes & Fit Advice</label>
-                    <textarea
-                      rows={2}
-                      placeholder="e.g. Dry clean only, oversized fit, goes best with Chelsea boots..."
-                      value={formNotes}
-                      onChange={(e) => setFormNotes(e.target.value)}
-                      className="w-full p-3 rounded-2xl bg-zinc-900 border border-white/10 text-base sm:text-xs text-zinc-100 placeholder-zinc-500 focus:outline-none focus:border-rose-400 resize-none"
-                    />
-                  </div>
-                </div>
-
-                {/* Sticky Footer */}
-                <div className="shrink-0 p-3.5 sm:p-4 border-t border-white/10 bg-[#0A0A0F]/95 backdrop-blur-xl flex items-center justify-end gap-2.5 z-10 pb-[max(0.85rem,env(safe-area-inset-bottom,0px))]">
-                  {editingItemId && (
-                    <button
-                      type="button"
-                      disabled={itemSaving}
-                      onClick={() => handleDeleteItem(editingItemId)}
-                      className={`mr-auto min-h-[44px] min-w-[44px] px-3.5 rounded-2xl text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap transition-colors disabled:opacity-50 ${
-                        confirmDeleteId === editingItemId ? 'bg-rose-600 text-white' : 'bg-rose-500/10 text-rose-300 hover:bg-rose-500/20'
-                      }`}
-                      aria-label={confirmDeleteId === editingItemId ? 'Confirm delete piece' : 'Delete piece'}
-                    >
-                      <Trash2 className="w-4 h-4" />
-                      <span>{confirmDeleteId === editingItemId ? 'Tap to confirm' : 'Delete'}</span>
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => setIsItemModalOpen(false)}
-                    className="min-h-[44px] px-5 rounded-2xl bg-white/5 hover:bg-white/10 text-xs font-semibold text-zinc-300 transition-colors"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={itemSaving}
-                    className="min-h-[44px] px-6 rounded-2xl bg-white text-zinc-950 hover:bg-zinc-200 text-xs font-bold transition-all shadow-md active:scale-95 disabled:opacity-50"
-                  >
-                    {itemSaving ? 'Saving...' : editingItemId ? 'Save Changes' : 'Add to Closet'}
-                  </button>
-                </div>
-              </form>
-            </motion.div>
-          </div>
-        )}
-      </AnimatePresence>
+      <ClothingViewSheet item={viewedItem} ownerName={profile.name} onClose={() => setViewItemId(null)} />
     </div>
   );
 };
-

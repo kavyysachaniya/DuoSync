@@ -112,37 +112,29 @@ export const ItemCard: React.FC<ItemCardProps> = ({
         </div>
       </div>
 
-      {/* Below Image: Exactly 3 lines, 12px padding (p-3) */}
+      {/* Below Image: brand row then name, 12px padding (p-3) */}
       <div className="p-3 pt-2.5 space-y-1">
-        {/* Line 1: Brand (12px, --text-dim, e.g. "Westside") */}
-        <div className="text-xs text-white/60 font-medium truncate leading-tight">
-          {brand || 'Custom'}
+        {/* Line 1: Brand, with the category pill (and colour dot) on the right */}
+        <div className="flex items-center gap-1.5">
+          <div className="min-w-0 flex-1 truncate text-xs text-white/60 font-medium leading-tight">
+            {brand || 'Custom'}
+          </div>
+          {color ? (
+            <span
+              className={`w-2.5 h-2.5 rounded-full border border-white/20 shrink-0 ${resolvedColor ? '' : 'bg-zinc-600'}`}
+              style={resolvedColor ? { backgroundColor: resolvedColor } : undefined}
+              title={color}
+            />
+          ) : null}
+          <span className="max-w-[60%] shrink-0 truncate rounded-full border border-white/[0.06] bg-white/[0.06] px-2 py-0.5 text-[10px] font-medium text-white/70">
+            {category}
+          </span>
         </div>
 
         {/* Line 2: Item Name (14px, --text, max 2 lines, ellipsis) */}
         <h4 className="text-sm font-medium text-white line-clamp-2 leading-snug">
           {name}
         </h4>
-
-        {/* Line 3: Category Pill + Tiny Color Dot */}
-        <div className="flex items-center justify-between gap-1.5 pt-1">
-          <span className="text-[10px] px-2 py-0.5 rounded-full bg-white/[0.06] border border-white/[0.06] text-white/70 font-medium truncate max-w-[85px]">
-            {category}
-          </span>
-
-          {resolvedColor ? (
-            <span
-              className="w-2.5 h-2.5 rounded-full border border-white/20 shrink-0"
-              style={{ backgroundColor: resolvedColor }}
-              title={color}
-            />
-          ) : color ? (
-            <span
-              className="w-2.5 h-2.5 rounded-full bg-zinc-600 border border-white/20 shrink-0"
-              title={color}
-            />
-          ) : null}
-        </div>
       </div>
     </motion.div>
   );

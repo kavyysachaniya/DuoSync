@@ -15,6 +15,7 @@ import { StickyCTA } from './StickyCTA';
 import { Aurora } from './Aurora';
 import { spring } from '../../design/motion';
 import { ScrollReveal } from './scrollMotion';
+import { useBackLayer } from '../../design/backStack';
 import { setJoinIntent } from '../../utils/joinIntent';
 
 interface LandingPageProps {
@@ -43,6 +44,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onAuthSuccess }) => {
   const [authMode, setAuthMode] = useState<'signin' | 'signup'>('signup');
 
   const [withCode, setWithCode] = useState(false);
+  useBackLayer(authModalOpen, () => setAuthModalOpen(false));
 
   const openAuth = (mode: 'signin' | 'signup', haveCode = false) => {
     setWithCode(haveCode);

@@ -22,6 +22,7 @@ import {
   Wind,
 } from 'lucide-react';
 import { api } from '../services/apiClient';
+import { useBackLayer } from '../design/backStack';
 import { hasJoinIntent } from '../utils/joinIntent';
 import {
   DEFAULT_BODYCARE_CATEGORIES,
@@ -121,6 +122,17 @@ export const OnboardingFlow: React.FC<Props> = ({ me, onMeChange, onSignOut, edi
     if (v && !list.includes(v) && list.length < 30) set([...list, v]);
     setCustom((c) => ({ ...c, [key]: '' }));
   };
+
+  // Back walks the setup backwards one step at a time (and leaves the editor from its first step).
+  const stepBack = (to: Step) => {
+    setError(null);
+    setStep(to);
+  };
+  useBackLayer(editMode, () => onClose?.(), !busy);
+  useBackLayer(step >= 2 && step <= 5, () => stepBack(1), !busy);
+  useBackLayer(step >= 3 && step <= 5, () => stepBack(2), !busy);
+  useBackLayer(step >= 4 && step <= 5, () => stepBack(3), !busy);
+  useBackLayer(step === 5, () => stepBack(4), !busy);
 
   const run = async (fn: () => Promise<void>) => {
     setError(null);

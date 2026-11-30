@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { X } from 'lucide-react';
 import { spring } from '../../design/motion';
+import { useBackLayer } from '../../design/backStack';
 
 interface FilterSheetProps {
   isOpen: boolean;
@@ -26,6 +27,8 @@ export const FilterSheet: React.FC<FilterSheetProps> = ({
 }) => {
   const [tempOccasion, setTempOccasion] = useState(selectedOccasion);
   const [tempColor, setTempColor] = useState(selectedColor);
+
+  useBackLayer(isOpen, onClose);
 
   // Sync state on open
   React.useEffect(() => {

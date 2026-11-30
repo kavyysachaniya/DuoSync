@@ -13,6 +13,7 @@ import {
   TrendingUp,
   X,
 } from 'lucide-react';
+import { useBackLayer } from '../design/backStack';
 import {
   FitnessAppId,
   formatLocalDate,
@@ -117,6 +118,7 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
 
   // Goals customization drawer state
   const [isGoalsOpen, setIsGoalsOpen] = useState(false);
+  useBackLayer(isGoalsOpen && !readOnly, () => setIsGoalsOpen(false));
   const [goalName, setGoalName] = useState(profile.name);
   const [goalRole, setGoalRole] = useState(profile.role);
   const [goalWeightUnit, setGoalWeightUnit] = useState<'kg' | 'lbs'>(profile.weightUnit);

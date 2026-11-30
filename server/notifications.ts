@@ -3,7 +3,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { Sql, sql, tx } from './db.js';
 import { AuthenticatedRequest, auth, requireAuth } from './authn.js';
-import { OwnedRow, bumpUser, canReadOwner, canWriteRow, requireMembership, resolveWorkspaceMember } from './membership.js';
+import { OwnedRow, bumpUser, canReadOwner, canReadRow, canWriteRow, requireMembership, resolveWorkspaceMember } from './membership.js';
 import { HttpError, handler, parse, rateLimit, zUuid } from './security.js';
 import { iso } from './serialize.js';
 import { signMedia } from './media.js';
@@ -65,7 +65,11 @@ notificationsRouter.post(
 );
 
 // ── Sending a suggestion ───────────────────────────────────────────────────
+const WEARING_NOTE = 'I’m wearing this today 🤍';
+
 const sendSchema = z.object({
+  /** suggest: "wear this". wearing: "this is what I have on". */
+  intent: z.enum(['suggest', 'wearing']).default('suggest'),
   outfitId: zUuid,
   occasion: occasionSchema,
   message: z.string().trim().max(240).optional(),
@@ -87,8 +91,10 @@ notificationsRouter.post(
       const gender = await senderGender(q, userId);
 
       const [outfit] = await q`SELECT * FROM outfits WHERE id = ${b.outfitId}`;
-      if (!outfit || !canWriteRow(userId, outfit as OwnedRow, m)) {
-        throw new HttpError(404, 'Choose an outfit from your own wardrobe.', 'not_found');
+      // You can wear your own or a shared fit. You can suggest any fit you can see, including your partner's.
+      const allowed = b.intent === 'wearing' ? canWriteRow : canReadRow;
+      if (!outfit || !allowed(userId, outfit as OwnedRow, m)) {
+        throw new HttpError(404, b.intent === 'wearing' ? 'Choose one of your own or shared fits.' : 'Choose a fit you can see.', 'not_found');
       }
 
       let message: string;
@@ -96,6 +102,9 @@ notificationsRouter.post(
       let templateId: string | null = null;
       if (b.message) {
         message = b.message;
+        source = 'custom';
+      } else if (b.intent === 'wearing') {
+        message = WEARING_NOTE;
         source = 'custom';
       } else if (b.templateId) {
         const [t] = await q`SELECT id, body FROM notification_templates
@@ -127,7 +136,7 @@ notificationsRouter.post(
       await q`
         INSERT INTO notifications (recipient_id, sender_id, type, payload, dedupe_key)
         VALUES (${recipientId}, ${userId}, 'outfit_suggestion',
-          ${JSON.stringify({ suggestionId: s.id, outfitId: outfit.id, outfitName: outfit.name, occasion: b.occasion, message, senderName: sender?.display_name ?? '' })}::jsonb,
+          ${JSON.stringify({ suggestionId: s.id, intent: b.intent, outfitId: outfit.id, outfitName: outfit.name, occasion: b.occasion, message, senderName: sender?.display_name ?? '' })}::jsonb,
           ${`outfit_suggestion:${s.id}`})
         ON CONFLICT (recipient_id, dedupe_key) DO NOTHING`;
       await bumpUser(q, recipientId);
@@ -158,7 +167,7 @@ notificationsRouter.get(
 
     // Outfit previews are only exposed while the sender is still this user's partner.
     const outfitIds = rows.filter((r) => r.outfit_id && canReadOwner(userId, r.sender_id, m)).map((r) => r.outfit_id);
-    const outfits = outfitIds.length ? await sql`SELECT id, name, item_ids FROM outfits WHERE id = ANY(${outfitIds}::uuid[])` : [];
+    const outfits = outfitIds.length ? await sql`SELECT id, owner_user_id, name, item_ids FROM outfits WHERE id = ANY(${outfitIds}::uuid[])` : [];
     const itemIds = [...new Set(outfits.flatMap((o) => (o.item_ids as string[]).slice(0, 4)))];
     const items = itemIds.length
       ? await sql`SELECT id, name, image_media_id, category
@@ -186,6 +195,8 @@ notificationsRouter.get(
           suggestion: r.suggestion_id
             ? {
                 id: r.suggestion_id,
+                intent: r.payload?.intent === 'wearing' ? 'wearing' : 'suggest',
+                ownOutfit: o?.owner_user_id === userId,
                 occasion: r.occasion,
                 message: r.message, // stored text, never regenerated
                 reaction: r.reaction,
@@ -269,6 +280,8 @@ notificationsRouter.post(
       if (!canReadOwner(userId, s.sender_id, m)) throw new HttpError(403, 'You are no longer connected with the sender.', 'not_a_member');
       const [o] = await q`SELECT * FROM outfits WHERE id = ${s.outfit_id}`;
       if (!o) throw new HttpError(404, 'This outfit no longer exists.', 'not_found');
+      // Their pick was one of my own fits: there is nothing to copy.
+      if (o.owner_user_id === userId) return { id: o.id as string, already: true };
       const [copy] = await q`
         INSERT INTO outfits (owner_user_id, name, occasion, item_ids, notes)
         VALUES (${userId}, ${o.name}, ${s.occasion}, ${o.item_ids}::uuid[], ${`Suggested by your partner: "${s.message}"`.slice(0, 1000)})

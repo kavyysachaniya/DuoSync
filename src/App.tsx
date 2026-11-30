@@ -10,6 +10,7 @@ import {
   Me,
   OutfitInput,
   ProfileSlot,
+  SuggestionIntent,
   TopNavSection,
   WardrobeItemInput,
   dashboardLabel,
@@ -199,6 +200,9 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
   const [inboxOpen, setInboxOpen] = useState(false);
   const [suggestOpen, setSuggestOpen] = useState(false);
   const [suggestOutfitId, setSuggestOutfitId] = useState<string | null>(null);
+  const [suggestIntent, setSuggestIntent] = useState<SuggestionIntent>('suggest');
+  /** Bumped by "Open Fits" so the closet screen reopens on its Fits tab. */
+  const [fitsVisit, setFitsVisit] = useState(0);
   const [selectedDate, setSelectedDate] = useState<string>(todayDate);
   const headerAvatarPhoto = me.profile?.avatarUrl ?? null;
 
@@ -295,11 +299,17 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
     }
   };
 
-  const handleSaveWardrobeItem = async (input: WardrobeItemInput, id?: string) => {
-    await actions.saveWardrobeItem({ ...input, shared: input.profileSlot === 'shared' }, id);
-  };
-  const handleSaveOutfit = async (input: OutfitInput, id?: string) => {
-    await actions.saveOutfit({ ...input, shared: input.profileSlot === 'shared' }, id);
+  const handleSaveWardrobeItem = (input: WardrobeItemInput, id?: string) => actions.saveWardrobeItem({ ...input }, id);
+  const handleSaveOutfit = (input: OutfitInput, id?: string) => actions.saveOutfit({ ...input }, id);
+  const handleAddWardrobeCategory = async (categoryName: string): Promise<boolean> => {
+    if (categoryError(workspace.wardrobeCategories, categoryName)) return false;
+    try {
+      setMe(await api.workspace.updateSettings({ wardrobeCategories: [...workspace.wardrobeCategories, normalizeCategory(categoryName)] }));
+      return true;
+    } catch (err) {
+      toastError(err instanceof Error ? err.message : 'Could not add that category.');
+      return false;
+    }
   };
 
   // Partner switcher: you first, your partner second. Colour follows each person's dashboard (His = sky, Her = rose).
@@ -489,7 +499,7 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
       {/* Main Content Area */}
       <main className="max-w-6xl w-full mx-auto flex-1 px-3 sm:px-6 pt-3 sm:pt-5 pb-[calc(5.5rem+env(safe-area-inset-bottom,0px))] sm:pb-12 min-w-0 min-h-[calc(100dvh-9.5rem)]">
         <AnimatePresence mode="wait" initial={false}>
-          <motion.div key={`${activeSection}-${activeSlot}`} variants={screen} initial="hidden" animate="show" exit="exit">
+          <motion.div key={`${activeSection}-${activeSlot}-${fitsVisit}`} variants={screen} initial="hidden" animate="show" exit="exit">
             {activeSection === 'health' ? (
               <HealthDashboard
                 profile={activeProfile}
@@ -526,6 +536,8 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
                 profile={activeProfile}
                 partnerProfile={otherProfile}
                 readOnly={readOnly}
+                canShare={Boolean(me.partner)}
+                onAddCategory={handleAddWardrobeCategory}
                 items={ws.wardrobeItems}
                 outfits={ws.outfits}
                 wardrobeCategories={workspace.wardrobeCategories || DEFAULT_WARDROBE_CATEGORIES}
@@ -535,6 +547,8 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
                 onDeleteOutfit={actions.deleteOutfit}
                 onSuggestOutfit={(id) => {
                   setSuggestOutfitId(id);
+                  // On my own fits I say what I'm wearing; on my partner's I suggest one.
+                  setSuggestIntent(readOnly ? 'suggest' : 'wearing');
                   setSuggestOpen(true);
                 }}
               />
@@ -628,16 +642,23 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
         onClose={() => setInboxOpen(false)}
         syncVersion={snapshot.version}
         onUnreadChange={(n) => setMe({ ...me, unreadNotifications: n })}
-        onOpenFits={() => {
+        onOpenFits={(whose) => {
+          try {
+            localStorage.setItem('duosync_wardrobe_active_tab', 'fits');
+          } catch {
+            /* ignore */
+          }
+          setFitsVisit((n) => n + 1);
           setActiveSection('wardrobe');
-          if (partnerProfile) setActiveSlot('partner');
+          setActiveSlot(whose === 'partner' && partnerProfile ? 'partner' : 'self');
         }}
       />
       <SuggestOutfitSheet
         open={suggestOpen}
         onClose={() => setSuggestOpen(false)}
         partnerName={partnerProfile?.name ?? 'your partner'}
-        outfits={ws.outfits.filter((o) => o.profileSlot === 'self' || o.profileSlot === 'shared')}
+        intent={suggestIntent}
+        outfits={ws.outfits.filter((o) => o.profileSlot === 'shared' || o.profileSlot === (suggestIntent === 'wearing' ? 'self' : 'partner'))}
         items={ws.wardrobeItems}
         initialOutfitId={suggestOutfitId}
       />

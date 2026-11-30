@@ -10,6 +10,7 @@ import {
   EmptyState,
 } from './shared';
 import { spring } from '../design/motion';
+import { useBackLayer } from '../design/backStack';
 import { ProductDetailSheet } from './skin/ProductDetailSheet';
 import { ProductFormSheet } from './skin/ProductFormSheet';
 import {
@@ -91,6 +92,7 @@ export const SkinDashboard: React.FC<SkinDashboardProps> = ({
   const [formOpen, setFormOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [showArchived, setShowArchived] = useState(false);
+  useBackLayer(showArchived, () => setShowArchived(false));
 
   const categoriesBySegment: Record<CareSegment, string[]> = useMemo(
     () => ({
