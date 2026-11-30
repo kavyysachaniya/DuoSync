@@ -28,6 +28,7 @@ import {
   FilterSheet,
 } from './shared';
 import { spring } from '../design/motion';
+import { matchesColour } from '../../shared/colour';
 import {
   OutfitDoc,
   OutfitInput,
@@ -222,8 +223,7 @@ export const WardrobeDashboard: React.FC<WardrobeDashboardProps> = ({
     return items.filter((item) => {
       if (selectedCategory !== 'All' && item.category !== selectedCategory) return false;
       if (selectedOccasionFilter !== 'All' && item.occasion !== selectedOccasionFilter) return false;
-      if (selectedColorFilter !== 'All' && !item.color.toLowerCase().includes(selectedColorFilter.toLowerCase()))
-        return false;
+      if (selectedColorFilter !== 'All' && !matchesColour(item.color, selectedColorFilter)) return false;
 
       if (ownerFilter === 'me') {
         if (item.profileSlot !== profile.slot) return false;
