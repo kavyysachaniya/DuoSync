@@ -195,7 +195,7 @@ export const ProductFormSheet: React.FC<Props> = ({
                   aria-pressed={days.includes(d.id)}
                   aria-label={d.label}
                   onClick={() => toggleDay(d.id)}
-                  className={`min-h-[44px] rounded-xl font-mono text-xs font-bold transition-colors active:scale-95 ${days.includes(d.id) ? 'bg-rose-500 text-white' : 'border border-white/10 bg-black text-zinc-500'}`}
+                  className={`min-h-[44px] rounded-xl font-mono text-xs font-bold transition-colors active:scale-95 ${days.includes(d.id) ? 'bg-accent-500 text-zinc-950' : 'border border-white/10 bg-black text-zinc-500'}`}
                 >
                   {d.shortLabel.slice(0, 2)}
                 </button>

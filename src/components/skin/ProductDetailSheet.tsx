@@ -176,7 +176,7 @@ export const ProductDetailSheet: React.FC<Props> = ({ product, onClose, today, o
               )}
               {uploading && (
                 <div role="status" className="absolute inset-0 flex items-center justify-center bg-black/75">
-                  <Loader2 className="h-6 w-6 animate-spin text-rose-400" />
+                  <Loader2 className="h-6 w-6 animate-spin text-accent-400" />
                 </div>
               )}
             </div>

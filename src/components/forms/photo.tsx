@@ -122,7 +122,7 @@ export const PhotoField: React.FC<{
         )}
         {uploading && (
           <span role="status" className="absolute inset-0 flex flex-col items-center justify-center gap-1.5 bg-black/75 text-[11px] text-white">
-            <Loader2 className="h-5 w-5 animate-spin text-rose-400" />
+            <Loader2 className="h-5 w-5 animate-spin text-accent-400" />
             Uploading
           </span>
         )}

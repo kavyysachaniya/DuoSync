@@ -8,7 +8,6 @@ import { PhotoField, usePhotoUpload } from '../forms/photo';
 import { CategoryPicker, fieldClass, Labelled, SectionLabel, Toggle } from '../skin/formControls';
 import { CollaredShirtNavIcon } from '../SkinIcons';
 import { Button, InlineError, Sheet, useToast } from '../ui';
-import { PRESET_SIZES } from './colours';
 import { ColourChoice, PillChoice } from './fields';
 
 interface Props {
@@ -161,7 +160,7 @@ export const ClothingFormSheet: React.FC<Props> = ({ open, onClose, item, catego
 
         <section className="space-y-2.5">
           <SectionLabel>Size</SectionLabel>
-          <PillChoice label="Size" options={PRESET_SIZES} value={size} onChange={setSize} clearable otherLabel="Other" otherPlaceholder="e.g. 32/30, UK 8" />
+          <input type="text" maxLength={20} value={size} onChange={(e) => setSize(e.target.value)} aria-label="Size" placeholder="e.g. M, 32, UK 8" className={fieldClass} />
         </section>
 
         <section className="rounded-2xl border border-white/10 bg-white/[0.03] px-3.5">

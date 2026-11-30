@@ -36,27 +36,29 @@ import {
 } from '../types';
 import { fadeUp } from '../design/motion';
 import { useReduced } from '../design/hooks';
+import { useAccent } from '../design/accent';
 import { CollaredShirtNavIcon } from './SkinIcons';
 
 const STEP_PRESETS = [6000, 8000, 10000, 12000];
 const SLEEP_PRESETS = [420, 450, 480, 540]; // minutes
 const WATER_PRESETS = [2000, 2500, 3000, 3500];
 
-const WARDROBE_GROUPS: { title: string; icon: React.ReactNode; tone: string; items: string[] }[] = [
-  { title: '1. Tops, Shirts & Sweaters', icon: <CollaredShirtNavIcon className="w-3.5 h-3.5" />, tone: 'rose', items: ['Shirts', 'T-Shirts', 'Polos', 'Hoodies & Sweats', 'Knitwear & Sweaters'] },
+const WARDROBE_GROUPS: { title: string; icon: React.ReactNode; tone: Tone; items: string[] }[] = [
+  { title: '1. Tops, Shirts & Sweaters', icon: <CollaredShirtNavIcon className="w-3.5 h-3.5" />, tone: 'accent', items: ['Shirts', 'T-Shirts', 'Polos', 'Hoodies', 'Sweatshirts', 'Knitwear & Sweaters'] },
   { title: '2. Bottoms, Jeans & Trousers', icon: <Tag className="w-3.5 h-3.5" />, tone: 'amber', items: ['Jeans', 'Trousers & Pants', 'Chinos', 'Shorts', 'Cargo Pants', 'Skirts'] },
   { title: '3. Winter Wear & Outerwear', icon: <Layers className="w-3.5 h-3.5" />, tone: 'sky', items: ['Jackets', 'Coats & Trench', 'Puffers & Parkas', 'Blazers & Suits'] },
   { title: '4. Footwear & Accessories', icon: <Sparkles className="w-3.5 h-3.5" />, tone: 'violet', items: ['Sneakers', 'Boots', 'Loafers & Formals', 'Accessories', 'Bags & Backpacks', 'Watches'] },
 ];
 
-const TONE: Record<string, { label: string; on: string }> = {
-  rose: { label: 'text-rose-400', on: 'bg-rose-500 text-white' },
+const TONE = {
+  accent: { label: 'text-accent-400', on: 'bg-accent-500 text-zinc-950' },
   amber: { label: 'text-amber-400', on: 'bg-amber-500 text-zinc-950' },
   sky: { label: 'text-sky-400', on: 'bg-sky-400 text-zinc-950' },
   violet: { label: 'text-violet-400', on: 'bg-violet-500 text-white' },
   emerald: { label: 'text-emerald-400', on: 'bg-emerald-500 text-zinc-950' },
   indigo: { label: 'text-indigo-400', on: 'bg-indigo-400 text-zinc-950' },
-};
+} satisfies Record<string, { label: string; on: string }>;
+type Tone = keyof typeof TONE;
 
 interface Props {
   me: Me;
@@ -82,6 +84,7 @@ export const OnboardingFlow: React.FC<Props> = ({ me, onMeChange, onSignOut, edi
   // Step 1 — profile & partner
   const [myName, setMyName] = useState(p?.displayName ?? '');
   const [gender, setGender] = useState<Gender | null>(p?.gender ?? null);
+  useAccent(gender);
   const [mode, setMode] = useState<'own' | 'join'>(() => (!editMode && !ws && hasJoinIntent() ? 'join' : 'own'));
   const [code, setCode] = useState('');
   const [inviter, setInviter] = useState<{ displayName: string; email: string } | null>(null);
@@ -244,11 +247,11 @@ export const OnboardingFlow: React.FC<Props> = ({ me, onMeChange, onSignOut, edi
     }
   };
 
-  const chip = (active: boolean, tone: string) =>
+  const chip = (active: boolean, tone: Tone) =>
     `min-h-[44px] px-3.5 py-1.5 rounded-xl text-xs font-medium transition-colors flex items-center gap-1.5 ${
       active ? `${TONE[tone].on} font-semibold` : 'bg-zinc-900 text-zinc-400 hover:text-white border border-white/[0.06]'
     }`;
-  const presetBtn = (active: boolean, tone: string) =>
+  const presetBtn = (active: boolean, tone: Tone) =>
     `min-h-[44px] rounded-xl text-xs font-mono tabular-nums transition-colors flex items-center justify-center ${
       active ? `${TONE[tone].on} font-semibold` : 'bg-zinc-900 text-zinc-400 hover:text-white'
     }`;
@@ -257,7 +260,7 @@ export const OnboardingFlow: React.FC<Props> = ({ me, onMeChange, onSignOut, edi
   const careBlock = (
     title: string,
     icon: React.ReactNode,
-    tone: string,
+    tone: Tone,
     defaults: string[],
     list: string[],
     set: (v: string[]) => void,
@@ -302,7 +305,7 @@ export const OnboardingFlow: React.FC<Props> = ({ me, onMeChange, onSignOut, edi
     </div>
   );
 
-  const header = (tone: string, icon: React.ReactNode, label: string, title: string, body: string) => (
+  const header = (tone: Tone, icon: React.ReactNode, label: string, title: string, body: string) => (
     <div className="space-y-1">
       <div className={`text-xs font-medium ${TONE[tone].label} flex items-center gap-1.5`}>
         {icon}
@@ -342,7 +345,7 @@ export const OnboardingFlow: React.FC<Props> = ({ me, onMeChange, onSignOut, edi
             <motion.div key={step} custom={reduced} variants={fadeUp} initial="hidden" animate="show" exit="exit" className="space-y-5">
               {step === 1 && (
                 <>
-                  {header('rose', <User className="w-4 h-4" />, `Step 1 · Profile${editMode ? '' : ' & Partner Setup'}`, 'Personalise your profile & shared space', 'This is your own account. Everything is saved to your account and synced to your partner’s view.')}
+                  {header('accent', <User className="w-4 h-4" />, `Step 1 · Profile${editMode ? '' : ' & Partner Setup'}`, 'Personalise your profile & shared space', 'This is your own account. Everything is saved to your account and synced to your partner’s view.')}
                   <div className="space-y-4">
                     <div>
                       <label className="block text-xs font-medium text-zinc-300 mb-1.5" htmlFor="ob-name">Your display name *</label>
@@ -367,21 +370,21 @@ export const OnboardingFlow: React.FC<Props> = ({ me, onMeChange, onSignOut, edi
                         <span className="block text-xs font-medium text-zinc-300">Partner connection</span>
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                           <button type="button" onClick={() => { setMode('own'); setInviter(null); setError(null); }} className={`p-3.5 rounded-2xl border text-left transition-colors space-y-1 ${mode === 'own' ? 'bg-zinc-900 border-white text-white' : 'bg-black border-white/[0.08] text-zinc-400 hover:border-white/20'}`}>
-                            <div className="flex items-center justify-between"><span className="text-xs font-semibold text-white">Start my workspace</span><Users className="w-4 h-4 text-rose-400" /></div>
+                            <div className="flex items-center justify-between"><span className="text-xs font-semibold text-white">Start my workspace</span><Users className="w-4 h-4 text-accent-400" /></div>
                             <p className="text-[11px] text-zinc-400 leading-relaxed">Create your space and get a private invitation code for your partner.</p>
                           </button>
-                          <button type="button" onClick={() => { setMode('join'); setError(null); }} className={`p-3.5 rounded-2xl border text-left transition-colors space-y-1 ${mode === 'join' ? 'bg-zinc-900 border-rose-500 text-white' : 'bg-black border-white/[0.08] text-zinc-400 hover:border-white/20'}`}>
+                          <button type="button" onClick={() => { setMode('join'); setError(null); }} className={`p-3.5 rounded-2xl border text-left transition-colors space-y-1 ${mode === 'join' ? 'bg-zinc-900 border-accent-500 text-white' : 'bg-black border-white/[0.08] text-zinc-400 hover:border-white/20'}`}>
                             <div className="flex items-center justify-between"><span className="text-xs font-semibold text-white">Join partner’s code</span><Link2 className="w-4 h-4 text-emerald-400" /></div>
                             <p className="text-[11px] text-zinc-400 leading-relaxed">Enter the invitation code your partner shared to link your accounts.</p>
                           </button>
                         </div>
                         {mode === 'join' && (
-                          <div className="rounded-2xl bg-black border border-rose-500/30 p-3.5 space-y-2">
+                          <div className="rounded-2xl bg-black border border-accent-500/30 p-3.5 space-y-2">
                             <label className="block text-xs text-zinc-300" htmlFor="ob-code">Partner’s invitation code *</label>
                             <input id="ob-code" type="text" maxLength={12} value={code} autoCapitalize="characters" autoComplete="off" spellCheck={false}
                               onChange={(e) => { setCode(e.target.value.toUpperCase()); setInviter(null); }}
                               placeholder="XXXXX-XXXXX"
-                              className="w-full min-h-[48px] bg-black border border-white/10 rounded-xl px-4 text-base sm:text-lg font-mono tracking-[0.2em] text-white placeholder:text-zinc-600 focus:outline-none focus:border-rose-500" />
+                              className="w-full min-h-[48px] bg-black border border-white/10 rounded-xl px-4 text-base sm:text-lg font-mono tracking-[0.2em] text-white placeholder:text-zinc-600 focus:outline-none focus:border-accent-500" />
                             {inviter && (
                               <p className="text-xs text-zinc-300 leading-relaxed">
                                 Invitation from <span className="font-semibold text-white break-anywhere">{inviter.displayName}</span> <span className="text-zinc-500 break-anywhere">({inviter.email})</span>. Continue to accept and link your accounts. Each of you keeps your own data.
@@ -397,13 +400,13 @@ export const OnboardingFlow: React.FC<Props> = ({ me, onMeChange, onSignOut, edi
 
               {step === 2 && (
                 <>
-                  {header('rose', <Scale className="w-4 h-4" />, 'Step 2 · Body Weight Baseline', 'What is your current & target weight?', 'Calibrates your Weight progress ring and 7-day trend.')}
+                  {header('accent', <Scale className="w-4 h-4" />, 'Step 2 · Body Weight Baseline', 'What is your current & target weight?', 'Calibrates your Weight progress ring and 7-day trend.')}
                   <div className="space-y-4">
                     <div>
                       <span className="block text-xs font-medium text-zinc-300 mb-1.5">Preferred weight unit</span>
                       <div className="grid grid-cols-2 gap-2 p-1.5 bg-black border border-white/10 rounded-2xl" role="radiogroup" aria-label="Weight unit">
                         {(['kg', 'lbs'] as const).map((u) => (
-                          <button key={u} type="button" role="radio" aria-checked={weightUnit === u} onClick={() => setWeightUnit(u)} className={`min-h-[44px] rounded-xl text-xs sm:text-sm font-mono font-semibold transition-colors flex items-center justify-center ${weightUnit === u ? 'bg-rose-500 text-white' : 'text-zinc-400 hover:text-white'}`}>
+                          <button key={u} type="button" role="radio" aria-checked={weightUnit === u} onClick={() => setWeightUnit(u)} className={`min-h-[44px] rounded-xl text-xs sm:text-sm font-mono font-semibold transition-colors flex items-center justify-center ${weightUnit === u ? 'bg-accent-500 text-zinc-950' : 'text-zinc-400 hover:text-white'}`}>
                             {u === 'kg' ? 'Kilograms (kg)' : 'Pounds (lbs)'}
                           </button>
                         ))}
@@ -416,7 +419,7 @@ export const OnboardingFlow: React.FC<Props> = ({ me, onMeChange, onSignOut, edi
                       ].map((f) => (
                         <div key={f.label} className="rounded-2xl bg-black border border-white/10 p-4 space-y-2">
                           <label className="block text-xs text-zinc-400">{f.label}</label>
-                          <input type="number" inputMode="decimal" step="0.1" min="1" max="500" value={f.value} onChange={(e) => f.set(e.target.value)} className="w-full min-h-[48px] bg-black border border-white/10 rounded-xl px-4 text-xl font-mono tabular-nums font-bold text-white focus:outline-none focus:border-rose-500" />
+                          <input type="number" inputMode="decimal" step="0.1" min="1" max="500" value={f.value} onChange={(e) => f.set(e.target.value)} className="w-full min-h-[48px] bg-black border border-white/10 rounded-xl px-4 text-xl font-mono tabular-nums font-bold text-white focus:outline-none focus:border-accent-500" />
                           <span className="block text-[11px] text-zinc-500">{f.note}</span>
                         </div>
                       ))}
@@ -489,7 +492,7 @@ export const OnboardingFlow: React.FC<Props> = ({ me, onMeChange, onSignOut, edi
                 <>
                   {header('amber', <Sparkles className="w-4 h-4" />, 'Step 4 · Personal Care Routine Shelf', 'Which essentials do you use in your routine?', 'Pick your Skincare, Haircare and Bodycare categories. You can add more any time.')}
                   <div className="space-y-4">
-                    {careBlock('1. Skincare categories', <Sparkles className="w-3.5 h-3.5" />, 'rose', DEFAULT_SKINCARE_CATEGORIES, skincareCats, setSkincareCats, 'skin')}
+                    {careBlock('1. Skincare categories', <Sparkles className="w-3.5 h-3.5" />, 'accent', DEFAULT_SKINCARE_CATEGORIES, skincareCats, setSkincareCats, 'skin')}
                     {careBlock('2. Haircare categories', <Wind className="w-3.5 h-3.5" />, 'amber', DEFAULT_HAIRCARE_CATEGORIES, haircareCats, setHaircareCats, 'hair')}
                     {careBlock('3. Bodycare categories', <Droplet className="w-3.5 h-3.5" />, 'sky', DEFAULT_BODYCARE_CATEGORIES, bodycareCats, setBodycareCats, 'body')}
                   </div>
@@ -498,7 +501,7 @@ export const OnboardingFlow: React.FC<Props> = ({ me, onMeChange, onSignOut, edi
 
               {step === 5 && (
                 <>
-                  {header('rose', <CollaredShirtNavIcon className="w-4 h-4" />, 'Step 5 · Wardrobe & Style Studio', 'Curate your wardrobe categories', 'Choose the clothing categories you wear to organise your closet and daily fits.')}
+                  {header('accent', <CollaredShirtNavIcon className="w-4 h-4" />, 'Step 5 · Wardrobe & Style Studio', 'Curate your wardrobe categories', 'Choose the clothing categories you wear to organise your closet and daily fits.')}
                   <div className="space-y-4">
                     {WARDROBE_GROUPS.map((g) => (
                       <div key={g.title} className="rounded-2xl bg-black border border-white/10 p-3.5 space-y-2.5">
@@ -521,7 +524,7 @@ export const OnboardingFlow: React.FC<Props> = ({ me, onMeChange, onSignOut, edi
                       {wardrobeCats.filter((c) => !DEFAULT_WARDROBE_CATEGORIES.includes(c)).length > 0 && (
                         <div className="flex flex-wrap gap-1.5 pb-1">
                           {wardrobeCats.filter((c) => !DEFAULT_WARDROBE_CATEGORIES.includes(c)).map((cat) => (
-                            <button key={cat} type="button" onClick={() => toggle(wardrobeCats, setWardrobeCats, cat)} className={chip(true, 'rose')}>
+                            <button key={cat} type="button" onClick={() => toggle(wardrobeCats, setWardrobeCats, cat)} className={chip(true, 'accent')}>
                               <Check className="w-3 h-3" /><span>{cat}</span>
                             </button>
                           ))}

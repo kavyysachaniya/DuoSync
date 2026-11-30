@@ -107,7 +107,7 @@ export const FilterSheet: React.FC<FilterSheetProps> = ({
                       onClick={() => setTempOccasion(occ)}
                       className={`min-h-[32px] px-3.5 rounded-full text-xs font-medium transition-all active:scale-95 ${
                         isSelected
-                          ? 'bg-rose-500 text-white font-semibold shadow-sm shadow-rose-500/20'
+                          ? 'bg-accent-500 text-zinc-950 font-semibold shadow-sm shadow-accent-500/20'
                           : 'bg-white/[0.04] text-white/60 hover:text-white border border-white/[0.08]'
                       }`}
                     >
@@ -129,7 +129,7 @@ export const FilterSheet: React.FC<FilterSheetProps> = ({
                   onClick={() => setTempColor('All')}
                   className={`min-h-[32px] px-3.5 rounded-full text-xs font-medium transition-all active:scale-95 ${
                     tempColor === 'All'
-                      ? 'bg-rose-500 text-white font-semibold shadow-sm'
+                      ? 'bg-accent-500 text-zinc-950 font-semibold shadow-sm'
                       : 'bg-white/[0.04] text-white/60 hover:text-white border border-white/[0.08]'
                   }`}
                 >
@@ -144,7 +144,7 @@ export const FilterSheet: React.FC<FilterSheetProps> = ({
                       onClick={() => setTempColor(c.name)}
                       className={`min-h-[32px] px-3 rounded-full text-xs font-medium transition-all active:scale-95 flex items-center gap-1.5 ${
                         isSelected
-                          ? 'bg-rose-500 text-white font-semibold shadow-sm'
+                          ? 'bg-accent-500 text-zinc-950 font-semibold shadow-sm'
                           : 'bg-white/[0.04] text-white/60 hover:text-white border border-white/[0.08]'
                       }`}
                     >

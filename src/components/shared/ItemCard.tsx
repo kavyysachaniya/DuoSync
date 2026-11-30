@@ -74,7 +74,7 @@ export const ItemCard: React.FC<ItemCardProps> = ({
   // Soft gradient palette tint for image-less items (no icon)
   const tintGradients = [
     'from-white/[0.06] via-[#0A0A0F] to-white/[0.02]',
-    'from-rose-500/[0.06] via-[#0A0A0F] to-white/[0.02]',
+    'from-accent-500/[0.06] via-[#0A0A0F] to-white/[0.02]',
     'from-sky-500/[0.06] via-[#0A0A0F] to-white/[0.02]',
     'from-violet-500/[0.06] via-[#0A0A0F] to-white/[0.02]',
   ];

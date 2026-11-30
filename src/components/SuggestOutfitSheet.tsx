@@ -15,6 +15,9 @@ interface Props {
   initialOutfitId?: string | null;
 }
 
+const choice = (on: boolean) =>
+  `min-h-[44px] rounded-full border px-3.5 text-[13px] font-medium transition-colors ${on ? 'border-white bg-white text-zinc-950' : 'border-white/10 text-zinc-300 hover:border-white/25'}`;
+
 /**
  * Send a fit to your partner, with a note.
  * The recipient is always your workspace partner and is decided by the server; it is not a field here.
@@ -23,9 +26,8 @@ export const SuggestOutfitSheet: React.FC<Props> = ({ open, onClose, intent, par
   const toast = useToast();
   const wearing = intent === 'wearing';
   const [outfitId, setOutfitId] = useState<string | null>(initialOutfitId ?? null);
-  const [occasion, setOccasion] = useState<string>('Date Night');
-  /** The opened fit's own occasion, offered as a choice even when it is not in the list. */
-  const [fitOccasion, setFitOccasion] = useState('');
+  /** Empty means no occasion: it is optional. */
+  const [occasion, setOccasion] = useState('');
   const [custom, setCustom] = useState(false);
   const [customOccasion, setCustomOccasion] = useState('');
   const [mode, setMode] = useState<'suggested' | 'own'>('suggested');
@@ -35,16 +37,14 @@ export const SuggestOutfitSheet: React.FC<Props> = ({ open, onClose, intent, par
   const [error, setError] = useState<string | null>(null);
 
   const chosen = outfits.find((o) => o.id === outfitId);
-  // What you are wearing goes out with the fit's own occasion; a suggestion lets you choose one.
-  const effectiveOccasion = (wearing ? chosen?.occasion || 'Casual' : custom ? customOccasion : occasion).trim();
+  // What you are wearing goes out with the fit's own occasion; for a suggestion it is up to you.
+  const effectiveOccasion = (wearing ? chosen?.occasion ?? '' : custom ? customOccasion : occasion).trim();
 
   // Reset only when the sheet is opened: background syncs must not wipe a half-written note.
   useEffect(() => {
     if (!open) return;
-    const start = outfits.find((o) => o.id === initialOutfitId) ?? outfits[0];
-    setOutfitId(start?.id ?? null);
-    setOccasion(start?.occasion || 'Date Night');
-    setFitOccasion(start?.occasion ?? '');
+    setOutfitId((outfits.find((o) => o.id === initialOutfitId) ?? outfits[0])?.id ?? null);
+    setOccasion('');
     setCustom(false);
     setCustomOccasion('');
     setError(null);
@@ -54,7 +54,6 @@ export const SuggestOutfitSheet: React.FC<Props> = ({ open, onClose, intent, par
   }, [open, initialOutfitId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const shuffle = useCallback(async () => {
-    if (!effectiveOccasion) return;
     try {
       const t = await api.notifications.previewMessage(effectiveOccasion);
       setTemplate({ id: t.templateId, text: t.message });
@@ -71,7 +70,6 @@ export const SuggestOutfitSheet: React.FC<Props> = ({ open, onClose, intent, par
   const send = async () => {
     setError(null);
     if (!chosen) return setError('Choose a fit to send.');
-    if (!effectiveOccasion) return setError('Choose or type an occasion.');
     setBusy(true);
     try {
       const note = message.trim();
@@ -92,9 +90,9 @@ export const SuggestOutfitSheet: React.FC<Props> = ({ open, onClose, intent, par
   };
 
   const itemById = new Map(items.map((i) => [i.id, i]));
-  // The fit you tapped comes first, so it is in view without scrolling the strip.
+  const pieces = (chosen?.itemIds ?? []).map((id) => itemById.get(id)).filter((i): i is WardrobeItemDoc => Boolean(i));
+  // The fit you tapped comes first, so it is in view without scrolling the row.
   const ordered = [...outfits].sort((a, b) => Number(b.id === initialOutfitId) - Number(a.id === initialOutfitId));
-  const occasions: string[] = fitOccasion && !(OCCASIONS as readonly string[]).includes(fitOccasion) ? [fitOccasion, ...OCCASIONS] : [...OCCASIONS];
 
   return (
     <Sheet
@@ -120,32 +118,33 @@ export const SuggestOutfitSheet: React.FC<Props> = ({ open, onClose, intent, par
         </div>
       ) : (
         <>
-          <section className="space-y-2">
+          <section className="space-y-2.5">
             <h3 className="text-[13px] font-medium text-zinc-200">Fit</h3>
-            <ul className="-mx-5 flex gap-3 overflow-x-auto px-5 pb-1 no-scrollbar" role="radiogroup" aria-label="Fit">
-              {ordered.map((o) => {
-                const thumbs = o.itemIds.map((id) => itemById.get(id)).filter(Boolean).slice(0, 4) as WardrobeItemDoc[];
-                const active = outfitId === o.id;
-                return (
-                  <li key={o.id} className="shrink-0">
-                    <button
-                      type="button"
-                      role="radio"
-                      aria-checked={active}
-                      onClick={() => setOutfitId(o.id)}
-                      className={`block w-[132px] rounded-2xl border p-2 text-left transition-colors ${active ? 'border-white bg-white/10' : 'border-white/10 bg-white/[0.03] hover:border-white/25'}`}
-                    >
-                      <span className="grid aspect-square grid-cols-2 gap-1 overflow-hidden rounded-xl bg-zinc-900">
-                        {thumbs.length === 0 && <span className="col-span-2 flex items-center justify-center text-zinc-700"><Shirt className="h-6 w-6" /></span>}
-                        {thumbs.map((t) => (
-                          <span key={t.id} className="overflow-hidden bg-zinc-800">{t.thumbnailUrl || t.imageUrl ? <img src={t.thumbnailUrl || t.imageUrl} alt="" className="h-full w-full object-cover" loading="lazy" /> : null}</span>
-                        ))}
-                      </span>
-                      <span className="mt-2 block text-xs font-medium leading-snug text-white text-pretty">{o.name}</span>
-                    </button>
-                  </li>
-                );
-              })}
+            {outfits.length > 1 ? (
+              <div className="-mx-5 flex gap-2 overflow-x-auto px-5 no-scrollbar" role="radiogroup" aria-label="Fit">
+                {ordered.map((o) => (
+                  <button key={o.id} type="button" role="radio" aria-checked={outfitId === o.id} onClick={() => setOutfitId(o.id)} className={`shrink-0 whitespace-nowrap ${choice(outfitId === o.id)}`}>
+                    {o.name}
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <p className="text-sm font-semibold text-white">{chosen?.name}</p>
+            )}
+            {/* Every piece, whole, side by side. Keyed so another fit starts from its first piece. */}
+            <ul key={outfitId} className="-mx-5 flex snap-x gap-3 overflow-x-auto scroll-px-5 px-5 pb-1 no-scrollbar" aria-label="Pieces in this fit">
+              {pieces.map((p) => (
+                <li key={p.id} className="w-[132px] shrink-0 snap-start">
+                  <div className="aspect-[3/4] overflow-hidden rounded-2xl border border-white/10 bg-zinc-950">
+                    {p.thumbnailUrl || p.imageUrl ? (
+                      <img src={p.thumbnailUrl || p.imageUrl} alt={p.name} className="h-full w-full object-cover" />
+                    ) : (
+                      <div className="flex h-full items-center justify-center text-zinc-700"><Shirt className="h-8 w-8" /></div>
+                    )}
+                  </div>
+                  <p className="mt-1.5 px-0.5 text-xs font-medium leading-snug text-zinc-300 text-pretty">{p.name}</p>
+                </li>
+              ))}
             </ul>
           </section>
 
@@ -155,25 +154,6 @@ export const SuggestOutfitSheet: React.FC<Props> = ({ open, onClose, intent, par
             </Field>
           ) : (
             <>
-              <section className="space-y-2">
-                <h3 className="text-[13px] font-medium text-zinc-200">Occasion</h3>
-                <div className="flex flex-wrap gap-2">
-                  {occasions.map((o) => (
-                    <button key={o} type="button" aria-pressed={!custom && occasion === o} onClick={() => { setCustom(false); setOccasion(o); }} className={`min-h-[44px] rounded-full border px-3.5 text-[13px] font-medium transition-colors ${!custom && occasion === o ? 'border-white bg-white text-zinc-950' : 'border-white/10 text-zinc-300 hover:border-white/25'}`}>
-                      {o}
-                    </button>
-                  ))}
-                  <button type="button" aria-pressed={custom} onClick={() => setCustom(true)} className={`min-h-[44px] rounded-full border border-dashed px-3.5 text-[13px] font-medium transition-colors ${custom ? 'border-white bg-white text-zinc-950' : 'border-white/20 text-zinc-300 hover:border-white/40'}`}>
-                    + Custom
-                  </button>
-                </div>
-                {custom && (
-                  <Field label="Your occasion">
-                    {(p) => <TextInput {...p} value={customOccasion} onChange={(e) => setCustomOccasion(e.target.value)} maxLength={60} placeholder="e.g. Anniversary brunch" />}
-                  </Field>
-                )}
-              </section>
-
               <section className="space-y-3">
                 <div className="flex items-center rounded-2xl border border-white/10 bg-black p-1 text-[13px] font-semibold" role="tablist" aria-label="Message">
                   {(['suggested', 'own'] as const).map((m) => (
@@ -185,11 +165,39 @@ export const SuggestOutfitSheet: React.FC<Props> = ({ open, onClose, intent, par
                 {mode === 'suggested' ? (
                   <div className="rounded-2xl border border-white/10 bg-white/[0.04] p-4">
                     <p className="min-h-[3rem] text-[15px] leading-relaxed text-white text-pretty">{template ? `“${template.text}”` : 'Loading a note…'}</p>
-                    <Button size="sm" variant="ghost" className="-ml-3 mt-2" leading={<Dices className="h-4 w-4" />} onClick={shuffle}>Try another</Button>
+                    <button type="button" onClick={shuffle} className="mt-3 inline-flex min-h-[44px] items-center gap-2 rounded-full border border-accent-500/50 bg-accent-500/15 px-4 text-[13px] font-semibold text-accent-300 transition-colors hover:bg-accent-500/25 active:scale-95">
+                      <Dices className="h-4 w-4" />
+                      Try another
+                    </button>
                   </div>
                 ) : (
                   <Field label="Your message" hint={`${message.length}/240. Leave it empty to send a suggested note instead.`}>
                     {(p) => <TextArea {...p} rows={3} maxLength={240} value={message} onChange={(e) => setMessage(e.target.value)} placeholder="Wear this tonight 🤍" />}
+                  </Field>
+                )}
+              </section>
+
+              <section className="space-y-2">
+                <h3 className="text-[13px] font-medium text-zinc-200">
+                  Occasion <span className="font-normal text-zinc-500">(optional)</span>
+                </h3>
+                <div className="flex flex-wrap gap-2">
+                  {OCCASIONS.map((o) => {
+                    const on = !custom && occasion === o;
+                    return (
+                      // Tapping the chosen one again clears it.
+                      <button key={o} type="button" aria-pressed={on} onClick={() => { setCustom(false); setOccasion(on ? '' : o); }} className={choice(on)}>
+                        {o}
+                      </button>
+                    );
+                  })}
+                  <button type="button" aria-pressed={custom} onClick={() => { setCustom((v) => !v); setOccasion(''); }} className={`${choice(custom)} border-dashed`}>
+                    + Custom
+                  </button>
+                </div>
+                {custom && (
+                  <Field label="Your occasion">
+                    {(p) => <TextInput {...p} value={customOccasion} onChange={(e) => setCustomOccasion(e.target.value)} maxLength={60} placeholder="e.g. Anniversary brunch" />}
                   </Field>
                 )}
               </section>

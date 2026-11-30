@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Edit3, Layers, Plus, Send, Sparkles, Trash2 } from 'lucide-react';
+import { Edit3, Layers, Plus, Send, Trash2 } from 'lucide-react';
 import { motion } from 'motion/react';
 import {
   ScreenHeader,
@@ -17,6 +17,7 @@ import { useToast } from './ui';
 import { useBackLayer } from '../design/backStack';
 import { spring } from '../design/motion';
 import { matchesColour } from '../../shared/colour';
+import { byUse } from '../../shared/categories';
 import {
   OutfitDoc,
   OutfitInput,
@@ -53,7 +54,7 @@ interface WardrobeDashboardProps {
 function getOccasionColor(occasion: string) {
   switch (occasion.toLowerCase()) {
     case 'date night':
-      return 'bg-rose-500/15 text-rose-300 border-rose-500/30';
+      return 'bg-accent-500/15 text-accent-300 border-accent-500/30';
     case 'party':
       return 'bg-purple-500/15 text-purple-300 border-purple-500/30';
     case 'formal':
@@ -151,10 +152,18 @@ export const WardrobeDashboard: React.FC<WardrobeDashboardProps> = ({
     return () => clearTimeout(timer);
   }, [confirmDeleteId]);
 
+  // The category bar lists what this closet holds most of first.
+  const chipCategories = useMemo(
+    () => byUse(activeCategories, items.filter((i) => i.profileSlot === profile.slot || i.profileSlot === 'shared').map((i) => i.category)),
+    [activeCategories, items, profile.slot]
+  );
+  // A remembered category that no longer exists shows everything.
+  const category = chipCategories.includes(selectedCategory) ? selectedCategory : 'All';
+
   // Filtered wardrobe items
   const filteredItems = useMemo(() => {
     return items.filter((item) => {
-      if (selectedCategory !== 'All' && item.category !== selectedCategory) return false;
+      if (category !== 'All' && item.category !== category) return false;
       if (selectedOccasionFilter !== 'All' && item.occasion !== selectedOccasionFilter) return false;
       if (selectedColorFilter !== 'All' && !matchesColour(item.color, selectedColorFilter)) return false;
 
@@ -179,7 +188,7 @@ export const WardrobeDashboard: React.FC<WardrobeDashboardProps> = ({
       }
       return true;
     });
-  }, [items, selectedCategory, selectedOccasionFilter, selectedColorFilter, ownerFilter, searchQuery, profile.slot, partnerProfile?.slot]);
+  }, [items, category, selectedOccasionFilter, selectedColorFilter, ownerFilter, searchQuery, profile.slot, partnerProfile?.slot]);
 
   // Filtered outfits
   const filteredOutfits = useMemo(() => {
@@ -338,12 +347,12 @@ export const WardrobeDashboard: React.FC<WardrobeDashboardProps> = ({
           <ChipBar
             categories={[
               { id: 'All', label: 'All' },
-              ...activeCategories.map((cat) => ({
+              ...chipCategories.map((cat) => ({
                 id: cat,
                 label: cat,
               })),
             ]}
-            selectedCategory={selectedCategory}
+            selectedCategory={category}
             onSelectCategory={(cat) => setSelectedCategory(cat as WardrobeCategory | 'All')}
           />
 
@@ -398,11 +407,11 @@ export const WardrobeDashboard: React.FC<WardrobeDashboardProps> = ({
       {activeTab === 'fits' && (
         <div className="space-y-6">
           {/* Section Header & Metrics */}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div>
             <div>
               <div className="flex items-center gap-2">
                 <h2 className="text-lg sm:text-xl font-bold text-white tracking-tight">{readOnly ? `${profile.name}’s Saved Fits` : 'Your Saved Fits'}</h2>
-                <span className="px-2.5 py-0.5 rounded-full bg-rose-500/15 border border-rose-500/30 text-rose-300 text-xs font-semibold">
+                <span className="px-2.5 py-0.5 rounded-full bg-accent-500/15 border border-accent-500/30 text-accent-300 text-xs font-semibold">
                   {filteredOutfits.length}
                 </span>
               </div>
@@ -410,14 +419,6 @@ export const WardrobeDashboard: React.FC<WardrobeDashboardProps> = ({
                 Complete coordinated looks and styled combinations ready to wear.
               </p>
             </div>
-            {!readOnly && <button
-              type="button"
-              onClick={() => openFit(null)}
-              className="min-h-[44px] px-5 rounded-2xl bg-white hover:bg-zinc-200 text-zinc-950 text-xs font-bold transition-all shadow-lg shadow-white/5 flex items-center justify-center gap-2 active:scale-95 shrink-0 self-start sm:self-auto"
-            >
-              <Sparkles className="w-4 h-4 text-rose-500" />
-              <span>Create New Fit</span>
-            </button>}
           </div>
 
           {/* Metric Summary Cards */}
@@ -434,7 +435,7 @@ export const WardrobeDashboard: React.FC<WardrobeDashboardProps> = ({
               <span className="text-[10px] sm:text-xs font-medium text-zinc-400 uppercase tracking-wider block">
                 Pieces in Looks
               </span>
-              <span className="text-lg sm:text-2xl font-bold text-rose-400 font-mono tabular-nums block">
+              <span className="text-lg sm:text-2xl font-bold text-accent-400 font-mono tabular-nums block">
                 {fitsStats.piecesStyled}
               </span>
             </div>
@@ -450,23 +451,15 @@ export const WardrobeDashboard: React.FC<WardrobeDashboardProps> = ({
 
           {filteredOutfits.length === 0 ? (
             <div className="rounded-3xl bg-[#0A0A0F] border border-white/8 p-10 sm:p-14 text-center space-y-4">
-              <div className="w-16 h-16 rounded-3xl bg-zinc-900 border border-white/10 flex items-center justify-center mx-auto text-rose-400 shadow-xl shadow-rose-500/5">
+              <div className="w-16 h-16 rounded-3xl bg-zinc-900 border border-white/10 flex items-center justify-center mx-auto text-accent-400 shadow-xl shadow-accent-500/5">
                 <Layers className="w-8 h-8" />
               </div>
               <div className="space-y-1.5 max-w-sm mx-auto">
                 <h3 className="text-base sm:text-lg font-bold text-white">No styled outfits yet</h3>
                 <p className="text-xs text-zinc-400 leading-relaxed">
-                  Combine tops, bottoms, shoes, and outerwear from your closet into complete curated looks for any occasion.
+                  {readOnly ? 'Fits will show up here once they are saved.' : 'Tap + to combine pieces from your closet into your first fit.'}
                 </p>
               </div>
-              {!readOnly && <button
-                type="button"
-                onClick={() => openFit(null)}
-                className="min-h-[44px] px-6 rounded-2xl bg-white text-zinc-950 hover:bg-zinc-200 text-xs font-bold inline-flex items-center gap-2 transition-all shadow-lg shadow-white/5 active:scale-95"
-              >
-                <Sparkles className="w-4 h-4 text-rose-500" />
-                <span>Create your first fit</span>
-              </button>}
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -558,7 +551,7 @@ export const WardrobeDashboard: React.FC<WardrobeDashboardProps> = ({
                             className="text-xs text-zinc-300 flex items-center justify-between gap-2"
                           >
                             <span className="truncate flex items-center gap-1.5">
-                              <span className="w-1.5 h-1.5 rounded-full bg-rose-400 shrink-0" />
+                              <span className="w-1.5 h-1.5 rounded-full bg-accent-400 shrink-0" />
                               <span className="text-zinc-500 font-mono text-[10px]">[{piece.category}]</span>
                               <span className="truncate">{piece.name}</span>
                             </span>
@@ -568,7 +561,7 @@ export const WardrobeDashboard: React.FC<WardrobeDashboardProps> = ({
                       </div>
 
                       {outfit.notes && (
-                        <div className="border-l-2 border-rose-500/60 bg-white/2 pl-3 py-1.5 rounded-r-xl">
+                        <div className="border-l-2 border-accent-500/60 bg-white/2 pl-3 py-1.5 rounded-r-xl">
                           <p className="text-xs text-zinc-400 italic">
                             "{outfit.notes}"
                           </p>
@@ -610,7 +603,7 @@ export const WardrobeDashboard: React.FC<WardrobeDashboardProps> = ({
         onClose={() => setItemSheet((s) => ({ ...s, open: false }))}
         item={editingItem}
         categories={activeCategories}
-        initialCategory={selectedCategory}
+        initialCategory={category}
         canShare={canShare && (!editingItem || editingItem.ownerUserId === profile.userId)}
         onAddCategory={onAddCategory}
         onSubmit={onSaveItem}

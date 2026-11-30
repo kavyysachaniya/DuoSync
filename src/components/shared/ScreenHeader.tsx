@@ -20,7 +20,7 @@ export const ScreenHeader: React.FC<ScreenHeaderProps> = ({
     <div className={`space-y-1 ${className}`}>
       {/* Small rose eyebrow, text-only (no icons) with optional right badge */}
       <div className="flex items-center justify-between gap-2">
-        <span className="text-[11px] sm:text-xs font-semibold text-rose-400 tracking-wider uppercase block">
+        <span className="text-[11px] sm:text-xs font-semibold text-accent-400 tracking-wider uppercase block">
           {eyebrow}
         </span>
         {badge && <div className="shrink-0">{badge}</div>}

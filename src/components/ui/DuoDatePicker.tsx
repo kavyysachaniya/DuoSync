@@ -240,7 +240,7 @@ export const DuoDatePicker: React.FC<DuoDatePickerProps> = ({
         >
           <span>
             {label}
-            {required && <span className="text-rose-400 ml-1">*</span>}
+            {required && <span className="text-accent-400 ml-1">*</span>}
           </span>
           {value && (
             <span className="text-[10px] text-zinc-500 font-mono">
@@ -265,8 +265,8 @@ export const DuoDatePicker: React.FC<DuoDatePickerProps> = ({
             disabled
               ? 'opacity-50 cursor-not-allowed border-white/5 bg-zinc-950 text-zinc-600'
               : isOpen
-              ? 'border-rose-500/50 bg-rose-500/15 text-rose-300 ring-1 ring-rose-500/30'
-              : 'border-white/10 bg-zinc-900 text-rose-400 hover:border-white/20 hover:bg-zinc-800 hover:text-rose-300'
+              ? 'border-accent-500/50 bg-accent-500/15 text-accent-300 ring-1 ring-accent-500/30'
+              : 'border-white/10 bg-zinc-900 text-accent-400 hover:border-white/20 hover:bg-zinc-800 hover:text-accent-300'
           } ${triggerClassName}`}
         >
           <CalendarIcon className="w-4 h-4" />
@@ -292,7 +292,7 @@ export const DuoDatePicker: React.FC<DuoDatePickerProps> = ({
           <div className="flex min-w-0 items-center gap-2">
             <CalendarIcon
               className={`w-4 h-4 shrink-0 transition-colors ${
-                value ? 'text-rose-400' : 'text-zinc-500'
+                value ? 'text-accent-400' : 'text-zinc-500'
               }`}
             />
             {value ? (
@@ -409,13 +409,13 @@ export const DuoDatePicker: React.FC<DuoDatePickerProps> = ({
                         : 'text-zinc-600 opacity-40 hover:opacity-80 hover:bg-white/5'
                     } ${
                       cell.isToday && !cell.isSelected
-                        ? 'ring-1 ring-rose-400/50 font-semibold text-rose-300'
+                        ? 'ring-1 ring-accent-400/50 font-semibold text-accent-300'
                         : ''
                     }`}
                   >
                     <span>{cell.dayNumber}</span>
                     {cell.isToday && !cell.isSelected && (
-                      <span className="w-1 h-1 rounded-full bg-rose-400 absolute bottom-1" />
+                      <span className="w-1 h-1 rounded-full bg-accent-400 absolute bottom-1" />
                     )}
                   </button>
                 );

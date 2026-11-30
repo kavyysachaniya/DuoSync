@@ -205,7 +205,8 @@ export const DEFAULT_WARDROBE_CATEGORIES: string[] = [
   'Shirts',
   'T-Shirts',
   'Polos',
-  'Hoodies & Sweats',
+  'Hoodies',
+  'Sweatshirts',
   'Knitwear & Sweaters',
   // Bottoms & Lower Wear
   'Jeans',

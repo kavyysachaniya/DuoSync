@@ -6,11 +6,11 @@ import { categoryError, normalizeCategory, packPills, parseSize,formatSize, step
 import { spring, tween } from '../../design/motion';
 
 export const fieldClass =
-  'w-full min-w-0 min-h-[44px] bg-black border border-white/10 rounded-2xl px-3.5 text-base sm:text-sm text-white placeholder:text-zinc-600 focus:outline-none focus:border-rose-400 transition-colors';
+  'w-full min-w-0 min-h-[44px] bg-black border border-white/10 rounded-2xl px-3.5 text-base sm:text-sm text-white placeholder:text-zinc-600 focus:outline-none focus:border-accent-400 transition-colors';
 
 export const SectionLabel: React.FC<{ children: React.ReactNode; aside?: React.ReactNode }> = ({ children, aside }) => (
   <div className="flex items-center justify-between gap-2">
-    <h3 className="text-[11px] font-semibold uppercase tracking-wider text-rose-400">{children}</h3>
+    <h3 className="text-[11px] font-semibold uppercase tracking-wider text-accent-400">{children}</h3>
     {aside}
   </div>
 );
@@ -95,7 +95,7 @@ export const Toggle: React.FC<{ checked: boolean; onChange: (v: boolean) => void
     className="flex min-h-[44px] w-full items-center justify-between gap-3 text-left text-[13px] text-zinc-200"
   >
     <span className="min-w-0">{label}</span>
-    <span className={`flex h-6 w-11 shrink-0 items-center rounded-full p-0.5 transition-colors ${checked ? 'bg-rose-500' : 'border border-white/10 bg-zinc-800'}`}>
+    <span className={`flex h-6 w-11 shrink-0 items-center rounded-full p-0.5 transition-colors ${checked ? 'bg-accent-500' : 'border border-white/10 bg-zinc-800'}`}>
       <span className={`h-5 w-5 rounded-full bg-white transition-transform ${checked ? 'translate-x-5' : ''}`} />
     </span>
   </button>
@@ -262,7 +262,7 @@ export const CategoryPicker: React.FC<{
         aria-checked={on}
         onClick={() => onChange(c)}
         className={`hit-44 min-h-[36px] max-w-full rounded-full border px-3.5 py-1.5 text-xs font-semibold transition-colors active:scale-95 ${
-          on ? 'border-rose-500 bg-rose-500 text-white' : 'border-white/10 bg-black text-zinc-400 hover:text-white'
+          on ? 'border-accent-500 bg-accent-500 text-zinc-950' : 'border-white/10 bg-black text-zinc-400 hover:text-white'
         }`}
       >
         {c}

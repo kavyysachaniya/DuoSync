@@ -3,6 +3,7 @@ import React, { useEffect, useState } from 'react';
 import { Check, Plus, X } from 'lucide-react';
 import { OutfitDoc, OutfitInput, WARDROBE_OCCASIONS, WardrobeItemDoc } from '../../types';
 import { ChipBar } from '../shared';
+import { byUse } from '../../../shared/categories';
 import { fieldClass, SectionLabel, Toggle } from '../skin/formControls';
 import { CollaredShirtNavIcon } from '../SkinIcons';
 import { Button, InlineError, Sheet, useToast } from '../ui';
@@ -67,7 +68,7 @@ export const FitFormSheet: React.FC<Props> = ({ open, onClose, outfit, items, ca
 
   // Your pieces and shared ones; pieces already in the fit stay listed so they can be taken out.
   const available = items.filter((i) => i.profileSlot === 'self' || i.profileSlot === 'shared' || outfit?.itemIds.includes(i.id));
-  const categories = [...new Set(available.map((i) => i.category))];
+  const categories = byUse([], available.map((i) => i.category));
   const shown = filter === 'All' ? available : available.filter((i) => i.category === filter);
   const chosen = picked.map((id) => items.find((i) => i.id === id)).filter((i): i is WardrobeItemDoc => Boolean(i));
   const defaultName = `${occasion} fit`;
@@ -150,10 +151,10 @@ export const FitFormSheet: React.FC<Props> = ({ open, onClose, outfit, items, ca
               const on = picked.includes(i.id);
               return (
                 <button key={i.id} type="button" aria-pressed={on} onClick={() => toggle(i.id)} className="min-w-0 text-left transition-transform active:scale-95">
-                  <span className={`relative block aspect-[3/4] overflow-hidden rounded-2xl border bg-zinc-950 transition-colors ${on ? 'border-rose-500 ring-2 ring-rose-500/50' : 'border-white/10'}`}>
+                  <span className={`relative block aspect-[3/4] overflow-hidden rounded-2xl border bg-zinc-950 transition-colors ${on ? 'border-accent-500 ring-2 ring-accent-500/50' : 'border-white/10'}`}>
                     <Thumb item={i} />
                     {on && (
-                      <span className="absolute right-1.5 top-1.5 flex h-6 w-6 items-center justify-center rounded-full bg-rose-500 text-white">
+                      <span className="absolute right-1.5 top-1.5 flex h-6 w-6 items-center justify-center rounded-full bg-accent-500 text-zinc-950">
                         <Check className="h-3.5 w-3.5" strokeWidth={3} />
                       </span>
                     )}

@@ -98,7 +98,7 @@ export const Sheet: React.FC<SheetProps> = ({
             <div className="sm:hidden mx-auto mt-2.5 h-1 w-9 rounded-full bg-white/15 shrink-0" aria-hidden />
             <header className="shrink-0 flex items-start justify-between gap-3 px-5 pt-4 pb-3">
               <div className="min-w-0 flex-1">
-                {eyebrow && <p className="text-[11px] font-semibold uppercase tracking-wider text-rose-400">{eyebrow}</p>}
+                {eyebrow && <p className="text-[11px] font-semibold uppercase tracking-wider text-accent-400">{eyebrow}</p>}
                 <h2 id={titleId} className="text-lg sm:text-xl font-semibold text-white text-balance leading-snug">
                   {title}
                 </h2>

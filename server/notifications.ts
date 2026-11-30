@@ -49,7 +49,10 @@ async function senderGender(q: Sql, userId: string): Promise<string> {
   return p.gender;
 }
 
-const occasionSchema = z.string().trim().min(1).max(60);
+/** Optional: empty when the sender did not pick one. */
+const occasionSchema = z.string().trim().max(60).default('');
+/** How "no occasion" is stored, as the column does not accept an empty value. */
+const NO_OCCASION = '-';
 
 notificationsRouter.post(
   '/outfit-suggestions/preview-message',
@@ -90,6 +93,7 @@ notificationsRouter.post(
       const recipientId = m.partnerId;
       const gender = await senderGender(q, userId);
 
+      const occasion = b.occasion || NO_OCCASION;
       const [outfit] = await q`SELECT * FROM outfits WHERE id = ${b.outfitId}`;
       // You can wear your own or a shared fit. You can suggest any fit you can see, including your partner's.
       const allowed = b.intent === 'wearing' ? canWriteRow : canReadRow;
@@ -124,13 +128,13 @@ notificationsRouter.post(
       const [dup] = await q`
         SELECT id FROM outfit_suggestions
         WHERE sender_id = ${userId} AND recipient_id = ${recipientId} AND outfit_id = ${b.outfitId}
-          AND occasion = ${b.occasion} AND message = ${message} AND created_at > now() - interval '2 minutes'
+          AND occasion = ${occasion} AND message = ${message} AND created_at > now() - interval '2 minutes'
         ORDER BY created_at DESC LIMIT 1`;
       if (dup) return { id: dup.id as string, duplicate: true, message };
 
       const [s] = await q`
         INSERT INTO outfit_suggestions (workspace_id, sender_id, recipient_id, outfit_id, occasion, message, message_source, template_id)
-        VALUES (${m.workspaceId}, ${userId}, ${recipientId}, ${b.outfitId}, ${b.occasion}, ${message}, ${source}, ${templateId})
+        VALUES (${m.workspaceId}, ${userId}, ${recipientId}, ${b.outfitId}, ${occasion}, ${message}, ${source}, ${templateId})
         RETURNING id`;
       const [sender] = await q`SELECT display_name FROM user_profiles WHERE user_id = ${userId}`;
       await q`
@@ -168,7 +172,7 @@ notificationsRouter.get(
     // Outfit previews are only exposed while the sender is still this user's partner.
     const outfitIds = rows.filter((r) => r.outfit_id && canReadOwner(userId, r.sender_id, m)).map((r) => r.outfit_id);
     const outfits = outfitIds.length ? await sql`SELECT id, owner_user_id, name, item_ids FROM outfits WHERE id = ANY(${outfitIds}::uuid[])` : [];
-    const itemIds = [...new Set(outfits.flatMap((o) => (o.item_ids as string[]).slice(0, 4)))];
+    const itemIds = [...new Set(outfits.flatMap((o) => o.item_ids as string[]))];
     const items = itemIds.length
       ? await sql`SELECT id, name, image_media_id, category
                   FROM wardrobe_items WHERE id = ANY(${itemIds}::uuid[])`
@@ -197,7 +201,7 @@ notificationsRouter.get(
                 id: r.suggestion_id,
                 intent: r.payload?.intent === 'wearing' ? 'wearing' : 'suggest',
                 ownOutfit: o?.owner_user_id === userId,
-                occasion: r.occasion,
+                occasion: r.occasion === NO_OCCASION ? '' : r.occasion,
                 message: r.message, // stored text, never regenerated
                 reaction: r.reaction,
                 savedOutfitId: r.saved_outfit_id,
@@ -205,7 +209,7 @@ notificationsRouter.get(
                   ? {
                       id: o.id,
                       name: o.name,
-                      items: (o.item_ids as string[]).slice(0, 4).map((id) => itemById.get(id)).filter(Boolean).map((i) => ({ id: i!.id, name: i!.name, thumbnailUrl: i!.thumb, category: i!.category })),
+                      items: (o.item_ids as string[]).map((id) => itemById.get(id)).filter(Boolean).map((i) => ({ id: i!.id, name: i!.name, thumbnailUrl: i!.thumb, category: i!.category })),
                     }
                   : null,
               }
@@ -284,7 +288,7 @@ notificationsRouter.post(
       if (o.owner_user_id === userId) return { id: o.id as string, already: true };
       const [copy] = await q`
         INSERT INTO outfits (owner_user_id, name, occasion, item_ids, notes)
-        VALUES (${userId}, ${o.name}, ${s.occasion}, ${o.item_ids}::uuid[], ${`Suggested by your partner: "${s.message}"`.slice(0, 1000)})
+        VALUES (${userId}, ${o.name}, ${s.occasion === NO_OCCASION ? o.occasion : s.occasion}, ${o.item_ids}::uuid[], ${`Suggested by your partner: "${s.message}"`.slice(0, 1000)})
         RETURNING id`;
       await q`UPDATE outfit_suggestions SET saved_outfit_id = ${copy.id} WHERE id = ${id}`;
       await q`UPDATE notifications SET read_at = coalesce(read_at, now()) WHERE recipient_id = ${userId} AND dedupe_key = ${`outfit_suggestion:${id}`}`;

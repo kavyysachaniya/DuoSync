@@ -51,7 +51,7 @@ export const TodayRow: React.FC<TodayRowProps> = ({
                   placeholder="Search pieces, brands, colors..."
                   value={searchValue}
                   onChange={(e) => onSearchChange?.(e.target.value)}
-                  className="w-full h-8 px-3 rounded-full bg-white/[0.06] border border-white/[0.12] text-xs text-white placeholder-white/40 focus:outline-none focus:border-rose-400"
+                  className="w-full h-8 px-3 rounded-full bg-white/[0.06] border border-white/[0.12] text-xs text-white placeholder-white/40 focus:outline-none focus:border-accent-400"
                 />
                 {searchValue && (
                   <button
@@ -100,7 +100,7 @@ export const TodayRow: React.FC<TodayRowProps> = ({
                       onClick={onToggleSearch}
                       className={`hit-44 w-8 h-8 rounded-full flex items-center justify-center transition-colors active:scale-95 ${
                         searchValue
-                          ? 'bg-rose-500/20 text-rose-300 border border-rose-500/40'
+                          ? 'bg-accent-500/20 text-accent-300 border border-accent-500/40'
                           : 'bg-white/[0.04] text-white/70 hover:text-white hover:bg-white/[0.08] border border-white/[0.08]'
                       }`}
                       title="Search"
@@ -115,7 +115,7 @@ export const TodayRow: React.FC<TodayRowProps> = ({
                       onClick={onOpenFilter}
                       className={`hit-44 relative w-8 h-8 rounded-full flex items-center justify-center transition-colors active:scale-95 ${
                         hasActiveFilters
-                          ? 'bg-rose-500 text-white shadow-sm'
+                          ? 'bg-accent-500 text-zinc-950 shadow-sm'
                           : 'bg-white/[0.04] text-white/70 hover:text-white hover:bg-white/[0.08] border border-white/[0.08]'
                       }`}
                       title="Filter"

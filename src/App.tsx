@@ -31,6 +31,7 @@ import { LandingPage } from './components/landing/LandingPage';
 import { ResetPasswordScreen, VerifyEmailScreen } from './components/EmailLinkScreens';
 import { NotificationInbox } from './components/NotificationInbox';
 import { SuggestOutfitSheet } from './components/SuggestOutfitSheet';
+import { useAccent } from './design/accent';
 import { ShampooBottleNavIcon, CollaredShirtNavIcon } from './components/SkinIcons';
 import { ToastProvider, useToast } from './components/ui';
 
@@ -266,6 +267,8 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
   const activeProfile = activeSlot === 'partner' && partnerProfile ? partnerProfile : selfProfile;
   const otherProfile = activeProfile?.slot === 'partner' ? selfProfile : partnerProfile;
   const readOnly = activeProfile?.slot === 'partner';
+  // The setup screens set their own accent while they are open.
+  useAccent(manualWizardOpen ? undefined : activeProfile?.gender ?? me.profile?.gender);
 
   // Compatibility with the dashboards' original completion lookups: `${slot}_${productId}_${date}`.
   const routineCompletionsMap = useMemo(() => {
@@ -313,7 +316,7 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
   };
 
   // Partner switcher: you first, your partner second. Colour follows each person's dashboard (His = sky, Her = rose).
-  const pillTone = (gender: string | null | undefined) => (gender === 'female' ? 'bg-rose-500' : 'bg-sky-500');
+  const pillTone = (gender: string | null | undefined) => (gender === 'female' ? 'bg-[#f4a0c1]' : 'bg-[#8ab4f8]');
   const switchTo = (slot: ProfileSlot) => {
     if (slot === 'partner' && !partnerProfile) {
       setIsAccountModalOpen(true); // not linked yet: open pairing
@@ -356,7 +359,7 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
 
   // Active Main Dashboard
   return (
-    <div className="min-h-screen bg-black text-zinc-100 flex flex-col font-sans selection:bg-rose-500 selection:text-white pb-20 sm:pb-8">
+    <div className="min-h-screen bg-black text-zinc-100 flex flex-col font-sans selection:bg-accent-500 selection:text-zinc-950 pb-20 sm:pb-8">
       {/* Top Header */}
       <header className="sticky top-0 z-40 bg-black/80 backdrop-blur-2xl border-b border-white/[0.06] px-2.5 sm:px-8 py-2.5 sm:py-3 pt-[max(0.65rem,env(safe-area-inset-top,0px))] flex items-center justify-between gap-1.5 sm:gap-3">
         {/* Brand */}
@@ -437,7 +440,7 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
               type="button"
               onClick={() => switchTo('self')}
               className={`relative min-h-[34px] px-2 sm:px-3 rounded-full text-[11px] sm:text-xs font-medium transition-colors max-w-[58px] sm:max-w-[130px] ${
-                activeSlot === 'self' ? 'text-white font-semibold' : 'text-zinc-400 hover:text-white'
+                activeSlot === 'self' ? 'text-zinc-950 font-semibold' : 'text-zinc-400 hover:text-white'
               }`}
               title={`View ${dashboardLabel(selfProfile.gender)} (${selfProfile.name})`}
               aria-label={`View ${dashboardLabel(selfProfile.gender)}`}
@@ -451,7 +454,7 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
               type="button"
               onClick={() => switchTo('partner')}
               className={`relative min-h-[34px] px-2 sm:px-3 rounded-full text-[11px] sm:text-xs font-medium transition-colors max-w-[58px] sm:max-w-[130px] ${
-                activeSlot === 'partner' && partnerProfile ? 'text-white font-semibold' : 'text-zinc-400 hover:text-white'
+                activeSlot === 'partner' && partnerProfile ? 'text-zinc-950 font-semibold' : 'text-zinc-400 hover:text-white'
               }`}
               title={partnerProfile ? `View ${dashboardLabel(partnerProfile.gender)} (${partnerProfile.name})` : 'Invite your partner'}
               aria-label={partnerProfile ? `View ${dashboardLabel(partnerProfile.gender)}` : 'Invite your partner'}
@@ -473,7 +476,7 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
           >
             <Bell className="w-5 h-5" strokeWidth={1.6} />
             {me.unreadNotifications > 0 && (
-              <span className="absolute top-1.5 right-1.5 min-w-[17px] h-[17px] px-1 rounded-full bg-rose-500 text-white text-[10px] font-bold leading-none flex items-center justify-center ring-2 ring-black">
+              <span className="absolute top-1.5 right-1.5 min-w-[17px] h-[17px] px-1 rounded-full bg-accent-500 text-zinc-950 text-[10px] font-bold leading-none flex items-center justify-center ring-2 ring-black">
                 {me.unreadNotifications > 9 ? '9+' : me.unreadNotifications}
               </span>
             )}

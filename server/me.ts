@@ -2,6 +2,7 @@ import { sql } from './db.js';
 import { resolveWorkspaceMember } from './membership.js';
 import { HttpError } from './security.js';
 import { signMedia } from './media.js';
+import { splitHoodies } from '../shared/categories.js';
 
 export interface PublicProfile {
   userId: string;
@@ -64,7 +65,7 @@ export async function buildMe(userId: string) {
       skincareCategories: ws.skincare_categories,
       haircareCategories: ws.haircare_categories,
       bodycareCategories: ws.bodycare_categories,
-      wardrobeCategories: ws.wardrobe_categories,
+      wardrobeCategories: splitHoodies(ws.wardrobe_categories),
     };
     if (membership.partnerId) {
       [partnerRow] = await profileSelect(membership.partnerId);

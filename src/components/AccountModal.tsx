@@ -524,7 +524,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                     />
                     <Button
                       type="submit"
-                      className="shrink-0 !bg-rose-500 !text-white hover:!bg-rose-600"
+                      className="shrink-0 !bg-accent-500 !text-zinc-950 hover:!bg-accent-600"
                       loading={linking}
                       disabled={inputCode.replace(/[^A-Za-z0-9]/g, '').length !== 10}
                     >
@@ -625,7 +625,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                 aria-checked={notificationsEnabled}
                 aria-label="Daily Reminders"
                 onClick={() => setNotificationsEnabled((prev) => !prev)}
-                className={`hit-44 h-[31px] w-[51px] shrink-0 rounded-full p-0.5 transition-colors duration-200 ${notificationsEnabled ? 'bg-rose-500' : 'bg-white/15'}`}
+                className={`hit-44 h-[31px] w-[51px] shrink-0 rounded-full p-0.5 transition-colors duration-200 ${notificationsEnabled ? 'bg-accent-500' : 'bg-white/15'}`}
               >
                 <span
                   className={`block h-[27px] w-[27px] rounded-full bg-white shadow transition-transform duration-200 ${notificationsEnabled ? 'translate-x-5' : 'translate-x-0'}`}

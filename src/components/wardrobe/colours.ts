@@ -13,5 +13,3 @@ export const PRESET_COLORS = [
   { name: 'Soft Pink', hex: '#f472b6' },
   { name: 'Charcoal', hex: '#27272a' },
 ];
-
-export const PRESET_SIZES = ['XS', 'S', 'M', 'L', 'XL', 'XXL', 'Free Size'];

@@ -14,6 +14,7 @@ import {
   X,
 } from 'lucide-react';
 import { useBackLayer } from '../design/backStack';
+import { accentHex } from '../design/accent';
 import {
   FitnessAppId,
   formatLocalDate,
@@ -421,7 +422,7 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
             style={{ flex: 4 }}
             className="h-11 sm:h-12 min-h-[44px] px-3.5 rounded-full bg-[#0A0A0F] hover:bg-white/5 border border-white/10 text-xs font-semibold text-white flex items-center justify-center gap-2 transition-colors overflow-hidden active:scale-95 cursor-pointer shadow-sm"
           >
-            <SlidersHorizontal className="w-4 h-4 text-rose-400 shrink-0" />
+            <SlidersHorizontal className="w-4 h-4 text-accent-400 shrink-0" />
             <span className="truncate">Targets</span>
           </button>
         </div>
@@ -431,12 +432,12 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
           {/* Compact Date Header */}
           <div className="shrink-0 flex items-center justify-between gap-2 pb-2">
             <div className="flex items-center gap-2 min-w-0 flex-1">
-              <Calendar className="w-4 h-4 text-rose-400 shrink-0" />
+              <Calendar className="w-4 h-4 text-accent-400 shrink-0" />
               <span className="text-sm sm:text-base font-semibold text-white whitespace-nowrap min-w-0">
                 {selectedDateDisplay}
               </span>
               {selectedDate === todayDate && (
-                <span className="text-[10px] font-semibold tracking-wider uppercase px-2 py-0.5 rounded-full bg-rose-500/15 border border-rose-500/30 text-rose-300 shrink-0">
+                <span className="text-[10px] font-semibold tracking-wider uppercase px-2 py-0.5 rounded-full bg-accent-500/15 border border-accent-500/30 text-accent-300 shrink-0">
                   Today
                 </span>
               )}
@@ -454,7 +455,7 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
                 <button
                   type="button"
                   onClick={() => onSelectDate(todayDate)}
-                  className="min-h-[34px] px-2.5 sm:px-3 py-1 rounded-xl bg-rose-500/15 border border-rose-500/30 text-xs font-medium text-rose-300 hover:bg-rose-500/25 transition-colors whitespace-nowrap active:scale-95"
+                  className="min-h-[34px] px-2.5 sm:px-3 py-1 rounded-xl bg-accent-500/15 border border-accent-500/30 text-xs font-medium text-accent-300 hover:bg-accent-500/25 transition-colors whitespace-nowrap active:scale-95"
                 >
                   Today
                 </button>
@@ -485,13 +486,13 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
                     isSelected
                       ? 'bg-white text-zinc-950 border-white shadow-lg shadow-white/10 font-bold'
                       : isToday
-                      ? 'bg-rose-500/10 text-rose-200 border-rose-500/30 hover:border-rose-500/50 hover:bg-rose-500/20'
+                      ? 'bg-accent-500/10 text-accent-200 border-accent-500/30 hover:border-accent-500/50 hover:bg-accent-500/20'
                       : 'bg-black/60 text-zinc-400 border-white/[0.06] hover:border-white/15 hover:text-zinc-200'
                   }`}
                 >
                   <span
                     className={`text-[9px] uppercase tracking-wider font-semibold ${
-                      isSelected ? 'opacity-80' : isToday ? 'text-rose-300' : 'opacity-70'
+                      isSelected ? 'opacity-80' : isToday ? 'text-accent-300' : 'opacity-70'
                     }`}
                   >
                     {isToday ? 'Today' : dayName}
@@ -525,10 +526,10 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
                 percentage={weightPct}
                 size={82}
                 strokeWidth={7}
-                color="#F43F5E"
+                color={accentHex(profile.gender)}
                 className="pointer-events-none"
               >
-                <Scale className="w-3.5 h-3.5 text-rose-400 mb-0.5" />
+                <Scale className="w-3.5 h-3.5 text-accent-400 mb-0.5" />
                 <span className="text-sm font-bold font-mono text-white leading-tight">
                   {loggedWeight > 0 ? loggedWeight.toFixed(1) : '—'}
                 </span>
@@ -538,7 +539,7 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
               </CircularProgressRing>
               <div className="mt-1 flex items-center gap-1">
                 <span className="text-xs font-semibold text-zinc-200">Weight</span>
-                <span className="text-[10px] font-mono font-bold text-rose-400">· {weightPct}%</span>
+                <span className="text-[10px] font-mono font-bold text-accent-400">· {weightPct}%</span>
               </div>
             </div>
 
@@ -638,14 +639,14 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
         >
           {/* Header Row: Clean metric title & goal info */}
           <div className="shrink-0 flex items-center justify-between gap-2 pb-1.5">
-            <div className="flex items-center gap-1.5 text-xs text-rose-400 font-semibold min-w-0 truncate">
+            <div className="flex items-center gap-1.5 text-xs text-accent-400 font-semibold min-w-0 truncate">
               <Scale className="w-3.5 h-3.5 shrink-0" />
               <span className="truncate">Body Weight</span>
             </div>
             <div className="text-[11px] font-mono tabular-nums text-zinc-400 flex items-center gap-1.5 shrink-0">
               <span>Goal: {profile.targetWeight} {profile.weightUnit}</span>
               <span className="text-zinc-600">·</span>
-              <span className="text-rose-400 font-semibold">{weightPct}% to goal</span>
+              <span className="text-accent-400 font-semibold">{weightPct}% to goal</span>
               {weightDelta7d !== null && (
                 <span
                   className={`flex items-center gap-0.5 font-bold ${
@@ -671,7 +672,7 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
                 percentage={weightPct}
                 size={116}
                 strokeWidth={9.5}
-                color="#F43F5E"
+                color={accentHex(profile.gender)}
               >
                 <span className="text-xl font-bold font-mono tabular-nums text-white leading-none">
                   {loggedWeight > 0 ? loggedWeight.toFixed(1) : '—'}
@@ -679,7 +680,7 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
                 <span className="text-[10px] font-mono text-zinc-400 leading-none mt-1">
                   {profile.weightUnit}
                 </span>
-                <span className="text-[10px] font-mono text-rose-400 leading-none mt-0.5 font-bold">
+                <span className="text-[10px] font-mono text-accent-400 leading-none mt-0.5 font-bold">
                   {weightPct}%
                 </span>
               </CircularProgressRing>
@@ -697,7 +698,7 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
                   value={weightInput}
                   onChange={(e) => setWeightInput(e.target.value)}
                   placeholder={String(profile.targetWeight)}
-                  className="w-full h-12 min-h-[48px] bg-black border border-white/10 rounded-xl pl-3 pr-9 text-base sm:text-sm font-mono tabular-nums text-white placeholder:text-zinc-600 focus:outline-none focus:border-rose-500/60"
+                  className="w-full h-12 min-h-[48px] bg-black border border-white/10 rounded-xl pl-3 pr-9 text-base sm:text-sm font-mono tabular-nums text-white placeholder:text-zinc-600 focus:outline-none focus:border-accent-500/60"
                 />
                 <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-mono text-zinc-400 pointer-events-none">
                   {profile.weightUnit}
@@ -732,7 +733,7 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
                   type="button"
                   onClick={() => handleSaveWeight()}
                   disabled={savingField === 'weight'}
-                  className="h-11 sm:h-12 min-h-[44px] rounded-xl bg-rose-500 hover:bg-rose-600 text-xs font-bold text-white flex items-center justify-center transition-all whitespace-nowrap active:scale-95 shadow-md shadow-rose-500/20 cursor-pointer disabled:opacity-40"
+                  className="h-11 sm:h-12 min-h-[44px] rounded-xl bg-accent-500 hover:bg-accent-600 text-xs font-bold text-zinc-950 flex items-center justify-center transition-all whitespace-nowrap active:scale-95 shadow-md shadow-accent-500/20 cursor-pointer disabled:opacity-40"
                 >
                   {savingField === 'weight' ? '...' : 'Save'}
                 </button>
@@ -765,9 +766,9 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
                       <div
                         className={`w-full rounded-[1px] transition-all ${
                           isSelected
-                            ? 'bg-rose-500'
+                            ? 'bg-accent-500'
                             : w > 0
-                            ? 'bg-rose-500/45 group-hover:bg-rose-500/70'
+                            ? 'bg-accent-500/45 group-hover:bg-accent-500/70'
                             : 'bg-zinc-800'
                         }`}
                         style={{ height: `${Math.max(15, barPct)}%` }}
@@ -1300,7 +1301,7 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
                       maxLength={60}
                       value={goalName}
                       onChange={(e) => setGoalName(e.target.value)}
-                      className="w-full min-h-[44px] bg-black border border-white/10 rounded-xl px-3 text-base sm:text-sm text-white focus:outline-none focus:border-rose-500/60"
+                      className="w-full min-h-[44px] bg-black border border-white/10 rounded-xl px-3 text-base sm:text-sm text-white focus:outline-none focus:border-accent-500/60"
                     />
                   </div>
                   <div>
@@ -1313,7 +1314,7 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
                           onClick={() => setGoalWeightUnit(u)}
                           className={`min-h-[40px] rounded-lg text-xs font-mono font-semibold transition-colors ${
                             goalWeightUnit === u
-                              ? 'bg-rose-500 text-white'
+                              ? 'bg-accent-500 text-zinc-950'
                               : 'text-zinc-400 hover:text-white'
                           }`}
                         >
@@ -1336,7 +1337,7 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
                       max="500"
                       value={goalStartWeight}
                       onChange={(e) => setGoalStartWeight(e.target.value)}
-                      className="w-full min-h-[44px] bg-black border border-white/10 rounded-xl px-3 text-base sm:text-sm font-mono tabular-nums text-white focus:outline-none focus:border-rose-500/60"
+                      className="w-full min-h-[44px] bg-black border border-white/10 rounded-xl px-3 text-base sm:text-sm font-mono tabular-nums text-white focus:outline-none focus:border-accent-500/60"
                     />
                   </div>
                   <div>
@@ -1350,7 +1351,7 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
                       max="500"
                       value={goalTargetWeight}
                       onChange={(e) => setGoalTargetWeight(e.target.value)}
-                      className="w-full min-h-[44px] bg-black border border-white/10 rounded-xl px-3 text-base sm:text-sm font-mono tabular-nums text-white focus:outline-none focus:border-rose-500/60"
+                      className="w-full min-h-[44px] bg-black border border-white/10 rounded-xl px-3 text-base sm:text-sm font-mono tabular-nums text-white focus:outline-none focus:border-accent-500/60"
                     />
                   </div>
                 </div>

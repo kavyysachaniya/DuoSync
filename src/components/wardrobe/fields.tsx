@@ -6,76 +6,19 @@ import { PRESET_COLORS } from './colours';
 
 const pill = (on: boolean) =>
   `hit-44 min-h-[36px] rounded-full border px-3.5 py-1.5 text-xs font-semibold transition-colors active:scale-95 ${
-    on ? 'border-rose-500 bg-rose-500 text-white' : 'border-white/10 bg-black text-zinc-400 hover:text-white'
+    on ? 'border-accent-500 bg-accent-500 text-zinc-950' : 'border-white/10 bg-black text-zinc-400 hover:text-white'
   }`;
 
-/**
- * Pills for a short list. Tapping the chosen pill again clears it when `clearable`. With `otherLabel`, a last pill
- * opens a text box for anything not listed (and shows a value saved that way).
- */
-export const PillChoice: React.FC<{
-  label: string;
-  options: string[];
-  value: string;
-  onChange: (v: string) => void;
-  clearable?: boolean;
-  otherLabel?: string;
-  otherPlaceholder?: string;
-}> = ({ label, options, value, onChange, clearable = false, otherLabel, otherPlaceholder }) => {
-  const custom = value !== '' && !options.includes(value);
-  const [typing, setTyping] = useState(false);
-  const open = Boolean(otherLabel) && (typing || custom);
-  return (
-    <div className="space-y-2">
-      <div className="flex flex-wrap gap-x-1.5 gap-y-2" role="radiogroup" aria-label={label}>
-        {options.map((o) => (
-          <button
-            key={o}
-            type="button"
-            role="radio"
-            aria-checked={value === o}
-            onClick={() => {
-              setTyping(false);
-              onChange(clearable && value === o ? '' : o);
-            }}
-            className={pill(value === o)}
-          >
-            {o}
-          </button>
-        ))}
-        {otherLabel && (
-          <button
-            type="button"
-            role="radio"
-            aria-checked={open}
-            onClick={() => {
-              setTyping(true);
-              if (!custom) onChange('');
-            }}
-            className={`${pill(open)} border-dashed`}
-          >
-            {otherLabel}
-          </button>
-        )}
-      </div>
-      {open && (
-        <input
-          type="text"
-          autoFocus={typing && !custom}
-          maxLength={20}
-          value={custom ? value : ''}
-          onChange={(e) => {
-            setTyping(true);
-            onChange(e.target.value);
-          }}
-          aria-label={`Other ${label.toLowerCase()}`}
-          placeholder={otherPlaceholder}
-          className={fieldClass}
-        />
-      )}
-    </div>
-  );
-};
+/** Pills for a short list where one is always chosen. */
+export const PillChoice: React.FC<{ label: string; options: string[]; value: string; onChange: (v: string) => void }> = ({ label, options, value, onChange }) => (
+  <div className="flex flex-wrap gap-x-1.5 gap-y-2" role="radiogroup" aria-label={label}>
+    {options.map((o) => (
+      <button key={o} type="button" role="radio" aria-checked={value === o} onClick={() => onChange(o)} className={pill(value === o)}>
+        {o}
+      </button>
+    ))}
+  </div>
+);
 
 /** Colour swatches. A colour typed earlier ("Rust") is kept and can still be edited under "Other". */
 export const ColourChoice: React.FC<{ value: string; onChange: (v: string) => void }> = ({ value, onChange }) => {

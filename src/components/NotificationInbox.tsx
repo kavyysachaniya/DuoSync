@@ -132,8 +132,13 @@ export const NotificationInbox: React.FC<Props> = ({ open, onClose, syncVersion,
               <div className="min-w-0">
                 <p className="font-semibold text-white break-anywhere">{selected.sender?.displayName || 'Your partner'}</p>
                 <p className="text-sm text-zinc-500">
-                  {selected.suggestion.intent === 'wearing' ? 'Is wearing this for' : selected.suggestion.ownOutfit ? 'Picked one of your fits for' : 'Suggested an outfit for'}{' '}
-                  <span className="text-zinc-300">{selected.suggestion.occasion}</span>
+                  {selected.suggestion.intent === 'wearing' ? 'Is wearing this' : selected.suggestion.ownOutfit ? 'Picked one of your fits' : 'Suggested an outfit'}
+                  {selected.suggestion.occasion && (
+                    <>
+                      {' for '}
+                      <span className="text-zinc-300">{selected.suggestion.occasion}</span>
+                    </>
+                  )}
                 </p>
               </div>
             </div>
@@ -240,7 +245,7 @@ const Row: React.FC<{ n: ApiNotification; onClick: () => void }> = ({ n, onClick
         <span className="mt-0.5 block text-sm leading-snug text-zinc-400 text-pretty">{body}</span>
         {n.type === 'outfit_suggestion' && n.suggestion && (
           <span className="mt-2 flex items-center gap-2">
-            <Badge tone="neutral">{n.suggestion.occasion}</Badge>
+            {n.suggestion.occasion && <Badge tone="neutral">{n.suggestion.occasion}</Badge>}
             {n.suggestion.reaction === 'love' && <Badge tone="danger"><Heart className="h-3 w-3" /> Loved</Badge>}
             {n.suggestion.savedOutfitId && <Badge tone="success">Saved</Badge>}
             <span className="ml-auto flex -space-x-2">

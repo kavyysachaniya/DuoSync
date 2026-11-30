@@ -33,7 +33,7 @@ export const ChipBar: React.FC<ChipBarProps> = ({
             onClick={() => onSelectCategory(cat.id)}
             className={`hit-44 min-h-[32px] px-3.5 rounded-full text-xs font-medium whitespace-nowrap transition-all duration-150 active:scale-95 shrink-0 ${
               isSelected
-                ? 'bg-rose-500 text-white font-semibold shadow-sm shadow-rose-500/20'
+                ? 'bg-accent-500 text-zinc-950 font-semibold shadow-sm shadow-accent-500/20'
                 : 'bg-white/[0.04] text-white/60 hover:text-white hover:bg-white/[0.08] border border-white/[0.08]'
             }`}
           >

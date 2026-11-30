@@ -6,6 +6,23 @@
   --ease-ios: cubic-bezier(0.32, 0.72, 0, 1);
   --default-transition-timing-function: cubic-bezier(0.32, 0.72, 0, 1);
   --default-transition-duration: 250ms;
+
+  /* Accent: soft pink unless a male dashboard is on screen (see src/design/accent.ts). */
+  --color-accent-200: #fcdbe8;
+  --color-accent-300: #f9c6da;
+  --color-accent-400: #f7b3ce;
+  --color-accent-500: #f4a0c1;
+  --color-accent-600: #ea83ad;
+  --color-accent-700: #d66896;
+}
+
+:root[data-accent='male'] {
+  --color-accent-200: #d3e3fd;
+  --color-accent-300: #bcd4fc;
+  --color-accent-400: #a6c6fa;
+  --color-accent-500: #8ab4f8;
+  --color-accent-600: #6c9ef0;
+  --color-accent-700: #5183dc;
 }
 
 @layer base {

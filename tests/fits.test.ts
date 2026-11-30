@@ -120,7 +120,31 @@ describe('outfit suggestions & notifications', () => {
     }
     const rows = (await srv.pg.query("SELECT occasion FROM outfit_suggestions WHERE outfit_id = '" + o.id + "'")).rows as any[];
     assert.ok(rows.some((r) => r.occasion === 'Anniversary brunch'));
-    assert.equal((await him.post('/api/notifications/outfit-suggestions', { outfitId: o.id, occasion: '   ', message: 'x' })).status, 400);
+    assert.equal((await him.post('/api/notifications/outfit-suggestions', { outfitId: o.id, occasion: 'x'.repeat(61), message: 'x' })).status, 400);
+  });
+
+  it('the occasion is optional; saving then keeps the fit’s own occasion', async () => {
+    const o = await makeOutfit(him, 'No occasion');
+    const preview = await him.post('/api/notifications/outfit-suggestions/preview-message', {});
+    assert.equal(preview.status, 200);
+    for (const body of [{ templateId: preview.body.templateId }, { occasion: '  ', message: 'blank occasion' }]) {
+      const r = await him.post('/api/notifications/outfit-suggestions', { outfitId: o.id, ...body });
+      assert.equal(r.status, 201, JSON.stringify(r.body));
+      const n = (await inbox(her)).notifications.find((x: any) => x.suggestion?.id === r.body.id);
+      assert.equal(n.suggestion.occasion, '');
+      const saved = await her.post(`/api/notifications/outfit-suggestions/${r.body.id}/save`);
+      const copy = (await her.get('/api/sync/all')).body.outfits.find((x: any) => x.id === saved.body.savedOutfitId);
+      assert.equal(copy.occasion, o.occasion);
+    }
+  });
+
+  it('every piece of the fit reaches the recipient', async () => {
+    const ids: string[] = [];
+    for (let i = 0; i < 6; i++) ids.push((await him.post('/api/data/wardrobe-items', { name: `Layer ${i}`, category: 'Shirts' })).body.item.id);
+    const o = (await him.post('/api/data/outfits', { name: 'Six layers', itemIds: ids })).body.outfit;
+    const r = await him.post('/api/notifications/outfit-suggestions', { outfitId: o.id, message: 'all of it' });
+    const n = (await inbox(her)).notifications.find((x: any) => x.suggestion?.id === r.body.id);
+    assert.deepEqual(n.suggestion.outfit.items.map((i: any) => i.id), ids);
   });
 
   it('prevents duplicates from double-taps; distinct suggestions still go through', async () => {
