@@ -5,6 +5,7 @@ import { DuoDatePicker } from '../ui/DuoDatePicker';
 import { Button, Field, InlineError, Sheet, TextArea, TextInput, useToast } from '../ui';
 import { newRequestId, Stepper, Toggle } from './formControls';
 import { EMPTY_PURCHASE, PurchaseFields, purchaseProblem, PurchaseState, toUnitInput } from './PurchaseFields';
+import { CURRENCY } from '../../utils/money';
 
 const num = (v: string) => (v.trim() === '' ? null : Number(v));
 
@@ -14,14 +15,13 @@ interface AddProps {
   onClose: () => void;
   productName: string;
   hasInUse: boolean;
-  currency: string;
   today: string;
   /** Start with "open it now" switched on (e.g. right after finishing the last bottle). */
   defaultOpenNow?: boolean;
   onSubmit: (input: UnitInput) => Promise<unknown>;
 }
 
-export const AddBottlesSheet: React.FC<AddProps> = ({ open, onClose, productName, hasInUse, currency, today, defaultOpenNow = false, onSubmit }) => {
+export const AddBottlesSheet: React.FC<AddProps> = ({ open, onClose, productName, hasInUse, today, defaultOpenNow = false, onSubmit }) => {
   const toast = useToast();
   const requestId = useRef('');
   const [quantity, setQuantity] = useState(1);
@@ -88,7 +88,7 @@ export const AddBottlesSheet: React.FC<AddProps> = ({ open, onClose, productName
         )}
         {hasInUse && <p className="pb-1 text-[11px] text-zinc-500">A bottle is in use, so these are added as sealed backups.</p>}
       </div>
-      <PurchaseFields value={purchase} onChange={setPurchase} currency={currency} opened={false} quantity={quantity} />
+      <PurchaseFields value={purchase} onChange={setPurchase} opened={false} quantity={quantity} />
     </Sheet>
   );
 };
@@ -99,7 +99,6 @@ interface EditProps {
   onClose: () => void;
   unit: CareUnit | null;
   label: string;
-  currency: string;
   onSubmit: (unitId: string, edit: UnitEdit) => Promise<unknown>;
   onDiscard: (unitId: string) => Promise<unknown>;
   onDelete: (unitId: string) => Promise<unknown>;
@@ -107,7 +106,7 @@ interface EditProps {
 
 type DateKey = 'orderedOn' | 'deliveredOn' | 'openedOn' | 'finishedOn' | 'expiryOn';
 
-export const UnitEditSheet: React.FC<EditProps> = ({ open, onClose, unit, label, currency, onSubmit, onDiscard, onDelete }) => {
+export const UnitEditSheet: React.FC<EditProps> = ({ open, onClose, unit, label, onSubmit, onDiscard, onDelete }) => {
   const [dates, setDates] = useState<Record<DateKey, string>>({ orderedOn: '', deliveredOn: '', openedOn: '', finishedOn: '', expiryOn: '' });
   const [estimated, setEstimated] = useState<string[]>([]);
   const [price, setPrice] = useState('');
@@ -187,7 +186,7 @@ export const UnitEditSheet: React.FC<EditProps> = ({ open, onClose, unit, label,
         ))}
       </div>
       <div className="grid grid-cols-2 gap-3">
-        <Field label={`Price (${currency})`} optional>{(p) => <TextInput {...p} inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value)} />}</Field>
+        <Field label={`Price (${CURRENCY})`} optional>{(p) => <TextInput {...p} inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value)} />}</Field>
         <Field label="Original price" optional>{(p) => <TextInput {...p} inputMode="decimal" value={originalPrice} onChange={(e) => setOriginalPrice(e.target.value)} />}</Field>
         <Field label="Store" optional>{(p) => <TextInput {...p} value={store} onChange={(e) => setStore(e.target.value)} maxLength={80} />}</Field>
         <Field label="Order ref" optional>{(p) => <TextInput {...p} value={orderRef} onChange={(e) => setOrderRef(e.target.value)} maxLength={80} />}</Field>

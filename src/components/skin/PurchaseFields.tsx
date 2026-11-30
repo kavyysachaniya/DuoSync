@@ -7,6 +7,7 @@ import { purchaseDateError } from '../../../shared/inventory';
 import { DuoDatePicker } from '../ui/DuoDatePicker';
 import { tween } from '../../design/motion';
 import { fieldClass, Labelled, Toggle } from './formControls';
+import { CURRENCY } from '../../utils/money';
 
 export interface PurchaseState {
   orderedOn: string;
@@ -62,13 +63,12 @@ export function toUnitInput(p: PurchaseState, quantity: number, openOne: boolean
 interface Props {
   value: PurchaseState;
   onChange: (next: PurchaseState) => void;
-  currency: string;
   /** Show the opening date (one bottle of this purchase is already open). */
   opened: boolean;
   quantity: number;
 }
 
-export const PurchaseFields: React.FC<Props> = ({ value, onChange, currency, opened, quantity }) => {
+export const PurchaseFields: React.FC<Props> = ({ value, onChange, opened, quantity }) => {
   const [open, setOpen] = useState(false);
   const set = <K extends keyof PurchaseState>(k: K, v: PurchaseState[K]) => onChange({ ...value, [k]: v });
   const filled = Object.entries(value).filter(([k, v]) => k !== 'approximate' && v !== '').length;
@@ -111,8 +111,8 @@ export const PurchaseFields: React.FC<Props> = ({ value, onChange, currency, ope
                 <DuoDatePicker label="Expires" value={value.expiryOn} onChange={(v) => set('expiryOn', v)} placeholder="Date" align={opened ? 'right' : 'left'} />
               </div>
               <div className="grid grid-cols-2 gap-2.5">
-                {money('price', quantity > 1 ? `Price each (${currency})` : `Price paid (${currency})`)}
-                {money('originalPrice', `Original price (${currency})`)}
+                {money('price', quantity > 1 ? `Price each (${CURRENCY})` : `Price paid (${CURRENCY})`)}
+                {money('originalPrice', `Original price (${CURRENCY})`)}
                 {text('store', 'Store', 'e.g. Nykaa', 80)}
                 {text('orderRef', 'Order reference', 'Order ID', 80)}
               </div>

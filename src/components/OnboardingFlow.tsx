@@ -36,7 +36,6 @@ import { fadeUp } from '../design/motion';
 import { useReduced } from '../design/hooks';
 import { CollaredShirtNavIcon } from './SkinIcons';
 
-const CURRENCIES = ['₹', '$', '€', '£', '¥', 'A$'];
 const STEP_PRESETS = [6000, 8000, 10000, 12000];
 const SLEEP_PRESETS = [420, 450, 480, 540]; // minutes
 const WATER_PRESETS = [2000, 2500, 3000, 3500];
@@ -81,7 +80,6 @@ export const OnboardingFlow: React.FC<Props> = ({ me, onMeChange, onSignOut, edi
   // Step 1 — profile & partner
   const [myName, setMyName] = useState(p?.displayName ?? '');
   const [gender, setGender] = useState<Gender | null>(p?.gender ?? null);
-  const [currency, setCurrency] = useState(ws?.currency ?? '₹');
   const [mode, setMode] = useState<'own' | 'join'>('own');
   const [code, setCode] = useState('');
   const [inviter, setInviter] = useState<{ displayName: string; email: string } | null>(null);
@@ -108,7 +106,7 @@ export const OnboardingFlow: React.FC<Props> = ({ me, onMeChange, onSignOut, edi
   const [invite, setInvite] = useState<{ code: string; expiresAt: string } | null>(null);
   const [copied, setCopied] = useState(false);
 
-  // Joining someone else's space: categories and currency are theirs, so steps 4–5 are skipped.
+  // Joining someone else's space: categories are theirs, so steps 4–5 are skipped.
   const joining = !editMode && mode === 'join';
   const totalSteps = editMode ? 5 : joining ? 3 : 6;
 
@@ -197,7 +195,6 @@ export const OnboardingFlow: React.FC<Props> = ({ me, onMeChange, onSignOut, edi
       let next = await api.workspace.saveProfile(goalsPayload());
       if (!next.workspace) next = await api.workspace.create();
       next = await api.workspace.updateSettings({
-        currency,
         skincareCategories: skincareCats,
         haircareCategories: haircareCats,
         bodycareCategories: bodycareCats,
@@ -351,19 +348,6 @@ export const OnboardingFlow: React.FC<Props> = ({ me, onMeChange, onSignOut, edi
                       </div>
                       <p className="mt-1.5 text-[11px] text-zinc-500 leading-relaxed">Used only for dashboard labels and message wording. It never changes who can see or edit what.</p>
                     </div>
-
-                    {!joining && (
-                      <div>
-                        <span className="block text-xs font-medium text-zinc-300 mb-1.5">Preferred price currency</span>
-                        <div className="grid grid-cols-6 gap-1.5 p-1.5 bg-black border border-white/10 rounded-2xl" role="radiogroup" aria-label="Currency">
-                          {CURRENCIES.map((sym) => (
-                            <button key={sym} type="button" role="radio" aria-checked={currency === sym} onClick={() => setCurrency(sym)} className={`min-h-[44px] rounded-xl text-xs font-mono font-semibold transition-colors flex items-center justify-center ${currency === sym ? 'bg-white text-zinc-950' : 'text-zinc-400 hover:text-white'}`}>
-                              {sym}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                    )}
 
                     {!editMode && !ws && (
                       <div className="pt-1 space-y-2.5">

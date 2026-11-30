@@ -24,7 +24,6 @@ interface SkinDashboardProps {
   /** Viewing your partner's shelf: visible, not editable. */
   readOnly?: boolean;
   canShare?: boolean;
-  currency: string;
   todayDate: string;
   products: CareProduct[];
   routineCompletionsMap: Record<string, { completed: boolean }>;
@@ -49,7 +48,6 @@ export const SkinDashboard: React.FC<SkinDashboardProps> = ({
   profile,
   readOnly = false,
   canShare = true,
-  currency,
   todayDate,
   products,
   routineCompletionsMap,
@@ -291,7 +289,6 @@ export const SkinDashboard: React.FC<SkinDashboardProps> = ({
         product={detail}
         onClose={() => setDetailId(null)}
         today={todayDate}
-        currency={currency}
         ownerLabel={profile.name}
         readOnly={readOnly}
         viewSlot={profile.slot}
@@ -311,7 +308,6 @@ export const SkinDashboard: React.FC<SkinDashboardProps> = ({
         segment={activeSegment}
         initialCategory={selectedSubCategory}
         categoriesBySegment={categoriesBySegment}
-        currency={currency}
         canShare={canShare && (!editing || editing.ownerUserId === profile.userId)}
         onAddCategory={onAddSubCategory}
         onSubmit={(input, id) => (id ? inventory.updateProduct(id, input) : inventory.createProduct(input))}

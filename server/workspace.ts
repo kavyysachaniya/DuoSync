@@ -120,7 +120,6 @@ const categoriesSchema = z.object({
   haircareCategories: categoryList(50).optional(),
   bodycareCategories: categoryList(50).optional(),
   wardrobeCategories: categoryList(60).optional(),
-  currency: z.string().trim().min(1).max(4).optional(),
 });
 
 workspaceRouter.patch(
@@ -135,8 +134,7 @@ workspaceRouter.patch(
           skincare_categories = coalesce(${c.skincareCategories ?? null}, skincare_categories),
           haircare_categories = coalesce(${c.haircareCategories ?? null}, haircare_categories),
           bodycare_categories = coalesce(${c.bodycareCategories ?? null}, bodycare_categories),
-          wardrobe_categories = coalesce(${c.wardrobeCategories ?? null}, wardrobe_categories),
-          currency = coalesce(${c.currency ?? null}, currency)
+          wardrobe_categories = coalesce(${c.wardrobeCategories ?? null}, wardrobe_categories)
         WHERE id = ${m.workspaceId}`;
       await bumpWorkspace(q, m.workspaceId);
     });

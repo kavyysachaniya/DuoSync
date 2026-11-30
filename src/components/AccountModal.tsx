@@ -36,8 +36,6 @@ interface AccountModalProps {
   onSignOut: () => void;
 }
 
-const CURRENCY_LIST = ['₹', '$', '€', '£', '¥', 'A$'];
-
 // ── Layout primitives: one surface style for every settings group ───────────
 const surface = 'rounded-2xl border border-white/[0.08] bg-white/[0.035]';
 const rowClass = 'flex w-full min-h-[56px] items-center gap-3 px-4 py-2.5 text-left';
@@ -115,7 +113,6 @@ export const AccountModal: React.FC<AccountModalProps> = ({
   const isPairedWithSecondAccount = Boolean(me.partner);
   const savedName = me.profile?.displayName || '';
   const savedGender = me.profile?.gender ?? null;
-  const savedCurrency = me.workspace?.currency || '₹';
 
   const [copied, setCopied] = useState(false);
   const [copyError, setCopyError] = useState<string | null>(null);
@@ -137,9 +134,6 @@ export const AccountModal: React.FC<AccountModalProps> = ({
 
   // Profile & workspace settings
   const [editingName, setEditingName] = useState(false);
-  const [currency, setCurrency] = useState(savedCurrency);
-  const [updatingCurrency, setUpdatingCurrency] = useState(false);
-  const [currencyError, setCurrencyError] = useState<string | null>(null);
   const [myName, setMyName] = useState(savedName);
   const [myGender, setMyGender] = useState<Gender | null>(savedGender);
   const [savingSettings, setSavingSettings] = useState(false);
@@ -169,7 +163,6 @@ export const AccountModal: React.FC<AccountModalProps> = ({
     setUnlinkError(null);
     setPhotoError(null);
     setSettingsError(null);
-    setCurrencyError(null);
     setPolicyModal(null);
     setShowLogoutConfirm(false);
     setLogoutError(null);
@@ -181,7 +174,6 @@ export const AccountModal: React.FC<AccountModalProps> = ({
   // Drafts follow the *saved* values only, so a background sync never wipes what is being typed.
   useEffect(() => setMyName(savedName), [isOpen, savedName]);
   useEffect(() => setMyGender(savedGender), [isOpen, savedGender]);
-  useEffect(() => setCurrency(savedCurrency), [isOpen, savedCurrency]);
 
   // Linking or unlinking invalidates the old code and any pending confirmation.
   const pairKey = `${me.workspace?.id ?? ''}:${isPairedWithSecondAccount}`;
@@ -319,7 +311,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
     setSettingsError(null);
     try {
       const p = me.profile;
-      let next = await api.workspace.saveProfile({
+      const next = await api.workspace.saveProfile({
         displayName: myName.trim() || p.displayName || 'Me',
         gender: myGender,
         weightUnit: p.weightUnit,
@@ -329,7 +321,6 @@ export const AccountModal: React.FC<AccountModalProps> = ({
         sleepGoalMinutes: p.sleepGoalMinutes,
         waterGoalMl: p.waterGoalMl,
       });
-      if (me.workspace && currency !== me.workspace.currency) next = await api.workspace.updateSettings({ currency });
       onMeChange(next);
       setMyName(next.profile?.displayName || '');
       setEditingName(false);
@@ -339,20 +330,6 @@ export const AccountModal: React.FC<AccountModalProps> = ({
       setSettingsError(message(err, 'Could not save your changes.'));
     } finally {
       setSavingSettings(false);
-    }
-  };
-
-  const handleCurrencyChange = async (newCurr: string) => {
-    setCurrency(newCurr);
-    setUpdatingCurrency(true);
-    setCurrencyError(null);
-    try {
-      onMeChange(await api.workspace.updateSettings({ currency: newCurr }));
-    } catch (err) {
-      setCurrency(savedCurrency);
-      setCurrencyError(message(err, 'Could not change the currency.'));
-    } finally {
-      setUpdatingCurrency(false);
     }
   };
 
@@ -608,24 +585,6 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                     <p className="px-4 py-2.5 text-xs text-zinc-500">Your partner edits these from their own account.</p>
                   </div>
                 ) : null}
-
-                <div className={`${surface} space-y-2 p-4`}>
-                  <div className="flex items-baseline justify-between gap-3">
-                    <p className="text-[13px] font-medium text-zinc-200">Workspace currency</p>
-                    <p className="text-xs text-zinc-500" aria-live="polite">
-                      {updatingCurrency ? 'Saving…' : 'Saves when tapped'}
-                    </p>
-                  </div>
-                  <Segmented<string>
-                    label="Workspace currency"
-                    columns="grid-cols-3 min-[390px]:grid-cols-6"
-                    value={currency}
-                    disabled={updatingCurrency}
-                    onChange={handleCurrencyChange}
-                    options={CURRENCY_LIST.map((c) => ({ value: c, label: c }))}
-                  />
-                  <InlineError message={currencyError} />
-                </div>
 
                 <InlineError message={settingsError} />
                 <Button type="submit" block loading={savingSettings} disabled={!myGender} leading={settingsSuccess ? <Check className="h-4 w-4" /> : undefined}>

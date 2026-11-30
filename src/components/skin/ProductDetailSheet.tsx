@@ -10,6 +10,7 @@ import { CameraUploadIcon, ProductPhotoSilhouette } from '../SkinIcons';
 import { Badge, Button, Sheet, Tone, useToast } from '../ui';
 import { SectionLabel } from './formControls';
 import { AddBottlesSheet, UnitEditSheet } from './UnitSheets';
+import { CURRENCY } from '../../utils/money';
 
 const STATUS: Record<CareUnit['status'], { label: string; tone: Tone }> = {
   in_use: { label: 'In use', tone: 'success' },
@@ -44,7 +45,6 @@ interface Props {
   product: CareProduct | null;
   onClose: () => void;
   today: string;
-  currency: string;
   ownerLabel: string;
   readOnly: boolean;
   viewSlot: ProfileSlot;
@@ -53,7 +53,7 @@ interface Props {
   onEdit: () => void;
 }
 
-export const ProductDetailSheet: React.FC<Props> = ({ product, onClose, today, currency, ownerLabel, readOnly, viewSlot, completions, actions, onEdit }) => {
+export const ProductDetailSheet: React.FC<Props> = ({ product, onClose, today, ownerLabel, readOnly, viewSlot, completions, actions, onEdit }) => {
   const toast = useToast();
   const fileRef = useRef<HTMLInputElement>(null);
   const last = useRef<CareProduct | null>(null);
@@ -155,7 +155,7 @@ export const ProductDetailSheet: React.FC<Props> = ({ product, onClose, today, c
   const priced = p.units.filter((u) => u.price != null);
   const latestBuy = [...p.units].reverse().find((u) => u.price != null || u.store || u.orderRef || u.orderedOn || u.notes) ?? null;
   const off = latestBuy?.price != null && latestBuy.originalPrice && latestBuy.originalPrice > latestBuy.price ? Math.round(((latestBuy.originalPrice - latestBuy.price) / latestBuy.originalPrice) * 100) : 0;
-  const money = (n: number) => `${currency}${Math.round(n * 100) / 100}`;
+  const money = (n: number) => `${CURRENCY}${Math.round(n * 100) / 100}`;
   const photo = p.thumbnailUrl || p.imageUrl;
 
   return (
@@ -415,7 +415,6 @@ export const ProductDetailSheet: React.FC<Props> = ({ product, onClose, today, c
         onClose={() => setAddOpen(false)}
         productName={p.name}
         hasInUse={Boolean(current)}
-        currency={currency}
         today={today}
         defaultOpenNow={openNewNow}
         onSubmit={async (input: UnitInput) => {
@@ -429,7 +428,6 @@ export const ProductDetailSheet: React.FC<Props> = ({ product, onClose, today, c
         onClose={() => setEditUnitId(null)}
         unit={editingUnit}
         label={editingUnit ? `Bottle ${number.get(editingUnit.id)}` : ''}
-        currency={currency}
         onSubmit={(id: string, edit: UnitEdit) => actions.editUnit(id, edit)}
         onDiscard={(id) => act(id, 'discard')}
         onDelete={actions.deleteUnit}

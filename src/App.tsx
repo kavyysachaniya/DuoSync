@@ -508,7 +508,6 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
                 partnerProfile={otherProfile}
                 readOnly={readOnly}
                 canShare={Boolean(me.partner)}
-                currency={workspace.currency || '₹'}
                 products={ws.products}
                 skincareCategories={workspace.skincareCategories || DEFAULT_SKINCARE_CATEGORIES}
                 haircareCategories={workspace.haircareCategories || DEFAULT_HAIRCARE_CATEGORIES}

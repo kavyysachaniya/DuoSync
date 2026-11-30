@@ -57,7 +57,6 @@ export interface MeProfile {
 export interface MeWorkspace {
   id: string;
   role: 'owner' | 'member';
-  currency: string;
   skincareCategories: string[];
   haircareCategories: string[];
   bodycareCategories: string[];

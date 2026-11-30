@@ -25,7 +25,6 @@ interface Props {
   segment: CareSegment;
   initialCategory?: string;
   categoriesBySegment: Record<CareSegment, string[]>;
-  currency: string;
   /** Show the share switch (partner connected, and you own the product). */
   canShare: boolean;
   onAddCategory: (segment: CareSegment, name: string) => Promise<boolean>;
@@ -40,7 +39,6 @@ export const ProductFormSheet: React.FC<Props> = ({
   segment: initialSegment,
   initialCategory,
   categoriesBySegment,
-  currency,
   canShare,
   onAddCategory,
   onSubmit,
@@ -304,7 +302,7 @@ export const ProductFormSheet: React.FC<Props> = ({
                 {openOne ? '1 in use' : 'None in use'} · {sealed} sealed {sealed === 1 ? 'backup' : 'backups'}
               </p>
             </div>
-            <PurchaseFields key={formKey} value={purchase} onChange={setPurchase} currency={currency} opened={openOne} quantity={bottles} />
+            <PurchaseFields key={formKey} value={purchase} onChange={setPurchase} opened={openOne} quantity={bottles} />
           </section>
         )}
 
