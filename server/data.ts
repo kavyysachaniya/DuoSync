@@ -525,19 +525,31 @@ dataRouter.put(
 );
 
 // ── Wardrobe ───────────────────────────────────────────────────────────────
+// Defaults belong to creation only. Zod applies a default even inside .partial(), so a field with one would be
+// overwritten by every update that leaves it out (that is how editing a piece used to delete its photo).
 const wardrobeFields = {
   name: text(120).min(1),
   category: text(60).min(1),
-  brand: text(80).default(''),
-  color: text(40).default(''),
-  size: text(20).default(''),
-  season: text(30).default('All Season'),
-  occasion: text(40).default('Casual'),
-  imageMediaId: mediaRef.default(null),
-  notes: text(1000).default(''),
-  shared: z.boolean().default(false),
+  brand: text(80),
+  color: text(40),
+  size: text(20),
+  season: text(30),
+  occasion: text(40),
+  imageMediaId: mediaRef,
+  notes: text(1000),
+  shared: z.boolean(),
 };
-const wardrobeCreate = z.object(wardrobeFields);
+const wardrobeCreate = z.object({
+  ...wardrobeFields,
+  brand: wardrobeFields.brand.default(''),
+  color: wardrobeFields.color.default(''),
+  size: wardrobeFields.size.default(''),
+  season: wardrobeFields.season.default('All Season'),
+  occasion: wardrobeFields.occasion.default('Casual'),
+  imageMediaId: wardrobeFields.imageMediaId.default(null),
+  notes: wardrobeFields.notes.default(''),
+  shared: wardrobeFields.shared.default(false),
+});
 const wardrobeUpdate = z.object(wardrobeFields).partial();
 
 async function writableOwned(q: Sql, table: 'wardrobe_items' | 'outfits', userId: string, id: string) {
@@ -585,7 +597,7 @@ dataRouter.put(
   handler(async (req, res) => {
     const userId = me(req);
     const id = parse(zUuid, req.params.id);
-    const b = parse(wardrobeUpdate.partial(), req.body);
+    const b = parse(wardrobeUpdate, req.body);
     let replaced: string | null = null;
     const item = await tx(async (q) => {
       const { row, membership } = await writableOwned(q, 'wardrobe_items', userId, id);
@@ -633,12 +645,21 @@ dataRouter.delete(
 // ── Outfits ────────────────────────────────────────────────────────────────
 const outfitFields = {
   name: text(120).min(1),
-  occasion: text(40).default('Casual'),
-  itemIds: z.array(zUuid).max(30).default([]),
-  notes: text(1000).default(''),
-  coverMediaId: mediaRef.default(null),
-  shared: z.boolean().default(false),
+  occasion: text(40),
+  itemIds: z.array(zUuid).max(30),
+  notes: text(1000),
+  coverMediaId: mediaRef,
+  shared: z.boolean(),
 };
+const outfitCreate = z.object({
+  ...outfitFields,
+  occasion: outfitFields.occasion.default('Casual'),
+  itemIds: outfitFields.itemIds.default([]),
+  notes: outfitFields.notes.default(''),
+  coverMediaId: outfitFields.coverMediaId.default(null),
+  shared: outfitFields.shared.default(false),
+});
+const outfitUpdate = z.object(outfitFields).partial();
 
 async function assertUsableItems(q: Sql, userId: string, m: Membership | null, ids: string[]) {
   if (ids.length === 0) return;
@@ -654,7 +675,7 @@ dataRouter.post(
   '/outfits',
   handler(async (req, res) => {
     const userId = me(req);
-    const b = parse(z.object(outfitFields), req.body);
+    const b = parse(outfitCreate, req.body);
     const outfit = await tx(async (q) => {
       const m = await resolveWorkspaceMember(userId, null, q);
       const ws = sharedWorkspace(b.shared, m) ?? null;
@@ -675,7 +696,7 @@ dataRouter.put(
   handler(async (req, res) => {
     const userId = me(req);
     const id = parse(zUuid, req.params.id);
-    const b = parse(z.object(outfitFields).partial(), req.body);
+    const b = parse(outfitUpdate, req.body);
     let replacedCover: string | null = null;
     const outfit = await tx(async (q) => {
       const { row, membership } = await writableOwned(q, 'outfits', userId, id);

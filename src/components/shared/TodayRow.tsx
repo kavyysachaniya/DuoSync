@@ -1,4 +1,4 @@
-import React, { useRef, useEffect } from 'react';
+import React from 'react';
 import { Search, SlidersHorizontal, X } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 
@@ -29,14 +29,6 @@ export const TodayRow: React.FC<TodayRowProps> = ({
   children,
   className = '',
 }) => {
-  const searchInputRef = useRef<HTMLInputElement>(null);
-
-  useEffect(() => {
-    if (isSearchOpen) {
-      searchInputRef.current?.focus();
-    }
-  }, [isSearchOpen]);
-
   return (
     <div className={`w-full space-y-2.5 ${className}`}>
       {/* 1px --border hairline above and below, no box, no fill, no rounded border */}
@@ -54,7 +46,7 @@ export const TodayRow: React.FC<TodayRowProps> = ({
             >
               <div className="relative flex-1">
                 <input
-                  ref={searchInputRef}
+                  autoFocus
                   type="text"
                   placeholder="Search pieces, brands, colors..."
                   value={searchValue}
