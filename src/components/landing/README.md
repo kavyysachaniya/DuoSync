@@ -77,8 +77,9 @@ Every component uses `useReducedMotion()`. When a user enables "Reduce Motion":
 src/components/landing/
 ├── LandingPage.tsx       # Main page container, dynamic ambient crossfade, auth modal
 ├── theme.ts              # Strict design system tokens and color definitions
-├── Hero.tsx              # Wordmark, light headline, RingPair, primary CTA
-├── RingPair.tsx          # Dual overlapping SVG activity rings + traveling pulse dot
+├── Hero.tsx              # Wordmark, "Lifestyle app for duos", rotating headline, DuoOrb, primary CTA
+├── DuoOrb.tsx            # Centrepiece: two progress orbits, partner chips, pillar emblem
+├── OrbCanvas.tsx         # WebGL sphere (still frame for reduced motion, CSS fallback)
 ├── FeatureChapters.tsx   # ~220vh sticky vertical chapter orchestrator
 ├── ChapterRings.tsx      # Chapter 1: 4 concentric scrubbed SVG rings + center counter
 ├── ChapterRoutine.tsx    # Chapter 2: 7-day sequential checkmark grid

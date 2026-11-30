@@ -111,7 +111,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onAuthSuccess }) => {
 
           <footer className="pt-6 border-t border-white/[0.06] flex items-center justify-between text-xs text-white/40">
             <span className="font-medium text-white/60">DuoSync</span>
-            <span>Shared vitals & routines</span>
+            <span>Lifestyle app for duos</span>
           </footer>
         </section>
       </div>
