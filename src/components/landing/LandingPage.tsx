@@ -67,7 +67,8 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onAuthSuccess }) => {
       </div>
 
       {/* Main Content Layout (Mobile-first, max-w-[390px]) */}
-      <div className="relative z-10 w-full max-w-[390px] mx-auto min-h-screen flex flex-col justify-between">
+      {/* --section-gap is the one distance between landing components */}
+      <div className="relative z-10 w-full max-w-[390px] mx-auto min-h-screen flex flex-col justify-between [--section-gap:clamp(128px,22dvh,192px)]">
         {/* 1. HERO SECTION */}
         <div ref={heroRef} className="w-full">
           <Hero
@@ -78,17 +79,17 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onAuthSuccess }) => {
         </div>
 
         {/* 2. FEATURE CHAPTERS (Vertical Scroll Reveal) */}
-        <div className="w-full">
+        <div className="w-full pt-[calc(var(--section-gap)/2-24px)]">
           <FeatureChapters />
         </div>
 
-        {/* 3. SYNC MOMENT SECTION */}
-        <div className="w-full py-2">
-          <SyncSection />
-        </div>
+        {/* 3. CLOSING SCREEN: sync moment, final call to action and footer fill exactly one screen,
+            so the end of the page never shows the section above. */}
+        <div className="flex min-h-[100dvh] w-full flex-col pb-[max(1.25rem,env(safe-area-inset-bottom,0px))]">
+          <div className="flex flex-1 flex-col justify-evenly gap-8 py-4 [@media(max-height:700px)]:gap-4">
+            <SyncSection />
 
-        {/* 4. FINAL CTA & FOOTER */}
-        <section ref={finalCtaRef} className="w-full px-5 pt-8 pb-20 space-y-8 text-center select-none">
+            <section ref={finalCtaRef} className="w-full px-5 text-center select-none">
           <motion.div
             initial={{ opacity: 0, y: 12 }}
             whileInView={{ opacity: 1, y: 0 }}
@@ -114,12 +115,14 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onAuthSuccess }) => {
               </motion.button>
             </div>
           </motion.div>
+            </section>
+          </div>
 
-          <footer className="pt-6 border-t border-white/[0.06] flex items-center justify-between text-xs text-white/40">
+          <footer className="mx-5 pt-5 border-t border-white/[0.06] flex items-center justify-between text-xs text-white/40">
             <span className="font-medium text-white/60">DuoSync</span>
             <span>Lifestyle app for duos</span>
           </footer>
-        </section>
+        </div>
       </div>
 
       {/* 5. STICKY BOTTOM BAR (Smoothly slides in between Hero and Final CTA) */}

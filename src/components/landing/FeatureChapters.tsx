@@ -105,7 +105,7 @@ export const FeatureChapters: React.FC<FeatureChaptersProps> = ({
       <section
         ref={ch1Ref}
         aria-label="Chapter 1: Daily Rings"
-        className="w-full min-h-[74dvh] flex items-center justify-center py-8 px-4"
+        className="w-full flex items-center justify-center py-[calc(var(--section-gap)/2)] px-4"
       >
         <motion.div
           style={{
@@ -125,7 +125,7 @@ export const FeatureChapters: React.FC<FeatureChaptersProps> = ({
       <section
         ref={ch2Ref}
         aria-label="Chapter 2: Care Routine"
-        className="w-full min-h-[74dvh] flex items-center justify-center py-8 px-4"
+        className="w-full flex items-center justify-center py-[calc(var(--section-gap)/2)] px-4"
       >
         <motion.div
           style={{
@@ -143,7 +143,7 @@ export const FeatureChapters: React.FC<FeatureChaptersProps> = ({
       <section
         ref={ch3Ref}
         aria-label="Chapter 3: Digital Closet"
-        className="w-full min-h-[74dvh] flex items-center justify-center py-8 px-4"
+        className="w-full flex items-center justify-center py-[calc(var(--section-gap)/2)] px-4"
       >
         <motion.div
           style={{

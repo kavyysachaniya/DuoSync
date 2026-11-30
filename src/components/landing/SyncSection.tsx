@@ -23,7 +23,7 @@ export const SyncSection: React.FC = () => {
   return (
     <section
       ref={sectionRef}
-      className="relative w-full max-w-[390px] mx-auto py-10 px-4 overflow-hidden flex flex-col items-center justify-center space-y-8 select-none"
+      className="relative w-full max-w-[390px] mx-auto px-4 [@media(max-height:700px)]:space-y-4 overflow-hidden flex flex-col items-center justify-center space-y-8 select-none"
     >
       {/* Headline & Subtitle */}
       <motion.div
@@ -44,7 +44,7 @@ export const SyncSection: React.FC = () => {
       {/* Two Harmoniously Aligned Phone Silhouettes with Bridge Between */}
       <motion.div
         style={{ y: shouldReduceMotion ? 0 : phoneY }}
-        className="relative w-full max-w-[340px] flex items-center justify-center select-none"
+        className="relative w-full max-w-[340px] flex items-center justify-center select-none [@media(max-height:700px)]:[zoom:0.78]"
       >
         {/* PHONE 1 (Partner 1 / Kavy) */}
         <div className="w-[128px] sm:w-[136px] h-[220px] rounded-[24px] bg-[#0E0E13] border border-white/[0.12] backdrop-blur-xl p-2.5 flex flex-col justify-between shadow-2xl relative shrink-0">
