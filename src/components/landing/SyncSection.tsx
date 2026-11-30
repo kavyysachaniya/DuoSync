@@ -23,7 +23,7 @@ export const SyncSection: React.FC = () => {
   return (
     <section
       ref={sectionRef}
-      className="relative w-full max-w-[390px] mx-auto py-16 px-4 overflow-hidden flex flex-col items-center justify-center space-y-8 select-none"
+      className="relative w-full max-w-[390px] mx-auto py-10 px-4 overflow-hidden flex flex-col items-center justify-center space-y-8 select-none"
     >
       {/* Headline & Subtitle */}
       <motion.div

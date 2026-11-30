@@ -16,9 +16,11 @@ import type { Me } from '../types';
 interface AuthCardProps {
   onSuccess?: (me: Me) => void;
   initialMode?: 'signin' | 'signup';
+  /** Extra guidance shown above the sign-up form. */
+  signupNote?: string;
 }
 
-export const AuthCard: React.FC<AuthCardProps> = ({ onSuccess, initialMode = 'signin' }) => {
+export const AuthCard: React.FC<AuthCardProps> = ({ onSuccess, initialMode = 'signin', signupNote }) => {
   const [authMode, setAuthMode] = useState<'signin' | 'signup'>(initialMode);
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -117,6 +119,10 @@ export const AuthCard: React.FC<AuthCardProps> = ({ onSuccess, initialMode = 'si
         </button>
       </div>
 
+      {signupNote && authMode === 'signup' && (
+        <p className="rounded-xl border border-white/10 bg-white/[0.04] px-3 py-2.5 text-xs leading-relaxed text-zinc-300">{signupNote}</p>
+      )}
+
       {/* Password-Based Form */}
       <form onSubmit={handleSubmit} className="space-y-3.5">
         {authMode === 'signup' && (
@@ -212,10 +218,10 @@ export const AuthCard: React.FC<AuthCardProps> = ({ onSuccess, initialMode = 'si
       <div className="pt-2 text-center border-t border-white/5 space-y-1">
         <div className="flex items-center justify-center gap-1.5 text-[11px] text-zinc-400">
           <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
-          <span>Persistent session · Stays signed in across refreshes</span>
+          <span>You stay signed in on this device</span>
         </div>
         <p className="text-[10px] text-zinc-500">
-          Syncs bi-directionally between both partners via a private invite code.
+          Link with your partner using a private invite code.
         </p>
       </div>
     </div>

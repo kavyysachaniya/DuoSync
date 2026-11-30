@@ -22,6 +22,7 @@ import {
   Wind,
 } from 'lucide-react';
 import { api } from '../services/apiClient';
+import { hasJoinIntent } from '../utils/joinIntent';
 import {
   DEFAULT_BODYCARE_CATEGORIES,
   DEFAULT_HAIRCARE_CATEGORIES,
@@ -80,7 +81,7 @@ export const OnboardingFlow: React.FC<Props> = ({ me, onMeChange, onSignOut, edi
   // Step 1 — profile & partner
   const [myName, setMyName] = useState(p?.displayName ?? '');
   const [gender, setGender] = useState<Gender | null>(p?.gender ?? null);
-  const [mode, setMode] = useState<'own' | 'join'>('own');
+  const [mode, setMode] = useState<'own' | 'join'>(() => (!editMode && !ws && hasJoinIntent() ? 'join' : 'own'));
   const [code, setCode] = useState('');
   const [inviter, setInviter] = useState<{ displayName: string; email: string } | null>(null);
 

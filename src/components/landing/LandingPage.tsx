@@ -14,6 +14,7 @@ import { SyncSection } from './SyncSection';
 import { StickyCTA } from './StickyCTA';
 import { Aurora } from './Aurora';
 import { spring } from '../../design/motion';
+import { setJoinIntent } from '../../utils/joinIntent';
 
 interface LandingPageProps {
   onAuthSuccess: (me: Me) => void;
@@ -40,7 +41,11 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onAuthSuccess }) => {
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [authMode, setAuthMode] = useState<'signin' | 'signup'>('signup');
 
-  const openAuth = (mode: 'signin' | 'signup') => {
+  const [withCode, setWithCode] = useState(false);
+
+  const openAuth = (mode: 'signin' | 'signup', haveCode = false) => {
+    setWithCode(haveCode);
+    setJoinIntent(haveCode);
     setAuthMode(mode);
     setAuthModalOpen(true);
   };
@@ -68,7 +73,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onAuthSuccess }) => {
           <Hero
             onGetStarted={() => openAuth('signup')}
             onSignIn={() => openAuth('signin')}
-            onHaveCode={() => openAuth('signup')}
+            onHaveCode={() => openAuth('signup', true)}
           />
         </div>
 
@@ -78,7 +83,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onAuthSuccess }) => {
         </div>
 
         {/* 3. SYNC MOMENT SECTION */}
-        <div className="w-full py-6">
+        <div className="w-full py-2">
           <SyncSection />
         </div>
 
@@ -154,6 +159,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onAuthSuccess }) => {
               {/* Seamless Auth Card */}
               <AuthCard
                 initialMode={authMode}
+                signupNote={withCode ? 'Have your partner’s code ready. Create your account first, then enter the code in the next step.' : undefined}
                 onSuccess={(res) => {
                   setAuthModalOpen(false);
                   onAuthSuccess(res);

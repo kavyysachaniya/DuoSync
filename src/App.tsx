@@ -23,6 +23,7 @@ import { SkinDashboard } from './components/SkinDashboard';
 import { WardrobeDashboard } from './components/WardrobeDashboard';
 import { AccountModal } from './components/AccountModal';
 import { screen, spring } from './design/motion';
+import { setJoinIntent } from './utils/joinIntent';
 import { UserAvatar } from './components/UserAvatar';
 import { OnboardingFlow } from './components/OnboardingFlow';
 import { LandingPage } from './components/landing/LandingPage';
@@ -172,6 +173,8 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
   const ws = useWorkspace(me, setMe, toastError);
   const { snapshot, selfProfile, partnerProfile, actions } = ws;
   const workspace = me.workspace!;
+  // Setup is finished, so any "I have a code" choice from the landing page has served its purpose.
+  useEffect(() => setJoinIntent(false), []);
 
   // Navigation & active dashboard (starts from where you left it). Switching dashboards never changes who is signed in.
   const [activeSection, setActiveSection] = useState<TopNavSection>(() => {
