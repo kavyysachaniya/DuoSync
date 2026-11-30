@@ -170,6 +170,41 @@ describe('identity & pairing', () => {
       assert.ok(total.m <= 2, 'a workspace can never exceed two members');
     });
 
+    it('a solo member keeps their space when joining fails, and swaps it when joining succeeds', async () => {
+      await srv.pg.query("DELETE FROM rate_limits WHERE key LIKE 'invite:%'");
+      const host = await signUp(srv.base, 'swap.host@example.com', 'Host', 'male');
+      await host.post('/api/workspace/create');
+      const guest = await signUp(srv.base, 'swap.guest@example.com', 'Guest', 'female');
+      await guest.post('/api/workspace/create');
+      await guest.post('/api/data/care-products', { segment: 'skincare', name: 'Guest Serum', shared: true });
+      const space = async () => (await guest.get('/api/auth/me')).body.me.workspace?.id;
+      const solo = await space();
+      const own = await guest.post('/api/workspace/invitations');
+
+      for (const [code, status] of [['AAAAA-AAAAA', 404], [own.body.code, 400]] as const) {
+        const failed = await guest.post('/api/workspace/join', { code });
+        assert.equal(failed.status, status, JSON.stringify(failed.body));
+        assert.equal(await space(), solo, 'a failed join leaves the solo space alone');
+      }
+
+      const inv = await host.post('/api/workspace/invitations');
+      const joined = await guest.post('/api/workspace/join', { code: inv.body.code });
+      assert.equal(joined.status, 200, JSON.stringify(joined.body));
+      assert.equal(joined.body.me.partner.displayName, 'Host');
+      assert.notEqual(joined.body.me.workspace.id, solo);
+      assert.equal((await srv.pg.query('SELECT 1 FROM workspaces WHERE id = $1', [solo])).rows.length, 0);
+      const products = (await guest.get('/api/sync/all')).body.careProducts;
+      assert.deepEqual(products.map((p: any) => p.name), ['Guest Serum']);
+
+      // Already paired: a third person's invitation is still refused and the couple is untouched.
+      const other = await signUp(srv.base, 'swap.other@example.com', 'Other', 'male');
+      await other.post('/api/workspace/create');
+      const third = await other.post('/api/workspace/invitations');
+      const refused = await guest.post('/api/workspace/join', { code: third.body.code });
+      assert.equal(refused.body.code, 'already_member');
+      assert.equal(await space(), joined.body.me.workspace.id);
+    });
+
     it('unlinking keeps both accounts and their personal data', async () => {
       const { a, b } = await pairedCouple(
         srv.base,

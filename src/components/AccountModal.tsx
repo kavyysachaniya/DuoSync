@@ -24,6 +24,7 @@ import { Button } from './ui/Button';
 import { TextInput } from './ui/Field';
 import { Badge, InlineError } from './ui/Feedback';
 import { cropImageToSquare } from '../utils/imageCropper';
+import { POLICIES, POLICIES_UPDATED } from '../content/policies';
 
 interface AccountModalProps {
   isOpen: boolean;
@@ -203,6 +204,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
   const email = me.user.email;
   const linking = pairingStatus === 'searching' || pairingStatus === 'connecting';
   const photoBusy = uploadingPhoto || removingPhoto;
+  const policy = POLICIES[policyModal ?? 'privacy'];
 
   const handlePhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -280,8 +282,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
     try {
       await api.workspace.previewInvitation(cleaned);
       setPairingStatus('connecting');
-      // You can only belong to one space: a solo space is left first (your data stays with you).
-      if (me.workspace && !me.partner) await api.workspace.leave();
+      // The server swaps a solo space for the partner's in one step (your data stays with you).
       onMeChange(await api.workspace.join(cleaned));
       setPairingStatus('idle');
       setInputCode('');
@@ -693,7 +694,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                   <Info className="h-4 w-4" />
                 </RowIcon>
                 <RowText title="App version" />
-                <span className="text-[13px] text-zinc-400">v3.0.0 (DuoSync)</span>
+                <span className="text-[13px] text-zinc-400">v{__APP_VERSION__} (DuoSync)</span>
               </div>
               {(
                 [
@@ -793,22 +794,21 @@ export const AccountModal: React.FC<AccountModalProps> = ({
       <Sheet
         open={isOpen && policyModal !== null}
         onClose={() => setPolicyModal(null)}
-        title={policyModal === 'terms' ? 'Terms of Service' : 'Privacy Policy'}
+        title={policy.title}
         footer={
           <Button variant="secondary" block onClick={() => setPolicyModal(null)}>
             Close
           </Button>
         }
       >
-        <div className="space-y-3 text-sm leading-relaxed text-zinc-400">
-          <p>
-            DuoSync stores your shared health vitals, skincare routines, and wardrobe fits in a private encrypted PostgreSQL database hosted on Neon Cloud.
-          </p>
-          <p>
-            Your data is only accessible to you and your paired partner using your workspace pairing code and encrypted authentication tokens. We do not sell or
-            monetize personal health or care data.
-          </p>
-          <p>By using DuoSync, you agree to keep your account credentials secure and respect your partner’s shared logs.</p>
+        <div className="space-y-4 text-sm leading-relaxed text-zinc-400">
+          <p className="text-xs text-zinc-500">Last updated {POLICIES_UPDATED}</p>
+          {policy.sections.map((s) => (
+            <section key={s.heading} className="space-y-1">
+              <h3 className="text-sm font-semibold text-zinc-100">{s.heading}</h3>
+              <p>{s.body}</p>
+            </section>
+          ))}
         </div>
       </Sheet>
     </>

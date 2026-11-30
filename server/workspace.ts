@@ -228,7 +228,16 @@ workspaceRouter.post(
     if (!profile?.gender) throw new HttpError(409, 'Complete your profile (including gender) first.', 'profile_incomplete');
 
     await tx(async (q) => {
-      if (await resolveWorkspaceMember(userId, null, q)) throw new HttpError(409, 'You already belong to a workspace.', 'already_member');
+      // Someone alone in their own space may join a partner's. The solo space is left inside this same transaction,
+      // so if anything below fails they keep it.
+      const solo = await resolveWorkspaceMember(userId, null, q);
+      if (solo) {
+        // The capacity trigger takes this lock too, so nobody can join the solo space while it is being left.
+        await q`SELECT 1 FROM workspaces WHERE id = ${solo.workspaceId} FOR UPDATE`;
+        if ((await resolveWorkspaceMember(userId, null, q))?.partnerId) {
+          throw new HttpError(409, 'You already belong to a workspace.', 'already_member');
+        }
+      }
       // Claim the invitation atomically: exactly one concurrent joiner can flip used_at.
       const claimed = await q`
         UPDATE workspace_invitations SET used_at = now(), used_by = ${userId}
@@ -239,6 +248,7 @@ workspaceRouter.post(
       if (inv.inviter_id === userId) throw new HttpError(400, 'You cannot accept your own invitation.', 'self_pairing');
       const inviter = await q`SELECT 1 FROM workspace_members WHERE workspace_id = ${inv.workspace_id} AND user_id = ${inv.inviter_id}`;
       if (!inviter[0]) throw INVALID_INVITE();
+      if (solo) await detachMember(q, userId, 'left');
       try {
         await q`INSERT INTO workspace_members (workspace_id, user_id, role) VALUES (${inv.workspace_id}, ${userId}, 'member')`;
       } catch (err) {
