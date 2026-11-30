@@ -126,7 +126,7 @@ export const FeatureChapters: React.FC<FeatureChaptersProps> = ({
           }}
           className="w-full max-w-[390px] mx-auto flex items-center justify-center"
         >
-          <ChapterRoutine progress={smooth2} />
+          <ChapterRoutine />
         </motion.div>
       </section>
 
