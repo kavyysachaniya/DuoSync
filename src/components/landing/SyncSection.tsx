@@ -1,5 +1,6 @@
 import React, { useRef } from 'react';
 import { motion, useScroll, useTransform, useSpring, useReducedMotion } from 'motion/react';
+import { ScrollReveal } from './scrollMotion';
 
 export const SyncSection: React.FC = () => {
   const sectionRef = useRef<HTMLDivElement>(null);
@@ -26,20 +27,14 @@ export const SyncSection: React.FC = () => {
       className="relative w-full max-w-[390px] mx-auto px-4 [@media(max-height:700px)]:space-y-4 overflow-hidden flex flex-col items-center justify-center space-y-8 select-none"
     >
       {/* Headline & Subtitle */}
-      <motion.div
-        initial={{ opacity: 0, y: 14 }}
-        whileInView={{ opacity: 1, y: 0 }}
-        viewport={{ once: true, margin: '-40px' }}
-        transition={{ duration: 0.7, ease: [0.22, 1, 0.36, 1] }}
-        className="text-center space-y-2"
-      >
+      <ScrollReveal className="text-center space-y-2">
         <h2 className="text-2xl sm:text-3xl font-light tracking-[-0.03em] text-white">
           Two phones. One rhythm.
         </h2>
         <p className="text-[14px] text-white/60 font-normal">
           Live partner sync every second of the day.
         </p>
-      </motion.div>
+      </ScrollReveal>
 
       {/* Two Harmoniously Aligned Phone Silhouettes with Bridge Between */}
       <motion.div

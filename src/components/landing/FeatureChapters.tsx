@@ -11,7 +11,7 @@ import { ChapterRings } from './ChapterRings';
 import { ChapterRoutine } from './ChapterRoutine';
 import { ChapterFits } from './ChapterFits';
 import { ScrollProgress } from './ScrollProgress';
-import { usePlayOnView } from './usePlayOnView';
+import { useScrollPlay } from './scrollMotion';
 
 interface FeatureChaptersProps {
   onActiveChapterChange?: (index: number) => void;
@@ -80,11 +80,13 @@ export const FeatureChapters: React.FC<FeatureChaptersProps> = ({
   const ch3Y = useTransform(smooth3, [0, 0.4], [14, 0]);
   const ch3Opacity = useTransform(smooth3, [0, 0.25], [0.35, 1]);
 
-  // The cards ease in with the scroll, but their own animations play only once they can be seen.
+  // Each card's own animation is scrubbed by the scroll too.
   const rings = useRef<HTMLDivElement>(null);
+  const week = useRef<HTMLDivElement>(null);
   const closet = useRef<HTMLDivElement>(null);
-  const ringsProgress = usePlayOnView(rings, 2.2);
-  const closetProgress = usePlayOnView(closet, 1.8);
+  const ringsProgress = useScrollPlay(rings);
+  const weekProgress = useScrollPlay(week);
+  const closetProgress = useScrollPlay(closet);
 
   // Tap-to-jump smooth scrolling directly to a chapter
   const scrollToChapter = (index: number) => {
@@ -135,7 +137,9 @@ export const FeatureChapters: React.FC<FeatureChaptersProps> = ({
           }}
           className="w-full max-w-[390px] mx-auto flex items-center justify-center"
         >
-          <ChapterRoutine />
+          <div ref={week} className="w-full">
+            <ChapterRoutine progress={weekProgress} />
+          </div>
         </motion.div>
       </section>
 

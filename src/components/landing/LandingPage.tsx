@@ -14,6 +14,7 @@ import { SyncSection } from './SyncSection';
 import { StickyCTA } from './StickyCTA';
 import { Aurora } from './Aurora';
 import { spring } from '../../design/motion';
+import { ScrollReveal } from './scrollMotion';
 import { setJoinIntent } from '../../utils/joinIntent';
 
 interface LandingPageProps {
@@ -90,13 +91,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onAuthSuccess }) => {
             <SyncSection />
 
             <section ref={finalCtaRef} className="w-full px-5 text-center select-none">
-          <motion.div
-            initial={{ opacity: 0, y: 12 }}
-            whileInView={{ opacity: 1, y: 0 }}
-            viewport={{ once: true, margin: '-30px' }}
-            transition={{ duration: 0.7, ease: [0.22, 1, 0.36, 1] }}
-            className="space-y-4"
-          >
+          <ScrollReveal className="space-y-4">
             <h2 className="text-3xl sm:text-4xl font-light tracking-[-0.035em] text-white">
               Start together.
             </h2>
@@ -114,7 +109,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onAuthSuccess }) => {
                 Get started
               </motion.button>
             </div>
-          </motion.div>
+          </ScrollReveal>
             </section>
           </div>
 
