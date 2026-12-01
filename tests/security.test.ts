@@ -195,7 +195,11 @@ describe('sessions', () => {
     assert.equal((await c.get('/api/sync/poll')).status, 200);
 
     // Outside the double-tab grace window the rotated token must not work again.
+    // The new token is used, so the old one can no longer be explained by a lost reply.
+    const used = await c.call('POST', '/api/auth/refresh', {}, { auth: false, cookie: r1.cookie });
+    assert.equal(used.status, 200);
     await srv.pg.query("UPDATE sessions SET revoked_at = now() - interval '1 minute' WHERE revoked_reason = 'rotated'");
+    await srv.pg.query("UPDATE sessions SET created_at = created_at - interval '1 minute'");
     const replay = await c.call('POST', '/api/auth/refresh', {}, { auth: false, cookie: oldCookie });
     assert.equal(replay.status, 401);
     const afterReplay = await c.call('POST', '/api/auth/refresh', {}, { auth: false, cookie: r1.cookie });

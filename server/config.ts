@@ -20,8 +20,10 @@ let ephemeralSecret: string | null = null;
 export function getJwtSecret(): string {
   const secret = process.env.JWT_SECRET;
   if (secret && secret.length >= 32) return secret;
-  if (isProduction) {
-    throw new Error('JWT_SECRET must be set to a random string of at least 32 characters in production.');
+  // Every deployed environment (preview builds too) needs the one stable secret. A generated one would differ between
+  // server instances and change on every deployment.
+  if (isProduction || process.env.VERCEL) {
+    throw new Error('JWT_SECRET must be set to a random string of at least 32 characters on a deployed server.');
   }
   if (!ephemeralSecret) {
     ephemeralSecret = crypto.randomBytes(48).toString('hex');

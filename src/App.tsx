@@ -73,6 +73,34 @@ const BootScreen = () => (
   </div>
 );
 
+/** Something needed from the server could not be loaded: say so and offer to try again. */
+const ConnectionCard: React.FC<{ title: string; message: string; onRetry: () => void; alternative?: { label: string; onClick: () => void } }> = ({ title, message, onRetry, alternative }) => (
+  <div className="min-h-screen bg-black text-zinc-100 flex items-center justify-center p-4 sm:p-6 select-none">
+    <div role="alert" className="w-full max-w-sm rounded-3xl bg-[#0A0A0F] border border-white/[0.08] p-6 text-center space-y-4 shadow-2xl">
+      <div className="w-10 h-10 rounded-2xl bg-white/5 border border-white/10 flex items-center justify-center mx-auto">
+        <AlertCircle className="w-5 h-5 text-amber-400" />
+      </div>
+      <div className="space-y-1">
+        <h3 className="text-sm font-semibold text-white">{title}</h3>
+        <p className="text-xs text-zinc-400 leading-relaxed">{message}</p>
+      </div>
+      <button
+        type="button"
+        onClick={onRetry}
+        className="w-full min-h-[44px] rounded-xl bg-black hover:bg-white/5 border border-white/10 text-xs font-medium text-zinc-300 hover:text-white flex items-center justify-center gap-1.5 transition-colors"
+      >
+        <RotateCcw className="w-3.5 h-3.5" />
+        <span>Retry Connection</span>
+      </button>
+      {alternative && (
+        <button type="button" onClick={alternative.onClick} className="min-h-[44px] w-full text-xs font-medium text-zinc-500 hover:text-white">
+          {alternative.label}
+        </button>
+      )}
+    </div>
+  </div>
+);
+
 export default function App() {
   return (
     <MotionConfig reducedMotion="user">
@@ -85,7 +113,7 @@ export default function App() {
 
 function Root() {
   const toast = useToast();
-  const [booting, setBooting] = useState(true);
+  const [boot, setBoot] = useState<'checking' | 'ready' | 'unreachable'>('checking');
   const [me, setMe] = useState<Me | null>(null);
   const [link, setLink] = useState<{ kind: 'verify' | 'reset'; token: string } | null>(() => {
     const q = new URLSearchParams(window.location.search);
@@ -116,6 +144,49 @@ function Root() {
     window.scrollTo({ top: 0, left: 0, behavior: 'instant' as ScrollBehavior });
   }, []);
 
+  /** True while this browser has a signed-in account on screen or remembered. */
+  const hadSession = useCallback(() => {
+    try {
+      return Boolean(localStorage.getItem(LAST_USER_KEY));
+    } catch {
+      return false;
+    }
+  }, []);
+
+  // The session ended on the server: explain why the sign-in screen is back (once, however many requests noticed).
+  const sessionLost = useCallback(() => {
+    if (hadSession()) toast('Your session ended. Please sign in again.', 'error');
+    signedOut();
+  }, [hadSession, signedOut, toast]);
+
+  const restore = useCallback(async () => {
+    const result = await api.auth.restore();
+    if (result.status === 'signed_in') adopt(result.me);
+    else if (result.status === 'signed_out') {
+      if (hadSession()) sessionLost();
+    } else if (hadSession()) {
+      // Signed in as far as we know, but the server cannot be asked: keep the session and wait.
+      setBoot('unreachable');
+      return;
+    }
+    setBoot('ready');
+  }, [adopt, hadSession, sessionLost]);
+
+  // While unreachable, try again on reconnecting, on coming back to the app, and every few seconds.
+  useEffect(() => {
+    if (boot !== 'unreachable') return;
+    const again = () => void restore();
+    const onVisible = () => document.visibilityState === 'visible' && again();
+    const timer = window.setInterval(again, 8000);
+    window.addEventListener('online', again);
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('online', again);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [boot, restore]);
+
   useEffect(() => {
     // Old builds kept a bearer token and cached account data in localStorage; remove them.
     try {
@@ -126,17 +197,14 @@ function Root() {
       /* ignore */
     }
     if (link) {
-      setBooting(false);
+      setBoot('ready');
       return;
     }
-    api.auth
-      .restore()
-      .then((restored) => restored && adopt(restored))
-      .finally(() => setBooting(false));
+    void restore();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  useEffect(() => onSessionEnded(signedOut), [signedOut]);
+  useEffect(() => onSessionEnded(sessionLost), [sessionLost]);
 
   const clearLink = () => {
     window.history.replaceState({}, '', window.location.pathname);
@@ -145,7 +213,17 @@ function Root() {
 
   if (link?.kind === 'verify') return <VerifyEmailScreen token={link.token} onDone={clearLink} />;
   if (link?.kind === 'reset') return <ResetPasswordScreen token={link.token} onDone={clearLink} />;
-  if (booting) return <BootScreen />;
+  if (boot === 'checking') return <BootScreen />;
+  if (boot === 'unreachable') {
+    return (
+      <ConnectionCard
+        title="Can’t reach DuoSync"
+        message="You are still signed in. This continues by itself as soon as the connection is back."
+        onRetry={() => void restore()}
+        alternative={{ label: 'Sign in again instead', onClick: () => setBoot('ready') }}
+      />
+    );
+  }
   if (!me) return <LandingPage onAuthSuccess={adopt} />;
   if (me.onboardingStep !== 'done' || !me.workspace || !me.profile?.gender) {
     return (
@@ -343,27 +421,7 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
     const syncError = ws.loadError;
     if (!syncError) return <BootScreen />;
     // Only a failure needs a card, because it needs a way to retry.
-    return (
-      <div className="min-h-screen bg-black text-zinc-100 flex items-center justify-center p-4 sm:p-6 select-none">
-        <div className="w-full max-w-sm rounded-3xl bg-[#0A0A0F] border border-white/[0.08] p-6 text-center space-y-4 shadow-2xl">
-          <div className="w-10 h-10 rounded-2xl bg-white/5 border border-white/10 flex items-center justify-center mx-auto">
-            <AlertCircle className="w-5 h-5 text-amber-400" />
-          </div>
-          <div className="space-y-1">
-            <h3 className="text-sm font-semibold text-white">Unable to Load Workspace</h3>
-            <p className="text-xs text-zinc-400 leading-relaxed">{syncError}</p>
-          </div>
-          <button
-            type="button"
-            onClick={() => ws.refresh()}
-            className="w-full min-h-[44px] rounded-xl bg-black hover:bg-white/5 border border-white/10 text-xs font-medium text-zinc-300 hover:text-white flex items-center justify-center gap-1.5 transition-colors"
-          >
-            <RotateCcw className="w-3.5 h-3.5" />
-            <span>Retry Connection</span>
-          </button>
-        </div>
-      </div>
-    );
+    return <ConnectionCard title="Unable to Load Workspace" message={syncError} onRetry={() => void ws.refresh()} />;
   }
 
   // Active Main Dashboard

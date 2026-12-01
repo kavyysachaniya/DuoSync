@@ -201,16 +201,20 @@ authRouter.post(
     requireClientHeader(req);
     const cookie = readCookie(req, REFRESH_COOKIE);
     if (!cookie) throw new HttpError(401, 'Not signed in.', 'no_session');
+    let rotated: Awaited<ReturnType<typeof rotateRefreshToken>>;
     try {
-      const { userId, session } = await rotateRefreshToken(cookie, String(req.headers['user-agent'] || ''));
-      const me = await buildMe(userId);
-      if (!me.user.emailVerified) throw new HttpError(403, 'Verify your email to continue.', 'email_not_verified');
-      setRefreshCookie(res, session.refreshToken);
-      res.json({ accessToken: signAccessToken(userId, session.sessionId), expiresIn: ACCESS_TOKEN_TTL_SECONDS, me });
+      rotated = await rotateRefreshToken(cookie, String(req.headers['user-agent'] || ''));
     } catch (err) {
-      clearRefreshCookie(res);
+      // The cookie is dropped only when the session is truly over. A busy or failing server must leave it alone.
+      if (err instanceof HttpError && err.status === 401) clearRefreshCookie(res);
       throw err;
     }
+    const { userId, session } = rotated;
+    // Sent first: if anything below fails, the browser still has the token that replaced its old one.
+    setRefreshCookie(res, session.refreshToken);
+    const me = await buildMe(userId);
+    if (!me.user.emailVerified) throw new HttpError(403, 'Verify your email to continue.', 'email_not_verified');
+    res.json({ accessToken: signAccessToken(userId, session.sessionId), expiresIn: ACCESS_TOKEN_TTL_SECONDS, me });
   })
 );
 

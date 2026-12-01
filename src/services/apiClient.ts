@@ -16,10 +16,12 @@ import type {
 } from '../types';
 
 let accessToken: string | null = null;
-let refreshInFlight: Promise<boolean> | null = null;
+let refreshInFlight: Promise<RefreshResult> | null = null;
+/** Set when the person signed out themselves, so stragglers are not reported as a lost session. */
+let leftOnPurpose = false;
 const listeners = new Set<() => void>();
 
-/** Notified when the session can no longer be refreshed (revoked / expired), so the UI can sign out cleanly. */
+/** Notified when the server says the session is over (revoked / expired), so the UI can sign out cleanly. */
 export function onSessionEnded(fn: () => void): () => void {
   listeners.add(fn);
   return () => listeners.delete(fn);
@@ -31,11 +33,86 @@ export class ApiError extends Error {
   }
 }
 
-async function raw(method: string, url: string, body?: unknown, token?: string | null): Promise<Response> {
+const unreachable = () => new ApiError('Cannot reach DuoSync. Check your connection and try again.', 0, 'unreachable');
+
+async function raw(method: string, url: string, body?: unknown, token?: string | null, signal?: AbortSignal): Promise<Response> {
   const headers: Record<string, string> = { 'X-DuoSync-Client': 'web' };
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   if (token) headers.Authorization = `Bearer ${token}`;
-  return fetch(url, { method, headers, credentials: 'same-origin', body: body === undefined ? undefined : JSON.stringify(body) });
+  return fetch(url, { method, headers, credentials: 'same-origin', signal, body: body === undefined ? undefined : JSON.stringify(body) });
+}
+
+// ── Renewing the session ───────────────────────────────────────────────────
+// ok: renewed. ended: the server says it is over. unavailable: no answer either way, so nobody is signed out.
+export type RefreshOutcome = 'ok' | 'ended' | 'unavailable';
+interface RefreshResult {
+  outcome: RefreshOutcome;
+  me?: Me;
+}
+
+/** Waits between attempts, in ms. */
+export const refreshTiming = {
+  /** Another request is renewing. The last wait outlasts the server's retry grace period. */
+  busy: [500, 2000, 11000],
+  /** Network or server trouble. */
+  offline: [600, 1500],
+};
+const REFRESH_TIMEOUT_MS = 20_000;
+
+async function attemptRefresh(): Promise<RefreshResult | 'busy' | 'failed'> {
+  try {
+    const timeout = typeof AbortSignal.timeout === 'function' ? AbortSignal.timeout(REFRESH_TIMEOUT_MS) : undefined;
+    const res = await raw('POST', '/api/auth/refresh', {}, null, timeout);
+    if (res.ok) {
+      const data = (await res.json()) as SessionResponse;
+      accessToken = data.accessToken;
+      leftOnPurpose = false;
+      return { outcome: 'ok', me: data.me };
+    }
+    if (res.status === 409) return 'busy';
+    // Only DuoSync's own verdict ends a session; any other error page is treated as trouble reaching it.
+    const code = (await res.json().catch(() => null))?.code;
+    if (code === 'refresh_invalid' || code === 'no_session' || code === 'email_not_verified') {
+      accessToken = null;
+      return { outcome: 'ended' };
+    }
+    return 'failed';
+  } catch {
+    return 'failed';
+  }
+}
+
+async function renew(): Promise<RefreshResult> {
+  const tries = { busy: 0, offline: 0 };
+  for (;;) {
+    const result = await attemptRefresh();
+    if (typeof result !== 'string') return result;
+    const kind = result === 'busy' ? 'busy' : 'offline';
+    const delay = refreshTiming[kind][tries[kind]++];
+    if (delay === undefined) return { outcome: 'unavailable' };
+    await new Promise((resolve) => setTimeout(resolve, delay));
+  }
+}
+
+/** Runs one session-changing request at a time across every open tab, so they never race for the same cookie. */
+function oneTabAtATime<T>(fn: () => Promise<T>): Promise<T> {
+  const locks = typeof navigator === 'undefined' ? undefined : navigator.locks;
+  return locks ? (locks.request('duosync-session', fn) as Promise<T>) : fn();
+}
+
+/** Exchanges the refresh cookie for a new access token. Concurrent callers share one request. */
+function refreshSession(): Promise<RefreshResult> {
+  if (!refreshInFlight) {
+    refreshInFlight = oneTabAtATime(renew).finally(() => (refreshInFlight = null));
+  }
+  return refreshInFlight;
+}
+
+/** Forgets everything held in memory. Used by tests. */
+export function resetAuthState(): void {
+  accessToken = null;
+  refreshInFlight = null;
+  leftOnPurpose = false;
 }
 
 async function parse<T>(res: Response): Promise<T> {
@@ -52,39 +129,23 @@ async function parse<T>(res: Response): Promise<T> {
   return data as T;
 }
 
-/** Exchanges the refresh cookie for a new access token. Concurrent callers share one request. */
-async function refreshSession(): Promise<boolean> {
-  if (!refreshInFlight) {
-    refreshInFlight = (async () => {
-      try {
-        const res = await raw('POST', '/api/auth/refresh', {});
-        if (!res.ok) return false;
-        const data = (await res.json()) as { accessToken: string };
-        accessToken = data.accessToken;
-        return true;
-      } catch {
-        return false;
-      } finally {
-        setTimeout(() => (refreshInFlight = null), 0);
-      }
-    })();
-  }
-  return refreshInFlight;
-}
-
 async function request<T>(method: string, url: string, body?: unknown): Promise<T> {
-  if (!accessToken) await refreshSession();
-  let res = await raw(method, url, body, accessToken);
+  if (!accessToken && (await refreshSession()).outcome === 'unavailable') throw unreachable();
+  const sent = accessToken;
+  let res = await raw(method, url, body, sent);
   if (res.status === 401) {
     const code = (await res.clone().json().catch(() => null))?.code;
     // A wrong password typed into a confirmation field says nothing about the session: show it, stay signed in.
     if (code === 'invalid_credentials') return parse<T>(res);
-    if (code !== 'email_not_verified' && (await refreshSession())) {
-      res = await raw(method, url, body, accessToken);
+    if (code !== 'email_not_verified') {
+      // If the token was already renewed while this request was on its way, it only needs sending again.
+      const { outcome } = accessToken && accessToken !== sent ? { outcome: 'ok' as const } : await refreshSession();
+      if (outcome === 'unavailable') throw unreachable();
+      if (outcome === 'ok') res = await raw(method, url, body, accessToken);
     }
     if (res.status === 401) {
       accessToken = null;
-      listeners.forEach((fn) => fn());
+      if (!leftOnPurpose) listeners.forEach((fn) => fn());
     }
   }
   return parse<T>(res);
@@ -99,6 +160,8 @@ export interface SessionResponse {
   expiresIn: number;
   me: Me;
 }
+
+export type Restored = { status: 'signed_in'; me: Me } | { status: 'signed_out' | 'unavailable' };
 
 export interface ProductInput {
   segment: 'skincare' | 'haircare' | 'bodycare';
@@ -163,28 +226,31 @@ export const api = {
     login: async (d: { email: string; password: string }) => {
       const res = await publicRequest<SessionResponse>('/api/auth/login', d);
       accessToken = res.accessToken;
+      leftOnPurpose = false;
       return res;
     },
-    /** Silent session restore from the HttpOnly cookie. Returns null when signed out. */
-    restore: async (): Promise<Me | null> => {
-      const res = await raw('POST', '/api/auth/refresh', {});
-      if (!res.ok) return null;
-      const data = (await res.json()) as SessionResponse;
-      accessToken = data.accessToken;
-      return data.me;
+    /** Silent session restore from the HttpOnly cookie. "unavailable" means the answer is not known yet. */
+    restore: async (): Promise<Restored> => {
+      const { outcome, me } = await refreshSession();
+      if (outcome === 'ok') return { status: 'signed_in', me: me! };
+      return { status: outcome === 'ended' ? 'signed_out' : 'unavailable' };
     },
     me: () => request<{ me: Me }>('GET', '/api/auth/me').then((r) => r.me),
     /** Resolves false if the server did not end the session; rejects if it could not be reached. */
-    logout: async () => {
-      try {
-        return (await raw('POST', '/api/auth/logout', {}, accessToken)).ok;
-      } finally {
-        accessToken = null;
-      }
-    },
+    logout: () =>
+      // Waits its turn, so a renewal in progress cannot hand out a new cookie after the sign-out.
+      oneTabAtATime(async () => {
+        const ok = (await raw('POST', '/api/auth/logout', {}, accessToken)).ok;
+        if (ok) {
+          accessToken = null;
+          leftOnPurpose = true;
+        }
+        return ok;
+      }),
     logoutAll: async () => {
       await request('POST', '/api/auth/logout-all', {});
       accessToken = null;
+      leftOnPurpose = true;
     },
     forgotPassword: (email: string) => publicRequest<{ ok: true; message: string }>('/api/auth/forgot-password', { email }),
     resetPassword: (token: string, password: string) => publicRequest<{ ok: true }>('/api/auth/reset-password', { token, password }),
@@ -197,6 +263,7 @@ export const api = {
     deleteAccount: async () => {
       await request('DELETE', '/api/auth/account', { confirm: 'DELETE MY ACCOUNT' });
       accessToken = null;
+      leftOnPurpose = true;
     },
   },
 

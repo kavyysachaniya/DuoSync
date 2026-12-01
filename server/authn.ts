@@ -2,7 +2,7 @@ import { Request, Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
 import crypto from 'crypto';
 import { ACCESS_TOKEN_TTL_SECONDS, getJwtSecret, REFRESH_TOKEN_TTL_SECONDS } from './config.js';
-import { Sql, sql } from './db.js';
+import { Sql, sql, tx } from './db.js';
 import { HttpError, randomToken, sha256 } from './security.js';
 
 export interface AuthContext {
@@ -87,53 +87,86 @@ export async function createSession(
   return { sessionId: id, refreshToken: `${id}.${secret}` };
 }
 
+/** Two requests carrying the same token this close together are one app retrying, not a thief. */
 const ROTATION_GRACE_SECONDS = 10;
+/** How long after a rotation a lost reply can still be recovered, while the replacement stays unused. */
+const LOST_REPLY_WINDOW_SECONDS = 24 * 60 * 60;
 
+/** The session is over for good: the client should sign out and its cookie can be cleared. */
+export const sessionEnded = () => new HttpError(401, 'Session expired. Please sign in again.', 'refresh_invalid');
+/** Another request is renewing this session right now: try again shortly, keeping the cookie. */
+export const refreshBusy = () => new HttpError(409, 'Your session is being renewed. Please try again.', 'refresh_retry');
+
+/**
+ * Exchanges a refresh token for the next one. The whole exchange is one transaction with the old session locked, so it
+ * either happens completely or not at all, and concurrent requests are taken one at a time.
+ *  - live token: rotate it.
+ *  - just rotated (grace): ask the caller to retry; the new cookie is already on its way.
+ *  - rotated earlier, replacement never used (the reply was lost): replace the replacement.
+ *  - anything else that was already used: treat as theft and end every session descended from that sign-in.
+ */
 export async function rotateRefreshToken(
   refreshToken: string,
   userAgent: string
 ): Promise<{ userId: string; session: IssuedSession }> {
-  const fail = () => new HttpError(401, 'Session expired. Please sign in again.', 'refresh_invalid');
   const dot = refreshToken.indexOf('.');
-  if (dot < 1) throw fail();
+  if (dot < 1) throw sessionEnded();
   const sessionId = refreshToken.slice(0, dot);
   const secret = refreshToken.slice(dot + 1);
-  if (!/^[0-9a-f-]{36}$/i.test(sessionId)) throw fail();
+  if (!/^[0-9a-f-]{36}$/i.test(sessionId)) throw sessionEnded();
 
-  const rows = await sql`
-    SELECT id, user_id, family_id, refresh_hash, revoked_at, revoked_reason, expires_at,
-           (revoked_at IS NOT NULL AND revoked_at > now() - make_interval(secs => ${ROTATION_GRACE_SECONDS})) AS in_grace,
-           (expires_at <= now()) AS expired
-    FROM sessions WHERE id = ${sessionId}
-  `;
-  const row = rows[0];
-  if (!row) throw fail();
+  // Outcomes are returned, not thrown, so that revoking a stolen family is committed.
+  const outcome = await tx(async (q) => {
+    const [row] = await q`
+      SELECT id, user_id, family_id, refresh_hash, reauth_at, revoked_at, revoked_reason, replaced_by,
+             (expires_at <= now()) AS expired,
+             (revoked_at > now() - make_interval(secs => ${ROTATION_GRACE_SECONDS})) AS just_rotated,
+             (revoked_at > now() - make_interval(secs => ${LOST_REPLY_WINDOW_SECONDS})) AS recoverable
+      FROM sessions WHERE id = ${sessionId} FOR UPDATE`;
+    if (!row) return 'ended' as const;
 
-  const given = Buffer.from(sha256(secret));
-  const stored = Buffer.from(row.refresh_hash);
-  if (given.length !== stored.length || !crypto.timingSafeEqual(given, stored)) throw fail();
+    const given = Buffer.from(sha256(secret));
+    const stored = Buffer.from(row.refresh_hash);
+    if (given.length !== stored.length || !crypto.timingSafeEqual(given, stored)) return 'ended' as const;
 
-  if (row.revoked_at) {
-    // A rotated token was presented again. Outside the short double-tab grace window this is replay: kill the family.
-    if (row.revoked_reason === 'rotated' && !row.in_grace) {
-      await sql`UPDATE sessions SET revoked_at = now(), revoked_reason = 'replay_detected'
-                WHERE family_id = ${row.family_id} AND revoked_at IS NULL`;
+    const endFamily = async () => {
+      await q`UPDATE sessions SET revoked_at = now(), revoked_reason = 'replay_detected'
+              WHERE family_id = ${row.family_id} AND revoked_at IS NULL`;
+      return 'ended' as const;
+    };
+    /** Issues the next session of this family and records it as this one's replacement. */
+    const replace = async () => {
+      const session = await createSession(row.user_id, userAgent, { familyId: row.family_id, q });
+      // Carry the re-authentication timestamp across rotation.
+      await q`UPDATE sessions SET reauth_at = ${row.reauth_at} WHERE id = ${session.sessionId}`;
+      await q`UPDATE sessions SET replaced_by = ${session.sessionId} WHERE id = ${row.id}`;
+      return { userId: row.user_id as string, session };
+    };
+
+    if (!row.revoked_at) {
+      if (row.expired) return 'ended' as const;
+      await q`UPDATE sessions SET revoked_at = now(), revoked_reason = 'rotated', last_used_at = now() WHERE id = ${row.id}`;
+      return replace();
     }
-    throw fail();
-  }
-  if (row.expired) throw fail();
+    // A token that was set aside by a recovery has no business coming back.
+    if (row.revoked_reason === 'superseded') return endFamily();
+    if (row.revoked_reason !== 'rotated') return 'ended' as const; // signed out, password changed, already ended
 
-  // Atomically claim this token; only one concurrent refresh can win.
-  const claimed = await sql`
-    UPDATE sessions SET revoked_at = now(), revoked_reason = 'rotated'
-    WHERE id = ${sessionId} AND revoked_at IS NULL RETURNING user_id, family_id, reauth_at
-  `;
-  if (!claimed[0]) throw fail();
+    const [next] = row.replaced_by
+      ? await q`SELECT id, revoked_at, (created_at > now() - make_interval(secs => ${ROTATION_GRACE_SECONDS})) AS fresh
+                FROM sessions WHERE id = ${row.replaced_by} FOR UPDATE`
+      : [];
+    if (next ? next.fresh : row.just_rotated) return 'busy' as const;
+    if (next && !next.revoked_at && row.recoverable && !row.expired) {
+      await q`UPDATE sessions SET revoked_at = now(), revoked_reason = 'superseded' WHERE id = ${next.id}`;
+      return replace();
+    }
+    return endFamily();
+  });
 
-  const session = await createSession(row.user_id, userAgent, { familyId: row.family_id });
-  // Carry the re-authentication timestamp across rotation.
-  await sql`UPDATE sessions SET reauth_at = ${claimed[0].reauth_at} WHERE id = ${session.sessionId}`;
-  return { userId: row.user_id, session };
+  if (outcome === 'ended') throw sessionEnded();
+  if (outcome === 'busy') throw refreshBusy();
+  return outcome;
 }
 
 export async function revokeSession(sessionId: string, reason = 'logout'): Promise<void> {

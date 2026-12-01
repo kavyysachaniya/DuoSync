@@ -3,7 +3,7 @@
 Branch `release/3.1.0`. One release at the end; nothing deploys until every task passes its tests.
 Gate for each task: `npm run lint`, `npm test`, `npm run build`, plus a small browser check for UI changes.
 
-**Overall progress: 5/8 tasks completed (62.5%)**
+**Overall progress: 6/8 tasks completed (75%)**
 
 | ID | Task | Priority | Complexity | Status | % |
 |---|---|---|---|---|---|
@@ -12,8 +12,8 @@ Gate for each task: `npm run lint`, `npm test`, `npm run build`, plus a small br
 | T3 | Notification deletion | Medium | Easy–Medium | Completed | 100 |
 | T4 | Skincare bottle undo | High | Medium | Completed | 100 |
 | T5 | Outfit suggestion responses | Medium | Medium–Hard | Completed | 100 |
-| T6 | Persistent login / sign-out bug | Critical | Hard | In Progress | 0 |
-| T7 | Web Push and daily reminders | High | Hard | Not Started | 0 |
+| T6 | Persistent login / sign-out bug | Critical | Hard | Completed | 100 |
+| T7 | Web Push and daily reminders | High | Hard | In Progress | 0 |
 | T8 | Stability and screen glitches | High | Hard | Not Started | 0 |
 
 ## Task details
@@ -44,8 +44,8 @@ Gate for each task: `npm run lint`, `npm test`, `npm run build`, plus a small br
 - Blockers / dependencies: migration `0004`; builds on T3
 
 ### T6 — Persistent login / sign-out bug
-- Files changed: –
-- Tests passed: –
+- Files changed: `neon/migrations/0005_session_rotation.sql`, `server/authn.ts`, `server/auth.ts`, `server/config.ts`, `apiClient.ts`, `App.tsx`, `tests/sessions.test.ts`, `tests/api-client.test.ts`, `tests/security.test.ts` (replay test now uses the new token first)
+- Tests passed: lint, build, 170/170 tests (23 new: restart, new instance, expired access token, concurrent and lost refresh, replay, revoked, logout, expired, database failure, client outcomes); browser 14/14: offline and 502 outages, two tabs, revoked session, explicit logout
 - Blockers / dependencies: migration `0005`
 
 ### T7 — Web Push and daily reminders
