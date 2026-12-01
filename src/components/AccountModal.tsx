@@ -23,7 +23,7 @@ import { Sheet } from './ui/Sheet';
 import { Button } from './ui/Button';
 import { TextInput } from './ui/Field';
 import { Badge, InlineError } from './ui/Feedback';
-import { cropImageToSquare } from '../utils/imageCropper';
+import { PhotoAdjustSheet } from './forms/PhotoAdjustSheet';
 import { POLICIES, POLICIES_UPDATED } from '../content/policies';
 
 interface AccountModalProps {
@@ -128,6 +128,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
   // Avatar photo, stored privately in object storage and shown through a short-lived signed URL.
   const avatarPhoto = me.profile?.avatarUrl ?? null;
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
+  const [photoFile, setPhotoFile] = useState<File | null>(null);
   const [removingPhoto, setRemovingPhoto] = useState(false);
   const [photoError, setPhotoError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -162,6 +163,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
     setConfirmUnlink(false);
     setUnlinkError(null);
     setPhotoError(null);
+    setPhotoFile(null);
     setSettingsError(null);
     setPolicyModal(null);
     setShowLogoutConfirm(false);
@@ -198,21 +200,26 @@ export const AccountModal: React.FC<AccountModalProps> = ({
   const photoBusy = uploadingPhoto || removingPhoto;
   const policy = POLICIES[policyModal ?? 'privacy'];
 
-  const handlePhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handlePhotoPick = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
+    setPhotoError(null);
+    setPhotoFile(file);
+  };
+
+  const handlePhotoUpload = async (dataUrl: string) => {
+    setPhotoFile(null);
     setUploadingPhoto(true);
     setPhotoError(null);
     try {
-      const cropped = await cropImageToSquare(file, 400);
-      const media = await api.media.upload('profile', cropped.dataUrl);
+      const media = await api.media.upload('profile', dataUrl);
       await api.media.setAvatar(media.id);
       onMeChange(await api.auth.me());
     } catch (err) {
       setPhotoError(message(err, 'Could not upload that photo.'));
     } finally {
       setUploadingPhoto(false);
-      if (fileInputRef.current) fileInputRef.current.value = '';
     }
   };
 
@@ -367,7 +374,8 @@ export const AccountModal: React.FC<AccountModalProps> = ({
         <div className="space-y-6 pb-[env(safe-area-inset-bottom,0px)]">
           {/* Profile */}
           <section aria-label="Profile" className={`${surface} p-4`}>
-            <input ref={fileInputRef} type="file" accept="image/*" onChange={handlePhotoUpload} className="hidden" />
+            <input ref={fileInputRef} type="file" accept="image/*" onChange={handlePhotoPick} className="hidden" />
+            <PhotoAdjustSheet file={isOpen ? photoFile : null} shape="square" onCancel={() => setPhotoFile(null)} onConfirm={(dataUrl) => void handlePhotoUpload(dataUrl)} />
             <div className="flex flex-col items-center text-center">
               <button
                 type="button"

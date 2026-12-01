@@ -3,13 +3,13 @@
 Branch `release/3.1.0`. One release at the end; nothing deploys until every task passes its tests.
 Gate for each task: `npm run lint`, `npm test`, `npm run build`, plus a small browser check for UI changes.
 
-**Overall progress: 1/8 tasks completed (12.5%)**
+**Overall progress: 2/8 tasks completed (25%)**
 
 | ID | Task | Priority | Complexity | Status | % |
 |---|---|---|---|---|---|
 | T1 | Application versioning | High | Easy | Completed | 100 |
-| T2 | Photo adjustment and rotation | Medium | Easy–Medium | In Progress | 0 |
-| T3 | Notification deletion | Medium | Easy–Medium | Not Started | 0 |
+| T2 | Photo adjustment and rotation | Medium | Easy–Medium | Completed | 100 |
+| T3 | Notification deletion | Medium | Easy–Medium | In Progress | 0 |
 | T4 | Skincare bottle undo | High | Medium | Not Started | 0 |
 | T5 | Outfit suggestion responses | Medium | Medium–Hard | Not Started | 0 |
 | T6 | Persistent login / sign-out bug | Critical | Hard | Not Started | 0 |
@@ -24,8 +24,8 @@ Gate for each task: `npm run lint`, `npm test`, `npm run build`, plus a small br
 - Blockers / dependencies: none
 
 ### T2 — Photo adjustment and rotation
-- Files changed: –
-- Tests passed: –
+- Files changed: `src/utils/cropMath.ts`, `src/utils/imageCropper.ts`, `src/components/forms/PhotoAdjustSheet.tsx`, `forms/photo.tsx`, `skin/ProductDetailSheet.tsx`, `AccountModal.tsx`, `tests/crop-math.test.ts`
+- Tests passed: lint, build, 126/126 tests (5 new crop geometry); browser 34/34 at 390x844 and 320x568: nothing uploads before confirm, cancel, drag, zoom, rotation visible in saved pixels, 750x1000 and 800x800 output
 - Blockers / dependencies: none
 
 ### T3 — Notification deletion

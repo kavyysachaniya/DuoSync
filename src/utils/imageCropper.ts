@@ -1,208 +1,68 @@
-/**
- * DuoSync Image Cropper Utility
- * Automatically crops any uploaded image (portrait, landscape, or arbitrary aspect ratio)
- * to a clean 1:1 square centered around the focal center.
- */
+// Browser side of photo adjustment: open the chosen file and draw the kept area at the app's fixed shapes.
+// The original file is only read; it is never changed.
+import { Crop, Size, cropSize, outputSize, rotatedSize } from './cropMath';
 
-export interface CroppedImageResult {
-  dataUrl: string;
-  filename: string;
-  width: number;
-  height: number;
+export const PHOTO_SHAPES = {
+  /** Profile photos, 1:1. */
+  square: { aspect: 1, maxWidth: 800, quality: 0.88 },
+  /** Wardrobe and care product photos, 3:4. */
+  portrait: { aspect: 3 / 4, maxWidth: 750, quality: 0.86 },
+} as const;
+
+export type PhotoShape = keyof typeof PHOTO_SHAPES;
+
+export interface LoadedPhoto extends Size {
+  image: HTMLImageElement;
 }
 
-/**
- * Reads a File and automatically center-crops it into a 1:1 aspect ratio square.
- * @param file The image file from an <input type="file">
- * @param maxDimension Maximum width & height of the output square (default 800px)
- * @param quality JPEG compression quality (0.0 to 1.0, default 0.88)
- */
-export function cropImageToSquare(
-  file: File,
-  maxDimension: number = 800,
-  quality: number = 0.88
-): Promise<CroppedImageResult> {
+/** Decodes a chosen file. The browser applies the camera's orientation tag, so photos arrive the right way up. */
+export function loadPhoto(file: File): Promise<LoadedPhoto> {
   return new Promise((resolve, reject) => {
     if (!file.type.startsWith('image/')) {
       reject(new Error('Selected file is not an image'));
       return;
     }
-
-    const reader = new FileReader();
-    reader.onerror = () => reject(new Error('Failed to read image file'));
-
-    reader.onload = (loadEvt) => {
-      const src = loadEvt.target?.result as string;
-      if (!src) {
-        reject(new Error('Empty image file'));
-        return;
-      }
-
-      const img = new Image();
-      img.onerror = () => reject(new Error('Failed to decode image data'));
-
-      img.onload = () => {
-        const width = img.naturalWidth || img.width;
-        const height = img.naturalHeight || img.height;
-
-        if (!width || !height) {
-          reject(new Error('Invalid image dimensions'));
-          return;
-        }
-
-        // Calculate center square crop bounds
-        const minSide = Math.min(width, height);
-        const startX = Math.round((width - minSide) / 2);
-        const startY = Math.round((height - minSide) / 2);
-
-        // Constrain output size to at most maxDimension
-        const outputSize = Math.min(minSide, maxDimension);
-
-        const canvas = document.createElement('canvas');
-        canvas.width = outputSize;
-        canvas.height = outputSize;
-
-        const ctx = canvas.getContext('2d', { alpha: false });
-        if (!ctx) {
-          reject(new Error('Failed to create canvas context'));
-          return;
-        }
-
-        // Fill background with subtle dark color in case of any sub-pixel gap
-        ctx.fillStyle = '#000000';
-        ctx.fillRect(0, 0, outputSize, outputSize);
-
-        // Draw center-cropped square
-        ctx.drawImage(
-          img,
-          startX,
-          startY,
-          minSide,
-          minSide,
-          0,
-          0,
-          outputSize,
-          outputSize
-        );
-
-        const dataUrl = canvas.toDataURL('image/jpeg', quality);
-        resolve({
-          dataUrl,
-          filename: file.name,
-          width: outputSize,
-          height: outputSize,
-        });
-      };
-
-      img.src = src;
+    const url = URL.createObjectURL(file);
+    const image = new Image();
+    image.onload = () => {
+      URL.revokeObjectURL(url); // the decoded picture stays usable
+      const width = image.naturalWidth;
+      const height = image.naturalHeight;
+      if (!width || !height) reject(new Error('Invalid image dimensions'));
+      else resolve({ image, width, height });
     };
-
-    reader.readAsDataURL(file);
+    image.onerror = () => {
+      URL.revokeObjectURL(url);
+      reject(new Error('Failed to decode image data'));
+    };
+    image.src = url;
   });
 }
 
-/**
- * Reads a File and automatically center-crops it into a 3:4 aspect ratio portrait.
- * @param file The image file from an <input type="file">
- * @param maxWidth Maximum width of the output portrait (default 750px)
- * @param quality JPEG compression quality (0.0 to 1.0, default 0.88)
- */
-export function cropImageTo3by4(
-  file: File,
-  maxWidth: number = 750,
-  quality: number = 0.88
-): Promise<CroppedImageResult> {
-  return new Promise((resolve, reject) => {
-    if (!file.type.startsWith('image/')) {
-      reject(new Error('Selected file is not an image'));
-      return;
-    }
+/** Fills the whole canvas (which must have the frame's shape) with the kept area. */
+export function drawCrop(canvas: HTMLCanvasElement, photo: LoadedPhoto, crop: Crop, aspect: number): void {
+  const ctx = canvas.getContext('2d', { alpha: false });
+  if (!ctx) throw new Error('Failed to create canvas context');
+  const scale = canvas.width / cropSize(photo, crop, aspect).width;
+  const turned = rotatedSize(photo, crop.rotation);
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.fillStyle = '#000000';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.imageSmoothingQuality = 'high';
+  ctx.translate(canvas.width / 2, canvas.height / 2);
+  ctx.scale(scale, scale);
+  ctx.translate(turned.width / 2 - crop.cx, turned.height / 2 - crop.cy);
+  ctx.rotate((crop.rotation * Math.PI) / 180);
+  ctx.drawImage(photo.image, -photo.width / 2, -photo.height / 2, photo.width, photo.height);
+}
 
-    const reader = new FileReader();
-    reader.onerror = () => reject(new Error('Failed to read image file'));
-
-    reader.onload = (loadEvt) => {
-      const src = loadEvt.target?.result as string;
-      if (!src) {
-        reject(new Error('Empty image file'));
-        return;
-      }
-
-      const img = new Image();
-      img.onerror = () => reject(new Error('Failed to decode image data'));
-
-      img.onload = () => {
-        const width = img.naturalWidth || img.width;
-        const height = img.naturalHeight || img.height;
-
-        if (!width || !height) {
-          reject(new Error('Invalid image dimensions'));
-          return;
-        }
-
-        // Target ratio is 3:4 = 0.75
-        const targetRatio = 3 / 4;
-        const currentRatio = width / height;
-
-        let cropWidth = width;
-        let cropHeight = height;
-        let startX = 0;
-        let startY = 0;
-
-        if (currentRatio > targetRatio) {
-          // Image is wider than 3:4 -> crop sides
-          cropHeight = height;
-          cropWidth = Math.round(height * targetRatio);
-          startX = Math.round((width - cropWidth) / 2);
-          startY = 0;
-        } else {
-          // Image is taller than 3:4 -> crop top/bottom
-          cropWidth = width;
-          cropHeight = Math.round(width / targetRatio);
-          startX = 0;
-          startY = Math.round((height - cropHeight) / 2);
-        }
-
-        const outputWidth = Math.min(cropWidth, maxWidth);
-        const outputHeight = Math.round(outputWidth / targetRatio);
-
-        const canvas = document.createElement('canvas');
-        canvas.width = outputWidth;
-        canvas.height = outputHeight;
-
-        const ctx = canvas.getContext('2d', { alpha: false });
-        if (!ctx) {
-          reject(new Error('Failed to create canvas context'));
-          return;
-        }
-
-        ctx.fillStyle = '#000000';
-        ctx.fillRect(0, 0, outputWidth, outputHeight);
-
-        ctx.drawImage(
-          img,
-          startX,
-          startY,
-          cropWidth,
-          cropHeight,
-          0,
-          0,
-          outputWidth,
-          outputHeight
-        );
-
-        const dataUrl = canvas.toDataURL('image/jpeg', quality);
-        resolve({
-          dataUrl,
-          filename: file.name,
-          width: outputWidth,
-          height: outputHeight,
-        });
-      };
-
-      img.src = src;
-    };
-
-    reader.readAsDataURL(file);
-  });
+/** The adjusted photo as a JPEG data URL, ready for the upload endpoint. */
+export function renderPhoto(photo: LoadedPhoto, crop: Crop, shape: PhotoShape): string {
+  const { aspect, maxWidth, quality } = PHOTO_SHAPES[shape];
+  const size = outputSize(photo, crop, aspect, maxWidth);
+  const canvas = document.createElement('canvas');
+  canvas.width = size.width;
+  canvas.height = size.height;
+  drawCrop(canvas, photo, crop, aspect);
+  return canvas.toDataURL('image/jpeg', quality);
 }

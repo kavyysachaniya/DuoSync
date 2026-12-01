@@ -2,7 +2,7 @@
 import React, { useCallback, useRef, useState } from 'react';
 import { Camera, Loader2, Trash2 } from 'lucide-react';
 import { api } from '../../services/apiClient';
-import { cropImageTo3by4 } from '../../utils/imageCropper';
+import { PhotoAdjustSheet } from './PhotoAdjustSheet';
 
 /**
  * Upload state for one form. Photos uploaded but never saved with the record are deleted again, so closing a form
@@ -16,6 +16,8 @@ export function usePhotoUpload(kind: 'skincare' | 'wardrobe') {
   const [mediaId, setMediaId] = useState<string | null | undefined>(undefined);
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** The chosen file while it is being adjusted. The current photo stays until it is confirmed. */
+  const [pending, setPending] = useState<File | null>(null);
 
   const discard = (keep?: string | null) => {
     const ids = drafts.current.filter((id) => id !== keep);
@@ -31,16 +33,23 @@ export function usePhotoUpload(kind: 'skincare' | 'wardrobe') {
     setMediaId(undefined);
     setUploading(false);
     setError(null);
+    setPending(null);
   }, []);
 
-  const pick = async (file: File) => {
+  const pick = (file: File) => {
+    setError(null);
+    setPending(file);
+  };
+
+  /** The adjusted photo was confirmed: upload it. */
+  const upload = async (dataUrl: string) => {
+    setPending(null);
     const mine = session.current;
     const previous = photo;
     setUploading(true);
     setError(null);
     try {
-      const { dataUrl } = await cropImageTo3by4(file, 750, 0.86);
-      if (session.current === mine) setPhoto(dataUrl);
+      setPhoto(dataUrl);
       const media = await api.media.upload(kind, dataUrl);
       if (session.current !== mine) {
         void api.media.remove(media.id).catch(() => undefined); // form was closed mid-upload
@@ -65,6 +74,9 @@ export function usePhotoUpload(kind: 'skincare' | 'wardrobe') {
     error,
     reset,
     pick,
+    pending,
+    confirm: upload,
+    cancelAdjust: () => setPending(null),
     remove: () => {
       setPhoto('');
       setMediaId(null);
@@ -72,6 +84,7 @@ export function usePhotoUpload(kind: 'skincare' | 'wardrobe') {
     /** The form was closed without saving. */
     cancel: () => {
       session.current += 1;
+      setPending(null);
       discard();
     },
     /** The record was saved: keep the attached photo, drop the rest. */
@@ -97,9 +110,10 @@ export const PhotoField: React.FC<{
         onChange={(e) => {
           const file = e.target.files?.[0];
           e.target.value = '';
-          if (file) void upload.pick(file);
+          if (file) upload.pick(file);
         }}
       />
+      <PhotoAdjustSheet file={upload.pending} shape="portrait" onCancel={upload.cancelAdjust} onConfirm={(dataUrl) => void upload.confirm(dataUrl)} />
       <button
         type="button"
         onClick={() => input.current?.click()}

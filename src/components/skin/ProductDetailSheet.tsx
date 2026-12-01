@@ -5,7 +5,7 @@ import { api, ApiError, UnitEdit, UnitInput } from '../../services/apiClient';
 import type { WorkspaceApi } from '../../state/useWorkspace';
 import { bottleHistory, isExpired, isExpiringSoon, summarizeUnits, usageDuration } from '../../../shared/inventory';
 import { CareProduct, CareUnit, completionKey, formatLocalDate, formatShortDate, ProfileSlot, WeekDay } from '../../types';
-import { cropImageTo3by4 } from '../../utils/imageCropper';
+import { PhotoAdjustSheet } from '../forms/PhotoAdjustSheet';
 import { CameraUploadIcon, ProductPhotoSilhouette } from '../SkinIcons';
 import { Badge, Button, Sheet, Tone, useToast } from '../ui';
 import { SectionLabel } from './formControls';
@@ -68,8 +68,10 @@ export const ProductDetailSheet: React.FC<Props> = ({ product, onClose, today, o
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
+  const [photoFile, setPhotoFile] = useState<File | null>(null);
 
   useEffect(() => {
+    setPhotoFile(null);
     setJustFinished(null);
     setReplaceId(null);
     setConfirmDelete(false);
@@ -114,13 +116,16 @@ export const ProductDetailSheet: React.FC<Props> = ({ product, onClose, today, o
     setAddOpen(true);
   };
 
-  const changePhoto = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const changePhoto = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
-    if (!file) return;
+    if (file) setPhotoFile(file);
+  };
+
+  const savePhoto = async (dataUrl: string) => {
+    setPhotoFile(null);
     setUploading(true);
     try {
-      const { dataUrl } = await cropImageTo3by4(file, 750, 0.86);
       const media = await api.media.upload('skincare', dataUrl);
       const saved = await actions.updateProduct(p.id, { imageMediaId: media.id });
       if (saved) toast('Photo updated');
@@ -162,6 +167,7 @@ export const ProductDetailSheet: React.FC<Props> = ({ product, onClose, today, o
     <>
       <Sheet open={Boolean(product)} onClose={onClose} size="lg" eyebrow={p.brand || 'Care essential'} title={p.name}>
         <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={changePhoto} />
+        <PhotoAdjustSheet file={photoFile} shape="portrait" onCancel={() => setPhotoFile(null)} onConfirm={(dataUrl) => void savePhoto(dataUrl)} />
 
         {/* Identity */}
         <section className="flex items-start gap-3.5" aria-label="Product">
