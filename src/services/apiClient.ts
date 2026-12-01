@@ -5,6 +5,7 @@
 import type {
   ApiNotification,
   SuggestionIntent,
+  SuggestionResponse,
   CareProduct,
   CareUnit,
   Me,
@@ -274,8 +275,11 @@ export const api = {
       request<{ templateId: string; message: string }>('POST', '/api/notifications/outfit-suggestions/preview-message', { occasion }),
     suggestOutfit: (d: { intent: SuggestionIntent; outfitId: string; occasion?: string; message?: string; templateId?: string }) =>
       request<{ id: string; duplicate: boolean; message: string }>('POST', '/api/notifications/outfit-suggestions', d),
-    react: (suggestionId: string, reaction: 'love' | 'like' | 'maybe_later' | null) =>
-      request('POST', `/api/notifications/outfit-suggestions/${suggestionId}/react`, { reaction }),
+    respond: (suggestionId: string, response: SuggestionResponse, remindAt?: Date) =>
+      request<{ ok: true; duplicate: boolean }>('POST', `/api/notifications/outfit-suggestions/${suggestionId}/respond`, {
+        response,
+        ...(remindAt ? { remindAt: remindAt.toISOString() } : {}),
+      }),
     saveSuggestion: (suggestionId: string) =>
       request<{ savedOutfitId: string; already: boolean }>('POST', `/api/notifications/outfit-suggestions/${suggestionId}/save`, {}),
   },

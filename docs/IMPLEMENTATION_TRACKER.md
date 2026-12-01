@@ -3,7 +3,7 @@
 Branch `release/3.1.0`. One release at the end; nothing deploys until every task passes its tests.
 Gate for each task: `npm run lint`, `npm test`, `npm run build`, plus a small browser check for UI changes.
 
-**Overall progress: 4/8 tasks completed (50%)**
+**Overall progress: 5/8 tasks completed (62.5%)**
 
 | ID | Task | Priority | Complexity | Status | % |
 |---|---|---|---|---|---|
@@ -11,8 +11,8 @@ Gate for each task: `npm run lint`, `npm test`, `npm run build`, plus a small br
 | T2 | Photo adjustment and rotation | Medium | Easy–Medium | Completed | 100 |
 | T3 | Notification deletion | Medium | Easy–Medium | Completed | 100 |
 | T4 | Skincare bottle undo | High | Medium | Completed | 100 |
-| T5 | Outfit suggestion responses | Medium | Medium–Hard | In Progress | 0 |
-| T6 | Persistent login / sign-out bug | Critical | Hard | Not Started | 0 |
+| T5 | Outfit suggestion responses | Medium | Medium–Hard | Completed | 100 |
+| T6 | Persistent login / sign-out bug | Critical | Hard | In Progress | 0 |
 | T7 | Web Push and daily reminders | High | Hard | Not Started | 0 |
 | T8 | Stability and screen glitches | High | Hard | Not Started | 0 |
 
@@ -39,8 +39,8 @@ Gate for each task: `npm run lint`, `npm test`, `npm run build`, plus a small br
 - Blockers / dependencies: none
 
 ### T5 — Outfit suggestion responses
-- Files changed: –
-- Tests passed: –
+- Files changed: `neon/migrations/0004_outfit_responses.sql`, `server/notifications.ts`, `server/outfitReminders.ts`, `server/sync.ts`, `server/data.ts`, `SuggestionDetail.tsx`, `NotificationInbox.tsx`, `types.ts`, `apiClient.ts`, `utils/remindTimes.ts`, tests
+- Tests passed: lint, build, 147/147 tests (11 new: both directions, history, duplicates, reminders due/not due/cancelled, ownership, legacy call); browser 15/15 at 390 and layout at 320. Reminder delivery while the app is closed arrives with T7
 - Blockers / dependencies: migration `0004`; builds on T3
 
 ### T6 — Persistent login / sign-out bug

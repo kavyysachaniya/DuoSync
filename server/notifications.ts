@@ -161,11 +161,17 @@ notificationsRouter.get(
     const rows = await sql`
       SELECT n.id, n.type, n.payload, n.read_at, n.created_at, n.sender_id,
              sp.display_name AS sender_name, sp.gender AS sender_gender,
-             s.id AS suggestion_id, s.outfit_id, s.occasion, s.message, s.reaction, s.saved_outfit_id
+             s.id AS suggestion_id, s.outfit_id, s.occasion, s.message, s.reaction, s.saved_outfit_id,
+             s.recipient_id AS suggestion_recipient, s.created_at AS suggestion_created_at,
+             (SELECT o.payload->>'intent' FROM notifications o
+               WHERE o.recipient_id = s.recipient_id AND o.dedupe_key = 'outfit_suggestion:' || s.id::text) AS original_intent
       FROM notifications n
       LEFT JOIN user_profiles sp ON sp.user_id = n.sender_id
+      -- A suggestion is joined only for one of its two people: its recipient, or its sender for a response.
       LEFT JOIN outfit_suggestions s
-        ON n.type = 'outfit_suggestion' AND s.id::text = n.payload->>'suggestionId' AND s.recipient_id = n.recipient_id
+        ON s.id::text = n.payload->>'suggestionId' AND (
+          (n.type IN ('outfit_suggestion', 'outfit_reminder') AND s.recipient_id = n.recipient_id)
+          OR (n.type = 'outfit_response' AND s.sender_id = n.recipient_id))
       WHERE n.recipient_id = ${userId} AND n.expires_at > now() AND n.deleted_at IS NULL
       ORDER BY n.created_at DESC LIMIT ${limit}`;
 
@@ -184,6 +190,12 @@ notificationsRouter.get(
     );
     const outfitById = new Map(outfits.map((o) => [o.id, o]));
 
+    const suggestionIds = [...new Set(rows.map((r) => r.suggestion_id).filter(Boolean))];
+    const history = suggestionIds.length
+      ? await sql`SELECT suggestion_id, response, remind_at, reminded_at, cancelled_at, created_at
+                  FROM outfit_suggestion_responses WHERE suggestion_id = ANY(${suggestionIds}::uuid[]) ORDER BY created_at, id`
+      : [];
+
     const unread = await sql`SELECT count(*)::int AS n FROM notifications WHERE recipient_id = ${userId} AND read_at IS NULL AND expires_at > now() AND deleted_at IS NULL`;
     res.json({
       unreadCount: unread[0].n,
@@ -199,7 +211,17 @@ notificationsRouter.get(
           suggestion: r.suggestion_id
             ? {
                 id: r.suggestion_id,
-                intent: r.payload?.intent === 'wearing' ? 'wearing' : 'suggest',
+                direction: r.suggestion_recipient === userId ? 'received' : 'sent',
+                sentAt: iso(r.suggestion_created_at),
+                responses: history
+                  .filter((h) => h.suggestion_id === r.suggestion_id)
+                  .map((h) => ({
+                    response: h.response,
+                    createdAt: iso(h.created_at),
+                    // Only a reminder that is still waiting is reported as scheduled.
+                    remindAt: h.remind_at && !h.reminded_at && !h.cancelled_at ? iso(h.remind_at) : null,
+                  })),
+                intent: (r.payload?.intent ?? r.original_intent) === 'wearing' ? 'wearing' : 'suggest',
                 ownOutfit: o?.owner_user_id === userId,
                 occasion: r.occasion === NO_OCCASION ? '' : r.occasion,
                 message: r.message, // stored text, never regenerated
@@ -272,19 +294,98 @@ async function ownSuggestion(q: Sql, userId: string, id: string) {
   return s;
 }
 
+const REMINDER_LIMIT_DAYS = 14;
+
+type Response = 'love' | 'maybe_later' | 'not_this_one' | 'remind_me';
+
+/** The recipient has seen the suggestion and any reminder about it. */
+async function markSuggestionSeen(q: Sql, userId: string, id: string) {
+  await q`UPDATE notifications SET read_at = coalesce(read_at, now())
+          WHERE recipient_id = ${userId} AND type IN ('outfit_suggestion', 'outfit_reminder') AND payload->>'suggestionId' = ${id}`;
+}
+
+/**
+ * Records the recipient's answer and tells the sender. The suggestion's own wording is never touched.
+ * Giving the same answer again changes nothing, so double taps and retries create no second history entry or notice.
+ */
+async function respond(userId: string, id: string, response: Response, remindAt: Date | null) {
+  return tx(async (q) => {
+    const s = await ownSuggestion(q, userId, id); // locks the suggestion, so answers are taken one at a time
+    const m = await resolveWorkspaceMember(userId, null, q);
+    if (!canReadOwner(userId, s.sender_id, m)) throw new HttpError(403, 'You are no longer connected with the sender.', 'not_a_member');
+
+    const [latest] = await q`SELECT response, remind_at, reminded_at, cancelled_at FROM outfit_suggestion_responses
+                             WHERE suggestion_id = ${id} ORDER BY created_at DESC, id DESC LIMIT 1`;
+    const waiting = latest?.remind_at && !latest.reminded_at && !latest.cancelled_at;
+    const sameReminder = waiting && remindAt && Math.abs(new Date(latest.remind_at).getTime() - remindAt.getTime()) < 5 * 60_000;
+    if (latest?.response === response && (response !== 'remind_me' || sameReminder)) return { duplicate: true, senderId: s.sender_id as string };
+
+    // A newer answer replaces any reminder still waiting.
+    await q`UPDATE outfit_suggestion_responses SET cancelled_at = now()
+            WHERE suggestion_id = ${id} AND remind_at IS NOT NULL AND reminded_at IS NULL AND cancelled_at IS NULL`;
+    await q`INSERT INTO outfit_suggestion_responses (suggestion_id, responder_id, response, remind_at)
+            VALUES (${id}, ${userId}, ${response}, ${remindAt ? remindAt.toISOString() : null})`;
+    await q`UPDATE outfit_suggestions SET reaction = ${response} WHERE id = ${id}`;
+    await markSuggestionSeen(q, userId, id);
+
+    // One notice per suggestion for the sender: a changed answer updates it and makes it new again.
+    const [responder] = await q`SELECT display_name FROM user_profiles WHERE user_id = ${userId}`;
+    const payload = JSON.stringify({ suggestionId: id, outfitId: s.outfit_id, response, message: s.message, senderName: responder?.display_name ?? '' });
+    await q`
+      INSERT INTO notifications (recipient_id, sender_id, type, payload, dedupe_key)
+      VALUES (${s.sender_id}, ${userId}, 'outfit_response', ${payload}::jsonb, ${`outfit_response:${id}`})
+      ON CONFLICT (recipient_id, dedupe_key) DO UPDATE SET
+        payload = excluded.payload, sender_id = excluded.sender_id, read_at = NULL, deleted_at = NULL,
+        created_at = now(), expires_at = now() + interval '90 days'`;
+    await bumpUser(q, userId);
+    await bumpUser(q, s.sender_id);
+    return { duplicate: false, senderId: s.sender_id as string };
+  });
+}
+
+const respondSchema = z
+  .object({
+    response: z.enum(['love', 'maybe_later', 'not_this_one', 'remind_me']),
+    remindAt: z.string().datetime({ offset: true }).optional(),
+  })
+  .refine((b) => (b.response === 'remind_me') === Boolean(b.remindAt), { message: 'a reminder needs a time, and only a reminder takes one', path: ['remindAt'] });
+
+notificationsRouter.post(
+  '/outfit-suggestions/:id/respond',
+  handler(async (req, res) => {
+    const userId = me(req);
+    const id = parse(zUuid, req.params.id);
+    const b = parse(respondSchema, req.body);
+    await rateLimit(`respond:${userId}`, 60, 3600);
+    const remindAt = b.remindAt ? new Date(b.remindAt) : null;
+    if (remindAt) {
+      const ahead = remindAt.getTime() - Date.now();
+      if (ahead <= 0 || ahead > REMINDER_LIMIT_DAYS * 86_400_000) {
+        throw new HttpError(400, `Choose a reminder time within the next ${REMINDER_LIMIT_DAYS} days.`, 'invalid_date');
+      }
+    }
+    const result = await respond(userId, id, b.response, remindAt);
+    res.json({ ok: true, response: b.response, duplicate: result.duplicate });
+  })
+);
+
+// Older copies of the app still call this. "like" and clearing an answer are stored without a notice.
 notificationsRouter.post(
   '/outfit-suggestions/:id/react',
   handler(async (req, res) => {
     const userId = me(req);
     const id = parse(zUuid, req.params.id);
     const { reaction } = parse(z.object({ reaction: z.enum(['love', 'like', 'maybe_later']).nullable() }), req.body);
-    await tx(async (q) => {
-      const s = await ownSuggestion(q, userId, id);
-      await q`UPDATE outfit_suggestions SET reaction = ${reaction} WHERE id = ${id}`;
-      await q`UPDATE notifications SET read_at = coalesce(read_at, now()) WHERE recipient_id = ${userId} AND dedupe_key = ${`outfit_suggestion:${id}`}`;
-      await bumpUser(q, userId);
-      await bumpUser(q, s.sender_id);
-    });
+    if (reaction === 'love' || reaction === 'maybe_later') await respond(userId, id, reaction, null);
+    else {
+      await tx(async (q) => {
+        const s = await ownSuggestion(q, userId, id);
+        await q`UPDATE outfit_suggestions SET reaction = ${reaction} WHERE id = ${id}`;
+        await markSuggestionSeen(q, userId, id);
+        await bumpUser(q, userId);
+        await bumpUser(q, s.sender_id);
+      });
+    }
     res.json({ ok: true, reaction });
   })
 );

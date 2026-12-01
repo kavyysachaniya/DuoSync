@@ -1,14 +1,15 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { AlertTriangle, Bell, Heart, HeartHandshake, PackageMinus, Shirt, UserCheck, UserMinus, Bookmark, Clock } from 'lucide-react';
+import { AlarmClock, AlertTriangle, Bell, HeartHandshake, MessageCircleHeart, PackageMinus, Shirt, UserCheck, UserMinus } from 'lucide-react';
 import { api } from '../services/apiClient';
-import { ApiNotification } from '../types';
+import { ApiNotification, SuggestionResponse } from '../types';
 import { list as listMotion, tween } from '../design/motion';
 import { useReduced } from '../design/hooks';
 import { useBackLayer } from '../design/backStack';
 import { UserAvatar } from './UserAvatar';
 import { Badge, Button, Sheet, Skeleton, useToast } from './ui';
 import { SwipeToDelete } from './SwipeToDelete';
+import { RESPONSE_CHOICES, RESPONSE_SENTENCE, SuggestionDetail } from './SuggestionDetail';
 
 function timeAgo(iso: string): string {
   const s = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1000);
@@ -36,6 +37,7 @@ export const NotificationInbox: React.FC<Props> = ({ open, onClose, syncVersion,
   const [loadError, setLoadError] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [sending, setSending] = useState(false);
   /** The one row currently slid open to show Delete. */
   const [revealedId, setRevealedId] = useState<string | null>(null);
 
@@ -90,7 +92,7 @@ export const NotificationInbox: React.FC<Props> = ({ open, onClose, syncVersion,
   const openRow = (n: ApiNotification) => {
     setRevealedId(null);
     void markRead(n);
-    if (n.type === 'outfit_suggestion' && n.suggestion) setSelectedId(n.id);
+    if (n.suggestion) setSelectedId(n.id);
   };
 
   const markAll = async () => {
@@ -103,15 +105,19 @@ export const NotificationInbox: React.FC<Props> = ({ open, onClose, syncVersion,
     }
   };
 
-  const react = async (n: ApiNotification, reaction: 'love' | 'maybe_later') => {
+  const respond = async (n: ApiNotification, response: SuggestionResponse, remindAt?: Date) => {
     if (!n.suggestion) return;
-    const next = n.suggestion.reaction === reaction ? null : reaction;
-    setItems((prev) => prev?.map((x) => (x.id === n.id && x.suggestion ? { ...x, read: true, suggestion: { ...x.suggestion, reaction: next } } : x)) ?? prev);
+    setSending(true);
     try {
-      await api.notifications.react(n.suggestion.id, next);
+      const res = await api.notifications.respond(n.suggestion.id, response, remindAt);
+      const who = n.sender?.displayName || 'your partner';
+      toast(res.duplicate ? 'You already gave that answer' : response === 'remind_me' ? 'Reminder set' : `Sent to ${who}`);
+      await load();
     } catch (err) {
-      toast(err instanceof Error ? err.message : 'Could not send your reaction.', 'error');
+      toast(err instanceof Error ? err.message : 'Could not send your answer.', 'error');
       void load();
+    } finally {
+      setSending(false);
     }
   };
 
@@ -135,7 +141,7 @@ export const NotificationInbox: React.FC<Props> = ({ open, onClose, syncVersion,
       onClose={onClose}
       size="lg"
       eyebrow="Activity"
-      title={selected ? (selected.suggestion?.intent === 'wearing' ? 'Today’s fit' : 'Outfit suggestion') : 'Notifications'}
+      title={!selected ? 'Notifications' : selected.type === 'outfit_response' ? 'Response' : selected.type === 'outfit_reminder' ? 'Reminder' : selected.suggestion?.intent === 'wearing' ? 'Today’s fit' : 'Outfit suggestion'}
       footer={
         !selected && unread > 0 ? (
           <Button variant="secondary" block onClick={markAll}>Mark all as read</Button>
@@ -147,71 +153,17 @@ export const NotificationInbox: React.FC<Props> = ({ open, onClose, syncVersion,
       <AnimatePresence mode="wait" initial={false}>
         {selected && selected.suggestion ? (
           <motion.div key="detail" initial={{ opacity: 0, x: reduced ? 0 : 16 }} animate={{ opacity: 1, x: 0, transition: tween.base }} exit={{ opacity: 0, transition: tween.fast }} className="space-y-4">
-            <div className="flex items-center gap-3">
-              <UserAvatar name={selected.sender?.displayName ?? '?'} size="lg" />
-              <div className="min-w-0">
-                <p className="font-semibold text-white break-anywhere">{selected.sender?.displayName || 'Your partner'}</p>
-                <p className="text-sm text-zinc-500">
-                  {selected.suggestion.intent === 'wearing' ? 'Is wearing this' : selected.suggestion.ownOutfit ? 'Picked one of your fits' : 'Suggested an outfit'}
-                  {selected.suggestion.occasion && (
-                    <>
-                      {' for '}
-                      <span className="text-zinc-300">{selected.suggestion.occasion}</span>
-                    </>
-                  )}
-                </p>
-              </div>
-            </div>
-
-            <blockquote className="rounded-2xl border border-white/10 bg-white/[0.04] p-4 text-[15px] leading-relaxed text-white text-pretty">
-              “{selected.suggestion.message}”
-            </blockquote>
-
-            {selected.suggestion.outfit ? (
-              <div className="space-y-2">
-                <p className="text-sm font-semibold text-white">{selected.suggestion.outfit.name}</p>
-                <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-                  {selected.suggestion.outfit.items.map((it) => (
-                    <li key={it.id} className="overflow-hidden rounded-2xl border border-white/10 bg-black">
-                      <div className="aspect-[3/4] bg-zinc-900">
-                        {it.thumbnailUrl ? <img src={it.thumbnailUrl} alt={it.name} className="h-full w-full object-cover" loading="lazy" /> : <div className="flex h-full items-center justify-center text-zinc-700"><Shirt className="h-8 w-8" /></div>}
-                      </div>
-                      <p className="px-2.5 py-2 text-xs text-zinc-300 leading-snug">{it.name}</p>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            ) : (
-              <p className="text-sm text-zinc-500">You are no longer connected to the sender, so the outfit preview is unavailable.</p>
-            )}
-
-            <div className="grid grid-cols-2 gap-3">
-              <Button variant={selected.suggestion.reaction === 'love' ? 'primary' : 'secondary'} leading={<Heart className="h-4 w-4" />} onClick={() => react(selected, 'love')}>
-                {selected.suggestion.reaction === 'love' ? 'Loved' : 'Love it'}
-              </Button>
-              {selected.suggestion.intent === 'suggest' && (
-                <Button variant={selected.suggestion.reaction === 'maybe_later' ? 'primary' : 'secondary'} leading={<Clock className="h-4 w-4" />} onClick={() => react(selected, 'maybe_later')}>
-                  Maybe later
-                </Button>
-              )}
-              {selected.suggestion.intent === 'suggest' && !selected.suggestion.ownOutfit && (
-                <Button variant="secondary" loading={busy} disabled={Boolean(selected.suggestion.savedOutfitId) || !selected.suggestion.outfit} leading={<Bookmark className="h-4 w-4" />} onClick={() => save(selected)}>
-                  {selected.suggestion.savedOutfitId ? 'Saved' : 'Save outfit'}
-                </Button>
-              )}
-              <Button
-                variant="secondary"
-                className={selected.suggestion.intent === 'suggest' && selected.suggestion.ownOutfit ? 'col-span-2' : ''}
-                leading={<Shirt className="h-4 w-4" />}
-                onClick={() => {
-                  const whose = selected.suggestion?.ownOutfit ? 'self' : 'partner';
-                  onClose();
-                  onOpenFits(whose);
-                }}
-              >
-                Open Fits
-              </Button>
-            </div>
+            <SuggestionDetail
+              n={selected}
+              saving={busy}
+              sending={sending}
+              onRespond={(response, remindAt) => void respond(selected, response, remindAt)}
+              onSave={() => void save(selected)}
+              onOpenFits={(whose) => {
+                onClose();
+                onOpenFits(whose);
+              }}
+            />
           </motion.div>
         ) : (
           <motion.div key="list" initial={{ opacity: 0 }} animate={{ opacity: 1, transition: tween.base }} exit={{ opacity: 0, transition: tween.fast }}>
@@ -254,7 +206,7 @@ const Row: React.FC<{ n: ApiNotification; onClick: () => void }> = ({ n, onClick
   return (
     <button type="button" onClick={onClick} className="flex w-full min-h-[72px] items-start gap-3 rounded-2xl px-2 py-3 text-left transition-colors hover:bg-white/[0.04] active:bg-white/[0.07]">
       <span className="relative mt-0.5 shrink-0">
-        {n.sender && n.type === 'outfit_suggestion' ? (
+        {n.sender && n.type.startsWith('outfit_') ? (
           <UserAvatar name={n.sender.displayName} size="lg" />
         ) : (
           <span className={`flex h-12 w-12 items-center justify-center rounded-full ${tone}`}>{icon}</span>
@@ -267,11 +219,16 @@ const Row: React.FC<{ n: ApiNotification; onClick: () => void }> = ({ n, onClick
           <span className="shrink-0 text-xs text-zinc-500">{timeAgo(n.createdAt)}</span>
         </span>
         <span className="mt-0.5 block text-sm leading-snug text-zinc-400 text-pretty">{body}</span>
-        {n.type === 'outfit_suggestion' && n.suggestion && (
-          <span className="mt-2 flex items-center gap-2">
+        {n.suggestion && n.type.startsWith('outfit_') && (
+          <span className="mt-2 flex flex-wrap items-center gap-2">
+            {/* A response or a reminder is labelled, so it never reads as a new suggestion. */}
+            {n.type === 'outfit_response' && <Badge tone="info"><MessageCircleHeart className="h-3 w-3" /> Response</Badge>}
+            {n.type === 'outfit_reminder' && <Badge tone="warning"><AlarmClock className="h-3 w-3" /> Reminder</Badge>}
             {n.suggestion.occasion && <Badge tone="neutral">{n.suggestion.occasion}</Badge>}
-            {n.suggestion.reaction === 'love' && <Badge tone="danger"><Heart className="h-3 w-3" /> Loved</Badge>}
-            {n.suggestion.savedOutfitId && <Badge tone="success">Saved</Badge>}
+            {n.type === 'outfit_suggestion' && n.suggestion.reaction && n.suggestion.reaction !== 'like' && (
+              <Badge tone="neutral">{RESPONSE_CHOICES.find((c) => c.id === n.suggestion!.reaction)?.label}</Badge>
+            )}
+            {n.suggestion.savedOutfitId && n.type === 'outfit_suggestion' && <Badge tone="success">Saved</Badge>}
             <span className="ml-auto flex -space-x-2">
               {thumbs.slice(0, 3).map((t) => (
                 <span key={t.id} className="h-9 w-9 overflow-hidden rounded-lg border-2 border-[#0A0A0F] bg-zinc-900">
@@ -294,6 +251,22 @@ function describe(n: ApiNotification): { icon: React.ReactNode; title: string; b
       return {
         icon: <Shirt className="h-5 w-5" />,
         title: n.suggestion?.intent === 'wearing' ? `${who} is wearing this` : `${who} wants you to wear this`,
+        body: n.suggestion ? `“${n.suggestion.message}”` : 'Outfit suggestion',
+        tone: 'bg-white/10 text-white',
+      };
+    case 'outfit_response': {
+      const response = (n.suggestion?.responses.at(-1)?.response ?? p.response) as SuggestionResponse;
+      return {
+        icon: <MessageCircleHeart className="h-5 w-5" />,
+        title: `${who} ${RESPONSE_SENTENCE[response] ?? 'answered'}`,
+        body: n.suggestion ? `To “${n.suggestion.message}”` : 'Answer to your outfit suggestion',
+        tone: 'bg-white/10 text-white',
+      };
+    }
+    case 'outfit_reminder':
+      return {
+        icon: <AlarmClock className="h-5 w-5" />,
+        title: `Reminder: ${who}’s fit is waiting`,
         body: n.suggestion ? `“${n.suggestion.message}”` : 'Outfit suggestion',
         tone: 'bg-white/10 text-white',
       };

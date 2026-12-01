@@ -6,6 +6,7 @@ import { resolveWorkspaceMember } from './membership.js';
 import { handler } from './security.js';
 import { toHealthLog, toOutfit, toProduct, toUnit, toWardrobeItem, ymd } from './serialize.js';
 import { signMedia } from './media.js';
+import { createDueOutfitReminders } from './outfitReminders.js';
 
 export const syncRouter = Router();
 syncRouter.use(requireAuth);
@@ -25,6 +26,10 @@ syncRouter.get(
   '/poll',
   handler(async (req, res) => {
     const { userId } = auth(req as AuthenticatedRequest);
+    // My own due reminders appear while the app is open, without waiting for the scheduled job.
+    const [due] = await sql`SELECT 1 FROM outfit_suggestion_responses
+      WHERE responder_id = ${userId} AND remind_at <= now() AND reminded_at IS NULL AND cancelled_at IS NULL LIMIT 1`;
+    if (due) await createDueOutfitReminders(userId);
     const m = await resolveWorkspaceMember(userId);
     res.json({ version: await currentVersion(userId, m?.partnerId ?? null, m?.workspaceId ?? null) });
   })

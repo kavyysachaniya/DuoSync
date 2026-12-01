@@ -323,7 +323,11 @@ export type NotificationType =
   | 'partner_left'
   | 'inventory_low'
   | 'product_expiring'
-  | 'routine_update';
+  | 'routine_update'
+  | 'outfit_response'
+  | 'outfit_reminder';
+
+export type SuggestionResponse = 'love' | 'maybe_later' | 'not_this_one' | 'remind_me';
 
 /** suggest: "wear this". wearing: "this is what I have on". */
 export type SuggestionIntent = 'suggest' | 'wearing';
@@ -340,9 +344,14 @@ export interface ApiNotification {
     intent: SuggestionIntent;
     /** The fit belongs to the person reading the notification. */
     ownOutfit: boolean;
+    /** received: it was sent to me. sent: I sent it and this is about the answer. */
+    direction: 'received' | 'sent';
+    sentAt: string;
+    /** Every answer in order. `remindAt` is set only while a reminder is still waiting. */
+    responses: { response: SuggestionResponse; createdAt: string; remindAt: string | null }[];
     occasion: string;
     message: string;
-    reaction: 'love' | 'like' | 'maybe_later' | null;
+    reaction: SuggestionResponse | 'like' | null;
     savedOutfitId: string | null;
     outfit: { id: string; name: string; items: { id: string; name: string; thumbnailUrl: string; category: string }[] } | null;
   } | null;

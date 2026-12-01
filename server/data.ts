@@ -780,7 +780,7 @@ dataRouter.delete(
     const cover = await tx(async (q) => {
       const { row } = await writableOwned(q, 'outfits', userId, id);
       // Suggestions cascade with the outfit; drop their inbox rows too so nothing points at a missing outfit.
-      await q`DELETE FROM notifications WHERE type = 'outfit_suggestion' AND payload->>'outfitId' = ${id}`;
+      await q`DELETE FROM notifications WHERE type IN ('outfit_suggestion', 'outfit_response', 'outfit_reminder') AND payload->>'outfitId' = ${id}`;
       await q`DELETE FROM outfits WHERE id = ${id}`;
       await bumpUser(q, row.owner_user_id);
       return row.cover_media_id as string | null;
