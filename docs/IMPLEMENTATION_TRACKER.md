@@ -3,7 +3,7 @@
 Branch `release/3.1.0`. One release at the end; nothing deploys until every task passes its tests.
 Gate for each task: `npm run lint`, `npm test`, `npm run build`, plus a small browser check for UI changes.
 
-**Overall progress: 6/8 tasks completed (75%)**
+**Overall progress: 7/8 tasks completed (87.5%)**
 
 | ID | Task | Priority | Complexity | Status | % |
 |---|---|---|---|---|---|
@@ -14,7 +14,7 @@ Gate for each task: `npm run lint`, `npm test`, `npm run build`, plus a small br
 | T5 | Outfit suggestion responses | Medium | Medium–Hard | Completed | 100 |
 | T6 | Persistent login / sign-out bug | Critical | Hard | Completed | 100 |
 | T7 | Web Push and daily reminders | High | Hard | Awaiting device test | 90 |
-| T8 | Stability and screen glitches | High | Hard | In Progress | 0 |
+| T8 | Stability and screen glitches | High | Hard | Completed | 100 |
 
 ## Task details
 
@@ -54,8 +54,8 @@ Gate for each task: `npm run lint`, `npm test`, `npm run build`, plus a small br
 - Blockers / dependencies: migration `0006`; `VAPID_*` and `CRON_SECRET` in Vercel; real-device test only possible after release
 
 ### T8 — Stability and screen glitches
-- Files changed: –
-- Tests passed: –
+- Files changed: `App.tsx`, `design/hooks.ts` (the inbox refetch loop was fixed with T3)
+- Tests passed: lint, build, 194/194 tests; browser stress run: 216 rapid actions leave one screen, no duplicate dialogs, no console errors, one heartbeat when idle, tapped notification replaces open sheets, late sync cannot undo a sign-out; midnight rollover 2/2
 - Blockers / dependencies: runs last, over everything above
 
 ## Release checklist

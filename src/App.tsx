@@ -14,7 +14,6 @@ import {
   TopNavSection,
   WardrobeItemInput,
   dashboardLabel,
-  formatLocalDate,
 } from './types';
 import { api, onSessionEnded } from './services/apiClient';
 import { categoryError, normalizeCategory } from '../shared/careProduct';
@@ -32,6 +31,7 @@ import { ResetPasswordScreen, VerifyEmailScreen } from './components/EmailLinkSc
 import { NotificationInbox } from './components/NotificationInbox';
 import { SuggestOutfitSheet } from './components/SuggestOutfitSheet';
 import { useAccent } from './design/accent';
+import { useToday } from './design/hooks';
 import { disablePush, syncPush } from './services/push';
 import { ShampooBottleNavIcon, CollaredShirtNavIcon } from './components/SkinIcons';
 import { ToastProvider, useToast } from './components/ui';
@@ -134,6 +134,14 @@ function Root() {
     setMe(next);
   }, []);
 
+  /**
+   * New details for the account already on screen. A request that finishes after signing out (or after another account
+   * has signed in) changes nothing.
+   */
+  const update = useCallback((next: Me) => {
+    setMe((current) => (current && current.user.id === next.user.id ? next : current));
+  }, []);
+
   const signedOut = useCallback(() => {
     clearPrivateBrowserState();
     try {
@@ -231,7 +239,7 @@ function Root() {
       <OnboardingFlow
         key={me.user.id}
         me={me}
-        onMeChange={adopt}
+        onMeChange={update}
         onSignOut={async () => {
           await api.auth.logout();
           void disablePush({ tellServer: false });
@@ -240,7 +248,7 @@ function Root() {
       />
     );
   }
-  return <Shell key={me.user.id} me={me} setMe={adopt} onSignedOut={signedOut} toastError={(m) => toast(m, 'error')} />;
+  return <Shell key={me.user.id} me={me} setMe={update} onSignedOut={signedOut} toastError={(m) => toast(m, 'error')} />;
 }
 
 interface ShellProps {
@@ -251,7 +259,7 @@ interface ShellProps {
 }
 
 function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
-  const todayDate = useMemo(() => formatLocalDate(new Date()), []);
+  const todayDate = useToday();
   const ws = useWorkspace(me, setMe, toastError);
   const { snapshot, selfProfile, partnerProfile, actions } = ws;
   const workspace = me.workspace!;
@@ -293,9 +301,17 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
   const [suggestOpen, setSuggestOpen] = useState(false);
   const [suggestOutfitId, setSuggestOutfitId] = useState<string | null>(null);
   const [suggestIntent, setSuggestIntent] = useState<SuggestionIntent>('suggest');
-  /** Bumped by "Open Fits" so the closet screen reopens on its Fits tab. */
+  /** Bumped to reopen the current screen: for "Open Fits", and to close its sheets when a notification is tapped. */
   const [fitsVisit, setFitsVisit] = useState(0);
   const [selectedDate, setSelectedDate] = useState<string>(todayDate);
+  // Someone looking at "today" keeps looking at today when the date changes; a chosen past day stays.
+  const lastToday = useRef(todayDate);
+  useEffect(() => {
+    const previous = lastToday.current;
+    if (previous === todayDate) return;
+    lastToday.current = todayDate;
+    setSelectedDate((chosen) => (chosen === previous ? todayDate : chosen));
+  }, [todayDate]);
   const headerAvatarPhoto = me.profile?.avatarUrl ?? null;
 
   useEffect(() => {
@@ -359,8 +375,13 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
   useEffect(() => {
     const goTo = (path: string) => {
       const target = new URL(path, window.location.origin).searchParams.get('open');
-      if (target === 'notifications') setInboxOpen(true);
-      else if (target === 'health') {
+      if (target !== 'notifications' && target !== 'health') return;
+      // Whatever was open is closed first, so the destination is the only thing on screen.
+      setIsAccountModalOpen(false);
+      setSuggestOpen(false);
+      setFitsVisit((n) => n + 1);
+      setInboxOpen(target === 'notifications');
+      if (target === 'health') {
         setActiveSection('health');
         setActiveSlot('self');
       }

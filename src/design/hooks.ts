@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useReducedMotion } from 'motion/react';
+import { formatLocalDate } from '../types';
 
 export function useMediaQuery(query: string): boolean {
   const get = () => (typeof window !== 'undefined' ? window.matchMedia(query).matches : false);
@@ -16,6 +17,23 @@ export function useMediaQuery(query: string): boolean {
 
 export const useIsDesktop = () => useMediaQuery('(min-width: 640px)');
 export const useIsTablet = () => useMediaQuery('(min-width: 768px)');
+
+/** Today's date (YYYY-MM-DD) on this device, moving on at midnight and after the app has slept. */
+export function useToday(): string {
+  const [today, setToday] = useState(() => formatLocalDate(new Date()));
+  useEffect(() => {
+    const check = () => setToday(formatLocalDate(new Date()));
+    const timer = window.setInterval(check, 30_000);
+    document.addEventListener('visibilitychange', check);
+    window.addEventListener('focus', check);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', check);
+      window.removeEventListener('focus', check);
+    };
+  }, []);
+  return today;
+}
 
 export function useReduced(): boolean {
   return Boolean(useReducedMotion());
