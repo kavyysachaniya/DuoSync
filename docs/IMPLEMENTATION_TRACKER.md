@@ -59,9 +59,9 @@ Gate for each task: `npm run lint`, `npm test`, `npm run build`, plus a small br
 - Blockers / dependencies: runs last, over everything above
 
 ## Release checklist
-- [ ] Confirm `.env` points to the live database (read-only check)
-- [ ] Neon backup branch
-- [ ] `npm run db:migrate` (0003–0006)
-- [ ] Vercel variables: `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`, `CRON_SECRET`
+- [x] Confirm `.env` points to the live database (read-only check: both live test accounts found)
+- [ ] Neon backup branch — skipped by owner’s decision (the connected Neon account cannot see the live project; changes are add-only)
+- [x] `npm run db:migrate` (0003–0006) on 2026-12-01; row counts identical before and after
+- [x] Vercel variables: `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`, `CRON_SECRET` (added by owner)
 - [ ] Merge to `main`, push, confirm deployment, version and schedule
 - [ ] Real-device push test (completes T7)
