@@ -266,6 +266,7 @@ export const api = {
     list: () => request<{ unreadCount: number; notifications: ApiNotification[] }>('GET', '/api/notifications'),
     markRead: (id: string) => request('POST', `/api/notifications/${id}/read`, {}),
     markAllRead: () => request('POST', '/api/notifications/read-all', {}),
+    remove: (id: string) => request('DELETE', `/api/notifications/${id}`),
     previewMessage: (occasion: string) =>
       request<{ templateId: string; message: string }>('POST', '/api/notifications/outfit-suggestions/preview-message', { occasion }),
     suggestOutfit: (d: { intent: SuggestionIntent; outfitId: string; occasion?: string; message?: string; templateId?: string }) =>

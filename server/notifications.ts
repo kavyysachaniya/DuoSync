@@ -166,7 +166,7 @@ notificationsRouter.get(
       LEFT JOIN user_profiles sp ON sp.user_id = n.sender_id
       LEFT JOIN outfit_suggestions s
         ON n.type = 'outfit_suggestion' AND s.id::text = n.payload->>'suggestionId' AND s.recipient_id = n.recipient_id
-      WHERE n.recipient_id = ${userId} AND n.expires_at > now()
+      WHERE n.recipient_id = ${userId} AND n.expires_at > now() AND n.deleted_at IS NULL
       ORDER BY n.created_at DESC LIMIT ${limit}`;
 
     // Outfit previews are only exposed while the sender is still this user's partner.
@@ -184,7 +184,7 @@ notificationsRouter.get(
     );
     const outfitById = new Map(outfits.map((o) => [o.id, o]));
 
-    const unread = await sql`SELECT count(*)::int AS n FROM notifications WHERE recipient_id = ${userId} AND read_at IS NULL AND expires_at > now()`;
+    const unread = await sql`SELECT count(*)::int AS n FROM notifications WHERE recipient_id = ${userId} AND read_at IS NULL AND expires_at > now() AND deleted_at IS NULL`;
     res.json({
       unreadCount: unread[0].n,
       notifications: rows.map((r) => {
@@ -240,6 +240,23 @@ notificationsRouter.post(
     // Scoped by recipient: nobody can change another account's inbox.
     const rows = await tx(async (q) => {
       const r = await q`UPDATE notifications SET read_at = coalesce(read_at, now()) WHERE id = ${id} AND recipient_id = ${userId} RETURNING id`;
+      if (r[0]) await bumpUser(q, userId);
+      return r;
+    });
+    if (!rows[0]) throw new HttpError(404, 'Not found.', 'not_found');
+    res.json({ ok: true });
+  })
+);
+
+notificationsRouter.delete(
+  '/:id',
+  handler(async (req, res) => {
+    const userId = me(req);
+    const id = parse(zUuid, req.params.id);
+    // Hidden rather than removed (see migration 0003), and only ever within the caller's own inbox.
+    const rows = await tx(async (q) => {
+      const r = await q`UPDATE notifications SET deleted_at = coalesce(deleted_at, now()), read_at = coalesce(read_at, now())
+                        WHERE id = ${id} AND recipient_id = ${userId} RETURNING id`;
       if (r[0]) await bumpUser(q, userId);
       return r;
     });

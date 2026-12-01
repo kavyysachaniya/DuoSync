@@ -175,6 +175,15 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
   const ws = useWorkspace(me, setMe, toastError);
   const { snapshot, selfProfile, partnerProfile, actions } = ws;
   const workspace = me.workspace!;
+  const meRef = useRef(me);
+  meRef.current = me;
+  // Must keep one identity: the inbox reloads whenever this changes, so a new function each render never settled.
+  const handleUnreadChange = useCallback(
+    (unreadNotifications: number) => {
+      if (meRef.current.unreadNotifications !== unreadNotifications) setMe({ ...meRef.current, unreadNotifications });
+    },
+    [setMe]
+  );
   // Setup is finished, so any "I have a code" choice from the landing page has served its purpose.
   useEffect(() => setJoinIntent(false), []);
 
@@ -644,7 +653,7 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
         open={inboxOpen}
         onClose={() => setInboxOpen(false)}
         syncVersion={snapshot.version}
-        onUnreadChange={(n) => setMe({ ...me, unreadNotifications: n })}
+        onUnreadChange={handleUnreadChange}
         onOpenFits={(whose) => {
           try {
             localStorage.setItem('duosync_wardrobe_active_tab', 'fits');

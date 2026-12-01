@@ -8,6 +8,7 @@ import { useReduced } from '../design/hooks';
 import { useBackLayer } from '../design/backStack';
 import { UserAvatar } from './UserAvatar';
 import { Badge, Button, Sheet, Skeleton, useToast } from './ui';
+import { SwipeToDelete } from './SwipeToDelete';
 
 function timeAgo(iso: string): string {
   const s = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1000);
@@ -35,6 +36,8 @@ export const NotificationInbox: React.FC<Props> = ({ open, onClose, syncVersion,
   const [loadError, setLoadError] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  /** The one row currently slid open to show Delete. */
+  const [revealedId, setRevealedId] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -49,7 +52,10 @@ export const NotificationInbox: React.FC<Props> = ({ open, onClose, syncVersion,
 
   useEffect(() => {
     if (open) void load();
-    else setSelectedId(null);
+    else {
+      setSelectedId(null);
+      setRevealedId(null);
+    }
   }, [open, syncVersion, load]);
 
   const unread = useMemo(() => items?.filter((n) => !n.read).length ?? 0, [items]);
@@ -68,7 +74,21 @@ export const NotificationInbox: React.FC<Props> = ({ open, onClose, syncVersion,
     }
   };
 
+  const remove = async (n: ApiNotification) => {
+    setRevealedId(null);
+    setItems((prev) => prev?.filter((x) => x.id !== n.id) ?? prev);
+    if (!n.read) onUnreadChange(Math.max(0, unread - 1));
+    try {
+      await api.notifications.remove(n.id);
+      toast('Notification deleted');
+    } catch (err) {
+      toast(err instanceof Error ? err.message : 'Could not delete that notification.', 'error');
+      void load(); // it is still there
+    }
+  };
+
   const openRow = (n: ApiNotification) => {
+    setRevealedId(null);
     void markRead(n);
     if (n.type === 'outfit_suggestion' && n.suggestion) setSelectedId(n.id);
   };
@@ -210,11 +230,15 @@ export const NotificationInbox: React.FC<Props> = ({ open, onClose, syncVersion,
             )}
             {items && items.length > 0 && (
               <motion.ul variants={listMotion.container} initial="hidden" animate="show" className="-mx-2 divide-y divide-white/[0.06]">
-                {items.map((n) => (
-                  <motion.li key={n.id} custom={reduced} variants={listMotion.item}>
-                    <Row n={n} onClick={() => openRow(n)} />
-                  </motion.li>
-                ))}
+                <AnimatePresence initial={false}>
+                  {items.map((n) => (
+                    <motion.li key={n.id} custom={reduced} variants={listMotion.item} exit={{ opacity: 0, height: 0, overflow: 'hidden', transition: tween.fast }}>
+                      <SwipeToDelete label="Delete notification" revealed={revealedId === n.id} onRevealChange={(v) => setRevealedId(v ? n.id : null)} onDelete={() => void remove(n)}>
+                        <Row n={n} onClick={() => openRow(n)} />
+                      </SwipeToDelete>
+                    </motion.li>
+                  ))}
+                </AnimatePresence>
               </motion.ul>
             )}
           </motion.div>

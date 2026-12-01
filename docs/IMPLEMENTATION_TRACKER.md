@@ -3,14 +3,14 @@
 Branch `release/3.1.0`. One release at the end; nothing deploys until every task passes its tests.
 Gate for each task: `npm run lint`, `npm test`, `npm run build`, plus a small browser check for UI changes.
 
-**Overall progress: 2/8 tasks completed (25%)**
+**Overall progress: 3/8 tasks completed (37.5%)**
 
 | ID | Task | Priority | Complexity | Status | % |
 |---|---|---|---|---|---|
 | T1 | Application versioning | High | Easy | Completed | 100 |
 | T2 | Photo adjustment and rotation | Medium | Easy–Medium | Completed | 100 |
-| T3 | Notification deletion | Medium | Easy–Medium | In Progress | 0 |
-| T4 | Skincare bottle undo | High | Medium | Not Started | 0 |
+| T3 | Notification deletion | Medium | Easy–Medium | Completed | 100 |
+| T4 | Skincare bottle undo | High | Medium | In Progress | 0 |
 | T5 | Outfit suggestion responses | Medium | Medium–Hard | Not Started | 0 |
 | T6 | Persistent login / sign-out bug | Critical | Hard | Not Started | 0 |
 | T7 | Web Push and daily reminders | High | Hard | Not Started | 0 |
@@ -29,8 +29,8 @@ Gate for each task: `npm run lint`, `npm test`, `npm run build`, plus a small br
 - Blockers / dependencies: none
 
 ### T3 — Notification deletion
-- Files changed: –
-- Tests passed: –
+- Files changed: `neon/migrations/0003_notification_delete.sql`, `server/notifications.ts`, `server/me.ts`, `SwipeToDelete.tsx`, `NotificationInbox.tsx`, `App.tsx`, `apiClient.ts`, `tests/notifications.test.ts`
+- Tests passed: lint, build, 130/130 tests (4 new: ownership, persistence, unread count, not re-created by sync); browser 14/14: touch swipe, delete only on button press, mouse hover and keyboard alternative. Also fixed the inbox refetch loop (found in audit, T8)
 - Blockers / dependencies: migration `0003` must be applied before release
 
 ### T4 — Skincare bottle undo

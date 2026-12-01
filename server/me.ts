@@ -45,7 +45,7 @@ export async function buildMe(userId: string) {
     sql`SELECT id, email, email_verified_at FROM users WHERE id = ${userId}`,
     profileSelect(userId),
     resolveWorkspaceMember(userId),
-    sql`SELECT count(*)::int AS n FROM notifications WHERE recipient_id = ${userId} AND read_at IS NULL AND expires_at > now()`,
+    sql`SELECT count(*)::int AS n FROM notifications WHERE recipient_id = ${userId} AND read_at IS NULL AND expires_at > now() AND deleted_at IS NULL`,
   ]);
   const user = userRows[0];
   if (!user) throw new HttpError(401, 'Account no longer exists.', 'unauthenticated');
