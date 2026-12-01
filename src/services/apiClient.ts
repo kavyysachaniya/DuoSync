@@ -6,6 +6,7 @@ import type {
   ApiNotification,
   SuggestionIntent,
   SuggestionResponse,
+  ReminderPreferences,
   CareProduct,
   CareUnit,
   Me,
@@ -349,6 +350,16 @@ export const api = {
       }),
     saveSuggestion: (suggestionId: string) =>
       request<{ savedOutfitId: string; already: boolean }>('POST', `/api/notifications/outfit-suggestions/${suggestionId}/save`, {}),
+  },
+
+  push: {
+    config: () => request<{ configured: boolean; publicKey: string | null }>('GET', '/api/push/config'),
+    subscribe: (d: { endpoint: string; keys: { p256dh: string; auth: string }; device: string }) => request<{ id: string }>('POST', '/api/push/subscriptions', d),
+    unsubscribe: (endpoint: string) => request('DELETE', '/api/push/subscriptions', { endpoint }),
+    test: () => request<{ sent: number }>('POST', '/api/push/test', {}),
+    preferences: () => request<{ preferences: ReminderPreferences }>('GET', '/api/push/preferences'),
+    savePreferences: (d: Partial<Pick<ReminderPreferences, 'vitalsEnabled' | 'vitalsTime' | 'timezone'>>) =>
+      request<{ preferences: ReminderPreferences }>('PUT', '/api/push/preferences', d),
   },
 
   media: {

@@ -1,0 +1,95 @@
+// Sending Web Push messages. Nothing here ever throws to its caller: a failed push never fails the action behind it.
+import webpush from 'web-push';
+import { sql } from './db.js';
+
+export interface PushMessage {
+  title: string;
+  body: string;
+  /** Where tapping it leads: "/", "/?open=notifications" or "/?open=health". */
+  url: string;
+  /** Messages with the same tag replace each other on the device. */
+  tag?: string;
+}
+
+export interface PushTarget {
+  endpoint: string;
+  keys: { p256dh: string; auth: string };
+}
+
+export interface VapidConfig {
+  publicKey: string;
+  privateKey: string;
+  subject: string;
+}
+
+type Transport = (target: PushTarget, payload: string, vapid: VapidConfig) => Promise<void>;
+
+/** A push service answers 404 or 410 for a subscription that no longer exists. */
+const GONE = new Set([404, 410]);
+const MAX_FAILURES = 8;
+const TIMEOUT_MS = 6000;
+const TTL_SECONDS = 12 * 60 * 60;
+
+const realTransport: Transport = async (target, payload, vapid) => {
+  await webpush.sendNotification(target, payload, { vapidDetails: vapid, TTL: TTL_SECONDS, timeout: TIMEOUT_MS });
+};
+let transport: Transport = realTransport;
+
+/** Tests and the local dev server capture pushes instead of sending them. */
+export function setTestPushTransport(fake: Transport | null): void {
+  transport = fake ?? realTransport;
+}
+
+/** The server's push identity, or null while it has not been configured. */
+export function vapidConfig(): VapidConfig | null {
+  const publicKey = (process.env.VAPID_PUBLIC_KEY || '').trim();
+  const privateKey = (process.env.VAPID_PRIVATE_KEY || '').trim();
+  const subject = (process.env.VAPID_SUBJECT || '').trim();
+  if (!publicKey || !privateKey || !/^(mailto:|https:\/\/)/.test(subject)) return null;
+  return { publicKey, privateKey, subject };
+}
+
+export interface PushOutcome {
+  sent: number;
+  removed: number;
+  failed: number;
+}
+
+/** Sends one message to every device of `userId` that is still signed in. */
+export async function sendPush(userId: string, message: PushMessage): Promise<PushOutcome> {
+  const outcome: PushOutcome = { sent: 0, removed: 0, failed: 0 };
+  const vapid = vapidConfig();
+  if (!vapid) return outcome;
+  try {
+    const devices = await sql`
+      SELECT p.id, p.endpoint, p.p256dh, p.auth_secret FROM push_subscriptions p
+      WHERE p.user_id = ${userId} AND p.active
+        AND EXISTS (SELECT 1 FROM sessions s WHERE s.family_id = p.session_family AND s.user_id = p.user_id
+                    AND s.revoked_at IS NULL AND s.expires_at > now())`;
+    const payload = JSON.stringify(message);
+    await Promise.all(
+      devices.map(async (d) => {
+        try {
+          await transport({ endpoint: d.endpoint, keys: { p256dh: d.p256dh, auth: d.auth_secret } }, payload, vapid);
+          outcome.sent++;
+          await sql`UPDATE push_subscriptions SET failure_count = 0 WHERE id = ${d.id} AND failure_count > 0`;
+        } catch (err) {
+          const status = (err as { statusCode?: number }).statusCode;
+          if (status && GONE.has(status)) {
+            outcome.removed++;
+            await sql`DELETE FROM push_subscriptions WHERE id = ${d.id}`;
+            return;
+          }
+          outcome.failed++;
+          // Only the status is logged: endpoints and keys are secrets.
+          console.error(`[push] delivery failed (${status ?? 'no response'})`);
+          await sql`UPDATE push_subscriptions SET failure_count = failure_count + 1,
+                    active = failure_count + 1 < ${MAX_FAILURES}, updated_at = now() WHERE id = ${d.id}`;
+        }
+      })
+    );
+  } catch (err) {
+    console.error('[push] could not send', err instanceof Error ? err.message : err);
+  }
+  return outcome;
+}

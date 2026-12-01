@@ -32,6 +32,7 @@ import { ResetPasswordScreen, VerifyEmailScreen } from './components/EmailLinkSc
 import { NotificationInbox } from './components/NotificationInbox';
 import { SuggestOutfitSheet } from './components/SuggestOutfitSheet';
 import { useAccent } from './design/accent';
+import { disablePush, syncPush } from './services/push';
 import { ShampooBottleNavIcon, CollaredShirtNavIcon } from './components/SkinIcons';
 import { ToastProvider, useToast } from './components/ui';
 
@@ -233,6 +234,7 @@ function Root() {
         onMeChange={adopt}
         onSignOut={async () => {
           await api.auth.logout();
+          void disablePush({ tellServer: false });
           signedOut();
         }}
       />
@@ -262,6 +264,8 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
     },
     [setMe]
   );
+  // Keeps this browser's push registration and timezone current.
+  useEffect(() => void syncPush(me.user.id), [me.user.id]);
   // Setup is finished, so any "I have a code" choice from the landing page has served its purpose.
   useEffect(() => setJoinIntent(false), []);
 
@@ -350,6 +354,28 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
       requestAnimationFrame(() => window.scrollTo({ top: savedY ? parseFloat(savedY) : 0, left: 0, behavior: 'instant' as ScrollBehavior }));
     }
   }, [activeSection, activeSlot]);
+
+  // A tapped notification says where to go: through the address when it opens the app, or by message when it is open.
+  useEffect(() => {
+    const goTo = (path: string) => {
+      const target = new URL(path, window.location.origin).searchParams.get('open');
+      if (target === 'notifications') setInboxOpen(true);
+      else if (target === 'health') {
+        setActiveSection('health');
+        setActiveSlot('self');
+      }
+    };
+    if (new URLSearchParams(window.location.search).has('open')) {
+      goTo(window.location.href);
+      window.history.replaceState(window.history.state, '', window.location.pathname);
+    }
+    const worker = 'serviceWorker' in navigator ? navigator.serviceWorker : null;
+    const onMessage = (e: MessageEvent) => {
+      if (e.data?.type === 'duosync:open' && typeof e.data.url === 'string') goTo(e.data.url);
+    };
+    worker?.addEventListener('message', onMessage);
+    return () => worker?.removeEventListener('message', onMessage);
+  }, []);
 
   const activeProfile = activeSlot === 'partner' && partnerProfile ? partnerProfile : selfProfile;
   const otherProfile = activeProfile?.slot === 'partner' ? selfProfile : partnerProfile;

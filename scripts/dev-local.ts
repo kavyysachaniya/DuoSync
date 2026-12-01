@@ -9,6 +9,7 @@ process.env.DUOSYNC_EMAIL = 'memory';
 process.env.APP_URL = process.env.APP_URL || 'http://localhost:3000';
 delete process.env.DATABASE_URL;
 delete process.env.NEON_DATABASE_URL;
+process.env.CRON_SECRET = process.env.CRON_SECRET || 'local-cron-secret-0123456789';
 
 import fs from 'fs';
 import http from 'http';
@@ -21,6 +22,18 @@ const { seedMessageTemplates } = await import('../server/messageTemplates.js');
 const { memoryOutbox } = await import('../server/email.js');
 const { default: app } = await import('../server/app.js');
 const { setTestStorage } = await import('../server/storage.js');
+const { setTestPushTransport } = await import('../server/pushDelivery.js');
+const { default: webpush } = await import('web-push');
+
+// Push: throw-away keys. Messages are captured at http://localhost:3102/pushes unless DUOSYNC_REAL_PUSH=1.
+const keys = webpush.generateVAPIDKeys();
+process.env.VAPID_PUBLIC_KEY ||= keys.publicKey;
+process.env.VAPID_PRIVATE_KEY ||= keys.privateKey;
+process.env.VAPID_SUBJECT ||= 'https://localhost';
+const pushes: { endpoint: string; message: unknown }[] = [];
+if (!process.env.DUOSYNC_REAL_PUSH) {
+  setTestPushTransport(async (target, payload) => void pushes.push({ endpoint: target.endpoint, message: JSON.parse(payload) }));
+}
 
 // Local stand-in for the private bucket so photos work offline; served from the dev helper port.
 const objects = new Map<string, { body: Buffer; contentType: string }>();
@@ -52,6 +65,7 @@ http
     }
     res.setHeader('Content-Type', 'application/json');
     if (req.url === '/outbox') return void res.end(JSON.stringify(memoryOutbox));
+    if (req.url === '/pushes') return void res.end(JSON.stringify(pushes));
     if (req.url === '/reset-limits') {
       await sql`DELETE FROM rate_limits`;
       return void res.end('{"ok":true}');

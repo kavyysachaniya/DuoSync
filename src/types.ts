@@ -332,6 +332,15 @@ export type SuggestionResponse = 'love' | 'maybe_later' | 'not_this_one' | 'remi
 /** suggest: "wear this". wearing: "this is what I have on". */
 export type SuggestionIntent = 'suggest' | 'wearing';
 
+export interface ReminderPreferences {
+  /** False until the question has been answered either way. */
+  chosen: boolean;
+  vitalsEnabled: boolean;
+  /** HH:MM in the person's own timezone. */
+  vitalsTime: string;
+  timezone: string;
+}
+
 export interface ApiNotification {
   id: string;
   type: NotificationType;

@@ -15,6 +15,44 @@ self.addEventListener('activate', (event) => {
   );
 });
 
+// ── Push notifications ─────────────────────────────────────────────────────
+// Only the app's own screens can be opened, whatever a message says.
+function safePath(url) {
+  return typeof url === 'string' && /^\/(\?open=(notifications|health))?$/.test(url) ? url : '/';
+}
+
+self.addEventListener('push', (event) => {
+  let data = {};
+  try {
+    data = (event.data && event.data.json()) || {};
+  } catch (e) {
+    data = {}; // an unreadable message still shows something
+  }
+  const text = (value, fallback) => (typeof value === 'string' && value.trim() ? value.slice(0, 240) : fallback);
+  event.waitUntil(
+    self.registration.showNotification(text(data.title, 'DuoSync'), {
+      body: text(data.body, 'You have a new notification.'),
+      icon: '/icon-192.png',
+      badge: '/icon-192.png',
+      tag: typeof data.tag === 'string' ? data.tag : undefined,
+      data: { url: safePath(data.url) },
+    })
+  );
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const url = safePath(event.notification.data && event.notification.data.url);
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(async (windows) => {
+      const open = windows.find((w) => new URL(w.url).origin === self.location.origin);
+      if (!open) return self.clients.openWindow(url);
+      await open.focus();
+      open.postMessage({ type: 'duosync:open', url });
+    })
+  );
+});
+
 // Network-first with cache fallback to satisfy Chrome/Brave PWA installability requirements
 self.addEventListener('fetch', (event) => {
   // Only handle GET requests and skip API / non-http requests

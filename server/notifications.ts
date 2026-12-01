@@ -7,6 +7,7 @@ import { OwnedRow, bumpUser, canReadOwner, canReadRow, canWriteRow, requireMembe
 import { HttpError, handler, parse, rateLimit, zUuid } from './security.js';
 import { iso } from './serialize.js';
 import { signMedia } from './media.js';
+import { sendPush } from './pushDelivery.js';
 
 export const notificationsRouter = Router();
 notificationsRouter.use(requireAuth);
@@ -130,7 +131,7 @@ notificationsRouter.post(
         WHERE sender_id = ${userId} AND recipient_id = ${recipientId} AND outfit_id = ${b.outfitId}
           AND occasion = ${occasion} AND message = ${message} AND created_at > now() - interval '2 minutes'
         ORDER BY created_at DESC LIMIT 1`;
-      if (dup) return { id: dup.id as string, duplicate: true, message };
+      if (dup) return { id: dup.id as string, duplicate: true, message, push: null };
 
       const [s] = await q`
         INSERT INTO outfit_suggestions (workspace_id, sender_id, recipient_id, outfit_id, occasion, message, message_source, template_id)
@@ -145,9 +146,19 @@ notificationsRouter.post(
         ON CONFLICT (recipient_id, dedupe_key) DO NOTHING`;
       await bumpUser(q, recipientId);
       await bumpUser(q, userId);
-      return { id: s.id as string, duplicate: false, message };
+      const name = (sender?.display_name as string) || 'Your partner';
+      const push = {
+        to: recipientId,
+        title: b.intent === 'wearing' ? `${name} is wearing this` : `${name} wants you to wear this`,
+        body: message,
+        url: '/?open=notifications',
+        tag: `suggestion:${s.id}`,
+      };
+      return { id: s.id as string, duplicate: false, message, push };
     });
-    res.status(result.duplicate ? 200 : 201).json(result);
+    const { push, ...reply } = result;
+    if (push) await sendPush(push.to, push);
+    res.status(reply.duplicate ? 200 : 201).json(reply);
   })
 );
 
@@ -318,7 +329,7 @@ async function respond(userId: string, id: string, response: Response, remindAt:
                              WHERE suggestion_id = ${id} ORDER BY created_at DESC, id DESC LIMIT 1`;
     const waiting = latest?.remind_at && !latest.reminded_at && !latest.cancelled_at;
     const sameReminder = waiting && remindAt && Math.abs(new Date(latest.remind_at).getTime() - remindAt.getTime()) < 5 * 60_000;
-    if (latest?.response === response && (response !== 'remind_me' || sameReminder)) return { duplicate: true, senderId: s.sender_id as string };
+    if (latest?.response === response && (response !== 'remind_me' || sameReminder)) return { duplicate: true, senderId: s.sender_id as string, responder: '' };
 
     // A newer answer replaces any reminder still waiting.
     await q`UPDATE outfit_suggestion_responses SET cancelled_at = now()
@@ -339,8 +350,24 @@ async function respond(userId: string, id: string, response: Response, remindAt:
         created_at = now(), expires_at = now() + interval '90 days'`;
     await bumpUser(q, userId);
     await bumpUser(q, s.sender_id);
-    return { duplicate: false, senderId: s.sender_id as string };
+    return { duplicate: false, senderId: s.sender_id as string, responder: (responder?.display_name as string) || 'Your partner' };
   });
+}
+
+const RESPONSE_PUSH: Record<Response, string> = {
+  love: 'loved it ❤️',
+  maybe_later: 'said maybe later',
+  not_this_one: 'said not this one',
+  remind_me: 'will decide later',
+};
+
+/** Records the answer, then tells the sender's phone. A push that fails changes nothing about the answer. */
+async function respondAndNotify(userId: string, id: string, response: Response, remindAt: Date | null) {
+  const result = await respond(userId, id, response, remindAt);
+  if (!result.duplicate) {
+    await sendPush(result.senderId, { title: 'DuoSync', body: `${result.responder} ${RESPONSE_PUSH[response]}`, url: '/?open=notifications', tag: `response:${id}` });
+  }
+  return result;
 }
 
 const respondSchema = z
@@ -364,7 +391,7 @@ notificationsRouter.post(
         throw new HttpError(400, `Choose a reminder time within the next ${REMINDER_LIMIT_DAYS} days.`, 'invalid_date');
       }
     }
-    const result = await respond(userId, id, b.response, remindAt);
+    const result = await respondAndNotify(userId, id, b.response, remindAt);
     res.json({ ok: true, response: b.response, duplicate: result.duplicate });
   })
 );
@@ -376,7 +403,7 @@ notificationsRouter.post(
     const userId = me(req);
     const id = parse(zUuid, req.params.id);
     const { reaction } = parse(z.object({ reaction: z.enum(['love', 'like', 'maybe_later']).nullable() }), req.body);
-    if (reaction === 'love' || reaction === 'maybe_later') await respond(userId, id, reaction, null);
+    if (reaction === 'love' || reaction === 'maybe_later') await respondAndNotify(userId, id, reaction, null);
     else {
       await tx(async (q) => {
         const s = await ownSuggestion(q, userId, id);

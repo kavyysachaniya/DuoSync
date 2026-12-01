@@ -2,10 +2,18 @@
 // Called from the app's own heartbeat and from the scheduled job, so it must be safe to run at any time, twice over.
 import { tx } from './db.js';
 import { bumpUser } from './membership.js';
+import { sendPush } from './pushDelivery.js';
 
 export interface FiredReminder {
   userId: string;
   senderName: string;
+}
+
+/** Also tells the person's phone. */
+export async function pushOutfitReminders(fired: FiredReminder[]): Promise<void> {
+  await Promise.all(
+    fired.map((r) => sendPush(r.userId, { title: 'DuoSync', body: `Reminder: ${r.senderName || 'your partner'}’s fit is waiting for your answer.`, url: '/?open=notifications', tag: 'outfit-reminder' }))
+  );
 }
 
 /** Fires every due reminder, or only `userId`'s. Each one fires exactly once. */

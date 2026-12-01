@@ -1,0 +1,173 @@
+// Push subscriptions and reminder preferences. Every route acts only on the signed-in account.
+import { Router } from 'express';
+import { z } from 'zod';
+import { sql } from './db.js';
+import { AuthenticatedRequest, auth, requireAuth } from './authn.js';
+import { HttpError, handler, parse, rateLimit, zUuid } from './security.js';
+import { sendPush, vapidConfig } from './pushDelivery.js';
+import { localClock } from './reminders.js';
+import { iso } from './serialize.js';
+
+export const pushRouter = Router();
+pushRouter.use(requireAuth);
+
+const session = (req: unknown) => auth(req as AuthenticatedRequest);
+
+/** Browsers' push services. The server posts to these addresses, so no other address is ever accepted. */
+const PUSH_HOSTS = [/^fcm\.googleapis\.com$/, /^android\.googleapis\.com$/, /(^|\.)push\.services\.mozilla\.com$/, /(^|\.)push\.apple\.com$/, /(^|\.)notify\.windows\.com$/];
+
+export function isPushEndpoint(value: string): boolean {
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' && !url.username && !url.password && !url.port && PUSH_HOSTS.some((h) => h.test(url.hostname));
+  } catch {
+    return false;
+  }
+}
+
+const key = z.string().regex(/^[A-Za-z0-9_\-+/=]+$/, 'not a valid key').min(8).max(200);
+const endpoint = z.string().max(1000).refine(isPushEndpoint, 'not a supported push service');
+const keys = z.object({ p256dh: key, auth: key });
+const device = z.string().trim().max(80);
+const MAX_DEVICES = 10;
+
+pushRouter.get(
+  '/config',
+  handler(async (_req, res) => {
+    const config = vapidConfig();
+    // Only the public key ever leaves the server.
+    res.json({ configured: Boolean(config), publicKey: config?.publicKey ?? null });
+  })
+);
+
+pushRouter.get(
+  '/subscriptions',
+  handler(async (req, res) => {
+    const { userId } = session(req);
+    const rows = await sql`SELECT id, device, active, created_at, updated_at FROM push_subscriptions WHERE user_id = ${userId} ORDER BY created_at`;
+    res.json({ subscriptions: rows.map((r) => ({ id: r.id, device: r.device, active: r.active, createdAt: iso(r.created_at), updatedAt: iso(r.updated_at) })) });
+  })
+);
+
+// Register this browser. Registering again (or under another account on the same browser) updates the one row.
+pushRouter.post(
+  '/subscriptions',
+  handler(async (req, res) => {
+    const { userId, sessionId } = session(req);
+    const b = parse(z.object({ endpoint, keys, device: device.optional() }), req.body);
+    await rateLimit(`push-subscribe:${userId}`, 60, 3600);
+    const [row] = await sql`
+      INSERT INTO push_subscriptions (user_id, session_family, endpoint, p256dh, auth_secret, device)
+      SELECT ${userId}, s.family_id, ${b.endpoint}, ${b.keys.p256dh}, ${b.keys.auth}, ${b.device ?? ''} FROM sessions s WHERE s.id = ${sessionId}
+      ON CONFLICT (endpoint) DO UPDATE SET user_id = excluded.user_id, session_family = excluded.session_family,
+        p256dh = excluded.p256dh, auth_secret = excluded.auth_secret, device = excluded.device,
+        active = true, failure_count = 0, updated_at = now()
+      RETURNING id`;
+    // Keep the newest few devices.
+    await sql`DELETE FROM push_subscriptions WHERE user_id = ${userId} AND id NOT IN
+              (SELECT id FROM push_subscriptions WHERE user_id = ${userId} ORDER BY updated_at DESC LIMIT ${MAX_DEVICES})`;
+    res.status(201).json({ id: row.id });
+  })
+);
+
+pushRouter.put(
+  '/subscriptions/:id',
+  handler(async (req, res) => {
+    const { userId } = session(req);
+    const id = parse(zUuid, req.params.id);
+    const b = parse(z.object({ keys: keys.optional(), device: device.optional(), active: z.boolean().optional() }), req.body);
+    const rows = await sql`
+      UPDATE push_subscriptions SET p256dh = coalesce(${b.keys?.p256dh ?? null}, p256dh), auth_secret = coalesce(${b.keys?.auth ?? null}, auth_secret),
+        device = coalesce(${b.device ?? null}, device), active = coalesce(${b.active ?? null}, active), failure_count = 0, updated_at = now()
+      WHERE id = ${id} AND user_id = ${userId} RETURNING id`;
+    if (!rows[0]) throw new HttpError(404, 'Not found.', 'not_found');
+    res.json({ ok: true });
+  })
+);
+
+// Remove this browser. Removing what is not there succeeds too.
+pushRouter.delete(
+  '/subscriptions',
+  handler(async (req, res) => {
+    const { userId } = session(req);
+    const b = parse(z.object({ endpoint: z.string().max(1000) }), req.body);
+    await sql`DELETE FROM push_subscriptions WHERE endpoint = ${b.endpoint} AND user_id = ${userId}`;
+    res.json({ ok: true });
+  })
+);
+
+// A test message, only ever to the caller's own devices.
+pushRouter.post(
+  '/test',
+  handler(async (req, res) => {
+    const { userId } = session(req);
+    await rateLimit(`push-test:${userId}`, 5, 600);
+    if (!vapidConfig()) throw new HttpError(503, 'Push notifications are not configured on this server yet.', 'push_unavailable');
+    const outcome = await sendPush(userId, { title: 'DuoSync', body: 'Test notification. Reminders will arrive like this.', url: '/?open=health', tag: 'test' });
+    if (!outcome.sent) {
+      if (outcome.failed) throw new HttpError(502, 'The notification could not be delivered just now. Try again.', 'push_failed');
+      throw new HttpError(409, 'No device is set up to receive notifications yet.', 'no_subscription');
+    }
+    res.json(outcome);
+  })
+);
+
+// ── Reminder preference ────────────────────────────────────────────────────
+async function preferences(userId: string) {
+  const [row] = await sql`SELECT vitals_enabled, vitals_time, timezone FROM reminder_preferences WHERE user_id = ${userId}`;
+  return {
+    /** False until the person has answered the question either way. */
+    chosen: Boolean(row),
+    vitalsEnabled: Boolean(row?.vitals_enabled),
+    vitalsTime: (row?.vitals_time as string) ?? '20:00',
+    timezone: (row?.timezone as string) ?? 'UTC',
+  };
+}
+
+pushRouter.get(
+  '/preferences',
+  handler(async (req, res) => {
+    res.json({ preferences: await preferences(session(req).userId) });
+  })
+);
+
+const timezone = z
+  .string()
+  .max(64)
+  .refine((zone) => {
+    try {
+      localClock(new Date(), zone);
+      return true;
+    } catch {
+      return false;
+    }
+  }, 'unknown timezone');
+
+pushRouter.put(
+  '/preferences',
+  handler(async (req, res) => {
+    const { userId } = session(req);
+    const b = parse(
+      z.object({ vitalsEnabled: z.boolean().optional(), vitalsTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'expected HH:MM').optional(), timezone: timezone.optional() }),
+      req.body
+    );
+    const current = await preferences(userId);
+    const next = {
+      enabled: b.vitalsEnabled ?? current.vitalsEnabled,
+      time: b.vitalsTime ?? current.vitalsTime,
+      zone: b.timezone ?? current.timezone,
+    };
+    // If today's time has already gone by, the first reminder is tomorrow's, not one the moment this is saved.
+    const clock = localClock(new Date(), next.zone);
+    const [h, m] = next.time.split(':').map(Number);
+    const passed = clock.minutes >= h * 60 + m ? clock.date : null;
+    const switched = next.enabled !== current.vitalsEnabled || next.time !== current.vitalsTime || next.zone !== current.timezone;
+    await sql`
+      INSERT INTO reminder_preferences (user_id, vitals_enabled, vitals_time, timezone, last_vitals_sent_on)
+      VALUES (${userId}, ${next.enabled}, ${next.time}, ${next.zone}, ${switched ? passed : null})
+      ON CONFLICT (user_id) DO UPDATE SET vitals_enabled = excluded.vitals_enabled, vitals_time = excluded.vitals_time,
+        timezone = excluded.timezone,
+        last_vitals_sent_on = greatest(reminder_preferences.last_vitals_sent_on, excluded.last_vitals_sent_on), updated_at = now()`;
+    res.json({ preferences: await preferences(userId) });
+  })
+);

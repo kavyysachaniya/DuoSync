@@ -37,6 +37,7 @@ import {
 import { fadeUp } from '../design/motion';
 import { useReduced } from '../design/hooks';
 import { useAccent } from '../design/accent';
+import { OnboardingReminder } from './Reminders';
 import { CollaredShirtNavIcon } from './SkinIcons';
 
 const STEP_PRESETS = [6000, 8000, 10000, 12000];
@@ -484,6 +485,8 @@ export const OnboardingFlow: React.FC<Props> = ({ me, onMeChange, onSignOut, edi
                         ))}
                       </div>
                     </div>
+
+                    <OnboardingReminder userId={me.user.id} />
                   </div>
                 </>
               )}

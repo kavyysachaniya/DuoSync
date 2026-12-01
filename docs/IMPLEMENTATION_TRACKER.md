@@ -13,8 +13,8 @@ Gate for each task: `npm run lint`, `npm test`, `npm run build`, plus a small br
 | T4 | Skincare bottle undo | High | Medium | Completed | 100 |
 | T5 | Outfit suggestion responses | Medium | Medium–Hard | Completed | 100 |
 | T6 | Persistent login / sign-out bug | Critical | Hard | Completed | 100 |
-| T7 | Web Push and daily reminders | High | Hard | In Progress | 0 |
-| T8 | Stability and screen glitches | High | Hard | Not Started | 0 |
+| T7 | Web Push and daily reminders | High | Hard | Awaiting device test | 90 |
+| T8 | Stability and screen glitches | High | Hard | In Progress | 0 |
 
 ## Task details
 
@@ -49,8 +49,8 @@ Gate for each task: `npm run lint`, `npm test`, `npm run build`, plus a small br
 - Blockers / dependencies: migration `0005`
 
 ### T7 — Web Push and daily reminders
-- Files changed: –
-- Tests passed: –
+- Files changed: `neon/migrations/0006_push.sql`, `server/push.ts`, `server/pushDelivery.ts`, `server/reminders.ts`, `server/cron.ts`, `server/notifications.ts`, `server/outfitReminders.ts`, `public/sw.js`, `services/push.ts`, `components/Reminders.tsx`, onboarding, account, `vercel.json`, `.env.example`, `docs/PUSH_NOTIFICATIONS.md`, tests; added `web-push`
+- Tests passed: lint, build, 194/194 tests (24 new); browser 18/18 (setup, account, denied, taps, sign-out); real delivery 3/3 in desktop Chrome on localhost (FCM subscription, send, notification shown). First subscription on a new profile took 44 s, so the wait limit is 60 s
 - Blockers / dependencies: migration `0006`; `VAPID_*` and `CRON_SECRET` in Vercel; real-device test only possible after release
 
 ### T8 — Stability and screen glitches

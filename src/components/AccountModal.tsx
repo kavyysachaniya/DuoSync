@@ -24,6 +24,8 @@ import { Button } from './ui/Button';
 import { TextInput } from './ui/Field';
 import { Badge, InlineError } from './ui/Feedback';
 import { PhotoAdjustSheet } from './forms/PhotoAdjustSheet';
+import { ReminderSetting } from './Reminders';
+import { disablePush } from '../services/push';
 import { POLICIES, POLICIES_UPDATED } from '../content/policies';
 
 interface AccountModalProps {
@@ -142,7 +144,6 @@ export const AccountModal: React.FC<AccountModalProps> = ({
   const [settingsError, setSettingsError] = useState<string | null>(null);
 
   // Preferences & Modals
-  const [notificationsEnabled, setNotificationsEnabled] = useState(true);
   const [database, setDatabase] = useState<'checking' | 'connected' | 'unreachable'>('checking');
   const [policyModal, setPolicyModal] = useState<'privacy' | 'terms' | null>(null);
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
@@ -346,6 +347,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
     try {
       await api.auth.reauth(deletePassword);
       await api.auth.deleteAccount();
+      void disablePush({ tellServer: false });
       api.auth.logout().finally(onSignOut);
     } catch (err) {
       setDeleteError(message(err, 'Failed to delete user data.'));
@@ -363,6 +365,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
       setLogoutError('Couldn’t log out. Check your connection and try again.');
       return;
     }
+    void disablePush({ tellServer: false });
     setShowLogoutConfirm(false);
     onClose();
     onSignOut();
@@ -622,23 +625,13 @@ export const AccountModal: React.FC<AccountModalProps> = ({
 
           {/* Preferences */}
           <Section title="App Preferences">
-            <div className={`${surface} ${rowClass}`}>
-              <RowIcon>
-                <Bell className="h-4 w-4" />
-              </RowIcon>
-              <RowText title="Daily Reminders" note="AM & PM routine check-in prompts" />
-              <button
-                type="button"
-                role="switch"
-                aria-checked={notificationsEnabled}
-                aria-label="Daily Reminders"
-                onClick={() => setNotificationsEnabled((prev) => !prev)}
-                className={`hit-44 h-[31px] w-[51px] shrink-0 rounded-full p-0.5 transition-colors duration-200 ${notificationsEnabled ? 'bg-accent-500' : 'bg-white/15'}`}
-              >
-                <span
-                  className={`block h-[27px] w-[27px] rounded-full bg-white shadow transition-transform duration-200 ${notificationsEnabled ? 'translate-x-5' : 'translate-x-0'}`}
-                />
-              </button>
+            <div className={surface}>
+              <ReminderSetting userId={me.user.id} active={isOpen} rowClass={rowClass}>
+                <RowIcon>
+                  <Bell className="h-4 w-4" />
+                </RowIcon>
+                <RowText title="Daily Reminders" note="One check-in a day to log your vitals" />
+              </ReminderSetting>
             </div>
           </Section>
 
