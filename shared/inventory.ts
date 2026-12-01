@@ -69,6 +69,14 @@ export function applyAction(unit: UnitLike, action: UnitAction, date: string): U
   }
 }
 
+/**
+ * Correcting a bottle that was marked finished by mistake. Only a finished bottle can go back, and it goes back to
+ * "in use": that is the only state a bottle can be finished from.
+ */
+export function undoFinishError(unit: Pick<UnitLike, 'status'>): string | null {
+  return unit.status === 'finished' ? null : `Only a finished bottle can be put back in use (this one is ${unit.status.replace('_', ' ')}).`;
+}
+
 export function isExpired(unit: Pick<UnitLike, 'status' | 'expiryOn'>, today: string): boolean {
   return (unit.status === 'sealed' || unit.status === 'in_use') && !!unit.expiryOn && unit.expiryOn < today;
 }

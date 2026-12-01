@@ -64,7 +64,10 @@ export const ProductDetailSheet: React.FC<Props> = ({ product, onClose, today, o
   const [openNewNow, setOpenNewNow] = useState(false);
   const [editUnitId, setEditUnitId] = useState<string | null>(null);
   const [replaceId, setReplaceId] = useState<string | null>(null);
-  const [justFinished, setJustFinished] = useState<number | null>(null);
+  /** The last finish, offered for undo. `opened` is set when another bottle was opened in the same step. */
+  const [justFinished, setJustFinished] = useState<{ unitId: string; backups: number; opened: boolean } | null>(null);
+  /** A bottle waiting for "put the open one back to sealed?" before it can be reopened. */
+  const [swapId, setSwapId] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
@@ -74,6 +77,7 @@ export const ProductDetailSheet: React.FC<Props> = ({ product, onClose, today, o
     setPhotoFile(null);
     setJustFinished(null);
     setReplaceId(null);
+    setSwapId(null);
     setConfirmDelete(false);
   }, [product?.id]);
 
@@ -90,21 +94,42 @@ export const ProductDetailSheet: React.FC<Props> = ({ product, onClose, today, o
 
   const act = async (unitId: string, action: 'open' | 'finish' | 'discard', replaceCurrent = false) => {
     setBusy(unitId);
+    // Opening with "finish & open" also finishes the bottle that was in use.
+    const replaced = action === 'open' && replaceCurrent ? current?.id : undefined;
     try {
       const res = await actions.unitAction(unitId, action, { date: today, replaceCurrent });
       if (!res) return false;
       setReplaceId(null);
+      setSwapId(null);
       if (action === 'open') {
-        setJustFinished(null);
+        setJustFinished(replaced ? { unitId: replaced, backups: res.backupsAvailable, opened: true } : null);
         toast('Bottle opened');
-      } else if (res.needsBackup) {
-        setJustFinished(res.backupsAvailable);
+      } else if (action === 'finish') {
+        setJustFinished({ unitId, backups: res.backupsAvailable, opened: false });
       } else {
-        toast(action === 'finish' ? 'Marked as finished' : 'Discarded');
+        setJustFinished(null);
+        toast('Discarded');
       }
       return true;
     } catch (err) {
       if (err instanceof ApiError && err.code === 'current_in_use') setReplaceId(unitId);
+      return false;
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  /** Puts a finished bottle back in use. Resolves false when it still needs the user's answer, or failed. */
+  const reopen = async (unitId: string, swap = false) => {
+    setBusy(unitId);
+    try {
+      if (!(await actions.reopenUnit(unitId, swap))) return false;
+      setJustFinished(null);
+      setSwapId(null);
+      toast('Back in use');
+      return true;
+    } catch (err) {
+      if (err instanceof ApiError && err.code === 'current_in_use') setSwapId(unitId);
       return false;
     } finally {
       setBusy(null);
@@ -241,9 +266,31 @@ export const ProductDetailSheet: React.FC<Props> = ({ product, onClose, today, o
               </p>
             )}
 
-            {justFinished != null && !readOnly && (
-              <div role="status" className="rounded-2xl border border-emerald-500/25 bg-emerald-500/10 p-3 text-xs leading-relaxed text-emerald-100">
-                {justFinished > 0 ? `Done. You have ${justFinished} sealed ${justFinished === 1 ? 'backup' : 'backups'}. Open the next one?` : 'That was your last bottle. Add a new one when you restock.'}
+            {justFinished && !readOnly && !swapId && (
+              <div role="status" className="flex items-center gap-2 rounded-2xl border border-emerald-500/25 bg-emerald-500/10 py-1.5 pl-3 pr-1.5 text-xs leading-relaxed text-emerald-100">
+                <span className="min-w-0 flex-1 py-1.5">
+                  {justFinished.opened
+                    ? `Bottle ${number.get(justFinished.unitId)} finished and the next one opened.`
+                    : justFinished.backups > 0
+                      ? `Done. You have ${justFinished.backups} sealed ${justFinished.backups === 1 ? 'backup' : 'backups'}. Open the next one?`
+                      : 'That was your last bottle. Add a new one when you restock.'}
+                </span>
+                {/* Undoing "finish & open" also reseals the bottle that was just opened, so no further question is needed. */}
+                <Button size="sm" variant="ghost" className="shrink-0 text-white" loading={busy === justFinished.unitId} onClick={() => void reopen(justFinished.unitId, justFinished.opened)}>
+                  Undo
+                </Button>
+              </div>
+            )}
+
+            {swapId && !readOnly && (
+              <div role="alertdialog" aria-label="Put the finished bottle back in use" className="space-y-2 rounded-2xl border border-amber-500/25 bg-amber-500/10 p-3">
+                <p className="text-xs leading-relaxed text-amber-100">
+                  Bottle {current ? number.get(current.id) : ''} is open now. Put it back to sealed and use bottle {number.get(swapId)} again?
+                </p>
+                <div className="flex gap-2">
+                  <Button size="sm" loading={busy === swapId} onClick={() => void reopen(swapId, true)}>Swap back</Button>
+                  <Button size="sm" variant="ghost" onClick={() => setSwapId(null)}>Cancel</Button>
+                </div>
               </div>
             )}
 
@@ -440,6 +487,11 @@ export const ProductDetailSheet: React.FC<Props> = ({ product, onClose, today, o
         label={editingUnit ? `Bottle ${number.get(editingUnit.id)}` : ''}
         onSubmit={(id: string, edit: UnitEdit) => actions.editUnit(id, edit)}
         onDiscard={(id) => act(id, 'discard')}
+        onReopen={async (id) => {
+          // The question about another open bottle is asked on the product screen, so the editor closes either way.
+          await reopen(id);
+          setEditUnitId(null);
+        }}
         onDelete={actions.deleteUnit}
       />
     </>

@@ -12,7 +12,7 @@ import {
 } from './membership.js';
 import { HttpError, handler, parse, zDate, zUuid } from './security.js';
 import { toHealthLog, toOutfit, toProduct, toUnit, toWardrobeItem, ymd } from './serialize.js';
-import { InventoryRuleError, applyAction, purchaseDateError, summarizeUnits, UnitAction } from '../shared/inventory.js';
+import { InventoryRuleError, applyAction, purchaseDateError, summarizeUnits, UnitAction, undoFinishError } from '../shared/inventory.js';
 import { isAcceptableSize } from '../shared/careProduct.js';
 import { assertOwnMedia, purgeMedia, signMedia } from './media.js';
 
@@ -366,8 +366,9 @@ for (const action of ['open', 'finish', 'discard'] as const) {
             const done = asRule(toUnit(current), 'finish', date);
             await q`UPDATE care_product_units SET status = 'finished', finished_on = ${done.finishedOn}, remaining_pct = 0,
                     estimated_fields = array_remove(estimated_fields, 'finishedOn'), updated_at = now() WHERE id = ${current.id}`;
-            await q`INSERT INTO care_product_events (product_id, unit_id, actor_user_id, type, occurred_on)
-                    VALUES (${unit.product_id}, ${current.id}, ${userId}, 'finished', ${date})`;
+            await q`INSERT INTO care_product_events (product_id, unit_id, actor_user_id, type, occurred_on, detail)
+                    VALUES (${unit.product_id}, ${current.id}, ${userId}, 'finished', ${date},
+                            ${JSON.stringify({ previousRemainingPct: current.remaining_pct ?? null })}::jsonb)`;
           }
         }
 
@@ -381,9 +382,11 @@ for (const action of ['open', 'finish', 'discard'] as const) {
             updated_at = now()
           WHERE id = ${unitId} AND status = ${unit.status} RETURNING id`;
         if (!updated[0]) throw new HttpError(409, 'This bottle just changed. Refresh and try again.', 'stale');
-        await q`INSERT INTO care_product_events (product_id, unit_id, actor_user_id, type, occurred_on)
+        // What finishing overwrites is recorded, so that an undo can put it back.
+        const detail = action === 'finish' ? { previousRemainingPct: unit.remaining_pct ?? null } : {};
+        await q`INSERT INTO care_product_events (product_id, unit_id, actor_user_id, type, occurred_on, detail)
                 VALUES (${unit.product_id}, ${unitId}, ${userId},
-                        ${action === 'open' ? 'opened' : action === 'finish' ? 'finished' : 'discarded'}, ${date})`;
+                        ${action === 'open' ? 'opened' : action === 'finish' ? 'finished' : 'discarded'}, ${date}, ${JSON.stringify(detail)}::jsonb)`;
 
         const after = await loadProduct(q, userId, unit.product_id);
         const summary = summarizeUnits(after!.units, date);
@@ -403,6 +406,53 @@ for (const action of ['open', 'finish', 'discard'] as const) {
     })
   );
 }
+
+/**
+ * Undo "finished". The bottle itself returns to "in use" (no new record), and a correction is added to the history;
+ * the original "finished" event stays. If another bottle has been opened since, the caller must choose to put that one
+ * back to sealed (`swap`), because only one bottle of a product can be in use.
+ */
+dataRouter.post(
+  '/care-units/:unitId/reopen',
+  handler(async (req, res) => {
+    const userId = me(req);
+    const unitId = parse(zUuid, req.params.unitId);
+    const { swap } = parse(z.object({ swap: z.boolean().optional() }), req.body ?? {});
+    const product = await tx(async (q) => {
+      const { unit, product } = await lockUnit(q, userId, unitId);
+      if (unit.status === 'in_use') return loadProduct(q, userId, unit.product_id); // already undone: a retry changes nothing
+      const problem = undoFinishError(toUnit(unit));
+      if (problem) throw new HttpError(409, problem, 'invalid_transition');
+
+      const [other] = await q`SELECT * FROM care_product_units
+                              WHERE product_id = ${unit.product_id} AND status = 'in_use' AND id <> ${unitId} FOR UPDATE`;
+      if (other) {
+        if (!swap) throw new HttpError(409, 'Another bottle of this product is in use now.', 'current_in_use');
+        const opened = toUnit(other).openedOn;
+        await q`UPDATE care_product_units SET status = 'sealed', opened_on = NULL, remaining_pct = NULL,
+                estimated_fields = array_remove(estimated_fields, 'openedOn'), updated_at = now() WHERE id = ${other.id}`;
+        await q`INSERT INTO care_product_events (product_id, unit_id, actor_user_id, type, detail)
+                VALUES (${unit.product_id}, ${other.id}, ${userId}, 'edited',
+                        ${JSON.stringify({ correction: 'open_undone', openedOn: opened, remainingPct: other.remaining_pct ?? null })}::jsonb)`;
+      }
+
+      const [finished] = await q`SELECT detail FROM care_product_events
+                                 WHERE unit_id = ${unitId} AND type = 'finished' ORDER BY created_at DESC LIMIT 1`;
+      const remaining = (finished?.detail as { previousRemainingPct?: number | null } | undefined)?.previousRemainingPct ?? null;
+      const finishedOn = toUnit(unit).finishedOn;
+      await q`UPDATE care_product_units SET status = 'in_use', finished_on = NULL, remaining_pct = ${remaining},
+              estimated_fields = array_remove(estimated_fields, 'finishedOn'), updated_at = now() WHERE id = ${unitId}`;
+      await q`INSERT INTO care_product_events (product_id, unit_id, actor_user_id, type, detail)
+              VALUES (${unit.product_id}, ${unitId}, ${userId}, 'edited',
+                      ${JSON.stringify({ correction: 'finish_undone', finishedOn, replacedUnitId: other?.id ?? null })}::jsonb)`;
+      // The "no backup left" notice for this bottle described something that did not happen.
+      await q`DELETE FROM notifications WHERE recipient_id = ${product.owner_user_id} AND dedupe_key = ${`inventory_low:${unitId}`}`;
+      await bumpUser(q, product.owner_user_id);
+      return loadProduct(q, userId, unit.product_id);
+    });
+    res.json({ product: await withProductMedia(product) });
+  })
+);
 
 const unitEdit = z
   .object({

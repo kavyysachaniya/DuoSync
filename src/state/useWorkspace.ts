@@ -246,6 +246,22 @@ export function useWorkspace(me: Me | null, onMeChange: (me: Me) => void, onErro
     [onError, refresh, upsertProduct]
   );
 
+  const reopenUnit = useCallback(
+    async (unitId: string, swap = false) => {
+      try {
+        const product = await api.data.reopenUnit(unitId, swap);
+        upsertProduct(product);
+        return product;
+      } catch (err) {
+        if (err instanceof ApiError && err.code === 'current_in_use') throw err; // the UI asks about the open bottle
+        onError(err instanceof Error ? err.message : 'Could not undo that.');
+        void refresh();
+        return undefined;
+      }
+    },
+    [onError, refresh, upsertProduct]
+  );
+
   const editUnit = useCallback(
     async (unitId: string, edit: UnitEdit) => {
       const product = await guard(() => api.data.editUnit(unitId, edit));
@@ -344,6 +360,7 @@ export function useWorkspace(me: Me | null, onMeChange: (me: Me) => void, onErro
       setArchived,
       addUnits,
       unitAction,
+      reopenUnit,
       editUnit,
       deleteUnit,
       toggleRoutine,

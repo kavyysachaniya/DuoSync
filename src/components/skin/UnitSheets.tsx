@@ -101,12 +101,14 @@ interface EditProps {
   label: string;
   onSubmit: (unitId: string, edit: UnitEdit) => Promise<unknown>;
   onDiscard: (unitId: string) => Promise<unknown>;
+  /** Corrects a bottle marked finished by mistake. */
+  onReopen: (unitId: string) => Promise<unknown>;
   onDelete: (unitId: string) => Promise<unknown>;
 }
 
 type DateKey = 'orderedOn' | 'deliveredOn' | 'openedOn' | 'finishedOn' | 'expiryOn';
 
-export const UnitEditSheet: React.FC<EditProps> = ({ open, onClose, unit, label, onSubmit, onDiscard, onDelete }) => {
+export const UnitEditSheet: React.FC<EditProps> = ({ open, onClose, unit, label, onSubmit, onDiscard, onReopen, onDelete }) => {
   const [dates, setDates] = useState<Record<DateKey, string>>({ orderedOn: '', deliveredOn: '', openedOn: '', finishedOn: '', expiryOn: '' });
   const [estimated, setEstimated] = useState<string[]>([]);
   const [price, setPrice] = useState('');
@@ -196,6 +198,11 @@ export const UnitEditSheet: React.FC<EditProps> = ({ open, onClose, unit, label,
       <InlineError message={error} />
 
       <div className="space-y-2 border-t border-white/10 pt-4">
+        {unit.status === 'finished' && (
+          <Button variant="secondary" block loading={busy} onClick={async () => { setBusy(true); try { await onReopen(unit.id); } finally { setBusy(false); } }}>
+            Not finished? Put back in use
+          </Button>
+        )}
         {(unit.status === 'sealed' || unit.status === 'in_use') && (
           confirm === 'discard' ? (
             <div className="flex gap-2">

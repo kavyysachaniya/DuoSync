@@ -251,6 +251,9 @@ export const api = {
       request<{ product: CareProduct }>('POST', `/api/data/care-products/${productId}/units`, d).then((r) => r.product),
     unitAction: (unitId: string, action: 'open' | 'finish' | 'discard', d: { date?: string; replaceCurrent?: boolean } = {}) =>
       request<{ product: CareProduct; backupsAvailable: number; needsBackup: boolean }>('POST', `/api/data/care-units/${unitId}/${action}`, d),
+    /** Undo "finished". `swap` puts the bottle opened since back to sealed. */
+    reopenUnit: (unitId: string, swap = false) =>
+      request<{ product: CareProduct }>('POST', `/api/data/care-units/${unitId}/reopen`, { swap }).then((r) => r.product),
     editUnit: (unitId: string, d: UnitEdit) => request<{ product: CareProduct }>('PATCH', `/api/data/care-units/${unitId}`, d).then((r) => r.product),
     deleteUnit: (unitId: string) => request<{ product: CareProduct }>('DELETE', `/api/data/care-units/${unitId}`).then((r) => r.product),
     toggleRoutine: (d: { productId: string; date: string; completed: boolean }) => request('PUT', '/api/data/routine-completion', d),

@@ -3,15 +3,15 @@
 Branch `release/3.1.0`. One release at the end; nothing deploys until every task passes its tests.
 Gate for each task: `npm run lint`, `npm test`, `npm run build`, plus a small browser check for UI changes.
 
-**Overall progress: 3/8 tasks completed (37.5%)**
+**Overall progress: 4/8 tasks completed (50%)**
 
 | ID | Task | Priority | Complexity | Status | % |
 |---|---|---|---|---|---|
 | T1 | Application versioning | High | Easy | Completed | 100 |
 | T2 | Photo adjustment and rotation | Medium | Easy–Medium | Completed | 100 |
 | T3 | Notification deletion | Medium | Easy–Medium | Completed | 100 |
-| T4 | Skincare bottle undo | High | Medium | In Progress | 0 |
-| T5 | Outfit suggestion responses | Medium | Medium–Hard | Not Started | 0 |
+| T4 | Skincare bottle undo | High | Medium | Completed | 100 |
+| T5 | Outfit suggestion responses | Medium | Medium–Hard | In Progress | 0 |
 | T6 | Persistent login / sign-out bug | Critical | Hard | Not Started | 0 |
 | T7 | Web Push and daily reminders | High | Hard | Not Started | 0 |
 | T8 | Stability and screen glitches | High | Hard | Not Started | 0 |
@@ -34,8 +34,8 @@ Gate for each task: `npm run lint`, `npm test`, `npm run build`, plus a small br
 - Blockers / dependencies: migration `0003` must be applied before release
 
 ### T4 — Skincare bottle undo
-- Files changed: –
-- Tests passed: –
+- Files changed: `shared/inventory.ts`, `server/data.ts`, `apiClient.ts`, `useWorkspace.ts`, `ProductDetailSheet.tsx`, `UnitSheets.tsx`, `tests/bottle-undo.test.ts` (no migration)
+- Tests passed: lint, build, 136/136 tests (6 new: restore, history, repeat, swap, finish-and-open reversal, ownership); browser 11/11: Undo, swap question, cancel, persistence after refresh
 - Blockers / dependencies: none
 
 ### T5 — Outfit suggestion responses
