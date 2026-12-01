@@ -1,10 +1,11 @@
 // The daily check-in reminder: the question during setup, and the setting in Account & Settings.
 import React, { useCallback, useEffect, useState } from 'react';
-import { Bell } from 'lucide-react';
+import { Bell, BellOff, Send } from 'lucide-react';
 import { api } from '../services/apiClient';
 import { PROBLEM_HELP, deviceSubscribed, disablePush, enablePush, localTimezone } from '../services/push';
 import { ReminderPreferences } from '../types';
 import { Button } from './ui';
+import { TimePicker } from './forms/TimePicker';
 
 const timeLabel = (time: string) => {
   const [h, m] = time.split(':').map(Number);
@@ -87,25 +88,9 @@ function useReminders(userId: string, active: boolean) {
   };
 }
 
-const TimeField: React.FC<{ value: string; disabled: boolean; onSave: (time: string) => void }> = ({ value, disabled, onSave }) => {
-  const [draft, setDraft] = useState(value);
-  useEffect(() => setDraft(value), [value]);
-  return (
-    <label className="flex min-h-[44px] items-center justify-between gap-3">
-      <span className="text-[13px] text-zinc-300">Reminder time</span>
-      <input
-        type="time"
-        value={draft}
-        disabled={disabled}
-        onChange={(e) => setDraft(e.target.value)}
-        // Saved once the choice is made, not on every spin of the picker.
-        onBlur={() => draft && draft !== value && onSave(draft)}
-        onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), draft && draft !== value && onSave(draft))}
-        className="min-h-[44px] rounded-xl border border-white/10 bg-black px-3 text-base text-white [color-scheme:dark] focus:border-accent-400 focus:outline-none"
-      />
-    </label>
-  );
-};
+const TimeField: React.FC<{ value: string; disabled: boolean; onSave: (time: string) => void }> = (props) => (
+  <TimePicker label="Reminder time" hint="Your reminder arrives within about 15 minutes of this time." {...props} />
+);
 
 const Note: React.FC<{ text: string | null }> = ({ text }) =>
   text ? (
@@ -178,7 +163,7 @@ export const ReminderSetting: React.FC<{ userId: string; active: boolean; rowCla
         </button>
       </div>
       {(on || r.here || r.message) && (
-        <div className="space-y-2 border-t border-white/[0.06] px-4 py-3">
+        <div className="space-y-3 border-t border-white/[0.06] p-3">
           {on && r.prefs && <TimeField value={r.prefs.vitalsTime} disabled={r.busy} onSave={r.setTime} />}
           {on && !r.here && (
             <div className="space-y-2">
@@ -189,11 +174,12 @@ export const ReminderSetting: React.FC<{ userId: string; active: boolean; rowCla
             </div>
           )}
           {r.here && (
-            <div className="grid gap-2">
-              <Button size="sm" block variant="secondary" loading={r.busy} onClick={r.test}>
+            <div className="space-y-1">
+              <Button size="sm" block variant="secondary" className="!rounded-2xl !min-h-[48px]" loading={r.busy} leading={<Send className="h-4 w-4" />} onClick={r.test}>
                 Send test notification
               </Button>
-              <button type="button" disabled={r.busy} onClick={r.forgetDevice} className="min-h-[44px] text-xs font-semibold text-zinc-400 hover:text-white">
+              <button type="button" disabled={r.busy} onClick={r.forgetDevice} className="flex min-h-[44px] w-full items-center justify-center gap-1.5 text-xs font-medium text-zinc-500 transition-colors hover:text-white">
+                <BellOff className="h-3.5 w-3.5" aria-hidden />
                 Stop notifications on this device
               </button>
             </div>
