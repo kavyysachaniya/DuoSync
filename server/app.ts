@@ -1,4 +1,5 @@
 import express, { NextFunction, Request, Response } from 'express';
+import pkg from '../package.json' with { type: 'json' };
 import { getAllowedOrigins } from './config.js';
 import { authRouter } from './auth.js';
 import { workspaceRouter } from './workspace.js';
@@ -51,7 +52,7 @@ mount('media', mediaRouter);
 mount('admin', adminRouter);
 
 app.get(['/api', '/api/index'], (_req, res) => {
-  res.json({ app: 'DuoSync API', status: 'online', version: '3.0.0' });
+  res.json({ app: 'DuoSync API', status: 'online', version: pkg.version });
 });
 
 app.use((req: Request, res: Response) => {

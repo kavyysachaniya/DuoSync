@@ -1,0 +1,67 @@
+# DuoSync 3.1.0 implementation tracker
+
+Branch `release/3.1.0`. One release at the end; nothing deploys until every task passes its tests.
+Gate for each task: `npm run lint`, `npm test`, `npm run build`, plus a small browser check for UI changes.
+
+**Overall progress: 1/8 tasks completed (12.5%)**
+
+| ID | Task | Priority | Complexity | Status | % |
+|---|---|---|---|---|---|
+| T1 | Application versioning | High | Easy | Completed | 100 |
+| T2 | Photo adjustment and rotation | Medium | Easy–Medium | In Progress | 0 |
+| T3 | Notification deletion | Medium | Easy–Medium | Not Started | 0 |
+| T4 | Skincare bottle undo | High | Medium | Not Started | 0 |
+| T5 | Outfit suggestion responses | Medium | Medium–Hard | Not Started | 0 |
+| T6 | Persistent login / sign-out bug | Critical | Hard | Not Started | 0 |
+| T7 | Web Push and daily reminders | High | Hard | Not Started | 0 |
+| T8 | Stability and screen glitches | High | Hard | Not Started | 0 |
+
+## Task details
+
+### T1 — Application versioning
+- Files changed: `shared/version.ts`, `scripts/release.ts`, `docs/RELEASING.md`, `server/app.ts`, `package.json`, `package-lock.json`, `tests/version.test.ts`
+- Tests passed: lint, build, 121/121 tests (3 new: bump sequence, 3.9.9 limit, API = package version); `npm run release -- --dry-run` shows 3.1.0 -> 3.1.1
+- Blockers / dependencies: none
+
+### T2 — Photo adjustment and rotation
+- Files changed: –
+- Tests passed: –
+- Blockers / dependencies: none
+
+### T3 — Notification deletion
+- Files changed: –
+- Tests passed: –
+- Blockers / dependencies: migration `0003` must be applied before release
+
+### T4 — Skincare bottle undo
+- Files changed: –
+- Tests passed: –
+- Blockers / dependencies: none
+
+### T5 — Outfit suggestion responses
+- Files changed: –
+- Tests passed: –
+- Blockers / dependencies: migration `0004`; builds on T3
+
+### T6 — Persistent login / sign-out bug
+- Files changed: –
+- Tests passed: –
+- Blockers / dependencies: migration `0005`
+
+### T7 — Web Push and daily reminders
+- Files changed: –
+- Tests passed: –
+- Blockers / dependencies: migration `0006`; `VAPID_*` and `CRON_SECRET` in Vercel; real-device test only possible after release
+
+### T8 — Stability and screen glitches
+- Files changed: –
+- Tests passed: –
+- Blockers / dependencies: runs last, over everything above
+
+## Release checklist
+- [ ] Confirm `.env` points to the live database (read-only check)
+- [ ] Neon backup branch
+- [ ] `npm run db:migrate` (0003–0006)
+- [ ] Vercel variables: `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`, `CRON_SECRET`
+- [ ] Merge to `main`, push, confirm deployment, version and schedule
+- [ ] Real-device push test (completes T7)

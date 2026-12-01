@@ -1,7 +1,7 @@
 {
   "name": "duosync",
   "private": true,
-  "version": "3.0.0",
+  "version": "3.1.0",
   "type": "module",
   "scripts": {
     "dev": "vite --port=3000 --host=0.0.0.0",
@@ -11,6 +11,7 @@
     "lint": "tsc --noEmit",
     "test": "tsx --test \"tests/**/*.test.ts\"",
     "db:migrate": "tsx scripts/migrate.ts",
+    "release": "tsx scripts/release.ts",
     "db:reset": "tsx scripts/reset-database.ts",
     "dev:local": "tsx scripts/dev-local.ts",
     "audit:skin": "tsx scripts/skin-ui-check.ts"
