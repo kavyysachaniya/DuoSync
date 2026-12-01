@@ -187,6 +187,27 @@ describe('reminder preference', () => {
     assert.equal((await her.get('/api/push/preferences')).body.preferences.chosen, false);
   });
 
+  it('a new later time today asks for a reminder again; saving the same or a past time does not', async () => {
+    await subscribe(him, 'rearm');
+    const hhmm = (minutes: number) => `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
+    // A timezone where it is mid-morning to mid-evening now, so "later today" and "earlier today" both exist.
+    const zone = ['UTC', 'Asia/Kolkata', 'America/Los_Angeles', 'Pacific/Auckland'].find((z) => {
+      const m = localClock(new Date(), z).minutes;
+      return m > 120 && m < 24 * 60 - 180;
+    })!;
+    const now = localClock(new Date(), zone);
+    const sentToday = () => srv.pg.query(`UPDATE reminder_preferences SET last_vitals_sent_on = '${now.date}'`);
+    const last = async () => ((await srv.pg.query('SELECT last_vitals_sent_on::text AS d FROM reminder_preferences')).rows[0] as any).d;
+    await prefs(him, { vitalsEnabled: true, vitalsTime: hhmm(now.minutes - 60), timezone: zone });
+    await sentToday();
+    await prefs(him, { vitalsTime: hhmm(now.minutes - 60) });
+    assert.equal(await last(), now.date, 'same time');
+    await prefs(him, { vitalsTime: hhmm(now.minutes - 30) });
+    assert.equal(await last(), now.date, 'another time already past');
+    await prefs(him, { vitalsTime: hhmm(now.minutes + 60) });
+    assert.equal(await last(), null, 'a later time today');
+  });
+
   it('does not fire the moment it is saved for a time already past today', async () => {
     await subscribe(him, 'now');
     const clock = localClock(new Date(), 'UTC');

@@ -31,7 +31,8 @@ const TIMEOUT_MS = 6000;
 const TTL_SECONDS = 12 * 60 * 60;
 
 const realTransport: Transport = async (target, payload, vapid) => {
-  await webpush.sendNotification(target, payload, { vapidDetails: vapid, TTL: TTL_SECONDS, timeout: TIMEOUT_MS });
+  // High urgency: a phone that is idle (Android Doze) holds back normal-priority messages until it next wakes.
+  await webpush.sendNotification(target, payload, { vapidDetails: vapid, TTL: TTL_SECONDS, timeout: TIMEOUT_MS, urgency: 'high' });
 };
 let transport: Transport = realTransport;
 

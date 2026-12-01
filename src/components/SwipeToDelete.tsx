@@ -1,4 +1,4 @@
-// A row that slides right to show a Delete button. Sliding never deletes by itself: the button has to be pressed.
+// A row that slides left to show a Delete button on the right. Sliding never deletes by itself: the button has to be pressed.
 // Without touch, the same button is reached from a small control shown on hover or keyboard focus, or the Delete key.
 import React, { useEffect, useRef, useState } from 'react';
 import { animate, motion, useMotionValue } from 'motion/react';
@@ -22,7 +22,7 @@ export const SwipeToDelete: React.FC<Props> = ({ revealed, onRevealChange, onDel
   /** True from the start of a drag until just after it ends, so letting go does not also open the row. */
   const dragged = useRef(false);
   const [dragging, setDragging] = useState(false);
-  const settle = (open: boolean) => void animate(x, open ? REVEAL : 0, spring.pill);
+  const settle = (open: boolean) => void animate(x, open ? -REVEAL : 0, spring.pill);
 
   useEffect(() => {
     settle(revealed);
@@ -55,7 +55,7 @@ export const SwipeToDelete: React.FC<Props> = ({ revealed, onRevealChange, onDel
         onClick={onDelete}
         tabIndex={revealed ? 0 : -1}
         aria-hidden={!revealed}
-        className={`absolute inset-y-1 left-0 flex w-[84px] flex-col items-center justify-center gap-1 rounded-2xl bg-rose-600 text-xs font-semibold text-white active:scale-95 ${revealed || dragging ? 'visible' : 'invisible'}`}
+        className={`absolute inset-y-1 right-0 flex w-[84px] flex-col items-center justify-center gap-1 rounded-2xl bg-rose-600 text-xs font-semibold text-white active:scale-95 ${revealed || dragging ? 'visible' : 'invisible'}`}
       >
         <Trash2 className="h-5 w-5" aria-hidden />
         Delete
@@ -63,15 +63,15 @@ export const SwipeToDelete: React.FC<Props> = ({ revealed, onRevealChange, onDel
       <motion.div
         drag="x"
         dragDirectionLock
-        dragConstraints={{ left: 0, right: REVEAL }}
-        dragElastic={{ left: 0, right: 0.08 }}
+        dragConstraints={{ left: -REVEAL, right: 0 }}
+        dragElastic={{ left: 0.08, right: 0 }}
         dragMomentum={false}
         onDragStart={() => {
           dragged.current = true;
           setDragging(true);
         }}
         onDragEnd={(_, info) => {
-          const open = revealed ? info.offset.x > -REVEAL / 3 : info.offset.x > REVEAL / 2 || (info.velocity.x > 400 && info.offset.x > 24);
+          const open = revealed ? info.offset.x < REVEAL / 3 : info.offset.x < -REVEAL / 2 || (info.velocity.x < -400 && info.offset.x < -24);
           setDragging(false);
           onRevealChange(open);
           settle(open);

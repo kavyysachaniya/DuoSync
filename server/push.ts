@@ -160,14 +160,18 @@ pushRouter.put(
     // If today's time has already gone by, the first reminder is tomorrow's, not one the moment this is saved.
     const clock = localClock(new Date(), next.zone);
     const [h, m] = next.time.split(':').map(Number);
-    const passed = clock.minutes >= h * 60 + m ? clock.date : null;
+    const ahead = clock.minutes < h * 60 + m;
+    const passed = ahead ? null : clock.date;
+    // Choosing a new time that is still to come today asks for a reminder then, even if one already went out.
+    const rearm = ahead && next.time !== current.vitalsTime;
     const switched = next.enabled !== current.vitalsEnabled || next.time !== current.vitalsTime || next.zone !== current.timezone;
     await sql`
       INSERT INTO reminder_preferences (user_id, vitals_enabled, vitals_time, timezone, last_vitals_sent_on)
       VALUES (${userId}, ${next.enabled}, ${next.time}, ${next.zone}, ${switched ? passed : null})
       ON CONFLICT (user_id) DO UPDATE SET vitals_enabled = excluded.vitals_enabled, vitals_time = excluded.vitals_time,
         timezone = excluded.timezone,
-        last_vitals_sent_on = greatest(reminder_preferences.last_vitals_sent_on, excluded.last_vitals_sent_on), updated_at = now()`;
+        last_vitals_sent_on = CASE WHEN ${rearm} THEN NULL ELSE greatest(reminder_preferences.last_vitals_sent_on, excluded.last_vitals_sent_on) END,
+        updated_at = now()`;
     res.json({ preferences: await preferences(userId) });
   })
 );
