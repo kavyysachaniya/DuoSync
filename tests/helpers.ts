@@ -22,6 +22,7 @@ const { setTestStorage } = await import('../server/storage.js');
 export const memoryBucket = new Map<string, { body: Buffer; contentType: string }>();
 setTestStorage({
   async put(key, body, contentType) { memoryBucket.set(key, { body, contentType }); },
+  async get(key) { return memoryBucket.get(key) ?? null; },
   async remove(key) { memoryBucket.delete(key); },
   async exists(key) { return memoryBucket.has(key); },
   async signedGetUrl(key) { return `memory://duosync-media/${key}?sig=test`; },

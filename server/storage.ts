@@ -11,6 +11,7 @@ import './config.js';
  */
 export interface StorageDriver {
   put(key: string, body: Buffer, contentType: string): Promise<void>;
+  get?(key: string): Promise<{ body: Buffer; contentType: string } | null>;
   remove(key: string): Promise<void>;
   exists(key: string): Promise<boolean>;
   signedGetUrl(key: string): Promise<string>;
@@ -46,6 +47,17 @@ function createS3Driver(): StorageDriver {
   return {
     async put(key, body, contentType) {
       await client.send(new PutObjectCommand({ Bucket, Key: key, Body: body, ContentType: contentType, CacheControl: 'private, max-age=3600' }));
+    },
+    async get(key) {
+      try {
+        const resp = await client.send(new GetObjectCommand({ Bucket, Key: key }));
+        if (!resp.Body) return null;
+        const bytes = await resp.Body.transformToByteArray();
+        return { body: Buffer.from(bytes), contentType: resp.ContentType || 'application/octet-stream' };
+      } catch (err: any) {
+        if (err?.$metadata?.httpStatusCode === 404 || err?.name === 'NoSuchKey' || err?.name === 'NotFound') return null;
+        throw err;
+      }
     },
     async remove(key) {
       await client.send(new DeleteObjectCommand({ Bucket, Key: key }));

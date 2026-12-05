@@ -494,7 +494,7 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
             style={{ flex: 6 }}
             className="h-11 sm:h-12 min-h-[44px] px-3 sm:px-3.5 rounded-full bg-[#0A0A0F] hover:bg-white/5 border border-white/10 text-left flex items-center gap-2 sm:gap-2.5 transition-colors overflow-hidden active:scale-95 cursor-pointer shadow-sm"
           >
-            <div className="w-7 h-7 rounded-full bg-white/5 flex items-center justify-center text-amber-400 shrink-0">
+            <div className="w-7 h-7 rounded-full bg-white/5 flex items-center justify-center text-accent-400 shrink-0">
               <NotebookText className="w-3.5 h-3.5" />
             </div>
             <div className="min-w-0 flex-1">
@@ -653,10 +653,10 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
                 percentage={stepsPct}
                 size={82}
                 strokeWidth={7}
-                color="#10B981"
+                color="#86efac"
                 className="pointer-events-none"
               >
-                <Footprints className="w-3.5 h-3.5 text-emerald-400 mb-0.5" />
+                <Footprints className="w-3.5 h-3.5 text-green-300 mb-0.5" />
                 <span className="text-sm font-bold font-mono text-white leading-tight">
                   {loggedSteps > 0
                     ? loggedSteps >= 1000
@@ -664,13 +664,13 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
                       : loggedSteps
                     : '0'}
                 </span>
-                <span className="text-[10px] font-mono text-emerald-400 leading-tight">
+                <span className="text-[10px] font-mono text-green-300 leading-tight">
                   {stepsPct}%
                 </span>
               </CircularProgressRing>
               <div className="mt-1 flex items-center gap-1">
                 <span className="text-xs font-semibold text-zinc-200">Steps</span>
-                <span className="text-[10px] font-mono font-bold text-emerald-400">· {stepsPct}%</span>
+                <span className="text-[10px] font-mono font-bold text-green-300">· {stepsPct}%</span>
               </div>
             </button>
 
@@ -685,20 +685,20 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
                 percentage={sleepPct}
                 size={82}
                 strokeWidth={7}
-                color="#818CF8"
+                color="#d8b4fe"
                 className="pointer-events-none"
               >
-                <Moon className="w-3.5 h-3.5 text-indigo-400 mb-0.5" />
+                <Moon className="w-3.5 h-3.5 text-purple-300 mb-0.5" />
                 <span className="text-sm font-bold font-mono text-white leading-tight">
                   {formatSleepDuration(loggedSleepMinutes)}
                 </span>
-                <span className="text-[10px] font-mono text-indigo-400 leading-tight">
+                <span className="text-[10px] font-mono text-purple-300 leading-tight">
                   {sleepPct}%
                 </span>
               </CircularProgressRing>
               <div className="mt-1 flex items-center gap-1">
                 <span className="text-xs font-semibold text-zinc-200">Sleep</span>
-                <span className="text-[10px] font-mono font-bold text-indigo-400">· {sleepPct}%</span>
+                <span className="text-[10px] font-mono font-bold text-purple-300">· {sleepPct}%</span>
               </div>
             </button>
 
@@ -713,20 +713,20 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
                 percentage={waterPct}
                 size={82}
                 strokeWidth={7}
-                color="#38BDF8"
+                color="#fde047"
                 className="pointer-events-none"
               >
-                <Droplets className="w-3.5 h-3.5 text-sky-400 mb-0.5" />
+                <Droplets className="w-3.5 h-3.5 text-yellow-300 mb-0.5" />
                 <span className="text-sm font-bold font-mono text-white leading-tight">
                   {(loggedWaterMl / 1000).toFixed(1)}L
                 </span>
-                <span className="text-[10px] font-mono text-sky-400 leading-tight">
+                <span className="text-[10px] font-mono text-yellow-300 leading-tight">
                   {waterPct}%
                 </span>
               </CircularProgressRing>
               <div className="mt-1 flex items-center gap-1">
                 <span className="text-xs font-semibold text-zinc-200">Water</span>
-                <span className="text-[10px] font-mono font-bold text-sky-400">· {waterPct}%</span>
+                <span className="text-[10px] font-mono font-bold text-yellow-300">· {waterPct}%</span>
               </div>
             </button>
           </div>
@@ -876,18 +876,18 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
         {/* Card: Daily Steps (50% of available viewport) */}
         <section
           id="card-steps"
-          className={`flex-1 min-h-0 scroll-mt-[68px] sm:scroll-mt-[76px] rounded-3xl bg-[#0A0A0F] border border-white/[0.08] p-4 [@media(max-height:740px)]:p-3 [@media(max-height:600px)]:!p-2.5 flex flex-col overflow-y-auto no-scrollbar ${outline('card-steps', 'ring-emerald-500')}`}
+          className={`flex-1 min-h-0 scroll-mt-[68px] sm:scroll-mt-[76px] rounded-3xl bg-[#0A0A0F] border border-white/[0.08] p-4 [@media(max-height:740px)]:p-3 [@media(max-height:600px)]:!p-2.5 flex flex-col overflow-y-auto no-scrollbar ${outline('card-steps', 'ring-green-300')}`}
         >
           {/* Header Row: Clean metric title & goal info */}
           <div className="shrink-0 flex items-center justify-between gap-2 pb-1.5">
-            <div className="flex items-center gap-1.5 text-xs text-emerald-400 font-semibold min-w-0 truncate">
+            <div className="flex items-center gap-1.5 text-xs text-green-300 font-semibold min-w-0 truncate">
               <Footprints className="w-3.5 h-3.5 shrink-0" />
               <span className="truncate">Daily Steps</span>
             </div>
             <div className="text-[11px] font-mono tabular-nums text-zinc-400 flex items-center gap-1.5 shrink-0">
               <span>Goal: {profile.stepsGoal.toLocaleString()}</span>
               <span className="text-zinc-600">·</span>
-              <span className="text-emerald-400 font-semibold">{stepsPct}% to goal</span>
+              <span className="text-green-300 font-semibold">{stepsPct}% to goal</span>
             </div>
           </div>
 
@@ -898,7 +898,7 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
               <CircularProgressRing
                 percentage={stepsPct}
                 {...cardRing}
-                color="#10B981"
+                color="#86efac"
               >
                 <span className="text-xl font-bold font-mono tabular-nums text-white leading-none">
                   {loggedSteps > 0
@@ -910,7 +910,7 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
                 <span className="text-[10px] font-mono text-zinc-400 leading-none mt-1">
                   steps
                 </span>
-                <span className="text-[10px] font-mono text-emerald-400 leading-none mt-0.5 font-bold">
+                <span className="text-[10px] font-mono text-green-300 leading-none mt-0.5 font-bold">
                   {stepsPct}%
                 </span>
               </CircularProgressRing>
@@ -928,7 +928,7 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
                   value={stepsInput}
                   onChange={(e) => setStepsInput(e.target.value)}
                   placeholder={String(profile.stepsGoal)}
-                  className="w-full h-12 min-h-[48px] bg-black border border-white/10 rounded-xl pl-3 pr-11 text-base sm:text-sm font-mono tabular-nums text-white placeholder:text-zinc-600 focus:outline-none focus:border-emerald-500/60"
+                  className="w-full h-12 min-h-[48px] bg-black border border-white/10 rounded-xl pl-3 pr-11 text-base sm:text-sm font-mono tabular-nums text-white placeholder:text-zinc-600 focus:outline-none focus:border-green-300/60"
                 />
                 <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-mono text-zinc-400 pointer-events-none">
                   steps
@@ -957,7 +957,7 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
                   type="button"
                   onClick={() => handleSaveSteps()}
                   disabled={savingField === 'steps'}
-                  className="h-11 sm:h-12 min-h-[44px] rounded-xl bg-emerald-500 hover:bg-emerald-600 text-xs font-bold text-zinc-950 flex items-center justify-center transition-all whitespace-nowrap active:scale-95 shadow-md shadow-emerald-500/20 cursor-pointer disabled:opacity-40"
+                  className="h-11 sm:h-12 min-h-[44px] rounded-xl bg-green-300 hover:bg-green-200 text-xs font-bold text-zinc-950 flex items-center justify-center transition-all whitespace-nowrap active:scale-95 shadow-md shadow-green-300/20 cursor-pointer disabled:opacity-40"
                 >
                   {savingField === 'steps' ? '...' : 'Save'}
                 </button>
@@ -975,8 +975,8 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
             selectionSource={selectionMeta.source}
             selectionSeq={selectionMeta.seq}
             readOnly={readOnly}
-            activeBarClass="bg-emerald-500"
-            filledBarClass="bg-emerald-500/45 group-hover:bg-emerald-500/70"
+            activeBarClass="bg-green-300"
+            filledBarClass="bg-green-300/45 group-hover:bg-green-300/70"
             getEntry={(dStr) => {
               const st = logsByDate[dStr]?.steps ?? 0;
               return {
@@ -1000,18 +1000,18 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
         {/* Card: Sleep Duration (50% of available viewport) */}
         <section
           id="card-sleep"
-          className={`flex-1 min-h-0 scroll-mt-[68px] sm:scroll-mt-[76px] rounded-3xl bg-[#0A0A0F] border border-white/[0.08] p-4 [@media(max-height:740px)]:p-3 [@media(max-height:600px)]:!p-2.5 flex flex-col overflow-y-auto no-scrollbar ${outline('card-sleep', 'ring-indigo-400')}`}
+          className={`flex-1 min-h-0 scroll-mt-[68px] sm:scroll-mt-[76px] rounded-3xl bg-[#0A0A0F] border border-white/[0.08] p-4 [@media(max-height:740px)]:p-3 [@media(max-height:600px)]:!p-2.5 flex flex-col overflow-y-auto no-scrollbar ${outline('card-sleep', 'ring-purple-300')}`}
         >
           {/* Header Row: Clean metric title & goal info */}
           <div className="shrink-0 flex items-center justify-between gap-2 pb-1.5">
-            <div className="flex items-center gap-1.5 text-xs text-indigo-400 font-semibold min-w-0 truncate">
+            <div className="flex items-center gap-1.5 text-xs text-purple-300 font-semibold min-w-0 truncate">
               <Moon className="w-3.5 h-3.5 shrink-0" />
               <span className="truncate">Sleep Duration</span>
             </div>
             <div className="text-[11px] font-mono tabular-nums text-zinc-400 flex items-center gap-1.5 shrink-0">
               <span>Goal: {formatSleepDuration(profile.sleepGoalMinutes)}</span>
               <span className="text-zinc-600">·</span>
-              <span className="text-indigo-400 font-semibold">{sleepPct}% to goal</span>
+              <span className="text-purple-300 font-semibold">{sleepPct}% to goal</span>
             </div>
           </div>
 
@@ -1022,7 +1022,7 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
               <CircularProgressRing
                 percentage={sleepPct}
                 {...cardRing}
-                color="#818CF8"
+                color="#d8b4fe"
               >
                 <span className="text-base sm:text-lg font-bold font-mono tabular-nums text-white leading-none">
                   {formatSleepDuration(loggedSleepMinutes)}
@@ -1030,7 +1030,7 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
                 <span className="text-[10px] font-mono text-zinc-400 leading-none mt-1">
                   sleep
                 </span>
-                <span className="text-[10px] font-mono text-indigo-400 leading-none mt-0.5 font-bold">
+                <span className="text-[10px] font-mono text-purple-300 leading-none mt-0.5 font-bold">
                   {sleepPct}%
                 </span>
               </CircularProgressRing>
@@ -1048,7 +1048,7 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
                     value={sleepHoursInput}
                     onChange={(e) => setSleepHoursInput(e.target.value)}
                     placeholder="8"
-                    className="w-full h-12 min-h-[48px] bg-black border border-white/10 rounded-xl pl-2.5 pr-6 text-base sm:text-sm font-mono tabular-nums text-white placeholder:text-zinc-600 focus:outline-none focus:border-indigo-500/60"
+                    className="w-full h-12 min-h-[48px] bg-black border border-white/10 rounded-xl pl-2.5 pr-6 text-base sm:text-sm font-mono tabular-nums text-white placeholder:text-zinc-600 focus:outline-none focus:border-purple-300/60"
                   />
                   <span className="absolute right-2 top-1/2 -translate-y-1/2 text-xs font-mono text-zinc-400 pointer-events-none">
                     hr
@@ -1062,7 +1062,7 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
                     value={sleepMinsInput}
                     onChange={(e) => setSleepMinsInput(e.target.value)}
                     placeholder="00"
-                    className="w-full h-12 min-h-[48px] bg-black border border-white/10 rounded-xl pl-2.5 pr-7 text-base sm:text-sm font-mono tabular-nums text-white placeholder:text-zinc-600 focus:outline-none focus:border-indigo-500/60"
+                    className="w-full h-12 min-h-[48px] bg-black border border-white/10 rounded-xl pl-2.5 pr-7 text-base sm:text-sm font-mono tabular-nums text-white placeholder:text-zinc-600 focus:outline-none focus:border-purple-300/60"
                   />
                   <span className="absolute right-2 top-1/2 -translate-y-1/2 text-xs font-mono text-zinc-400 pointer-events-none">
                     min
@@ -1092,7 +1092,7 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
                   type="button"
                   onClick={() => handleSaveSleep()}
                   disabled={savingField === 'sleep'}
-                  className="h-11 sm:h-12 min-h-[44px] rounded-xl bg-indigo-500 hover:bg-indigo-600 text-xs font-bold text-white flex items-center justify-center transition-all whitespace-nowrap active:scale-95 shadow-md shadow-indigo-500/20 cursor-pointer disabled:opacity-40"
+                  className="h-11 sm:h-12 min-h-[44px] rounded-xl bg-purple-300 hover:bg-purple-200 text-xs font-bold text-zinc-950 flex items-center justify-center transition-all whitespace-nowrap active:scale-95 shadow-md shadow-purple-300/20 cursor-pointer disabled:opacity-40"
                 >
                   {savingField === 'sleep' ? '...' : 'Save'}
                 </button>
@@ -1110,8 +1110,8 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
             selectionSource={selectionMeta.source}
             selectionSeq={selectionMeta.seq}
             readOnly={readOnly}
-            activeBarClass="bg-indigo-400"
-            filledBarClass="bg-indigo-400/45 group-hover:bg-indigo-400/70"
+            activeBarClass="bg-purple-300"
+            filledBarClass="bg-purple-300/45 group-hover:bg-purple-300/70"
             getEntry={(dStr) => {
               const sl = logsByDate[dStr]?.sleepMinutes ?? 0;
               return {
@@ -1127,18 +1127,18 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
         {/* Card: Hydration (50% of available viewport) */}
         <section
           id="card-water"
-          className={`flex-1 min-h-0 scroll-mt-[68px] sm:scroll-mt-[76px] rounded-3xl bg-[#0A0A0F] border border-white/[0.08] p-4 [@media(max-height:740px)]:p-3 [@media(max-height:600px)]:!p-2.5 flex flex-col overflow-y-auto no-scrollbar ${outline('card-water', 'ring-sky-400')}`}
+          className={`flex-1 min-h-0 scroll-mt-[68px] sm:scroll-mt-[76px] rounded-3xl bg-[#0A0A0F] border border-white/[0.08] p-4 [@media(max-height:740px)]:p-3 [@media(max-height:600px)]:!p-2.5 flex flex-col overflow-y-auto no-scrollbar ${outline('card-water', 'ring-yellow-300')}`}
         >
           {/* Header Row: Clean metric title & goal info */}
           <div className="shrink-0 flex items-center justify-between gap-2 pb-1.5">
-            <div className="flex items-center gap-1.5 text-xs text-sky-400 font-semibold min-w-0 truncate">
+            <div className="flex items-center gap-1.5 text-xs text-yellow-300 font-semibold min-w-0 truncate">
               <Droplets className="w-3.5 h-3.5 shrink-0" />
               <span className="truncate">Hydration</span>
             </div>
             <div className="text-[11px] font-mono tabular-nums text-zinc-400 flex items-center gap-1.5 shrink-0">
               <span>Goal: {(profile.waterGoalMl / 1000).toFixed(1)}L</span>
               <span className="text-zinc-600">·</span>
-              <span className="text-sky-400 font-semibold">{waterPct}% to goal</span>
+              <span className="text-yellow-300 font-semibold">{waterPct}% to goal</span>
             </div>
           </div>
 
@@ -1149,7 +1149,7 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
               <CircularProgressRing
                 percentage={waterPct}
                 {...cardRing}
-                color="#38BDF8"
+                color="#fde047"
               >
                 <span className="text-xl font-bold font-mono tabular-nums text-white leading-none">
                   {(loggedWaterMl / 1000).toFixed(1)}L
@@ -1157,7 +1157,7 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
                 <span className="text-[10px] font-mono text-zinc-400 leading-none mt-1">
                   water
                 </span>
-                <span className="text-[10px] font-mono text-sky-400 leading-none mt-0.5 font-bold">
+                <span className="text-[10px] font-mono text-yellow-300 leading-none mt-0.5 font-bold">
                   {waterPct}%
                 </span>
               </CircularProgressRing>
@@ -1175,7 +1175,7 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
                   value={waterInput}
                   onChange={(e) => setWaterInput(e.target.value)}
                   placeholder={String(profile.waterGoalMl)}
-                  className="w-full h-12 min-h-[48px] bg-black border border-white/10 rounded-xl pl-3 pr-8 text-base sm:text-sm font-mono tabular-nums text-white placeholder:text-zinc-600 focus:outline-none focus:border-sky-500/60"
+                  className="w-full h-12 min-h-[48px] bg-black border border-white/10 rounded-xl pl-3 pr-8 text-base sm:text-sm font-mono tabular-nums text-white placeholder:text-zinc-600 focus:outline-none focus:border-yellow-300/60"
                 />
                 <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-mono text-zinc-400 pointer-events-none">
                   ml
@@ -1204,7 +1204,7 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
                   type="button"
                   onClick={() => handleSaveWater()}
                   disabled={savingField === 'water'}
-                  className="h-11 sm:h-12 min-h-[44px] rounded-xl bg-sky-400 hover:bg-sky-500 text-xs font-bold text-zinc-950 flex items-center justify-center transition-all whitespace-nowrap active:scale-95 shadow-md shadow-sky-400/20 cursor-pointer disabled:opacity-40"
+                  className="h-11 sm:h-12 min-h-[44px] rounded-xl bg-yellow-300 hover:bg-yellow-200 text-xs font-bold text-zinc-950 flex items-center justify-center transition-all whitespace-nowrap active:scale-95 shadow-md shadow-yellow-300/20 cursor-pointer disabled:opacity-40"
                 >
                   {savingField === 'water' ? '...' : 'Save'}
                 </button>
@@ -1222,8 +1222,8 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
             selectionSource={selectionMeta.source}
             selectionSeq={selectionMeta.seq}
             readOnly={readOnly}
-            activeBarClass="bg-sky-400"
-            filledBarClass="bg-sky-400/45 group-hover:bg-sky-400/70"
+            activeBarClass="bg-yellow-300"
+            filledBarClass="bg-yellow-300/45 group-hover:bg-yellow-300/70"
             getEntry={(dStr) => {
               const wt = logsByDate[dStr]?.waterMl ?? 0;
               return {
@@ -1370,7 +1370,7 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
                     max="100000"
                     value={goalSteps}
                     onChange={(e) => setGoalSteps(e.target.value)}
-                    className="w-full min-h-[44px] bg-black border border-white/10 rounded-xl px-3 text-base sm:text-sm font-mono tabular-nums text-white focus:outline-none focus:border-emerald-500/60"
+                    className="w-full min-h-[44px] bg-black border border-white/10 rounded-xl px-3 text-base sm:text-sm font-mono tabular-nums text-white focus:outline-none focus:border-green-300/60"
                   />
                 </div>
 
@@ -1383,7 +1383,7 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
                       max="24"
                       value={goalSleepHours}
                       onChange={(e) => setGoalSleepHours(e.target.value)}
-                      className="w-full min-h-[44px] bg-black border border-white/10 rounded-xl px-3 text-base sm:text-sm font-mono tabular-nums text-white focus:outline-none focus:border-indigo-500/60"
+                      className="w-full min-h-[44px] bg-black border border-white/10 rounded-xl px-3 text-base sm:text-sm font-mono tabular-nums text-white focus:outline-none focus:border-purple-300/60"
                     />
                   </div>
                   <div>
@@ -1394,7 +1394,7 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
                       max="59"
                       value={goalSleepMins}
                       onChange={(e) => setGoalSleepMins(e.target.value)}
-                      className="w-full min-h-[44px] bg-black border border-white/10 rounded-xl px-3 text-base sm:text-sm font-mono tabular-nums text-white focus:outline-none focus:border-indigo-500/60"
+                      className="w-full min-h-[44px] bg-black border border-white/10 rounded-xl px-3 text-base sm:text-sm font-mono tabular-nums text-white focus:outline-none focus:border-purple-300/60"
                     />
                   </div>
                 </div>
@@ -1410,7 +1410,7 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
                     step="50"
                     value={goalWaterMl}
                     onChange={(e) => setGoalWaterMl(e.target.value)}
-                    className="w-full min-h-[44px] bg-black border border-white/10 rounded-xl px-3 text-base sm:text-sm font-mono tabular-nums text-white focus:outline-none focus:border-sky-500/60"
+                    className="w-full min-h-[44px] bg-black border border-white/10 rounded-xl px-3 text-base sm:text-sm font-mono tabular-nums text-white focus:outline-none focus:border-yellow-300/60"
                   />
                 </div>
               </div>
@@ -1454,7 +1454,7 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
       >
         {dailyNotes.length === 0 ? (
           <div className="py-10 text-center space-y-2">
-            <div className="w-11 h-11 rounded-2xl bg-white/5 border border-white/10 flex items-center justify-center mx-auto text-amber-400">
+            <div className="w-11 h-11 rounded-2xl bg-white/5 border border-white/10 flex items-center justify-center mx-auto text-accent-400">
               <NotebookText className="w-5 h-5" />
             </div>
             <p className="text-sm font-medium text-white">No daily notes recorded yet</p>

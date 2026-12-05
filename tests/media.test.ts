@@ -58,6 +58,15 @@ describe('media storage', () => {
     assert.ok(partnerView.imageUrl, 'partner gets a signed URL');
     assert.equal((await b.get(`/api/media/${m.id}/url`)).status, 200);
 
+    const fileResOwner = await fetch(`${srv.base}/api/media/${m.id}/file`, { headers: { Authorization: `Bearer ${a.accessToken}` } });
+    assert.equal(fileResOwner.status, 200);
+    assert.equal(fileResOwner.headers.get('content-type'), 'image/png');
+    assert.ok((await fileResOwner.arrayBuffer()).byteLength > 0);
+    const fileResPartner = await fetch(`${srv.base}/api/media/${m.id}/file`, { headers: { Authorization: `Bearer ${b.accessToken}` } });
+    assert.equal(fileResPartner.status, 200, 'partner can read same-origin image bytes');
+    const fileResStranger = await fetch(`${srv.base}/api/media/${m.id}/file`, { headers: { Authorization: `Bearer ${stranger.accessToken}` } });
+    assert.equal(fileResStranger.status, 404, 'stranger cannot fetch same-origin image bytes');
+
     assert.equal((await stranger.get(`/api/media/${m.id}/url`)).status, 404, 'unrelated account cannot read it');
     assert.equal((await stranger.get('/api/sync/all')).body.wardrobeItems.length, 0);
     assert.equal((await b.del(`/api/media/${m.id}`)).status, 404, 'only the owner may delete');

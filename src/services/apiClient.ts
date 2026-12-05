@@ -132,14 +132,14 @@ async function parse<T>(res: Response): Promise<T> {
   return data as T;
 }
 
-async function request<T>(method: string, url: string, body?: unknown): Promise<T> {
+async function authorizedRaw(method: string, url: string, body?: unknown): Promise<Response> {
   if (!accessToken && (await refreshSession()).outcome === 'unavailable') throw unreachable();
   const sent = accessToken;
   let res = await raw(method, url, body, sent);
   if (res.status === 401) {
     const code = (await res.clone().json().catch(() => null))?.code;
     // A wrong password typed into a confirmation field says nothing about the session: show it, stay signed in.
-    if (code === 'invalid_credentials') return parse<T>(res);
+    if (code === 'invalid_credentials') return res;
     if (code !== 'email_not_verified') {
       // If the token was already renewed while this request was on its way, it only needs sending again.
       const { outcome } = accessToken && accessToken !== sent ? { outcome: 'ok' as const } : await refreshSession();
@@ -151,7 +151,11 @@ async function request<T>(method: string, url: string, body?: unknown): Promise<
       if (!leftOnPurpose) listeners.forEach((fn) => fn());
     }
   }
-  return parse<T>(res);
+  return res;
+}
+
+async function request<T>(method: string, url: string, body?: unknown): Promise<T> {
+  return parse<T>(await authorizedRaw(method, url, body));
 }
 
 async function publicRequest<T>(url: string, body: unknown): Promise<T> {
@@ -372,6 +376,11 @@ export const api = {
   media: {
     upload: (kind: 'profile' | 'wardrobe' | 'outfit' | 'skincare', data: string) =>
       request<{ media: { id: string; url: string } }>('POST', '/api/media', { kind, data }).then((r) => r.media),
+    fetchBlob: async (id: string) => {
+      const res = await authorizedRaw('GET', `/api/media/${id}/file`);
+      if (!res.ok) throw new ApiError('Could not load photo for colour sampling.', res.status);
+      return res.blob();
+    },
     setAvatar: (mediaId: string | null) => request<{ avatarUrl: string | null }>('PUT', '/api/media/avatar', { mediaId }),
     remove: (id: string) => request('DELETE', `/api/media/${id}`),
   },

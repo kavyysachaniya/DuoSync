@@ -1,5 +1,6 @@
 import React from 'react';
 import { motion } from 'motion/react';
+import { resolveColourHex } from '../../../shared/colour';
 
 export interface ItemCardProps {
   id: string;
@@ -13,46 +14,6 @@ export interface ItemCardProps {
   onClick?: () => void;
   onLongPress?: () => void;
   className?: string;
-}
-
-// Color name to hex resolver for clean dot representation
-const COLOR_MAP: Record<string, string> = {
-  black: '#09090b',
-  white: '#f8fafc',
-  'heather grey': '#64748b',
-  grey: '#64748b',
-  gray: '#64748b',
-  'navy blue': '#1e3a8a',
-  navy: '#1e3a8a',
-  'sky blue': '#38bdf8',
-  sky: '#38bdf8',
-  'beige / cream': '#d6c7a1',
-  beige: '#d6c7a1',
-  cream: '#d6c7a1',
-  'olive green': '#4d7c0f',
-  olive: '#4d7c0f',
-  'forest green': '#14532d',
-  green: '#14532d',
-  'earth brown': '#78350f',
-  brown: '#78350f',
-  'burgundy / wine': '#881337',
-  burgundy: '#881337',
-  wine: '#881337',
-  'soft pink': '#f472b6',
-  pink: '#f472b6',
-  rose: '#f43f5e',
-  charcoal: '#27272a',
-  blue: '#2563eb',
-  indigo: '#4f46e5',
-};
-
-function resolveColorHex(colorStr?: string): string | null {
-  if (!colorStr) return null;
-  const trimmed = colorStr.trim();
-  if (trimmed.startsWith('#') || trimmed.startsWith('rgb')) {
-    return trimmed;
-  }
-  return COLOR_MAP[trimmed.toLowerCase()] || null;
 }
 
 export const ItemCard: React.FC<ItemCardProps> = ({
@@ -69,7 +30,7 @@ export const ItemCard: React.FC<ItemCardProps> = ({
   className = '',
 }) => {
   const displayImage = thumbnailUrl || imageUrl;
-  const resolvedColor = resolveColorHex(color);
+  const resolvedColor = resolveColourHex(color);
 
   // Soft gradient palette tint for image-less items (no icon)
   const tintGradients = [

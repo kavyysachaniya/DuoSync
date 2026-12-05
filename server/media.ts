@@ -119,6 +119,27 @@ mediaRouter.get(
   })
 );
 
+// Same-origin image proxy for canvas pixel sampling (colour picker) without external S3 CORS restrictions.
+mediaRouter.get(
+  '/:id/file',
+  handler(async (req, res) => {
+    const { userId } = auth(req as AuthenticatedRequest);
+    const id = parse(zUuid, req.params.id);
+    const [m] = await sql`SELECT owner_user_id, object_key, content_type FROM media_objects WHERE id = ${id}`;
+    const membership = await resolveWorkspaceMember(userId);
+    if (!m || !canReadOwner(userId, m.owner_user_id, membership)) throw new HttpError(404, 'Not found.', 'not_found');
+    if (!storageConfigured()) throw new HttpError(503, 'Photo storage is not configured.', 'storage_unavailable');
+    const drv = storage();
+    if (!drv.get) throw new HttpError(501, 'Direct media read is unavailable.', 'unsupported');
+    const file = await drv.get(m.object_key);
+    if (!file) throw new HttpError(404, 'This photo is no longer available.', 'missing_object');
+    res.setHeader('Content-Type', (m.content_type as string) || file.contentType);
+    res.setHeader('Cache-Control', 'private, max-age=3600');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.send(file.body);
+  })
+);
+
 mediaRouter.delete(
   '/:id',
   handler(async (req, res) => {

@@ -1,5 +1,6 @@
 // A partner's piece: everything about it, nothing to change.
 import React, { useRef } from 'react';
+import { resolveColourHex } from '../../../shared/colour';
 import { WardrobeItemDoc } from '../../types';
 import { CollaredShirtNavIcon } from '../SkinIcons';
 import { Badge, Sheet } from '../ui';
@@ -37,12 +38,23 @@ export const ClothingViewSheet: React.FC<{ item: WardrobeItemDoc | null; ownerNa
             <Badge>{piece.shared ? 'Shared' : ownerName}</Badge>
           </div>
           <dl className="divide-y divide-white/[0.06] rounded-2xl border border-white/10 bg-white/[0.03] px-4">
-            {details.map(([term, value]) => (
-              <div key={term} className="flex min-h-[44px] items-center justify-between gap-4 py-2">
-                <dt className="text-[13px] text-zinc-400">{term}</dt>
-                <dd className="min-w-0 text-right text-sm text-zinc-200">{value}</dd>
-              </div>
-            ))}
+            {details.map(([term, value]) => {
+              const colourHex = term === 'Colour' ? resolveColourHex(value) : null;
+              return (
+                <div key={term} className="flex min-h-[44px] items-center justify-between gap-4 py-2">
+                  <dt className="text-[13px] text-zinc-400">{term}</dt>
+                  <dd className="min-w-0 flex items-center justify-end gap-2 text-right text-sm text-zinc-200">
+                    {colourHex && (
+                      <span
+                        className="h-3.5 w-3.5 shrink-0 rounded-full border border-white/25"
+                        style={{ backgroundColor: colourHex }}
+                      />
+                    )}
+                    <span className="truncate">{value}</span>
+                  </dd>
+                </div>
+              );
+            })}
           </dl>
           {piece.notes && <p className="text-sm leading-relaxed text-zinc-400">{piece.notes}</p>}
         </>

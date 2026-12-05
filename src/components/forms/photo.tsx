@@ -12,6 +12,7 @@ export function usePhotoUpload(kind: 'skincare' | 'wardrobe') {
   const session = useRef(0);
   const drafts = useRef<string[]>([]);
   const [photo, setPhoto] = useState('');
+  const [sampleUrl, setSampleUrl] = useState('');
   // undefined = unchanged, null = removed, string = newly uploaded
   const [mediaId, setMediaId] = useState<string | null | undefined>(undefined);
   const [uploading, setUploading] = useState(false);
@@ -30,6 +31,7 @@ export function usePhotoUpload(kind: 'skincare' | 'wardrobe') {
     session.current += 1;
     drafts.current = [];
     setPhoto(url);
+    setSampleUrl(url);
     setMediaId(undefined);
     setUploading(false);
     setError(null);
@@ -50,6 +52,7 @@ export function usePhotoUpload(kind: 'skincare' | 'wardrobe') {
     setError(null);
     try {
       setPhoto(dataUrl);
+      setSampleUrl(dataUrl);
       const media = await api.media.upload(kind, dataUrl);
       if (session.current !== mine) {
         void api.media.remove(media.id).catch(() => undefined); // form was closed mid-upload
@@ -69,6 +72,7 @@ export function usePhotoUpload(kind: 'skincare' | 'wardrobe') {
 
   return {
     photo,
+    sampleUrl,
     mediaId,
     uploading,
     error,
@@ -79,6 +83,7 @@ export function usePhotoUpload(kind: 'skincare' | 'wardrobe') {
     cancelAdjust: () => setPending(null),
     remove: () => {
       setPhoto('');
+      setSampleUrl('');
       setMediaId(null);
     },
     /** The form was closed without saving. */

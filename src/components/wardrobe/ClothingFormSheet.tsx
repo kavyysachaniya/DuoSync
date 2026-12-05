@@ -8,6 +8,7 @@ import { PhotoField, usePhotoUpload } from '../forms/photo';
 import { CategoryPicker, fieldClass, Labelled, SectionLabel, Toggle } from '../skin/formControls';
 import { CollaredShirtNavIcon } from '../SkinIcons';
 import { Button, InlineError, Sheet, useToast } from '../ui';
+import { resolveColourHex } from '../../../shared/colour';
 import { ColourChoice, PillChoice } from './fields';
 
 interface Props {
@@ -154,8 +155,29 @@ export const ClothingFormSheet: React.FC<Props> = ({ open, onClose, item, catego
         </section>
 
         <section className="space-y-2.5">
-          <SectionLabel aside={colour ? <span className="text-[11px] text-zinc-400">{colour}</span> : undefined}>Colour</SectionLabel>
-          <ColourChoice value={colour} onChange={setColour} />
+          <SectionLabel
+            aside={
+              colour ? (
+                <span className="inline-flex items-center gap-1.5 text-[11px] text-zinc-400">
+                  {resolveColourHex(colour) && (
+                    <span
+                      className="h-2.5 w-2.5 rounded-full border border-white/25"
+                      style={{ backgroundColor: resolveColourHex(colour) || undefined }}
+                    />
+                  )}
+                  <span>{colour}</span>
+                </span>
+              ) : undefined
+            }
+          >
+            Colour
+          </SectionLabel>
+          <ColourChoice
+            value={colour}
+            onChange={setColour}
+            photoUrl={upload.sampleUrl || upload.photo}
+            imageMediaId={upload.mediaId === undefined ? item?.imageMediaId : upload.mediaId}
+          />
         </section>
 
         <section className="space-y-2.5">
