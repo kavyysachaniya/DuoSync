@@ -359,7 +359,7 @@ export const SkinDashboard: React.FC<SkinDashboardProps> = ({
                     type="button"
                     {...dragProps.handleProps}
                     aria-label={`Drag to reorder ${product.name}`}
-                    className="touch-none select-none cursor-grab active:cursor-grabbing absolute top-3 right-3 z-20 min-h-[34px] px-2.5 rounded-full bg-black/85 border border-white/25 text-white shadow-lg backdrop-blur-md flex items-center gap-1 text-[11px] font-semibold active:scale-95"
+                    className="touch-none select-none cursor-grab active:cursor-grabbing absolute top-2.5 right-2.5 z-20 min-h-[40px] min-w-[44px] px-3 rounded-full bg-black/85 border border-white/25 text-white shadow-lg backdrop-blur-md flex items-center justify-center gap-1 text-[11px] font-semibold"
                   >
                     <GripVertical className="w-3.5 h-3.5 text-accent-400 shrink-0" />
                     <span>Drag</span>

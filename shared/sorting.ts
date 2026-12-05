@@ -124,8 +124,8 @@ export function mergeReorderedSubset(allIds: ReadonlyArray<string>, reorderedSub
 export function computeEdgeScrollSpeed(
   clientY: number,
   viewportHeight: number,
-  topZone = 120,
-  bottomZone = 110,
+  topZone = 84,
+  bottomZone = 96,
   maxSpeed = 12
 ): number {
   if (viewportHeight <= 0) return 0;
