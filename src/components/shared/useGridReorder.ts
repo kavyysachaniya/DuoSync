@@ -1,5 +1,5 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { arrayMove } from '../../../shared/sorting';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { arrayMove, computeEdgeScrollSpeed } from '../../../shared/sorting';
 
 interface UseGridReorderOptions {
   itemIds: string[];
@@ -9,7 +9,8 @@ interface UseGridReorderOptions {
 
 /**
  * Smooth touch + mouse pointer drag-and-drop hook for 2D grids (2-column mobile shelves & multi-column Fits).
- * Compensates for CSS grid reflow on swap so the dragged card stays glued under the user's pointer.
+ * Attach `dragHandleProps` to a dedicated drag handle so the rest of each card scrolls freely,
+ * while auto-scrolling smoothly when dragging near the top or bottom of the viewport.
  */
 export function useGridReorder({ itemIds, enabled, onCommitOrder }: UseGridReorderOptions) {
   const [draftIds, setDraftIds] = useState<string[]>(itemIds);
@@ -18,6 +19,7 @@ export function useGridReorder({ itemIds, enabled, onCommitOrder }: UseGridReord
   const [offset, setOffset] = useState<{ dx: number; dy: number }>({ dx: 0, dy: 0 });
 
   const itemElsRef = useRef<Map<string, HTMLElement>>(new Map());
+  const autoScrollRafRef = useRef<number | null>(null);
   const dragSessionRef = useRef<{
     id: string;
     originX: number;
@@ -37,6 +39,15 @@ export function useGridReorder({ itemIds, enabled, onCommitOrder }: UseGridReord
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [itemIdsKey, enabled]);
+
+  const stopAutoScroll = useCallback(() => {
+    if (autoScrollRafRef.current !== null) {
+      cancelAnimationFrame(autoScrollRafRef.current);
+      autoScrollRafRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => () => stopAutoScroll(), [stopAutoScroll]);
 
   // Adjust origin coordinates immediately after React reflows the swapped grid cell so the card doesn't jump.
   useLayoutEffect(() => {
@@ -70,11 +81,10 @@ export function useGridReorder({ itemIds, enabled, onCommitOrder }: UseGridReord
     else itemElsRef.current.delete(id);
   };
 
-  const findHoverTarget = (activeId: string, clientX: number, clientY: number): string | null => {
+  const findHoverTarget = useCallback((activeId: string, clientX: number, clientY: number): string | null => {
     for (const [candidateId, el] of itemElsRef.current.entries()) {
       if (candidateId === activeId) continue;
       const rect = el.getBoundingClientRect();
-      // Slight inward padding prevents jitter right along the shared edge between cards.
       const padX = Math.min(12, rect.width * 0.12);
       const padY = Math.min(12, rect.height * 0.12);
       if (
@@ -87,9 +97,64 @@ export function useGridReorder({ itemIds, enabled, onCommitOrder }: UseGridReord
       }
     }
     return null;
-  };
+  }, []);
+
+  const trySwapAtPointer = useCallback((id: string, clientX: number, clientY: number) => {
+    const sess = dragSessionRef.current;
+    if (!sess || sess.id !== id) return;
+    const now = Date.now();
+    if (now - sess.lastSwapAt < 85) return;
+
+    const targetId = findHoverTarget(id, clientX, clientY);
+    if (!targetId) return;
+
+    const currentIds = draftIdsRef.current;
+    const fromIdx = currentIds.indexOf(id);
+    const toIdx = currentIds.indexOf(targetId);
+    if (fromIdx === -1 || toIdx === -1 || fromIdx === toIdx) return;
+
+    const el = itemElsRef.current.get(id);
+    if (el) {
+      const prevTransform = el.style.transform;
+      el.style.transform = '';
+      sess.prevCellRect = el.getBoundingClientRect();
+      el.style.transform = prevTransform;
+    }
+    sess.lastSwapAt = now;
+    const nextIds = arrayMove(currentIds, fromIdx, toIdx);
+    draftIdsRef.current = nextIds;
+    setDraftIds(nextIds);
+  }, [findHoverTarget]);
+
+  const ensureAutoScroll = useCallback(() => {
+    if (autoScrollRafRef.current !== null) return;
+    const step = () => {
+      const sess = dragSessionRef.current;
+      if (!sess) {
+        autoScrollRafRef.current = null;
+        return;
+      }
+      const speed = computeEdgeScrollSpeed(sess.pointerY, window.innerHeight);
+      if (speed !== 0) {
+        const beforeY = window.scrollY;
+        window.scrollBy(0, speed);
+        const scrolledY = window.scrollY - beforeY;
+        if (scrolledY !== 0) {
+          sess.originY -= scrolledY;
+          setOffset({
+            dx: sess.pointerX - sess.originX,
+            dy: sess.pointerY - sess.originY,
+          });
+          trySwapAtPointer(sess.id, sess.pointerX, sess.pointerY);
+        }
+      }
+      autoScrollRafRef.current = requestAnimationFrame(step);
+    };
+    autoScrollRafRef.current = requestAnimationFrame(step);
+  }, [trySwapAtPointer]);
 
   const endDrag = () => {
+    stopAutoScroll();
     const sess = dragSessionRef.current;
     if (!sess) return;
     dragSessionRef.current = null;
@@ -115,15 +180,14 @@ export function useGridReorder({ itemIds, enabled, onCommitOrder }: UseGridReord
         };
 
     if (!enabled) {
-      return { style, isDragged: false };
+      return { style, isDragged: false, handleProps: undefined };
     }
 
-    return {
-      style,
-      isDragged,
+    const handleProps = {
       onPointerDown: (e: React.PointerEvent<HTMLElement>) => {
         if (e.button !== 0 && e.pointerType === 'mouse') return;
         e.preventDefault();
+        e.stopPropagation();
         e.currentTarget.setPointerCapture?.(e.pointerId);
         dragSessionRef.current = {
           id,
@@ -137,6 +201,7 @@ export function useGridReorder({ itemIds, enabled, onCommitOrder }: UseGridReord
         };
         setDraggedId(id);
         setOffset({ dx: 0, dy: 0 });
+        ensureAutoScroll();
         if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
           navigator.vibrate(10);
         }
@@ -150,28 +215,7 @@ export function useGridReorder({ itemIds, enabled, onCommitOrder }: UseGridReord
           dx: e.clientX - sess.originX,
           dy: e.clientY - sess.originY,
         });
-
-        const now = Date.now();
-        if (now - sess.lastSwapAt < 85) return;
-        const targetId = findHoverTarget(id, e.clientX, e.clientY);
-        if (!targetId) return;
-
-        const currentIds = draftIdsRef.current;
-        const fromIdx = currentIds.indexOf(id);
-        const toIdx = currentIds.indexOf(targetId);
-        if (fromIdx === -1 || toIdx === -1 || fromIdx === toIdx) return;
-
-        const el = itemElsRef.current.get(id);
-        if (el) {
-          const prevTransform = el.style.transform;
-          el.style.transform = '';
-          sess.prevCellRect = el.getBoundingClientRect();
-          el.style.transform = prevTransform;
-        }
-        sess.lastSwapAt = now;
-        const nextIds = arrayMove(currentIds, fromIdx, toIdx);
-        draftIdsRef.current = nextIds;
-        setDraftIds(nextIds);
+        trySwapAtPointer(id, e.clientX, e.clientY);
       },
       onPointerUp: (e: React.PointerEvent<HTMLElement>) => {
         if (dragSessionRef.current?.id === id) {
@@ -184,6 +228,12 @@ export function useGridReorder({ itemIds, enabled, onCommitOrder }: UseGridReord
           endDrag();
         }
       },
+    };
+
+    return {
+      style,
+      isDragged,
+      handleProps,
     };
   };
 

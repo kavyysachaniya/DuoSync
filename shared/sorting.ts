@@ -119,3 +119,24 @@ export function mergeReorderedSubset(allIds: ReadonlyArray<string>, reorderedSub
     return queue.shift() ?? id;
   });
 }
+
+/** Computes smooth vertical viewport auto-scroll pixels/frame when dragging near top or bottom edges. */
+export function computeEdgeScrollSpeed(
+  clientY: number,
+  viewportHeight: number,
+  topZone = 120,
+  bottomZone = 110,
+  maxSpeed = 12
+): number {
+  if (viewportHeight <= 0) return 0;
+  if (clientY < topZone) {
+    const ratio = Math.min(1, Math.max(0, (topZone - clientY) / topZone));
+    return -Math.max(2, Math.round(ratio * maxSpeed));
+  }
+  const bottomStart = viewportHeight - bottomZone;
+  if (clientY > bottomStart) {
+    const ratio = Math.min(1, Math.max(0, (clientY - bottomStart) / bottomZone));
+    return Math.max(2, Math.round(ratio * maxSpeed));
+  }
+  return 0;
+}

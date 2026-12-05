@@ -4,6 +4,7 @@ import { Client, pairedCouple, signUp, startServer } from './helpers.ts';
 import { PRESET_COLORS, mergeWardrobeColors } from '../src/components/wardrobe/colours.ts';
 import {
   arrayMove,
+  computeEdgeScrollSpeed,
   mergeReorderedSubset,
   sortCareProducts,
   sortOutfits,
@@ -138,5 +139,10 @@ describe('wardrobe default colours, DB custom colours, and card sorting/reorder'
     ];
     assert.deepEqual(sortOutfits(fits, 'pieces').map((f) => f.name), ['Formal', 'Weekend']);
     assert.deepEqual(sortOutfits(fits, 'name').map((f) => f.name), ['Formal', 'Weekend']);
+
+    // Edge auto-scroll velocity when dragging a card near top or bottom viewport edge
+    assert.ok(computeEdgeScrollSpeed(20, 800) < 0);
+    assert.equal(computeEdgeScrollSpeed(400, 800), 0);
+    assert.ok(computeEdgeScrollSpeed(780, 800) > 0);
   });
 });

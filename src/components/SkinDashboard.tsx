@@ -350,21 +350,20 @@ export const SkinDashboard: React.FC<SkinDashboardProps> = ({
                 key={product.id}
                 ref={reorder.registerRef(product.id)}
                 style={dragProps.style}
-                onPointerDown={dragProps.onPointerDown}
-                onPointerMove={dragProps.onPointerMove}
-                onPointerUp={dragProps.onPointerUp}
-                onPointerCancel={dragProps.onPointerCancel}
                 className={`relative rounded-[22px] ${
-                  reordering ? 'touch-none select-none cursor-grab active:cursor-grabbing' : ''
-                } ${dragProps.isDragged ? 'ring-2 ring-accent-500/80 shadow-2xl' : ''}`}
+                  dragProps.isDragged ? 'ring-2 ring-accent-500/80 shadow-2xl' : ''
+                }`}
               >
-                {reordering && (
-                  <span
-                    aria-hidden="true"
-                    className="pointer-events-none absolute top-3.5 left-3.5 z-10 flex h-7 w-7 items-center justify-center rounded-full bg-black/80 border border-white/20 text-white shadow-md backdrop-blur-md"
+                {reordering && dragProps.handleProps && (
+                  <button
+                    type="button"
+                    {...dragProps.handleProps}
+                    aria-label={`Drag to reorder ${product.name}`}
+                    className="touch-none select-none cursor-grab active:cursor-grabbing absolute top-3 right-3 z-20 min-h-[34px] px-2.5 rounded-full bg-black/85 border border-white/25 text-white shadow-lg backdrop-blur-md flex items-center gap-1 text-[11px] font-semibold active:scale-95"
                   >
-                    <GripVertical className="w-3.5 h-3.5" />
-                  </span>
+                    <GripVertical className="w-3.5 h-3.5 text-accent-400 shrink-0" />
+                    <span>Drag</span>
+                  </button>
                 )}
                 <ItemCard
                   id={product.id}

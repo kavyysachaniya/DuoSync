@@ -539,21 +539,20 @@ export const WardrobeDashboard: React.FC<WardrobeDashboardProps> = ({
                     key={item.id}
                     ref={closetReorder.registerRef(item.id)}
                     style={dragProps.style}
-                    onPointerDown={dragProps.onPointerDown}
-                    onPointerMove={dragProps.onPointerMove}
-                    onPointerUp={dragProps.onPointerUp}
-                    onPointerCancel={dragProps.onPointerCancel}
                     className={`relative rounded-[22px] ${
-                      closetReordering ? 'touch-none select-none cursor-grab active:cursor-grabbing' : ''
-                    } ${dragProps.isDragged ? 'ring-2 ring-accent-500/80 shadow-2xl' : ''}`}
+                      dragProps.isDragged ? 'ring-2 ring-accent-500/80 shadow-2xl' : ''
+                    }`}
                   >
-                    {closetReordering && (
-                      <span
-                        aria-hidden="true"
-                        className="pointer-events-none absolute top-3.5 left-3.5 z-10 flex h-7 w-7 items-center justify-center rounded-full bg-black/80 border border-white/20 text-white shadow-md backdrop-blur-md"
+                    {closetReordering && dragProps.handleProps && (
+                      <button
+                        type="button"
+                        {...dragProps.handleProps}
+                        aria-label={`Drag to reorder ${item.name}`}
+                        className="touch-none select-none cursor-grab active:cursor-grabbing absolute top-3 right-3 z-20 min-h-[34px] px-2.5 rounded-full bg-black/85 border border-white/25 text-white shadow-lg backdrop-blur-md flex items-center gap-1 text-[11px] font-semibold active:scale-95"
                       >
-                        <GripVertical className="w-3.5 h-3.5" />
-                      </span>
+                        <GripVertical className="w-3.5 h-3.5 text-accent-400 shrink-0" />
+                        <span>Drag</span>
+                      </button>
                     )}
                     <ItemCard
                       id={item.id}
@@ -687,13 +686,9 @@ export const WardrobeDashboard: React.FC<WardrobeDashboardProps> = ({
                     key={outfit.id}
                     ref={fitsReorder.registerRef(outfit.id)}
                     style={dragProps.style}
-                    onPointerDown={dragProps.onPointerDown}
-                    onPointerMove={dragProps.onPointerMove}
-                    onPointerUp={dragProps.onPointerUp}
-                    onPointerCancel={dragProps.onPointerCancel}
                     className={`rounded-3xl bg-[#0A0A0F] border p-5 space-y-4 flex flex-col justify-between transition-all duration-200 shadow-xl ${
                       fitsReordering
-                        ? 'touch-none select-none cursor-grab active:cursor-grabbing border-white/20'
+                        ? 'border-white/20'
                         : 'border-white/10 hover:border-white/20'
                     } ${dragProps.isDragged ? 'ring-2 ring-accent-500/80 shadow-2xl' : ''}`}
                   >
@@ -706,13 +701,16 @@ export const WardrobeDashboard: React.FC<WardrobeDashboardProps> = ({
                         >
                           {outfit.occasion}
                         </span>
-                        {fitsReordering ? (
-                          <span
-                            aria-hidden="true"
-                            className="min-w-[36px] min-h-[36px] rounded-xl bg-white/10 border border-white/15 text-white flex items-center justify-center"
+                        {fitsReordering && dragProps.handleProps ? (
+                          <button
+                            type="button"
+                            {...dragProps.handleProps}
+                            aria-label={`Drag to reorder ${outfit.name}`}
+                            className="touch-none select-none cursor-grab active:cursor-grabbing min-h-[36px] px-3 rounded-xl bg-white/[0.12] border border-white/25 text-white flex items-center gap-1.5 text-xs font-semibold active:scale-95"
                           >
-                            <GripVertical className="w-4 h-4" />
-                          </span>
+                            <GripVertical className="w-4 h-4 text-accent-400 shrink-0" />
+                            <span>Drag</span>
+                          </button>
                         ) : (
                           !readOnly && (
                           <div className="flex items-center gap-1.5">
