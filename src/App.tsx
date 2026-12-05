@@ -31,6 +31,7 @@ import { LandingPage } from './components/landing/LandingPage';
 import { ResetPasswordScreen, VerifyEmailScreen } from './components/EmailLinkScreens';
 import { NotificationInbox } from './components/NotificationInbox';
 import { SuggestOutfitSheet } from './components/SuggestOutfitSheet';
+import { InstallPrompt } from './components/InstallPrompt';
 import { useAccent } from './design/accent';
 import { useToday } from './design/hooks';
 import { disablePush, syncPush } from './services/push';
@@ -224,19 +225,18 @@ function Root() {
   if (link?.kind === 'verify') return <VerifyEmailScreen token={link.token} onDone={clearLink} />;
   if (link?.kind === 'reset') return <ResetPasswordScreen token={link.token} onDone={clearLink} />;
   if (boot === 'checking') return <BootScreen />;
-  if (boot === 'unreachable') {
-    return (
+
+  const screenView =
+    boot === 'unreachable' ? (
       <ConnectionCard
         title="Can’t reach DuoSync"
         message="You are still signed in. This continues by itself as soon as the connection is back."
         onRetry={() => void restore()}
         alternative={{ label: 'Sign in again instead', onClick: () => setBoot('ready') }}
       />
-    );
-  }
-  if (!me) return <LandingPage onAuthSuccess={adopt} />;
-  if (me.onboardingStep !== 'done' || !me.workspace || !me.profile?.gender) {
-    return (
+    ) : !me ? (
+      <LandingPage onAuthSuccess={adopt} />
+    ) : me.onboardingStep !== 'done' || !me.workspace || !me.profile?.gender ? (
       <OnboardingFlow
         key={me.user.id}
         me={me}
@@ -247,9 +247,16 @@ function Root() {
           signedOut();
         }}
       />
+    ) : (
+      <Shell key={me.user.id} me={me} setMe={update} onSignedOut={signedOut} toastError={(m) => toast(m, 'error')} />
     );
-  }
-  return <Shell key={me.user.id} me={me} setMe={update} onSignedOut={signedOut} toastError={(m) => toast(m, 'error')} />;
+
+  return (
+    <>
+      {screenView}
+      <InstallPrompt />
+    </>
+  );
 }
 
 interface ShellProps {

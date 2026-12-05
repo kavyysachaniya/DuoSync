@@ -1,5 +1,5 @@
 // DuoSync Progressive Web App Service Worker
-const CACHE_NAME = 'duosync-pwa-v1';
+const CACHE_NAME = 'duosync-pwa-v2';
 
 self.addEventListener('install', (event) => {
   self.skipWaiting();
@@ -55,9 +55,10 @@ self.addEventListener('notificationclick', (event) => {
 
 // Network-first with cache fallback to satisfy Chrome/Brave PWA installability requirements
 self.addEventListener('fetch', (event) => {
-  // Only handle GET requests and skip API / non-http requests
+  // Only handle same-origin GET requests and skip API requests
   if (event.request.method !== 'GET') return;
   const url = new URL(event.request.url);
+  if (url.origin !== self.location.origin) return;
   if (url.pathname.startsWith('/api/')) return;
 
   event.respondWith(

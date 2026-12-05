@@ -1,10 +1,12 @@
 {
+  "id": "/",
   "name": "DuoSync — Lifestyle App for Duos",
   "short_name": "DuoSync",
   "description": "The lifestyle app for duos. Daily vitals, care routines and a shared wardrobe, in sync between two people.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
+  "prefer_related_applications": false,
   "orientation": "portrait",
   "background_color": "#000000",
   "theme_color": "#000000",
