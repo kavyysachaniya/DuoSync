@@ -1,7 +1,7 @@
 // Create / edit a fit: tap the pieces, give it a name if you like, save.
 import React, { useEffect, useState } from 'react';
 import { Check, Plus, X } from 'lucide-react';
-import { OutfitDoc, OutfitInput, WARDROBE_OCCASIONS, WardrobeItemDoc } from '../../types';
+import { OutfitDoc, OutfitInput, PartnerFitInput, WARDROBE_OCCASIONS, WardrobeItemDoc } from '../../types';
 import { ChipBar } from '../shared';
 import { byUse } from '../../../shared/categories';
 import { fieldClass, SectionLabel, Toggle } from '../skin/formControls';
@@ -20,11 +20,16 @@ interface Props {
   items: WardrobeItemDoc[];
   /** Show the share switch (partner connected, and the fit is yours). */
   canShare: boolean;
+  selfName: string;
+  partnerName?: string | null;
+  initialTarget?: 'self' | 'partner';
   /** A piece added while this sheet was open: it is selected straight away. */
   newPieceId?: string | null;
   onAddPiece: () => void;
   /** Resolves with the saved fit, or nothing if saving failed (the caller reports why). */
   onSubmit: (input: OutfitInput, id?: string) => Promise<OutfitDoc | undefined>;
+  /** Sends a temporary fit created for the partner via notification. */
+  onCreatePartnerFit?: (input: PartnerFitInput) => Promise<boolean>;
 }
 
 const Thumb: React.FC<{ item: WardrobeItemDoc; className?: string }> = ({ item, className = '' }) =>
@@ -36,13 +41,29 @@ const Thumb: React.FC<{ item: WardrobeItemDoc; className?: string }> = ({ item, 
     </span>
   );
 
-export const FitFormSheet: React.FC<Props> = ({ open, onClose, outfit, items, canShare, newPieceId, onAddPiece, onSubmit }) => {
+export const FitFormSheet: React.FC<Props> = ({
+  open,
+  onClose,
+  outfit,
+  items,
+  canShare,
+  selfName,
+  partnerName,
+  initialTarget = 'self',
+  newPieceId,
+  onAddPiece,
+  onSubmit,
+  onCreatePartnerFit,
+}) => {
   const toast = useToast();
   const editing = Boolean(outfit);
+  const canCreateForPartner = !editing && Boolean(partnerName && onCreatePartnerFit);
+  const [target, setTarget] = useState<'self' | 'partner'>('self');
   const [picked, setPicked] = useState<string[]>([]);
   const [name, setName] = useState('');
   const [occasion, setOccasion] = useState('Casual');
   const [notes, setNotes] = useState('');
+  const [message, setMessage] = useState('');
   const [shared, setShared] = useState(false);
   const [filter, setFilter] = useState('All');
   const [saving, setSaving] = useState(false);
@@ -50,10 +71,12 @@ export const FitFormSheet: React.FC<Props> = ({ open, onClose, outfit, items, ca
 
   useEffect(() => {
     if (!open) return;
+    setTarget(!outfit && initialTarget === 'partner' && partnerName && onCreatePartnerFit ? 'partner' : 'self');
     setPicked(outfit?.itemIds ?? []);
     setName(outfit?.name ?? '');
     setOccasion(outfit?.occasion || 'Casual');
     setNotes(outfit?.notes ?? '');
+    setMessage('');
     setShared(outfit?.shared ?? false);
     setFilter('All');
     setSaving(false);
@@ -62,16 +85,32 @@ export const FitFormSheet: React.FC<Props> = ({ open, onClose, outfit, items, ca
   }, [open]);
 
   useEffect(() => {
-    if (open && newPieceId) setPicked((prev) => (prev.includes(newPieceId) || prev.length >= MAX_PIECES ? prev : [...prev, newPieceId]));
+    if (open && newPieceId && target === 'self') {
+      setPicked((prev) => (prev.includes(newPieceId) || prev.length >= MAX_PIECES ? prev : [...prev, newPieceId]));
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [newPieceId]);
 
-  // Your pieces and shared ones; pieces already in the fit stay listed so they can be taken out.
-  const available = items.filter((i) => i.profileSlot === 'self' || i.profileSlot === 'shared' || outfit?.itemIds.includes(i.id));
+  const forPartner = canCreateForPartner && target === 'partner';
+
+  // Target closet pieces (+ shared ones); pieces already in an edited fit stay listed so they can be removed.
+  const available = items.filter((i) =>
+    forPartner
+      ? i.profileSlot === 'partner' || i.profileSlot === 'shared'
+      : i.profileSlot === 'self' || i.profileSlot === 'shared' || outfit?.itemIds.includes(i.id)
+  );
   const categories = byUse([], available.map((i) => i.category));
   const shown = filter === 'All' ? available : available.filter((i) => i.category === filter);
   const chosen = picked.map((id) => items.find((i) => i.id === id)).filter((i): i is WardrobeItemDoc => Boolean(i));
   const defaultName = `${occasion} fit`;
+
+  const switchTarget = (next: 'self' | 'partner') => {
+    if (next === target) return;
+    setTarget(next);
+    setPicked([]);
+    setFilter('All');
+    setError(null);
+  };
 
   const toggle = (id: string) => {
     setError(null);
@@ -89,15 +128,30 @@ export const FitFormSheet: React.FC<Props> = ({ open, onClose, outfit, items, ca
     e?.preventDefault();
     if (saving) return;
     if (!chosen.length) return setError('Tap at least one piece.');
-    const input: OutfitInput = {
-      name: name.trim() || defaultName,
-      occasion,
-      itemIds: chosen.map((i) => i.id),
-      notes: notes.trim(),
-      ...(canShare && shared !== (outfit?.shared ?? false) ? { shared } : {}),
-    };
     setSaving(true);
     try {
+      if (forPartner && onCreatePartnerFit) {
+        const trimmedMsg = message.trim();
+        const ok = await onCreatePartnerFit({
+          name: name.trim() || defaultName,
+          occasion,
+          itemIds: chosen.map((i) => i.id),
+          notes: notes.trim(),
+          ...(trimmedMsg ? { message: trimmedMsg } : {}),
+        });
+        if (!ok) return;
+        toast(`Sent fit to ${partnerName}`);
+        onClose();
+        return;
+      }
+
+      const input: OutfitInput = {
+        name: name.trim() || defaultName,
+        occasion,
+        itemIds: chosen.map((i) => i.id),
+        notes: notes.trim(),
+        ...(canShare && shared !== (outfit?.shared ?? false) ? { shared } : {}),
+      };
       if (!(await onSubmit(input, outfit?.id))) return;
       toast(editing ? 'Fit updated' : 'Fit saved');
       onClose();
@@ -112,7 +166,7 @@ export const FitFormSheet: React.FC<Props> = ({ open, onClose, outfit, items, ca
       onClose={onClose}
       size="lg"
       eyebrow="Fits"
-      title={editing ? 'Edit fit' : 'Create a fit'}
+      title={editing ? 'Edit fit' : forPartner ? `Create a fit for ${partnerName}` : 'Create a fit'}
       dismissible={!saving}
       footer={
         <div className="space-y-2">
@@ -132,7 +186,11 @@ export const FitFormSheet: React.FC<Props> = ({ open, onClose, outfit, items, ca
             </ul>
           )}
           <Button block loading={saving} disabled={!chosen.length} onClick={() => void submit()}>
-            {!chosen.length ? 'Tap pieces to add them' : `${editing ? 'Save changes' : 'Save fit'} · ${chosen.length} ${chosen.length === 1 ? 'piece' : 'pieces'}`}
+            {!chosen.length
+              ? 'Tap pieces to add them'
+              : forPartner
+                ? `Send to ${partnerName} · ${chosen.length} ${chosen.length === 1 ? 'piece' : 'pieces'}`
+                : `${editing ? 'Save changes' : 'Save fit'} · ${chosen.length} ${chosen.length === 1 ? 'piece' : 'pieces'}`}
           </Button>
         </div>
       }
@@ -140,12 +198,41 @@ export const FitFormSheet: React.FC<Props> = ({ open, onClose, outfit, items, ca
       <form onSubmit={submit} autoComplete="off" className="space-y-5">
         <button type="submit" className="hidden" aria-hidden tabIndex={-1} />
 
+        {canCreateForPartner && (
+          <section className="space-y-2">
+            <SectionLabel>Create for</SectionLabel>
+            <div className="grid grid-cols-2 rounded-2xl border border-white/10 bg-black p-1 text-xs font-semibold">
+              {(['self', 'partner'] as const).map((slot) => (
+                <button
+                  key={slot}
+                  type="button"
+                  onClick={() => switchTarget(slot)}
+                  className={`min-h-[40px] rounded-xl transition-colors ${
+                    target === slot ? 'bg-white text-zinc-950' : 'text-zinc-400 hover:text-white'
+                  }`}
+                >
+                  {slot === 'self' ? selfName : partnerName}
+                </button>
+              ))}
+            </div>
+            {forPartner && (
+              <p className="text-xs text-zinc-400 leading-relaxed">
+                Sent to {partnerName} as a temporary fit notification — they can choose to save it or not.
+              </p>
+            )}
+          </section>
+        )}
+
         <section className="space-y-2.5">
           <SectionLabel>Pieces</SectionLabel>
           {categories.length > 1 && (
             <ChipBar categories={[{ id: 'All', label: 'All' }, ...categories.map((c) => ({ id: c, label: c }))]} selectedCategory={filter} onSelectCategory={setFilter} />
           )}
-          {available.length === 0 && <p className="text-sm leading-relaxed text-zinc-400">Your closet is empty. Add a piece to start your first fit.</p>}
+          {available.length === 0 && (
+            <p className="text-sm leading-relaxed text-zinc-400">
+              {forPartner ? `${partnerName} hasn’t added any closet pieces yet.` : 'Your closet is empty. Add a piece to start your first fit.'}
+            </p>
+          )}
           <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
             {shown.map((i) => {
               const on = picked.includes(i.id);
@@ -163,12 +250,14 @@ export const FitFormSheet: React.FC<Props> = ({ open, onClose, outfit, items, ca
                 </button>
               );
             })}
-            <button type="button" onClick={onAddPiece} className="min-w-0 transition-transform active:scale-95">
-              <span className="flex aspect-[3/4] flex-col items-center justify-center gap-1.5 rounded-2xl border border-dashed border-white/25 text-zinc-400 hover:border-white/50 hover:text-white">
-                <Plus className="h-5 w-5" />
-                <span className="text-[11px] font-medium">New piece</span>
-              </span>
-            </button>
+            {!forPartner && (
+              <button type="button" onClick={onAddPiece} className="min-w-0 transition-transform active:scale-95">
+                <span className="flex aspect-[3/4] flex-col items-center justify-center gap-1.5 rounded-2xl border border-dashed border-white/25 text-zinc-400 hover:border-white/50 hover:text-white">
+                  <Plus className="h-5 w-5" />
+                  <span className="text-[11px] font-medium">New piece</span>
+                </span>
+              </button>
+            )}
           </div>
         </section>
 
@@ -184,10 +273,22 @@ export const FitFormSheet: React.FC<Props> = ({ open, onClose, outfit, items, ca
 
         <section className="space-y-2.5">
           <SectionLabel>More</SectionLabel>
-          {canShare && (
-            <div className="rounded-2xl border border-white/10 bg-white/[0.03] px-3.5 py-0.5">
-              <Toggle label="Share with my partner" checked={shared} onChange={setShared} />
-            </div>
+          {forPartner ? (
+            <input
+              type="text"
+              maxLength={240}
+              value={message}
+              onChange={(e) => setMessage(e.target.value)}
+              aria-label={`Message to ${partnerName}`}
+              placeholder={`Message to ${partnerName} (optional)`}
+              className={fieldClass}
+            />
+          ) : (
+            canShare && (
+              <div className="rounded-2xl border border-white/10 bg-white/[0.03] px-3.5 py-0.5">
+                <Toggle label="Share with my partner" checked={shared} onChange={setShared} />
+              </div>
+            )
           )}
           <textarea
             rows={2}

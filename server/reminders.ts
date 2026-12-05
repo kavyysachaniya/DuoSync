@@ -1,5 +1,6 @@
-// The daily "log your vitals" reminder: who is due now, in their own timezone, and sending it once.
+// The daily "log your vitals" reminder: who is due now, in their own timezone, and sending it once via push and/or email.
 import { sql } from './db.js';
+import { emailProviderConfigured, sendEmail, vitalsReminderEmail } from './email.js';
 import { createDueOutfitReminders, pushOutfitReminders } from './outfitReminders.js';
 import { sendPush, vapidConfig } from './pushDelivery.js';
 
@@ -40,14 +41,20 @@ export function dueDate(now: Date, timeZone: string, time: string): string | nul
   return since <= CATCH_UP_MINUTES ? date : null;
 }
 
-/** Sends every vitals reminder that is due. Safe to run repeatedly or concurrently. */
+/** Sends every vitals reminder that is due (push notifications and/or email). Safe to run repeatedly or concurrently. */
 export async function sendDueVitalsReminders(now: Date = new Date()): Promise<{ due: number; sent: number }> {
   const result = { due: 0, sent: 0 };
-  if (!vapidConfig()) return result; // nothing is marked as sent while nothing can be
+  const pushReady = Boolean(vapidConfig());
+  const emailReady = emailProviderConfigured();
+  if (!pushReady && !emailReady) return result; // nothing is marked as sent while nothing can send
   const people = await sql`
-    SELECT r.user_id, r.vitals_time, r.timezone, r.last_vitals_sent_on::text AS last_sent
+    SELECT r.user_id, r.vitals_enabled, r.email_enabled, r.vitals_time, r.timezone,
+           r.last_vitals_sent_on::text AS last_sent, u.email, up.display_name
     FROM reminder_preferences r
-    WHERE r.vitals_enabled AND EXISTS (SELECT 1 FROM push_subscriptions p WHERE p.user_id = r.user_id AND p.active)`;
+    JOIN users u ON u.id = r.user_id
+    LEFT JOIN user_profiles up ON up.user_id = r.user_id
+    WHERE (r.vitals_enabled AND ${pushReady} AND EXISTS (SELECT 1 FROM push_subscriptions p WHERE p.user_id = r.user_id AND p.active))
+       OR (r.email_enabled AND ${emailReady})`;
   for (const person of people) {
     let date: string | null;
     try {
@@ -59,14 +66,32 @@ export async function sendDueVitalsReminders(now: Date = new Date()): Promise<{ 
     // Claim the day first: of two runs, only one gets a row back.
     const claimed = await sql`
       UPDATE reminder_preferences SET last_vitals_sent_on = ${date}
-      WHERE user_id = ${person.user_id} AND vitals_enabled AND (last_vitals_sent_on IS NULL OR last_vitals_sent_on < ${date})
+      WHERE user_id = ${person.user_id}
+        AND (vitals_enabled OR email_enabled)
+        AND (last_vitals_sent_on IS NULL OR last_vitals_sent_on < ${date})
       RETURNING user_id`;
     if (!claimed[0]) continue;
     result.due++;
-    const delivery = await sendPush(person.user_id, VITALS_MESSAGE);
-    if (delivery.sent > 0) result.sent++;
-    else if (delivery.failed > 0) {
-      // The push service could not take it: give the day back so the next run tries again.
+
+    let deliveredAny = false;
+    let attemptedFailed = false;
+
+    if (person.vitals_enabled && pushReady) {
+      const delivery = await sendPush(person.user_id, VITALS_MESSAGE);
+      if (delivery.sent > 0) deliveredAny = true;
+      else if (delivery.failed > 0) attemptedFailed = true;
+    }
+
+    if (person.email_enabled && emailReady && person.email) {
+      const emailRes = await sendEmail(vitalsReminderEmail(person.email, person.display_name || ''));
+      if (emailRes.delivered) deliveredAny = true;
+      else attemptedFailed = true;
+    }
+
+    if (deliveredAny) {
+      result.sent++;
+    } else if (attemptedFailed) {
+      // Delivery failed across every attempted channel: give the day back so the next run tries again.
       await sql`UPDATE reminder_preferences SET last_vitals_sent_on = ${person.last_sent ?? null}
                 WHERE user_id = ${person.user_id} AND last_vitals_sent_on = ${date}`;
     }

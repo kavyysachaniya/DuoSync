@@ -9,6 +9,7 @@ import {
   DEFAULT_WARDROBE_CATEGORIES,
   Me,
   OutfitInput,
+  PartnerFitInput,
   ProfileSlot,
   SuggestionIntent,
   TopNavSection,
@@ -438,6 +439,16 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
 
   const handleSaveWardrobeItem = (input: WardrobeItemInput, id?: string) => actions.saveWardrobeItem({ ...input }, id);
   const handleSaveOutfit = (input: OutfitInput, id?: string) => actions.saveOutfit({ ...input }, id);
+  const handleCreatePartnerFit = async (input: PartnerFitInput): Promise<boolean> => {
+    try {
+      await api.notifications.createPartnerFit(input);
+      void ws.refresh();
+      return true;
+    } catch (err) {
+      toastError(err instanceof Error ? err.message : 'Could not send that fit.');
+      return false;
+    }
+  };
   const handleAddWardrobeCategory = async (categoryName: string): Promise<boolean> => {
     if (categoryError(workspace.wardrobeCategories, categoryName)) return false;
     try {
@@ -620,16 +631,13 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
             {activeSection === 'health' ? (
               <HealthDashboard
                 profile={activeProfile}
-                partnerProfile={otherProfile}
                 readOnly={readOnly}
                 selectedDate={selectedDate}
                 todayDate={todayDate}
                 onSelectDate={setSelectedDate}
                 logsByDate={ws.healthLogsBySlot[activeProfile.slot]}
-                partnerTodayLog={otherProfile ? ws.healthLogsBySlot[otherProfile.slot][todayDate] : undefined}
                 onSaveHealthLog={actions.saveHealthLog}
                 onUpdateProfileGoals={(g) => actions.updateGoals(g)}
-                onSwitchToPartner={() => switchTo(activeSlot === 'partner' ? 'self' : 'partner')}
               />
             ) : activeSection === 'skin' ? (
               <SkinDashboard
@@ -650,6 +658,7 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
               />
             ) : (
               <WardrobeDashboard
+                selfName={selfProfile.name}
                 profile={activeProfile}
                 partnerProfile={otherProfile}
                 readOnly={readOnly}
@@ -662,6 +671,7 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
                 onDeleteItem={actions.deleteWardrobeItem}
                 onSaveOutfit={handleSaveOutfit}
                 onDeleteOutfit={actions.deleteOutfit}
+                onCreatePartnerFit={me.partner ? handleCreatePartnerFit : undefined}
                 onSuggestOutfit={(id) => {
                   setSuggestOutfitId(id);
                   // On my own fits I say what I'm wearing; on my partner's I suggest one.
@@ -759,6 +769,7 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
         onClose={() => setInboxOpen(false)}
         syncVersion={snapshot.version}
         onUnreadChange={handleUnreadChange}
+        onSaved={() => void ws.refresh()}
         onOpenFits={(whose) => {
           try {
             localStorage.setItem('duosync_wardrobe_active_tab', 'fits');

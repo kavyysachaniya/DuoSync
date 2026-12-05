@@ -30,10 +30,11 @@ interface Props {
   sending: boolean;
   onRespond: (response: SuggestionResponse, remindAt?: Date) => void;
   onSave: () => void;
+  onDeclineSave?: () => void;
   onOpenFits: (whose: 'self' | 'partner') => void;
 }
 
-export const SuggestionDetail: React.FC<Props> = ({ n, saving, sending, onRespond, onSave, onOpenFits }) => {
+export const SuggestionDetail: React.FC<Props> = ({ n, saving, sending, onRespond, onSave, onDeclineSave, onOpenFits }) => {
   const s = n.suggestion!;
   const name = n.sender?.displayName || 'Your partner';
   const sent = s.direction === 'sent';
@@ -43,8 +44,8 @@ export const SuggestionDetail: React.FC<Props> = ({ n, saving, sending, onRespon
   useEffect(() => setChoosingTime(false), [n.id]);
 
   const headline = sent
-    ? wearing ? 'Answered your fit' : 'Answered your suggestion'
-    : wearing ? 'Is wearing this' : s.ownOutfit ? 'Picked one of your fits' : 'Suggested an outfit';
+    ? wearing ? 'Answered your fit' : s.isTemporary ? 'Answered your fit idea' : 'Answered your suggestion'
+    : wearing ? 'Is wearing this' : s.isTemporary ? 'Created a fit for you' : s.ownOutfit ? 'Picked one of your fits' : 'Suggested an outfit';
 
   return (
     <>
@@ -155,18 +156,24 @@ export const SuggestionDetail: React.FC<Props> = ({ n, saving, sending, onRespon
 
       <div className="grid grid-cols-2 gap-3">
         {!sent && !wearing && !s.ownOutfit && (
-          <Button variant="secondary" loading={saving} disabled={Boolean(s.savedOutfitId) || !s.outfit} leading={<Bookmark className="h-4 w-4" />} onClick={onSave}>
+          <Button variant={s.isTemporary && !s.savedOutfitId ? 'primary' : 'secondary'} loading={saving} disabled={Boolean(s.savedOutfitId) || !s.outfit} leading={<Bookmark className="h-4 w-4" />} onClick={onSave}>
             {s.savedOutfitId ? 'Saved' : 'Save outfit'}
           </Button>
         )}
-        <Button
-          variant="secondary"
-          className={!sent && !wearing && !s.ownOutfit ? '' : 'col-span-2'}
-          leading={<Shirt className="h-4 w-4" />}
-          onClick={() => onOpenFits(s.ownOutfit ? 'self' : 'partner')}
-        >
-          Open Fits
-        </Button>
+        {!sent && s.isTemporary && !s.savedOutfitId && onDeclineSave ? (
+          <Button variant="secondary" disabled={saving || sending} onClick={onDeclineSave}>
+            Don’t save
+          </Button>
+        ) : (
+          <Button
+            variant="secondary"
+            className={!sent && !wearing && !s.ownOutfit ? '' : 'col-span-2'}
+            leading={<Shirt className="h-4 w-4" />}
+            onClick={() => onOpenFits(s.ownOutfit || Boolean(s.savedOutfitId) ? 'self' : 'partner')}
+          >
+            Open Fits
+          </Button>
+        )}
       </div>
     </>
   );

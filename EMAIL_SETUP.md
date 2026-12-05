@@ -1,91 +1,99 @@
-# Free email setup for DuoSync
+# Email Setup for DuoSync (`duosync18@gmail.com` & Resend)
 
-DuoSync sends two kinds of email: **confirm your email** (new accounts) and **reset your password**. The app already
-supports [Resend](https://resend.com), so no code is needed to send them.
+DuoSync sends three kinds of email:
+1. **Forgot password / Reset password** — triggered from the **Forgot password?** button on the Sign In screen (`1 hour`, single-use link).
+2. **Daily & outfit reminders** — triggered on schedule (`/api/cron/reminders`) when a user enables **Email Reminders** in **Account & Settings → App Preferences** (or during onboarding).
+3. **Confirm your email** — sent when new accounts sign up (when email verification is enabled).
 
-**Cost:** Resend's free plan allows 100 emails a day and 3,000 a month (checked December 2026).
-**You need:** a domain you own, such as `kavysachaniya.com`. Without one, Resend cannot email your partner or other
-users. See [No domain](#no-domain).
-
----
-
-## Read this first
-
-- **Confirmation switches on by itself.** Once the key and sender address are set, new accounts must confirm their
-  email before they can sign in. Existing accounts are not affected.
-- **Only want password-reset emails?** Also set `EMAIL_VERIFICATION` to `off`.
-- **Two buttons are missing from the app.** There is no "Forgot password?" button and no "Resend confirmation email"
-  button. The server and the reset screen exist; the buttons do not. Add them before turning email on, otherwise
-  nobody can ask for a reset, and someone whose confirmation email is lost has no way to get another.
+DuoSync supports **Gmail SMTP (App Password)** using `duosync18@gmail.com` with no custom domain required, or **Resend** if you have a custom domain.
 
 ---
 
-## Setup
+## Read This First
 
-### 1. Create a Resend account
-Sign up at [resend.com](https://resend.com).
+- **Email verification toggles automatically.** Once either `GMAIL_USER` + `GMAIL_APP_PASSWORD` or `RESEND_API_KEY` + `EMAIL_FROM` is set, new sign-ups are asked to confirm their email before signing in. Existing already-verified accounts are not affected.
+- **Only want Forgot Password + Email Reminders without verification?** Also set `EMAIL_VERIFICATION=off` in Vercel environment variables.
+- **Keep secrets out of Git.** Never commit `GMAIL_APP_PASSWORD`, `RESEND_API_KEY`, `CRON_SECRET`, or `.env`.
 
-### 2. Add your domain
-In Resend: **Domains → Add Domain**. Use a subdomain, for example `mail.kavysachaniya.com`, so that email problems
-never affect your main website's domain.
+---
 
-### 3. Add the DNS records
-Resend now shows a few DNS records. Add each one, exactly as shown, wherever your domain's DNS is managed
-(the registrar you bought it from, or Vercel → Domains if its nameservers point to Vercel).
+## Option A: Free Gmail Setup (`duosync18@gmail.com`) — No Domain Needed
 
-- Copy the **type**, **name** and **value** of every record. Some DNS panels add your domain to the name
-  automatically, so check you do not end up with it twice.
-- Then press **Verify** in Resend. It usually takes minutes, sometimes a few hours.
-- Optional, helps delivery: a TXT record named `_dmarc` for the same domain with the value `v=DMARC1; p=none;`
+### 1. Turn on 2-Step Verification on `duosync18@gmail.com`
+1. Sign into the Google Account for `duosync18@gmail.com` at [myaccount.google.com](https://myaccount.google.com).
+2. Go to **Security → How you sign in to Google → 2-Step Verification** and turn it **ON** (Google requires this before generating App Passwords).
 
-### 4. Create an API key
-In Resend: **API Keys → Create API Key**. Permission: **Sending access**. Copy the key; it is shown only once.
+### 2. Generate a Google App Password
+1. In Google Account search (or **Security → 2-Step Verification → App passwords**), open **App passwords**.
+2. Enter an app name such as `DuoSync` and click **Create**.
+3. Copy the 16-character App Password (spaces do not matter; DuoSync strips spaces automatically). Keep it secret.
 
-Never paste the key into a chat or commit it to git.
+> Note: Gmail free accounts typically allow up to ~500 emails/day, which is more than enough for personal/couple notifications, password resets, and reminders.
 
-### 5. Add the variables in Vercel
-Vercel → project `duo-sync` → **Settings → Environment Variables** → environment **Production**.
+### 3. Add the Variables in Vercel
+Go to **Vercel → DuoSync project → Settings → Environment Variables** (add for **Production**, and Preview if desired):
 
-| Name | Value |
+| Name | Value | Required |
+|---|---|---|
+| `GMAIL_USER` | `duosync18@gmail.com` | Yes (for Gmail) |
+| `GMAIL_APP_PASSWORD` | 16-character App Password from Step 2 | Yes (for Gmail) |
+| `EMAIL_FROM` | `DuoSync <duosync18@gmail.com>` | Optional (defaults to `DuoSync <GMAIL_USER>`) |
+| `APP_URL` | `https://duosync18.vercel.app` (your live URL; builds links) | Yes |
+| `CRON_SECRET` | Random string ≥ 16 chars (`node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`) | Yes for scheduled reminders |
+| `EMAIL_VERIFICATION` | `off` to skip sign-up verification while keeping Reset & Reminders active | Optional |
+
+### 4. Apply Database Migration & Redeploy
+If updating from an earlier version, ensure database migrations (`0008_email_reminders.sql`) are applied:
+```bash
+npm run db:migrate
+```
+Then trigger a redeploy in **Vercel → Deployments → ⋯ → Redeploy** so the new environment variables take effect.
+
+---
+
+## Option B: Resend Setup (Optional Custom Domain)
+
+If you own a domain (e.g. `kavysachaniya.com`), you can send via [Resend](https://resend.com) (free tier: 100 emails/day, 3,000/month):
+
+1. Create an account at [resend.com](https://resend.com).
+2. **Domains → Add Domain** (use a subdomain like `mail.yourdomain.com`) and add the DNS records at your registrar/Vercel DNS, then verify.
+3. **API Keys → Create API Key** (Sending access).
+4. Set in Vercel:
+   - `RESEND_API_KEY` = your Resend API key
+   - `EMAIL_FROM` = `DuoSync <hello@mail.yourdomain.com>`
+   - `APP_URL`, `CRON_SECRET`, and optional `EMAIL_VERIFICATION` as above.
+
+*(If both Resend and Gmail variables are set at the same time, Resend takes priority.)*
+
+---
+
+## Scheduled Daily & Fit Email Reminders
+
+`vercel.json` configures a Vercel Schedule hitting `/api/cron/reminders` every 15 minutes with `Authorization: Bearer <CRON_SECRET>`:
+- **Daily Check-in Reminders**: Users who switch **Email Reminders** ON in **Account & Settings → App Preferences** receive one check-in email per day around their chosen **Reminder time** in their saved timezone.
+- **Fit Reminders ("Remind me again")**: When a user taps **Remind me again** on a partner's fit suggestion notification and has **Email Reminders** ON, an email reminder is delivered when due alongside in-app/push alerts.
+
+---
+
+## Testing Everything
+
+1. **Test Reminder Emails**:
+   - Open DuoSync → **Account & Settings → App Preferences**.
+   - Turn ON **Email Reminders**.
+   - Tap **Send test email** and confirm `"DuoSync email reminders test"` arrives in your inbox.
+2. **Test Forgot Password**:
+   - Sign out (or open an incognito window), go to **Sign In**, tap **Forgot password?**, enter an existing account email, and submit.
+   - Check the email inbox for `"Reset your DuoSync password"`, click the button, set a new ≥ 12-char password, and sign in.
+3. **Test Verification (if `EMAIL_VERIFICATION` is not `off`)**:
+   - Create an account with an alternate email → open `"Verify your DuoSync email"` → click **Verify email** (or use **Resend verification email** on Sign In if lost).
+
+---
+
+## Troubleshooting
+
+| Symptom | Likely Cause & Fix |
 |---|---|
-| `RESEND_API_KEY` | the key from step 4 |
-| `EMAIL_FROM` | `DuoSync <hello@mail.kavysachaniya.com>` (an address on the domain you verified) |
-| `APP_URL` | `https://duosync18.vercel.app` (check it exists; email links are built from it) |
-| `EMAIL_VERIFICATION` | optional: `off` to send reset emails without requiring confirmation |
-
-The sender address does not need a real mailbox for sending. People cannot reply to it unless you create one.
-
-### 6. Redeploy
-Variables apply only to new deployments: Vercel → **Deployments** → newest one → **⋯ → Redeploy**.
-
----
-
-## Test it
-
-1. On the live site, create an account with a second email address of yours.
-2. A "Verify your DuoSync email" message should arrive. Check the spam folder too.
-3. Open its link, then sign in.
-4. In Resend → **Emails** you can see whether each message was delivered.
-
-Confirmation links work once and for 24 hours; reset links work once and for 1 hour. The app waits 60 seconds before
-sending the same person another one.
-
-## If something goes wrong
-
-| What you see | Likely cause |
-|---|---|
-| "Email delivery is not configured on this server" | `RESEND_API_KEY` or `EMAIL_FROM` missing, or no redeploy after adding them |
-| No email arrives | Domain not verified yet, or `EMAIL_FROM` is on a different domain. Vercel → Logs shows `[email] Resend rejected message` with the reason |
-| Link opens the wrong site or fails | `APP_URL` is wrong |
-| Sending stops for the day | The 100-a-day free limit was reached |
-
-## Turning it off again
-Remove `RESEND_API_KEY` and `EMAIL_FROM` (or set `EMAIL_VERIFICATION` to `off`) and redeploy.
-
-An account created while confirmation was on, and never confirmed, still cannot sign in. Completing a password reset
-also confirms the email, once the "Forgot password?" button exists.
-
-## No domain?
-- **Buy one** (a small yearly fee, so not free).
-- **Send from a Gmail account** with an app password: free and no domain, but limited to a few hundred emails a day
-  and it needs a code change in DuoSync (`server/email.ts` only speaks to Resend today).
+| `"Email delivery is not configured on this server yet."` | `GMAIL_USER` + `GMAIL_APP_PASSWORD` (or `RESEND_API_KEY` + `EMAIL_FROM`) missing in Vercel, or server was not redeployed after adding them. |
+| `[email] Gmail SMTP delivery failed: Invalid login` | Using regular Gmail password instead of a 16-character Google **App Password**, or 2-Step Verification is disabled on `duosync18@gmail.com`. |
+| Forgot password link opens the wrong URL or fails | Check `APP_URL` matches your live HTTPS URL with no trailing slash. |
+| Scheduled email reminders don't arrive | Check `CRON_SECRET` is set in Vercel, Vercel Schedules is active, and **Email Reminders** switch is turned ON in Account & Settings. |

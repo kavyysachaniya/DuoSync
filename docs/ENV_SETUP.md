@@ -8,9 +8,10 @@ See [`.env.example`](../.env.example). In production (`NODE_ENV=production` or `
 |---|---|---|
 | `DATABASE_URL` | yes | Postgres / Neon connection string |
 | `JWT_SECRET` | prod | Signs 15-minute access tokens. Dev uses a random per-process secret if unset. |
-| `APP_URL` | prod | Base URL for links in verification / reset emails |
-| `RESEND_API_KEY`, `EMAIL_FROM` | prod | Email delivery |
-| `EMAIL_VERIFICATION` | no | Normally leave unset: verification is required once `RESEND_API_KEY` + `EMAIL_FROM` are set, and skipped (accounts marked verified at sign-up) until then. `on` / `off` force it either way. |
+| `APP_URL` | prod | Base URL for links in verification / reset / reminder emails |
+| `GMAIL_USER`, `GMAIL_APP_PASSWORD` | alt email | Gmail SMTP sender (`duosync18@gmail.com` + Google App Password; see `EMAIL_SETUP.md`) |
+| `RESEND_API_KEY`, `EMAIL_FROM` | prod email | Resend API email delivery (or `EMAIL_FROM` override for Gmail) |
+| `EMAIL_VERIFICATION` | no | Normally leave unset: verification is required once Gmail or Resend is configured, and skipped (accounts marked verified at sign-up) until then. `on` / `off` force it either way. |
 | `ALLOWED_ORIGINS` | no | Cross-origin API callers (normally empty) |
 | `MEDIA_BUCKET`, `AWS_ENDPOINT_URL_S3`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_REGION` | for photos | Neon Object Storage (private bucket). Without them uploads return 503 and items simply have no photo. |
 

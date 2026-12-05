@@ -341,6 +341,11 @@ export interface ReminderPreferences {
   timezone: string;
 }
 
+export interface EmailReminderStatus {
+  enabled: boolean;
+  configured: boolean;
+}
+
 export interface ApiNotification {
   id: string;
   type: NotificationType;
@@ -351,6 +356,7 @@ export interface ApiNotification {
   suggestion: {
     id: string;
     intent: SuggestionIntent;
+    isTemporary?: boolean;
     /** The fit belongs to the person reading the notification. */
     ownOutfit: boolean;
     /** received: it was sent to me. sent: I sent it and this is about the answer. */
@@ -480,4 +486,12 @@ export interface OutfitInput {
   notes: string;
   /** Sent only when it changes; only the owner may change it. */
   shared?: boolean;
+}
+
+export interface PartnerFitInput {
+  name: string;
+  occasion: string;
+  itemIds: string[];
+  notes: string;
+  message?: string;
 }

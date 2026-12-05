@@ -80,6 +80,96 @@ const sendSchema = z.object({
   templateId: zUuid.optional(),
 });
 
+const partnerFitSchema = z.object({
+  name: z.string().trim().min(1).max(120),
+  occasion: occasionSchema,
+  itemIds: z.array(zUuid).min(1).max(30),
+  notes: z.string().trim().max(1000).default(''),
+  message: z.string().trim().max(240).optional(),
+  templateId: zUuid.optional(),
+});
+
+async function resolveSuggestionMessage(
+  q: Sql,
+  userId: string,
+  recipientId: string,
+  gender: string,
+  intent: 'suggest' | 'wearing',
+  occasion: string,
+  customMessage?: string,
+  templateId?: string
+): Promise<{ message: string; source: 'custom' | 'template'; templateId: string | null }> {
+  if (customMessage) return { message: customMessage, source: 'custom', templateId: null };
+  if (intent === 'wearing') return { message: WEARING_NOTE, source: 'custom', templateId: null };
+  if (templateId) {
+    const [t] = await q`SELECT id, body FROM notification_templates
+                        WHERE id = ${templateId} AND kind = 'outfit_suggestion' AND sender_gender = ${gender} AND active`;
+    if (!t) throw new HttpError(400, 'That suggested message is not available.', 'invalid_template');
+    return { message: t.body as string, source: 'template', templateId: t.id as string };
+  }
+  const t = await pickTemplate(q, userId, recipientId, gender, occasion);
+  return { message: t.body, source: 'template', templateId: t.id };
+}
+
+async function createSuggestionNotification(
+  q: Sql,
+  opts: {
+    workspaceId: string;
+    senderId: string;
+    recipientId: string;
+    outfitId: string;
+    outfitName: string;
+    intent: 'suggest' | 'wearing';
+    isTemporary: boolean;
+    storedOccasion: string;
+    displayOccasion: string;
+    message: string;
+    source: 'custom' | 'template';
+    templateId: string | null;
+  }
+) {
+  const [s] = await q`
+    INSERT INTO outfit_suggestions (workspace_id, sender_id, recipient_id, outfit_id, occasion, message, message_source, template_id)
+    VALUES (${opts.workspaceId}, ${opts.senderId}, ${opts.recipientId}, ${opts.outfitId}, ${opts.storedOccasion}, ${opts.message}, ${opts.source}, ${opts.templateId})
+    RETURNING id`;
+  const [sender] = await q`SELECT display_name FROM user_profiles WHERE user_id = ${opts.senderId}`;
+  const senderName = (sender?.display_name as string) ?? '';
+  await q`
+    INSERT INTO notifications (recipient_id, sender_id, type, payload, dedupe_key)
+    VALUES (${opts.recipientId}, ${opts.senderId}, 'outfit_suggestion',
+      ${JSON.stringify({
+        suggestionId: s.id,
+        intent: opts.intent,
+        isTemporary: opts.isTemporary,
+        outfitId: opts.outfitId,
+        outfitName: opts.outfitName,
+        occasion: opts.displayOccasion,
+        message: opts.message,
+        senderName,
+      })}::jsonb,
+      ${`outfit_suggestion:${s.id}`})
+    ON CONFLICT (recipient_id, dedupe_key) DO NOTHING`;
+  await bumpUser(q, opts.recipientId);
+  await bumpUser(q, opts.senderId);
+  const name = senderName || 'Your partner';
+  const title =
+    opts.intent === 'wearing'
+      ? `${name} is wearing this`
+      : opts.isTemporary
+        ? `${name} created a fit for you`
+        : `${name} wants you to wear this`;
+  return {
+    id: s.id as string,
+    push: {
+      to: opts.recipientId,
+      title,
+      body: opts.message,
+      url: '/?open=notifications',
+      tag: `suggestion:${s.id}`,
+    },
+  };
+}
+
 notificationsRouter.post(
   '/outfit-suggestions',
   handler(async (req, res) => {
@@ -95,70 +185,95 @@ notificationsRouter.post(
       const gender = await senderGender(q, userId);
 
       const occasion = b.occasion || NO_OCCASION;
-      const [outfit] = await q`SELECT * FROM outfits WHERE id = ${b.outfitId}`;
+      const [outfit] = await q`SELECT * FROM outfits WHERE id = ${b.outfitId} AND NOT is_temporary`;
       // You can wear your own or a shared fit. You can suggest any fit you can see, including your partner's.
       const allowed = b.intent === 'wearing' ? canWriteRow : canReadRow;
       if (!outfit || !allowed(userId, outfit as OwnedRow, m)) {
         throw new HttpError(404, b.intent === 'wearing' ? 'Choose one of your own or shared fits.' : 'Choose a fit you can see.', 'not_found');
       }
 
-      let message: string;
-      let source: 'custom' | 'template';
-      let templateId: string | null = null;
-      if (b.message) {
-        message = b.message;
-        source = 'custom';
-      } else if (b.intent === 'wearing') {
-        message = WEARING_NOTE;
-        source = 'custom';
-      } else if (b.templateId) {
-        const [t] = await q`SELECT id, body FROM notification_templates
-                            WHERE id = ${b.templateId} AND kind = 'outfit_suggestion' AND sender_gender = ${gender} AND active`;
-        if (!t) throw new HttpError(400, 'That suggested message is not available.', 'invalid_template');
-        message = t.body;
-        source = 'template';
-        templateId = t.id;
-      } else {
-        const t = await pickTemplate(q, userId, recipientId, gender, b.occasion);
-        message = t.body;
-        source = 'template';
-        templateId = t.id;
-      }
+      const resolved = await resolveSuggestionMessage(q, userId, recipientId, gender, b.intent, b.occasion, b.message, b.templateId);
 
       // Double-tap / retry protection: an identical suggestion in the last two minutes is returned, not re-sent.
       const [dup] = await q`
         SELECT id FROM outfit_suggestions
         WHERE sender_id = ${userId} AND recipient_id = ${recipientId} AND outfit_id = ${b.outfitId}
-          AND occasion = ${occasion} AND message = ${message} AND created_at > now() - interval '2 minutes'
+          AND occasion = ${occasion} AND message = ${resolved.message} AND created_at > now() - interval '2 minutes'
         ORDER BY created_at DESC LIMIT 1`;
-      if (dup) return { id: dup.id as string, duplicate: true, message, push: null };
+      if (dup) return { id: dup.id as string, duplicate: true, message: resolved.message, push: null };
 
-      const [s] = await q`
-        INSERT INTO outfit_suggestions (workspace_id, sender_id, recipient_id, outfit_id, occasion, message, message_source, template_id)
-        VALUES (${m.workspaceId}, ${userId}, ${recipientId}, ${b.outfitId}, ${occasion}, ${message}, ${source}, ${templateId})
-        RETURNING id`;
-      const [sender] = await q`SELECT display_name FROM user_profiles WHERE user_id = ${userId}`;
-      await q`
-        INSERT INTO notifications (recipient_id, sender_id, type, payload, dedupe_key)
-        VALUES (${recipientId}, ${userId}, 'outfit_suggestion',
-          ${JSON.stringify({ suggestionId: s.id, intent: b.intent, outfitId: outfit.id, outfitName: outfit.name, occasion: b.occasion, message, senderName: sender?.display_name ?? '' })}::jsonb,
-          ${`outfit_suggestion:${s.id}`})
-        ON CONFLICT (recipient_id, dedupe_key) DO NOTHING`;
-      await bumpUser(q, recipientId);
-      await bumpUser(q, userId);
-      const name = (sender?.display_name as string) || 'Your partner';
-      const push = {
-        to: recipientId,
-        title: b.intent === 'wearing' ? `${name} is wearing this` : `${name} wants you to wear this`,
-        body: message,
-        url: '/?open=notifications',
-        tag: `suggestion:${s.id}`,
-      };
-      return { id: s.id as string, duplicate: false, message, push };
+      const created = await createSuggestionNotification(q, {
+        workspaceId: m.workspaceId,
+        senderId: userId,
+        recipientId,
+        outfitId: outfit.id,
+        outfitName: outfit.name,
+        intent: b.intent,
+        isTemporary: false,
+        storedOccasion: occasion,
+        displayOccasion: b.occasion,
+        message: resolved.message,
+        source: resolved.source,
+        templateId: resolved.templateId,
+      });
+      return { id: created.id, duplicate: false, message: resolved.message, push: created.push };
     });
     const { push, ...reply } = result;
     if (push) await sendPush(push.to, push);
     res.status(reply.duplicate ? 200 : 201).json(reply);
+  })
+);
+
+// Create a temporary fit for the partner using their clothes (or shared ones) and deliver it via notification only.
+notificationsRouter.post(
+  '/partner-fit-suggestions',
+  handler(async (req, res) => {
+    const userId = me(req);
+    const b = parse(partnerFitSchema, req.body);
+    await rateLimit(`suggest:${userId}`, 30, 3600);
+
+    const result = await tx(async (q) => {
+      const m = await requireMembership(userId, null, q);
+      if (!m.partnerId) throw new HttpError(409, 'Connect with your partner before creating a fit for them.', 'no_partner');
+      const recipientId = m.partnerId;
+      const gender = await senderGender(q, userId);
+
+      const found = await q`
+        SELECT id FROM wardrobe_items
+        WHERE id = ANY(${b.itemIds}::uuid[])
+          AND (owner_user_id = ${recipientId} OR (shared AND workspace_id = ${m.workspaceId}::uuid))`;
+      if (found.length !== new Set(b.itemIds).size) {
+        throw new HttpError(400, "Pieces must belong to your partner's wardrobe or be shared.", 'invalid_items');
+      }
+
+      const storedOccasion = b.occasion || NO_OCCASION;
+      const outfitOccasion = b.occasion || 'Casual';
+      const resolved = await resolveSuggestionMessage(q, userId, recipientId, gender, 'suggest', b.occasion, b.message, b.templateId);
+
+      const [outfit] = await q`
+        INSERT INTO outfits (owner_user_id, workspace_id, shared, is_temporary, name, occasion, item_ids, notes)
+        VALUES (${userId}, NULL, false, true, ${b.name}, ${outfitOccasion}, ${b.itemIds}::uuid[], ${b.notes})
+        RETURNING id, name`;
+
+      const created = await createSuggestionNotification(q, {
+        workspaceId: m.workspaceId,
+        senderId: userId,
+        recipientId,
+        outfitId: outfit.id,
+        outfitName: outfit.name,
+        intent: 'suggest',
+        isTemporary: true,
+        storedOccasion,
+        displayOccasion: b.occasion,
+        message: resolved.message,
+        source: resolved.source,
+        templateId: resolved.templateId,
+      });
+      return { id: created.id, outfitId: outfit.id as string, duplicate: false, message: resolved.message, push: created.push };
+    });
+    const { push, ...reply } = result;
+    if (push) await sendPush(push.to, push);
+    res.status(201).json(reply);
   })
 );
 
@@ -188,7 +303,7 @@ notificationsRouter.get(
 
     // Outfit previews are only exposed while the sender is still this user's partner.
     const outfitIds = rows.filter((r) => r.outfit_id && canReadOwner(userId, r.sender_id, m)).map((r) => r.outfit_id);
-    const outfits = outfitIds.length ? await sql`SELECT id, owner_user_id, name, item_ids FROM outfits WHERE id = ANY(${outfitIds}::uuid[])` : [];
+    const outfits = outfitIds.length ? await sql`SELECT id, owner_user_id, name, is_temporary, item_ids FROM outfits WHERE id = ANY(${outfitIds}::uuid[])` : [];
     const itemIds = [...new Set(outfits.flatMap((o) => o.item_ids as string[]))];
     const items = itemIds.length
       ? await sql`SELECT id, name, image_media_id, category
@@ -233,6 +348,7 @@ notificationsRouter.get(
                     remindAt: h.remind_at && !h.reminded_at && !h.cancelled_at ? iso(h.remind_at) : null,
                   })),
                 intent: (r.payload?.intent ?? r.original_intent) === 'wearing' ? 'wearing' : 'suggest',
+                isTemporary: Boolean(o?.is_temporary ?? r.payload?.isTemporary),
                 ownOutfit: o?.owner_user_id === userId,
                 occasion: r.occasion === NO_OCCASION ? '' : r.occasion,
                 message: r.message, // stored text, never regenerated
@@ -431,9 +547,12 @@ notificationsRouter.post(
       if (!o) throw new HttpError(404, 'This outfit no longer exists.', 'not_found');
       // Their pick was one of my own fits: there is nothing to copy.
       if (o.owner_user_id === userId) return { id: o.id as string, already: true };
+      const savedNotes = o.is_temporary
+        ? (o.notes ? `${o.notes}` : `Created by your partner: "${s.message}"`).slice(0, 1000)
+        : `Suggested by your partner: "${s.message}"`.slice(0, 1000);
       const [copy] = await q`
         INSERT INTO outfits (owner_user_id, name, occasion, item_ids, notes)
-        VALUES (${userId}, ${o.name}, ${s.occasion === NO_OCCASION ? o.occasion : s.occasion}, ${o.item_ids}::uuid[], ${`Suggested by your partner: "${s.message}"`.slice(0, 1000)})
+        VALUES (${userId}, ${o.name}, ${s.occasion === NO_OCCASION ? o.occasion : s.occasion}, ${o.item_ids}::uuid[], ${savedNotes})
         RETURNING id`;
       await q`UPDATE outfit_suggestions SET saved_outfit_id = ${copy.id} WHERE id = ${id}`;
       await q`UPDATE notifications SET read_at = coalesce(read_at, now()) WHERE recipient_id = ${userId} AND dedupe_key = ${`outfit_suggestion:${id}`}`;

@@ -21,6 +21,7 @@ import { byUse } from '../../shared/categories';
 import {
   OutfitDoc,
   OutfitInput,
+  PartnerFitInput,
   WardrobeItemInput,
   PartnerProfileView,
   WARDROBE_CATEGORIES,
@@ -30,6 +31,7 @@ import {
 } from '../types';
 
 interface WardrobeDashboardProps {
+  selfName: string;
   profile: PartnerProfileView;
   partnerProfile: PartnerProfileView | null;
   /** Viewing the partner: browse only. */
@@ -38,6 +40,8 @@ interface WardrobeDashboardProps {
   canShare: boolean;
   /** Sends a fit to the other person: "I'm wearing this" from my fits, a suggestion from theirs. */
   onSuggestOutfit?: (outfitId: string) => void;
+  /** Creates a temporary fit for the partner using their clothes and sends it via notification. */
+  onCreatePartnerFit?: (input: PartnerFitInput) => Promise<boolean>;
   items: WardrobeItemDoc[];
   outfits: OutfitDoc[];
   wardrobeCategories?: string[];
@@ -71,11 +75,13 @@ function getOccasionColor(occasion: string) {
 }
 
 export const WardrobeDashboard: React.FC<WardrobeDashboardProps> = ({
+  selfName,
   profile,
   partnerProfile,
   readOnly,
   canShare,
   onSuggestOutfit,
+  onCreatePartnerFit,
   items,
   outfits,
   wardrobeCategories,
@@ -243,11 +249,13 @@ export const WardrobeDashboard: React.FC<WardrobeDashboardProps> = ({
     };
   }, [filteredOutfits]);
 
+  const canCreatePartnerFit = Boolean(partnerProfile && onCreatePartnerFit);
+
   const openItem = (id: string | null) => {
     if (!readOnly) setItemSheet({ open: true, id });
   };
   const openFit = (id: string | null) => {
-    if (readOnly) return;
+    if (readOnly && !(id === null && canCreatePartnerFit)) return;
     setNewPieceId(null);
     setFitSheet({ open: true, id });
   };
@@ -310,13 +318,13 @@ export const WardrobeDashboard: React.FC<WardrobeDashboardProps> = ({
 
         </div>
 
-        {!readOnly && (
+        {(!readOnly || (activeTab === 'fits' && canCreatePartnerFit)) && (
           <button
             type="button"
             onClick={() => (activeTab === 'fits' ? openFit(null) : openItem(null))}
             className="w-11 h-11 rounded-full bg-white hover:bg-zinc-200 text-zinc-950 flex items-center justify-center shadow-lg transition-transform active:scale-95 shrink-0 cursor-pointer"
-            title={activeTab === 'fits' ? 'Create Fit' : 'Add Clothing Piece'}
-            aria-label={activeTab === 'fits' ? 'Create Fit' : 'Add Clothing Piece'}
+            title={activeTab === 'fits' ? (readOnly ? `Create Fit for ${profile.name}` : 'Create Fit') : 'Add Clothing Piece'}
+            aria-label={activeTab === 'fits' ? (readOnly ? `Create Fit for ${profile.name}` : 'Create Fit') : 'Add Clothing Piece'}
           >
             <Plus className="w-4 h-4 stroke-[2.5]" />
           </button>
@@ -457,7 +465,11 @@ export const WardrobeDashboard: React.FC<WardrobeDashboardProps> = ({
               <div className="space-y-1.5 max-w-sm mx-auto">
                 <h3 className="text-base sm:text-lg font-bold text-white">No styled outfits yet</h3>
                 <p className="text-xs text-zinc-400 leading-relaxed">
-                  {readOnly ? 'Fits will show up here once they are saved.' : 'Tap + to combine pieces from your closet into your first fit.'}
+                  {readOnly
+                    ? canCreatePartnerFit
+                      ? `Tap + to create a temporary fit for ${profile.name}, or fits they save will show up here.`
+                      : 'Fits will show up here once they are saved.'
+                    : 'Tap + to combine pieces from your closet into your first fit.'}
                 </p>
               </div>
             </div>
@@ -593,9 +605,13 @@ export const WardrobeDashboard: React.FC<WardrobeDashboardProps> = ({
         outfit={editingFit}
         items={items}
         canShare={canShare && (!editingFit || editingFit.ownerUserId === profile.userId)}
+        selfName={selfName}
+        partnerName={(readOnly ? profile.name : partnerProfile?.name) ?? null}
+        initialTarget={readOnly ? 'partner' : 'self'}
         newPieceId={newPieceId}
         onAddPiece={() => setItemSheet({ open: true, id: null })}
         onSubmit={onSaveOutfit}
+        onCreatePartnerFit={onCreatePartnerFit}
       />
 
       <ClothingFormSheet

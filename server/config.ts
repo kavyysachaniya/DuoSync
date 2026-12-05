@@ -60,14 +60,16 @@ export const REAUTH_WINDOW_SECONDS = 10 * 60;
  * Whether new accounts must verify their email before signing in.
  * - EMAIL_VERIFICATION=on / off forces it either way.
  * - Otherwise it follows the email setup: required as soon as an email provider is configured
- *   (RESEND_API_KEY + EMAIL_FROM), skipped while there is no way to send the email.
+ *   (Resend or Gmail App Password), skipped while there is no way to send the email.
  * When skipped, accounts are marked verified at registration.
  */
 export function emailVerificationRequired(): boolean {
   const flag = (process.env.EMAIL_VERIFICATION || '').trim().toLowerCase();
   if (flag === 'off') return false;
   if (flag === 'on') return true;
-  return Boolean(process.env.RESEND_API_KEY && process.env.EMAIL_FROM) || process.env.DUOSYNC_EMAIL === 'memory';
+  const hasResend = Boolean((process.env.RESEND_API_KEY || '').trim() && (process.env.EMAIL_FROM || '').trim());
+  const hasGmail = Boolean((process.env.GMAIL_USER || '').trim() && (process.env.GMAIL_APP_PASSWORD || '').replace(/\s+/g, ''));
+  return hasResend || hasGmail || process.env.DUOSYNC_EMAIL === 'memory';
 }
 
 if (!emailVerificationRequired() && !isTest) {

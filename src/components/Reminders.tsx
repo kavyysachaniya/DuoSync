@@ -1,9 +1,9 @@
-// The daily check-in reminder: the question during setup, and the setting in Account & Settings.
+// The daily check-in & outfit reminder settings: push notifications and/or email reminders.
 import React, { useCallback, useEffect, useState } from 'react';
-import { Bell, BellOff, Send } from 'lucide-react';
+import { Bell, BellOff, Mail, Send } from 'lucide-react';
 import { api } from '../services/apiClient';
 import { PROBLEM_HELP, deviceSubscribed, disablePush, enablePush, localTimezone } from '../services/push';
-import { ReminderPreferences } from '../types';
+import { EmailReminderStatus, ReminderPreferences } from '../types';
 import { Button } from './ui';
 import { TimePicker } from './forms/TimePicker';
 
@@ -14,6 +14,7 @@ const timeLabel = (time: string) => {
 
 function useReminders(userId: string, active: boolean) {
   const [prefs, setPrefs] = useState<ReminderPreferences | null>(null);
+  const [emailPrefs, setEmailPrefs] = useState<EmailReminderStatus>({ enabled: false, configured: false });
   const [here, setHere] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -24,10 +25,11 @@ function useReminders(userId: string, active: boolean) {
     setMessage(null);
     void (async () => {
       try {
-        const { preferences } = await api.push.preferences();
+        const res = await api.push.preferences();
         const subscribed = await deviceSubscribed(userId);
         if (current) {
-          setPrefs(preferences);
+          setPrefs(res.preferences);
+          setEmailPrefs(res.emailReminders ?? { enabled: false, configured: false });
           setHere(subscribed);
         }
       } catch {
@@ -51,13 +53,17 @@ function useReminders(userId: string, active: boolean) {
     }
   }, []);
 
-  const save = async (change: Partial<Pick<ReminderPreferences, 'vitalsEnabled' | 'vitalsTime'>>) => {
-    const { preferences } = await api.push.savePreferences({ ...change, timezone: localTimezone() });
-    setPrefs(preferences);
+  const save = async (
+    change: Partial<Pick<ReminderPreferences, 'vitalsEnabled' | 'vitalsTime'>> & { emailEnabled?: boolean }
+  ) => {
+    const res = await api.push.savePreferences({ ...change, timezone: localTimezone() });
+    setPrefs(res.preferences);
+    if (res.emailReminders) setEmailPrefs(res.emailReminders);
   };
 
   return {
     prefs,
+    emailPrefs,
     here,
     busy,
     message,
@@ -73,11 +79,25 @@ function useReminders(userId: string, active: boolean) {
         await save({ vitalsEnabled: true });
       }),
     disable: () => run(() => save({ vitalsEnabled: false })),
+    toggleEmail: () =>
+      run(async () => {
+        const next = !emailPrefs.enabled;
+        await save({ emailEnabled: next });
+        if (next && !emailPrefs.configured) {
+          setMessage('Saved. Note: email delivery is not configured on this server yet.');
+        }
+      }),
+    setEmail: (enabled: boolean) => run(() => save({ emailEnabled: enabled })),
     setTime: (vitalsTime: string) => run(() => save({ vitalsTime })),
     test: () =>
       run(async () => {
         await api.push.test();
         setMessage('Test sent. It should appear in a few seconds.');
+      }),
+    testEmail: () =>
+      run(async () => {
+        await api.push.testEmail();
+        setMessage('Test email sent. Check your inbox (and spam folder).');
       }),
     forgetDevice: () =>
       run(async () => {
@@ -103,7 +123,9 @@ const Note: React.FC<{ text: string | null }> = ({ text }) =>
 export const OnboardingReminder: React.FC<{ userId: string }> = ({ userId }) => {
   const r = useReminders(userId, true);
   const on = Boolean(r.prefs?.vitalsEnabled);
-  const declined = Boolean(r.prefs?.chosen) && !on;
+  const emailOn = r.emailPrefs.enabled;
+  const anyOn = on || emailOn;
+  const declined = Boolean(r.prefs?.chosen) && !anyOn;
   return (
     <section aria-label="Daily reminder" className="space-y-3 rounded-2xl border border-white/10 bg-black p-3.5">
       <span className="flex items-center gap-1.5 text-xs font-medium text-accent-400">
@@ -118,13 +140,13 @@ export const OnboardingReminder: React.FC<{ userId: string }> = ({ userId }) => 
           </p>
           <TimeField value={r.prefs!.vitalsTime} disabled={r.busy} onSave={r.setTime} />
           <button type="button" disabled={r.busy} onClick={r.disable} className="min-h-[44px] text-xs font-semibold text-zinc-400 hover:text-white">
-            Turn reminders off
+            Turn push reminders off
           </button>
         </>
       ) : (
         <>
           <p className="text-xs leading-relaxed text-zinc-400">
-            Your phone will ask to allow notifications. DuoSync uses them for one check-in a day and for your partner’s outfit messages.
+            Your phone can notify you once a day and alert you for your partner’s outfit messages, or you can get reminders by email.
           </p>
           <div className="grid grid-cols-2 gap-2">
             <Button size="sm" loading={r.busy} onClick={r.enable}>
@@ -137,15 +159,40 @@ export const OnboardingReminder: React.FC<{ userId: string }> = ({ userId }) => 
           {declined && !r.message && <Note text="No reminders. You can turn them on later in Account & Settings." />}
         </>
       )}
+      <div className="flex items-center justify-between gap-3 border-t border-white/[0.06] pt-2.5">
+        <span className="flex items-center gap-2 text-xs text-zinc-300">
+          <Mail className="h-3.5 w-3.5 text-zinc-400 shrink-0" />
+          <span>Also send reminders by email</span>
+        </span>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={emailOn}
+          aria-label="Send reminders by email"
+          disabled={!r.prefs || r.busy}
+          onClick={r.toggleEmail}
+          className={`hit-44 h-[28px] w-[46px] shrink-0 rounded-full p-0.5 transition-colors duration-200 disabled:opacity-60 ${emailOn ? 'bg-accent-500' : 'bg-white/15'}`}
+        >
+          <span className={`block h-[24px] w-[24px] rounded-full bg-white shadow transition-transform duration-200 ${emailOn ? 'translate-x-[18px]' : 'translate-x-0'}`} />
+        </button>
+      </div>
+      {emailOn && !on && r.prefs && <TimeField value={r.prefs.vitalsTime} disabled={r.busy} onSave={r.setTime} />}
       <Note text={r.message} />
     </section>
   );
 };
 
-/** The "Daily Reminders" setting. `children` is the row's icon and wording; the switch is added here. */
-export const ReminderSetting: React.FC<{ userId: string; active: boolean; rowClass: string; children: React.ReactNode }> = ({ userId, active, rowClass, children }) => {
+/** The "Daily Reminders" & "Email Reminders" settings in Account & Settings. */
+export const ReminderSetting: React.FC<{ userId: string; email?: string; active: boolean; rowClass: string; children: React.ReactNode }> = ({
+  userId,
+  email,
+  active,
+  rowClass,
+  children,
+}) => {
   const r = useReminders(userId, active);
   const on = Boolean(r.prefs?.vitalsEnabled);
+  const emailOn = r.emailPrefs.enabled;
   return (
     <>
       <div className={rowClass}>
@@ -162,14 +209,39 @@ export const ReminderSetting: React.FC<{ userId: string; active: boolean; rowCla
           <span className={`block h-[27px] w-[27px] rounded-full bg-white shadow transition-transform duration-200 ${on ? 'translate-x-5' : 'translate-x-0'}`} />
         </button>
       </div>
-      {(on || r.here || r.message) && (
+
+      {/* Email Reminders switch row */}
+      <div className={`${rowClass} border-t border-white/[0.06]`}>
+        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white/[0.06] text-zinc-300" aria-hidden>
+          <Mail className="h-4 w-4" />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block text-sm font-medium text-zinc-100">Email Reminders</span>
+          <span className="mt-0.5 block text-xs leading-relaxed text-zinc-500 truncate">
+            {email ? `Send daily check-in & fit reminders to ${email}` : 'Daily check-in & fit reminders by email'}
+          </span>
+        </span>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={emailOn}
+          aria-label="Email Reminders"
+          disabled={!r.prefs || r.busy}
+          onClick={r.toggleEmail}
+          className={`hit-44 h-[31px] w-[51px] shrink-0 rounded-full p-0.5 transition-colors duration-200 disabled:opacity-60 ${emailOn ? 'bg-accent-500' : 'bg-white/15'}`}
+        >
+          <span className={`block h-[27px] w-[27px] rounded-full bg-white shadow transition-transform duration-200 ${emailOn ? 'translate-x-5' : 'translate-x-0'}`} />
+        </button>
+      </div>
+
+      {(on || emailOn || r.here || r.message) && (
         <div className="space-y-3 border-t border-white/[0.06] p-3">
-          {on && r.prefs && <TimeField value={r.prefs.vitalsTime} disabled={r.busy} onSave={r.setTime} />}
+          {(on || emailOn) && r.prefs && <TimeField value={r.prefs.vitalsTime} disabled={r.busy} onSave={r.setTime} />}
           {on && !r.here && (
             <div className="space-y-2">
-              <p className="text-xs leading-relaxed text-amber-200">This device is not receiving them yet.</p>
+              <p className="text-xs leading-relaxed text-amber-200">This device is not receiving push notifications yet.</p>
               <Button size="sm" block variant="secondary" loading={r.busy} onClick={r.enable}>
-                Enable on this device
+                Enable push on this device
               </Button>
             </div>
           )}
@@ -183,6 +255,11 @@ export const ReminderSetting: React.FC<{ userId: string; active: boolean; rowCla
                 Stop notifications on this device
               </button>
             </div>
+          )}
+          {emailOn && (
+            <Button size="sm" block variant="secondary" className="!rounded-2xl !min-h-[48px]" loading={r.busy} leading={<Mail className="h-4 w-4" />} onClick={r.testEmail}>
+              Send test email
+            </Button>
           )}
           <Note text={r.message} />
         </div>

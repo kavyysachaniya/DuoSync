@@ -3,6 +3,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { sql } from './db.js';
 import { AuthenticatedRequest, auth, requireAuth } from './authn.js';
+import { emailProviderConfigured, sendEmail, testReminderEmail } from './email.js';
 import { HttpError, handler, parse, rateLimit, zUuid } from './security.js';
 import { sendPush, vapidConfig } from './pushDelivery.js';
 import { localClock } from './reminders.js';
@@ -113,8 +114,12 @@ pushRouter.post(
 );
 
 // ── Reminder preference ────────────────────────────────────────────────────
-async function preferences(userId: string) {
-  const [row] = await sql`SELECT vitals_enabled, vitals_time, timezone FROM reminder_preferences WHERE user_id = ${userId}`;
+async function preferencesRow(userId: string) {
+  const [row] = await sql`SELECT vitals_enabled, email_enabled, vitals_time, timezone FROM reminder_preferences WHERE user_id = ${userId}`;
+  return row;
+}
+
+function toPreferences(row: Awaited<ReturnType<typeof preferencesRow>>) {
   return {
     /** False until the person has answered the question either way. */
     chosen: Boolean(row),
@@ -124,10 +129,18 @@ async function preferences(userId: string) {
   };
 }
 
+function toEmailReminders(row: Awaited<ReturnType<typeof preferencesRow>>) {
+  return {
+    enabled: Boolean(row?.email_enabled),
+    configured: emailProviderConfigured(),
+  };
+}
+
 pushRouter.get(
   '/preferences',
   handler(async (req, res) => {
-    res.json({ preferences: await preferences(session(req).userId) });
+    const row = await preferencesRow(session(req).userId);
+    res.json({ preferences: toPreferences(row), emailReminders: toEmailReminders(row) });
   })
 );
 
@@ -148,12 +161,20 @@ pushRouter.put(
   handler(async (req, res) => {
     const { userId } = session(req);
     const b = parse(
-      z.object({ vitalsEnabled: z.boolean().optional(), vitalsTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'expected HH:MM').optional(), timezone: timezone.optional() }),
+      z.object({
+        vitalsEnabled: z.boolean().optional(),
+        emailEnabled: z.boolean().optional(),
+        vitalsTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'expected HH:MM').optional(),
+        timezone: timezone.optional(),
+      }),
       req.body
     );
-    const current = await preferences(userId);
+    const row = await preferencesRow(userId);
+    const current = toPreferences(row);
+    const currentEmail = Boolean(row?.email_enabled);
     const next = {
       enabled: b.vitalsEnabled ?? current.vitalsEnabled,
+      emailEnabled: b.emailEnabled ?? currentEmail,
       time: b.vitalsTime ?? current.vitalsTime,
       zone: b.timezone ?? current.timezone,
     };
@@ -164,14 +185,44 @@ pushRouter.put(
     const passed = ahead ? null : clock.date;
     // Choosing a new time that is still to come today asks for a reminder then, even if one already went out.
     const rearm = ahead && next.time !== current.vitalsTime;
-    const switched = next.enabled !== current.vitalsEnabled || next.time !== current.vitalsTime || next.zone !== current.timezone;
+    const switched =
+      next.enabled !== current.vitalsEnabled ||
+      next.emailEnabled !== currentEmail ||
+      next.time !== current.vitalsTime ||
+      next.zone !== current.timezone;
     await sql`
-      INSERT INTO reminder_preferences (user_id, vitals_enabled, vitals_time, timezone, last_vitals_sent_on)
-      VALUES (${userId}, ${next.enabled}, ${next.time}, ${next.zone}, ${switched ? passed : null})
-      ON CONFLICT (user_id) DO UPDATE SET vitals_enabled = excluded.vitals_enabled, vitals_time = excluded.vitals_time,
+      INSERT INTO reminder_preferences (user_id, vitals_enabled, email_enabled, vitals_time, timezone, last_vitals_sent_on)
+      VALUES (${userId}, ${next.enabled}, ${next.emailEnabled}, ${next.time}, ${next.zone}, ${switched ? passed : null})
+      ON CONFLICT (user_id) DO UPDATE SET vitals_enabled = excluded.vitals_enabled,
+        email_enabled = excluded.email_enabled,
+        vitals_time = excluded.vitals_time,
         timezone = excluded.timezone,
         last_vitals_sent_on = CASE WHEN ${rearm} THEN NULL ELSE greatest(reminder_preferences.last_vitals_sent_on, excluded.last_vitals_sent_on) END,
         updated_at = now()`;
-    res.json({ preferences: await preferences(userId) });
+    const saved = await preferencesRow(userId);
+    res.json({ preferences: toPreferences(saved), emailReminders: toEmailReminders(saved) });
+  })
+);
+
+// Sends a test reminder email directly to the signed-in user's verified email address.
+pushRouter.post(
+  '/test-email',
+  handler(async (req, res) => {
+    const { userId } = session(req);
+    await rateLimit(`email-test:${userId}`, 5, 600);
+    if (!emailProviderConfigured()) {
+      throw new HttpError(503, 'Email delivery is not configured on this server yet.', 'email_unavailable');
+    }
+    const [user] = await sql`
+      SELECT u.email, up.display_name
+      FROM users u
+      LEFT JOIN user_profiles up ON up.user_id = u.id
+      WHERE u.id = ${userId}`;
+    if (!user?.email) throw new HttpError(404, 'Account email not found.', 'not_found');
+    const delivery = await sendEmail(testReminderEmail(user.email as string, (user.display_name as string) || ''));
+    if (!delivery.delivered) {
+      throw new HttpError(502, 'The test email could not be delivered right now. Check server email credentials.', 'email_failed');
+    }
+    res.json({ ok: true });
   })
 );

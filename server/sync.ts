@@ -72,7 +72,8 @@ syncRouter.get(
           WHERE owner_user_id = ANY(${ids}::uuid[]) OR (shared AND workspace_id = ${workspaceId}::uuid)
           ORDER BY created_at DESC`,
       sql`SELECT * FROM outfits
-          WHERE owner_user_id = ANY(${ids}::uuid[]) OR (shared AND workspace_id = ${workspaceId}::uuid)
+          WHERE NOT is_temporary
+            AND (owner_user_id = ANY(${ids}::uuid[]) OR (shared AND workspace_id = ${workspaceId}::uuid))
           ORDER BY created_at DESC`,
     ]);
 

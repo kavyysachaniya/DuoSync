@@ -27,10 +27,11 @@ interface Props {
   syncVersion: number;
   /** Lets the shell update its badge immediately. */
   onUnreadChange: (count: number) => void;
+  onSaved?: () => void;
   onOpenFits: (whose: 'self' | 'partner') => void;
 }
 
-export const NotificationInbox: React.FC<Props> = ({ open, onClose, syncVersion, onUnreadChange, onOpenFits }) => {
+export const NotificationInbox: React.FC<Props> = ({ open, onClose, syncVersion, onUnreadChange, onSaved, onOpenFits }) => {
   const reduced = useReduced();
   const toast = useToast();
   const [items, setItems] = useState<ApiNotification[] | null>(null);
@@ -127,11 +128,26 @@ export const NotificationInbox: React.FC<Props> = ({ open, onClose, syncVersion,
     try {
       const res = await api.notifications.saveSuggestion(n.suggestion.id);
       toast(res.already ? 'Already saved to your Fits' : 'Saved to your Fits');
+      onSaved?.();
       void load();
     } catch (err) {
       toast(err instanceof Error ? err.message : 'Could not save this outfit.', 'error');
     } finally {
       setBusy(false);
+    }
+  };
+
+  const declineSave = async (n: ApiNotification) => {
+    setSelectedId(null);
+    setRevealedId(null);
+    setItems((prev) => prev?.filter((x) => x.id !== n.id) ?? prev);
+    if (!n.read) onUnreadChange(Math.max(0, unread - 1));
+    try {
+      await api.notifications.remove(n.id);
+      toast('Not saved');
+    } catch (err) {
+      toast(err instanceof Error ? err.message : 'Could not dismiss that notification.', 'error');
+      void load();
     }
   };
 
@@ -159,6 +175,7 @@ export const NotificationInbox: React.FC<Props> = ({ open, onClose, syncVersion,
               sending={sending}
               onRespond={(response, remindAt) => void respond(selected, response, remindAt)}
               onSave={() => void save(selected)}
+              onDeclineSave={() => void declineSave(selected)}
               onOpenFits={(whose) => {
                 onClose();
                 onOpenFits(whose);
@@ -250,7 +267,12 @@ function describe(n: ApiNotification): { icon: React.ReactNode; title: string; b
     case 'outfit_suggestion':
       return {
         icon: <Shirt className="h-5 w-5" />,
-        title: n.suggestion?.intent === 'wearing' ? `${who} is wearing this` : `${who} wants you to wear this`,
+        title:
+          n.suggestion?.intent === 'wearing'
+            ? `${who} is wearing this`
+            : n.suggestion?.isTemporary
+            ? `${who} created a fit for you`
+            : `${who} wants you to wear this`,
         body: n.suggestion ? `“${n.suggestion.message}”` : 'Outfit suggestion',
         tone: 'bg-white/10 text-white',
       };

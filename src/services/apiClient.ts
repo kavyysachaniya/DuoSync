@@ -7,10 +7,12 @@ import type {
   SuggestionIntent,
   SuggestionResponse,
   ReminderPreferences,
+  EmailReminderStatus,
   CareProduct,
   CareUnit,
   Me,
   OutfitDoc,
+  PartnerFitInput,
   SyncSnapshot,
   WardrobeItemDoc,
   HealthLogDoc,
@@ -343,6 +345,8 @@ export const api = {
       request<{ templateId: string; message: string }>('POST', '/api/notifications/outfit-suggestions/preview-message', { occasion }),
     suggestOutfit: (d: { intent: SuggestionIntent; outfitId: string; occasion?: string; message?: string; templateId?: string }) =>
       request<{ id: string; duplicate: boolean; message: string }>('POST', '/api/notifications/outfit-suggestions', d),
+    createPartnerFit: (d: PartnerFitInput) =>
+      request<{ id: string; outfitId: string; duplicate: boolean; message: string }>('POST', '/api/notifications/partner-fit-suggestions', d),
     respond: (suggestionId: string, response: SuggestionResponse, remindAt?: Date) =>
       request<{ ok: true; duplicate: boolean }>('POST', `/api/notifications/outfit-suggestions/${suggestionId}/respond`, {
         response,
@@ -357,9 +361,12 @@ export const api = {
     subscribe: (d: { endpoint: string; keys: { p256dh: string; auth: string }; device: string }) => request<{ id: string }>('POST', '/api/push/subscriptions', d),
     unsubscribe: (endpoint: string) => request('DELETE', '/api/push/subscriptions', { endpoint }),
     test: () => request<{ sent: number }>('POST', '/api/push/test', {}),
-    preferences: () => request<{ preferences: ReminderPreferences }>('GET', '/api/push/preferences'),
-    savePreferences: (d: Partial<Pick<ReminderPreferences, 'vitalsEnabled' | 'vitalsTime' | 'timezone'>>) =>
-      request<{ preferences: ReminderPreferences }>('PUT', '/api/push/preferences', d),
+    testEmail: () => request<{ ok: boolean }>('POST', '/api/push/test-email', {}),
+    preferences: () =>
+      request<{ preferences: ReminderPreferences; emailReminders?: EmailReminderStatus }>('GET', '/api/push/preferences'),
+    savePreferences: (
+      d: Partial<Pick<ReminderPreferences, 'vitalsEnabled' | 'vitalsTime' | 'timezone'>> & { emailEnabled?: boolean }
+    ) => request<{ preferences: ReminderPreferences; emailReminders?: EmailReminderStatus }>('PUT', '/api/push/preferences', d),
   },
 
   media: {

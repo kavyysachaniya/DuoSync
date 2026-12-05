@@ -1,11 +1,11 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Activity,
   Calendar,
   Check,
   Droplets,
   Footprints,
   Moon,
+  NotebookText,
   Scale,
   SlidersHorizontal,
   Sparkles,
@@ -18,26 +18,30 @@ import { accentHex } from '../design/accent';
 import { useMediaQuery } from '../design/hooks';
 import {
   FitnessAppId,
-  formatLocalDate,
   formatSleepDuration,
   getLastNDates,
   HealthLogDoc,
   PartnerProfileView,
 } from '../types';
+import {
+  buildHealthTimelineDates,
+  formatCompactSleep,
+  formatCompactSteps,
+} from '../../shared/healthTimeline';
 import { CircularProgressRing } from './CircularProgressRing';
 import { DuoDatePicker } from './ui/DuoDatePicker';
+import { Sheet } from './ui';
 import { ScreenHeader } from './shared';
+import { ScrollableTrendBars } from './health/ScrollableTrendBars';
 
 interface HealthDashboardProps {
   profile: PartnerProfileView;
-  partnerProfile: PartnerProfileView | null;
   /** Viewing your partner's dashboard: values visible, editing controls hidden (the server refuses edits). */
   readOnly?: boolean;
   selectedDate: string;
   todayDate: string;
   onSelectDate: (date: string) => void;
   logsByDate: Record<string, HealthLogDoc>;
-  partnerTodayLog?: HealthLogDoc;
   onSaveHealthLog: (
     date: string,
     updates: Partial<Pick<HealthLogDoc, 'weight' | 'steps' | 'sleepMinutes' | 'waterMl' | 'note'>>
@@ -53,7 +57,6 @@ interface HealthDashboardProps {
     waterGoalMl: number;
     fitnessApp: FitnessAppId;
   }) => Promise<void>;
-  onSwitchToPartner: () => void;
 }
 
 function calculateWeightProgress(
@@ -109,16 +112,13 @@ const WeekSummary: React.FC<{ rows: [string, string][] }> = ({ rows }) => (
 
 export const HealthDashboard: React.FC<HealthDashboardProps> = ({
   profile,
-  partnerProfile,
   readOnly = false,
   selectedDate,
   todayDate,
   onSelectDate,
   logsByDate,
-  partnerTodayLog,
   onSaveHealthLog,
   onUpdateProfileGoals,
-  onSwitchToPartner,
 }) => {
   const currentLog = logsByDate[selectedDate];
 
@@ -187,15 +187,19 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
     }, 1800);
   };
 
-  // 5-day strip centered on today: [today-2, today-1, TODAY, today+1, today+2]
-  const dateStrip = useMemo(() => {
-    const base = new Date(`${todayDate}T12:00:00`);
-    return [-2, -1, 0, 1, 2].map((offset) => {
-      const d = new Date(base);
-      d.setDate(base.getDate() + offset);
-      return formatLocalDate(d);
-    });
-  }, [todayDate]);
+  // Daily Notes sheet state & chronological records (newest first)
+  const [isNotesOpen, setIsNotesOpen] = useState(false);
+  const dailyNotes = useMemo(() => {
+    return Object.values(logsByDate)
+      .filter((l) => Boolean(l.note && l.note.trim().length > 0))
+      .sort((a, b) => b.date.localeCompare(a.date));
+  }, [logsByDate]);
+
+  // Continuous horizontal timeline: shows 5 dates per view on top strip and 7 bars per view in trends
+  const { dateStrip, trendDates } = useMemo(
+    () => buildHealthTimelineDates(todayDate, selectedDate, Object.keys(logsByDate)),
+    [todayDate, selectedDate, logsByDate]
+  );
 
   // Selected date formatted: e.g. "Nov 20" (format: MMM d)
   const selectedDateDisplay = useMemo(() => {
@@ -204,17 +208,54 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
     return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
   }, [selectedDate]);
 
-  const selectedPillRef = useRef<HTMLButtonElement | null>(null);
+  const [selectionMeta, setSelectionMeta] = useState<{ source: 'top' | 'bar'; seq: number }>({
+    source: 'top',
+    seq: 0,
+  });
+  const handleSelectDate = (date: string, source: 'top' | 'bar' = 'top') => {
+    setSelectionMeta((prev) => ({ source, seq: prev.seq + 1 }));
+    onSelectDate(date);
+  };
 
-  // Auto-scroll / snap into center when screen opens or selected day changes
+  const dateStripRef = useRef<HTMLDivElement | null>(null);
+  const selectedPillRef = useRef<HTMLButtonElement | null>(null);
+  const hasCenteredStripRef = useRef(false);
+
+  // Horizontally center selected date in the 5-date top strip without shifting page scroll
   useEffect(() => {
-    if (selectedPillRef.current) {
-      selectedPillRef.current.scrollIntoView({
-        behavior: 'smooth',
-        inline: 'center',
-        block: 'nearest',
+    const container = dateStripRef.current;
+    const pill = selectedPillRef.current;
+    if (!container || !pill) return;
+    const isInitial = !hasCenteredStripRef.current;
+    hasCenteredStripRef.current = true;
+    const raf = requestAnimationFrame(() => {
+      if (container.clientWidth === 0) return;
+      const targetLeft = Math.max(0, pill.offsetLeft - (container.clientWidth - pill.offsetWidth) / 2);
+      container.scrollTo({
+        left: targetLeft,
+        behavior: isInitial ? 'auto' : 'smooth',
       });
-    }
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [selectedDate, dateStrip.length]);
+
+  useEffect(() => {
+    const container = dateStripRef.current;
+    if (!container || typeof ResizeObserver === 'undefined') return;
+    let lastWidth = container.clientWidth;
+    const observer = new ResizeObserver(() => {
+      const nextWidth = container.clientWidth;
+      if (nextWidth > 0 && nextWidth !== lastWidth) {
+        lastWidth = nextWidth;
+        const pill = selectedPillRef.current;
+        if (pill) {
+          const targetLeft = Math.max(0, pill.offsetLeft - (nextWidth - pill.offsetWidth) / 2);
+          container.scrollTo({ left: targetLeft, behavior: 'auto' });
+        }
+      }
+    });
+    observer.observe(container);
+    return () => observer.disconnect();
   }, [selectedDate]);
 
   // The detail cards are all the same size, so one is measured for all four rings.
@@ -444,31 +485,24 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
           }
         />
 
-        {/* 2. BUTTON ROW (Switch to Partner + Targets, 16px gap below header) */}
+        {/* 2. BUTTON ROW (View Daily Notes + Targets, 16px gap below header) */}
         <div className="flex items-center gap-2.5 sm:gap-3 w-full">
-          {/* Left: Switch to Partner (60% / flex: 6) */}
+          {/* Left: View Daily Notes (60% / flex: 6) */}
           <button
             type="button"
-            onClick={onSwitchToPartner}
+            onClick={() => setIsNotesOpen(true)}
             style={{ flex: 6 }}
             className="h-11 sm:h-12 min-h-[44px] px-3 sm:px-3.5 rounded-full bg-[#0A0A0F] hover:bg-white/5 border border-white/10 text-left flex items-center gap-2 sm:gap-2.5 transition-colors overflow-hidden active:scale-95 cursor-pointer shadow-sm"
           >
-            <div className="w-7 h-7 rounded-full bg-white/5 flex items-center justify-center text-xs font-bold text-zinc-200 shrink-0">
-              {(partnerProfile?.name || '+').slice(0, 1).toUpperCase()}
+            <div className="w-7 h-7 rounded-full bg-white/5 flex items-center justify-center text-amber-400 shrink-0">
+              <NotebookText className="w-3.5 h-3.5" />
             </div>
             <div className="min-w-0 flex-1">
-              <div className="text-xs font-semibold text-white truncate">
-                {partnerProfile ? `Switch to ${partnerProfile.name}` : 'Invite your partner'}
-              </div>
+              <div className="text-xs font-semibold text-white truncate">View Daily Notes</div>
               <div className="text-[10px] font-mono tabular-nums text-white/50 truncate">
-                Today:{' '}
-                {partnerTodayLog?.steps
-                  ? `${partnerTodayLog.steps.toLocaleString()} steps`
-                  : 'No steps yet'}{' '}
-                ·{' '}
-                {partnerTodayLog?.waterMl
-                  ? `${(partnerTodayLog.waterMl / 1000).toFixed(1)}L`
-                  : '0L'}
+                {dailyNotes.length > 0
+                  ? `${dailyNotes.length} ${dailyNotes.length === 1 ? 'note' : 'notes'} · Latest ${new Date(`${dailyNotes[0].date}T12:00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}`
+                  : 'No notes yet'}
               </div>
             </div>
           </button>
@@ -505,7 +539,7 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
               <DuoDatePicker
                 value={selectedDate}
                 onChange={(val) => {
-                  if (val) onSelectDate(val);
+                  if (val) handleSelectDate(val, 'top');
                 }}
                 align="right"
                 iconOnly
@@ -513,7 +547,7 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
               {selectedDate !== todayDate && (
                 <button
                   type="button"
-                  onClick={() => onSelectDate(todayDate)}
+                  onClick={() => handleSelectDate(todayDate, 'top')}
                   className="min-h-[34px] px-2.5 sm:px-3 py-1 rounded-xl bg-accent-500/15 border border-accent-500/30 text-xs font-medium text-accent-300 hover:bg-accent-500/25 transition-colors whitespace-nowrap active:scale-95"
                 >
                   Today
@@ -522,8 +556,11 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
             </div>
           </div>
 
-          {/* Compact 5-Day Strip */}
-          <div className="shrink-0 flex items-center justify-start sm:justify-center gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar scroll-smooth snap-x pb-2 -mx-1 px-1">
+          {/* Scrollable 5-Day Date Strip */}
+          <div
+            ref={dateStripRef}
+            className="w-full sm:max-w-[412px] sm:mx-auto shrink-0 flex items-center justify-start gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar snap-x pb-2"
+          >
             {dateStrip.map((dateStr) => {
               const d = new Date(`${dateStr}T12:00:00`);
               const dayName = d.toLocaleDateString('en-US', { weekday: 'short' });
@@ -540,8 +577,8 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
                   key={dateStr}
                   ref={isSelected ? selectedPillRef : null}
                   type="button"
-                  onClick={() => onSelectDate(dateStr)}
-                  className={`snap-center flex-1 min-w-[52px] max-w-[76px] min-h-[58px] sm:min-h-[62px] rounded-2xl px-1.5 py-1.5 flex flex-col items-center justify-center transition-all shrink-0 border active:scale-95 cursor-pointer ${
+                  onClick={() => handleSelectDate(dateStr, 'top')}
+                  className={`snap-center w-[calc((100%-24px)/5)] sm:w-[calc((100%-32px)/5)] min-h-[58px] sm:min-h-[62px] rounded-2xl px-1.5 py-1.5 flex flex-col items-center justify-center transition-all shrink-0 border active:scale-95 cursor-pointer ${
                     isSelected
                       ? 'bg-white text-zinc-950 border-white shadow-lg shadow-white/10 font-bold'
                       : isToday
@@ -812,51 +849,28 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
             {readOnly && <WeekSummary rows={weightWeek} />}
           </div>
 
-          {/* 7-Day Weight Sparkline */}
-          <div className="flex-1 min-h-[56px] flex flex-col gap-1 pt-1.5 border-t border-white/6">
-            <div className="flex items-center justify-between text-[10px] text-zinc-400">
-              <span>7-Day Trend</span>
-              <span className="font-mono">Target: {profile.targetWeight} {profile.weightUnit}</span>
-            </div>
-            <div className="flex-1 min-h-0 grid grid-cols-7 grid-rows-1 gap-1">
-              {sevenDayDates.map((dStr) => {
-                const w = logsByDate[dStr]?.weight ?? 0;
-                const dayLabel = new Date(`${dStr}T12:00:00`).toLocaleDateString('en-US', {
-                  weekday: 'narrow',
-                });
-                const isSelected = dStr === selectedDate;
-                const barPct = w > 0 ? calculateWeightProgress(w, profile.startWeight, profile.targetWeight) : 8;
-                return (
-                  <button
-                    key={dStr}
-                    type="button"
-                    onClick={() => onSelectDate(dStr)}
-                    className="flex min-h-0 flex-col items-center gap-0.5 group cursor-pointer"
-                  >
-                    <div className="relative w-full flex-1 min-h-0 bg-zinc-900 rounded-md overflow-hidden">
-                      <div
-                        className={`absolute inset-x-0.5 bottom-0.5 max-h-[calc(100%-4px)] rounded-[3px] transition-all ${
-                          isSelected
-                            ? 'bg-accent-500'
-                            : w > 0
-                            ? 'bg-accent-500/45 group-hover:bg-accent-500/70'
-                            : 'bg-zinc-800'
-                        }`}
-                        style={{ height: `${Math.max(15, barPct)}%` }}
-                      />
-                    </div>
-                    <span
-                      className={`text-[9px] font-mono leading-none ${
-                        isSelected ? 'text-white font-bold' : 'text-zinc-500'
-                      }`}
-                    >
-                      {dayLabel}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
+          {/* Scrollable Weight Trend */}
+          <ScrollableTrendBars
+            title="7-Day Trend"
+            goalText={`Target: ${profile.targetWeight} ${profile.weightUnit}`}
+            dates={trendDates}
+            selectedDate={selectedDate}
+            selectionSource={selectionMeta.source}
+            selectionSeq={selectionMeta.seq}
+            readOnly={readOnly}
+            activeBarClass="bg-accent-500"
+            filledBarClass="bg-accent-500/45 group-hover:bg-accent-500/70"
+            minBarPct={15}
+            getEntry={(dStr) => {
+              const w = logsByDate[dStr]?.weight ?? 0;
+              return {
+                pct: w > 0 ? calculateWeightProgress(w, profile.startWeight, profile.targetWeight) : 8,
+                hasValue: w > 0,
+                valueLabel: w > 0 ? w.toFixed(1) : '—',
+              };
+            }}
+            onSelectDate={(dStr) => handleSelectDate(dStr, 'bar')}
+          />
         </section>
 
         {/* Card: Daily Steps (50% of available viewport) */}
@@ -952,52 +966,27 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
             {readOnly && <WeekSummary rows={weekOf('steps', profile.stepsGoal, (v) => v.toLocaleString())} />}
           </div>
 
-          {/* 7-Day Steps Sparkline */}
-          <div className="flex-1 min-h-[56px] flex flex-col gap-1 pt-1.5 border-t border-white/6">
-            <div className="flex items-center justify-between text-[10px] text-zinc-400">
-              <span>7-Day History</span>
-              <span className="font-mono">Goal: {profile.stepsGoal.toLocaleString()}</span>
-            </div>
-            <div className="flex-1 min-h-0 grid grid-cols-7 grid-rows-1 gap-1">
-              {sevenDayDates.map((dStr) => {
-                const st = logsByDate[dStr]?.steps ?? 0;
-                const pct =
-                  profile.stepsGoal > 0 ? Math.min(100, Math.round((st / profile.stepsGoal) * 100)) : 0;
-                const dayLabel = new Date(`${dStr}T12:00:00`).toLocaleDateString('en-US', {
-                  weekday: 'narrow',
-                });
-                const isSelected = dStr === selectedDate;
-                return (
-                  <button
-                    key={dStr}
-                    type="button"
-                    onClick={() => onSelectDate(dStr)}
-                    className="flex min-h-0 flex-col items-center gap-0.5 group cursor-pointer"
-                  >
-                    <div className="relative w-full flex-1 min-h-0 bg-zinc-900 rounded-md overflow-hidden">
-                      <div
-                        className={`absolute inset-x-0.5 bottom-0.5 max-h-[calc(100%-4px)] rounded-[3px] transition-all ${
-                          isSelected
-                            ? 'bg-emerald-500'
-                            : st > 0
-                            ? 'bg-emerald-500/45 group-hover:bg-emerald-500/70'
-                            : 'bg-zinc-800'
-                        }`}
-                        style={{ height: `${Math.max(12, pct)}%` }}
-                      />
-                    </div>
-                    <span
-                      className={`text-[9px] font-mono leading-none ${
-                        isSelected ? 'text-white font-bold' : 'text-zinc-500'
-                      }`}
-                    >
-                      {dayLabel}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
+          {/* Scrollable Steps Trend */}
+          <ScrollableTrendBars
+            title="7-Day History"
+            goalText={`Goal: ${profile.stepsGoal.toLocaleString()}`}
+            dates={trendDates}
+            selectedDate={selectedDate}
+            selectionSource={selectionMeta.source}
+            selectionSeq={selectionMeta.seq}
+            readOnly={readOnly}
+            activeBarClass="bg-emerald-500"
+            filledBarClass="bg-emerald-500/45 group-hover:bg-emerald-500/70"
+            getEntry={(dStr) => {
+              const st = logsByDate[dStr]?.steps ?? 0;
+              return {
+                pct: profile.stepsGoal > 0 ? Math.min(100, Math.round((st / profile.stepsGoal) * 100)) : 0,
+                hasValue: st > 0,
+                valueLabel: formatCompactSteps(st),
+              };
+            }}
+            onSelectDate={(dStr) => handleSelectDate(dStr, 'bar')}
+          />
         </section>
       </div>
 
@@ -1112,54 +1101,27 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
             {readOnly && <WeekSummary rows={weekOf('sleepMinutes', profile.sleepGoalMinutes, formatSleepDuration)} />}
           </div>
 
-          {/* 7-Day Sleep Sparkline */}
-          <div className="flex-1 min-h-[56px] flex flex-col gap-1 pt-1.5 border-t border-white/6">
-            <div className="flex items-center justify-between text-[10px] text-zinc-400">
-              <span>7-Day History</span>
-              <span className="font-mono">Goal: {formatSleepDuration(profile.sleepGoalMinutes)}</span>
-            </div>
-            <div className="flex-1 min-h-0 grid grid-cols-7 grid-rows-1 gap-1">
-              {sevenDayDates.map((dStr) => {
-                const sl = logsByDate[dStr]?.sleepMinutes ?? 0;
-                const pct =
-                  profile.sleepGoalMinutes > 0
-                    ? Math.min(100, Math.round((sl / profile.sleepGoalMinutes) * 100))
-                    : 0;
-                const dayLabel = new Date(`${dStr}T12:00:00`).toLocaleDateString('en-US', {
-                  weekday: 'narrow',
-                });
-                const isSelected = dStr === selectedDate;
-                return (
-                  <button
-                    key={dStr}
-                    type="button"
-                    onClick={() => onSelectDate(dStr)}
-                    className="flex min-h-0 flex-col items-center gap-0.5 group cursor-pointer"
-                  >
-                    <div className="relative w-full flex-1 min-h-0 bg-zinc-900 rounded-md overflow-hidden">
-                      <div
-                        className={`absolute inset-x-0.5 bottom-0.5 max-h-[calc(100%-4px)] rounded-[3px] transition-all ${
-                          isSelected
-                            ? 'bg-indigo-400'
-                            : sl > 0
-                            ? 'bg-indigo-400/45 group-hover:bg-indigo-400/70'
-                            : 'bg-zinc-800'
-                        }`}
-                        style={{ height: `${Math.max(12, pct)}%` }}
-                      />
-                    </div>
-                    <span
-                      className={`text-[9px] font-mono leading-none ${
-                        isSelected ? 'text-white font-bold' : 'text-zinc-500'
-                      }`}
-                    >
-                      {dayLabel}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
+          {/* Scrollable Sleep Trend */}
+          <ScrollableTrendBars
+            title="7-Day History"
+            goalText={`Goal: ${formatSleepDuration(profile.sleepGoalMinutes)}`}
+            dates={trendDates}
+            selectedDate={selectedDate}
+            selectionSource={selectionMeta.source}
+            selectionSeq={selectionMeta.seq}
+            readOnly={readOnly}
+            activeBarClass="bg-indigo-400"
+            filledBarClass="bg-indigo-400/45 group-hover:bg-indigo-400/70"
+            getEntry={(dStr) => {
+              const sl = logsByDate[dStr]?.sleepMinutes ?? 0;
+              return {
+                pct: profile.sleepGoalMinutes > 0 ? Math.min(100, Math.round((sl / profile.sleepGoalMinutes) * 100)) : 0,
+                hasValue: sl > 0,
+                valueLabel: formatCompactSleep(sl),
+              };
+            }}
+            onSelectDate={(dStr) => handleSelectDate(dStr, 'bar')}
+          />
         </section>
 
         {/* Card: Hydration (50% of available viewport) */}
@@ -1251,54 +1213,27 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
             {readOnly && <WeekSummary rows={weekOf('waterMl', profile.waterGoalMl, (v) => `${(v / 1000).toFixed(1)}L`)} />}
           </div>
 
-          {/* 7-Day Water Sparkline */}
-          <div className="flex-1 min-h-[56px] flex flex-col gap-1 pt-1.5 border-t border-white/6">
-            <div className="flex items-center justify-between text-[10px] text-zinc-400">
-              <span>7-Day History</span>
-              <span className="font-mono">Goal: {(profile.waterGoalMl / 1000).toFixed(1)}L</span>
-            </div>
-            <div className="flex-1 min-h-0 grid grid-cols-7 grid-rows-1 gap-1">
-              {sevenDayDates.map((dStr) => {
-                const wt = logsByDate[dStr]?.waterMl ?? 0;
-                const pct =
-                  profile.waterGoalMl > 0
-                    ? Math.min(100, Math.round((wt / profile.waterGoalMl) * 100))
-                    : 0;
-                const dayLabel = new Date(`${dStr}T12:00:00`).toLocaleDateString('en-US', {
-                  weekday: 'narrow',
-                });
-                const isSelected = dStr === selectedDate;
-                return (
-                  <button
-                    key={dStr}
-                    type="button"
-                    onClick={() => onSelectDate(dStr)}
-                    className="flex min-h-0 flex-col items-center gap-0.5 group cursor-pointer"
-                  >
-                    <div className="relative w-full flex-1 min-h-0 bg-zinc-900 rounded-md overflow-hidden">
-                      <div
-                        className={`absolute inset-x-0.5 bottom-0.5 max-h-[calc(100%-4px)] rounded-[3px] transition-all ${
-                          isSelected
-                            ? 'bg-sky-400'
-                            : wt > 0
-                            ? 'bg-sky-400/45 group-hover:bg-sky-400/70'
-                            : 'bg-zinc-800'
-                        }`}
-                        style={{ height: `${Math.max(12, pct)}%` }}
-                      />
-                    </div>
-                    <span
-                      className={`text-[9px] font-mono leading-none ${
-                        isSelected ? 'text-white font-bold' : 'text-zinc-500'
-                      }`}
-                    >
-                      {dayLabel}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
+          {/* Scrollable Water Trend */}
+          <ScrollableTrendBars
+            title="7-Day History"
+            goalText={`Goal: ${(profile.waterGoalMl / 1000).toFixed(1)}L`}
+            dates={trendDates}
+            selectedDate={selectedDate}
+            selectionSource={selectionMeta.source}
+            selectionSeq={selectionMeta.seq}
+            readOnly={readOnly}
+            activeBarClass="bg-sky-400"
+            filledBarClass="bg-sky-400/45 group-hover:bg-sky-400/70"
+            getEntry={(dStr) => {
+              const wt = logsByDate[dStr]?.waterMl ?? 0;
+              return {
+                pct: profile.waterGoalMl > 0 ? Math.min(100, Math.round((wt / profile.waterGoalMl) * 100)) : 0,
+                hasValue: wt > 0,
+                valueLabel: wt > 0 ? `${(wt / 1000).toFixed(1)}L` : '—',
+              };
+            }}
+            onSelectDate={(dStr) => handleSelectDate(dStr, 'bar')}
+          />
         </section>
       </div>
 
@@ -1501,6 +1436,78 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
           </div>
         </div>
       )}
+
+      {/* ══════════════════════════════════════════════════════════════════════
+          VIEW DAILY NOTES SHEET
+          ══════════════════════════════════════════════════════════════════════ */}
+      <Sheet
+        open={isNotesOpen}
+        onClose={() => setIsNotesOpen(false)}
+        size="md"
+        eyebrow="Daily Notes"
+        title={`${profile.name}’s Daily Notes`}
+        description={
+          dailyNotes.length > 0
+            ? `${dailyNotes.length} recorded ${dailyNotes.length === 1 ? 'note' : 'notes'}`
+            : undefined
+        }
+      >
+        {dailyNotes.length === 0 ? (
+          <div className="py-10 text-center space-y-2">
+            <div className="w-11 h-11 rounded-2xl bg-white/5 border border-white/10 flex items-center justify-center mx-auto text-amber-400">
+              <NotebookText className="w-5 h-5" />
+            </div>
+            <p className="text-sm font-medium text-white">No daily notes recorded yet</p>
+            <p className="text-xs text-zinc-400 leading-relaxed">
+              {readOnly
+                ? `${profile.name} hasn’t saved any daily notes yet.`
+                : 'Save a note at the bottom of your Health dashboard to keep a daily record.'}
+            </p>
+          </div>
+        ) : (
+          <ul className="space-y-2.5">
+            {dailyNotes.map((entry) => {
+              const d = new Date(`${entry.date}T12:00:00`);
+              const dayLabel = d.toLocaleDateString('en-US', {
+                weekday: 'long',
+                month: 'short',
+                day: 'numeric',
+                year: 'numeric',
+              });
+              const isTodayEntry = entry.date === todayDate;
+              const isSelectedEntry = entry.date === selectedDate;
+              return (
+                <li key={entry.id || entry.date}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      handleSelectDate(entry.date, 'top');
+                      setIsNotesOpen(false);
+                    }}
+                    className={`w-full text-left rounded-2xl border p-3.5 space-y-1.5 transition-colors cursor-pointer active:scale-[0.99] ${
+                      isSelectedEntry
+                        ? 'bg-white/[0.06] border-accent-500/40'
+                        : 'bg-black/60 border-white/[0.08] hover:border-white/20 hover:bg-white/[0.03]'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-semibold text-accent-300">{dayLabel}</span>
+                      {isTodayEntry && (
+                        <span className="text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full bg-accent-500/15 border border-accent-500/30 text-accent-300 shrink-0">
+                          Today
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-sm text-zinc-100 leading-relaxed whitespace-pre-wrap break-words">
+                      {entry.note}
+                    </p>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </Sheet>
     </div>
   );
 };

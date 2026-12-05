@@ -626,7 +626,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
           {/* Preferences */}
           <Section title="App Preferences">
             <div className={surface}>
-              <ReminderSetting userId={me.user.id} active={isOpen} rowClass={rowClass}>
+              <ReminderSetting userId={me.user.id} email={me.user.email} active={isOpen} rowClass={rowClass}>
                 <RowIcon>
                   <Bell className="h-4 w-4" />
                 </RowIcon>
