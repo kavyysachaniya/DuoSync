@@ -229,16 +229,16 @@ export const ImageColorPicker: React.FC<ImageColorPickerProps> = ({
                     style={{ backgroundColor: point.hex }}
                   />
                 </div>
-                {/* Floating hex pill clear of fingertip */}
+                {/* Floating swatch badge clear of fingertip */}
                 <div
-                  className="pointer-events-none absolute left-1/2 -translate-x-1/2 flex items-center gap-1.5 rounded-full border border-white/15 bg-black/85 px-2.5 py-1 text-[11px] font-mono font-semibold text-white shadow-lg backdrop-blur-md"
+                  className="pointer-events-none absolute left-1/2 -translate-x-1/2 flex items-center gap-1.5 rounded-full border border-white/15 bg-black/85 px-2.5 py-1 text-[11px] font-medium text-white shadow-lg backdrop-blur-md"
                   style={point.yPct < 26 ? { bottom: 8 } : { top: 8 }}
                 >
                   <span
-                    className="h-3 w-3 rounded-full border border-white/25"
+                    className="h-3.5 w-3.5 rounded-full border border-white/30"
                     style={{ backgroundColor: point.hex }}
                   />
-                  <span>{point.hex}</span>
+                  <span>Selected</span>
                 </div>
               </>
             )}
@@ -250,7 +250,7 @@ export const ImageColorPicker: React.FC<ImageColorPickerProps> = ({
                 Detected from photo
               </p>
               <div className="flex flex-wrap items-center justify-center gap-1.5">
-                {palette.map((hex) => {
+                {palette.map((hex, i) => {
                   const selected = activeHex === hex;
                   return (
                     <button
@@ -260,8 +260,7 @@ export const ImageColorPicker: React.FC<ImageColorPickerProps> = ({
                         setPoint(null);
                         onChange(hex);
                       }}
-                      aria-label={`Select colour ${hex}`}
-                      title={hex}
+                      aria-label={`Select detected shade ${i + 1}`}
                       className={`h-8 w-8 rounded-full border transition-transform active:scale-90 cursor-pointer flex items-center justify-center ${
                         selected
                           ? 'border-white ring-2 ring-accent-500 ring-offset-2 ring-offset-black scale-105'

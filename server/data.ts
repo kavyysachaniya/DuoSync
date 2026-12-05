@@ -789,3 +789,58 @@ dataRouter.delete(
     res.json({ ok: true });
   })
 );
+
+// ── Reorder (Skincare products, Wardrobe pieces, Saved Fits) ───────────────
+const reorderSchema = z.object({
+  kind: z.enum(['care_products', 'wardrobe_items', 'outfits']),
+  orderedIds: z.array(zUuid).min(1).max(500),
+});
+
+dataRouter.put(
+  '/reorder',
+  handler(async (req, res) => {
+    const userId = me(req);
+    const { kind, orderedIds } = parse(reorderSchema, req.body);
+    const ids = [...new Set(orderedIds)];
+    const positions = ids.map((_, idx) => idx + 1);
+
+    await tx(async (q) => {
+      const m = await resolveWorkspaceMember(userId, null, q);
+      const rows =
+        kind === 'care_products'
+          ? await q`SELECT id, owner_user_id, workspace_id, shared FROM care_products WHERE id = ANY(${ids}::uuid[])`
+          : kind === 'wardrobe_items'
+          ? await q`SELECT id, owner_user_id, workspace_id, shared FROM wardrobe_items WHERE id = ANY(${ids}::uuid[])`
+          : await q`SELECT id, owner_user_id, workspace_id, shared FROM outfits WHERE id = ANY(${ids}::uuid[])`;
+
+      if (rows.length !== ids.length) throw new HttpError(404, 'Not found.', 'not_found');
+      const owners = new Set<string>();
+      for (const r of rows) {
+        const owned = r as OwnedRow;
+        if (!canWriteRow(userId, owned, m)) forbidOrHide(canReadRow(userId, owned, m));
+        owners.add(owned.owner_user_id);
+      }
+
+      if (kind === 'care_products') {
+        await q`
+          UPDATE care_products AS t SET sort_order = v.pos
+          FROM (SELECT * FROM unnest(${ids}::uuid[], ${positions}::int[]) AS v(id, pos)) AS v
+          WHERE t.id = v.id`;
+      } else if (kind === 'wardrobe_items') {
+        await q`
+          UPDATE wardrobe_items AS t SET sort_order = v.pos
+          FROM (SELECT * FROM unnest(${ids}::uuid[], ${positions}::int[]) AS v(id, pos)) AS v
+          WHERE t.id = v.id`;
+      } else {
+        await q`
+          UPDATE outfits AS t SET sort_order = v.pos
+          FROM (SELECT * FROM unnest(${ids}::uuid[], ${positions}::int[]) AS v(id, pos)) AS v
+          WHERE t.id = v.id`;
+      }
+
+      for (const ownerId of owners) await bumpUser(q, ownerId);
+    });
+
+    res.json({ ok: true });
+  })
+);

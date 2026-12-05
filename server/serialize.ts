@@ -65,6 +65,7 @@ export function toProduct(r: Row, viewerId: string, units: ReturnType<typeof toU
     scheduleType: r.schedule_type as 'daily' | 'weekly',
     scheduledDays: (r.scheduled_days as string[]) ?? [],
     archivedAt: iso(r.archived_at),
+    sortOrder: Number(r.sort_order ?? 0),
     units,
     createdAt: iso(r.created_at),
     updatedAt: iso(r.updated_at),
@@ -89,6 +90,7 @@ export function toWardrobeItem(r: Row, viewerId: string, urls?: UrlMap) {
     imageUrl,
     thumbnailUrl: imageUrl,
     notes: r.notes as string,
+    sortOrder: Number(r.sort_order ?? 0),
     createdAt: iso(r.created_at),
     updatedAt: iso(r.updated_at),
   };
@@ -106,6 +108,7 @@ export function toOutfit(r: Row, viewerId: string, urls?: UrlMap) {
     coverMediaId: (r.cover_media_id as string | null) ?? null,
     coverUrl: (r.cover_media_id && urls?.get(r.cover_media_id)) || '',
     notes: r.notes as string,
+    sortOrder: Number(r.sort_order ?? 0),
     createdAt: iso(r.created_at),
     updatedAt: iso(r.updated_at),
   };

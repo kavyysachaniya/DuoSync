@@ -65,16 +65,16 @@ syncRouter.get(
       sql`SELECT * FROM user_health_logs WHERE user_id = ANY(${ids}::uuid[]) AND date >= current_date - 400 ORDER BY date DESC`,
       sql`SELECT * FROM care_products
           WHERE owner_user_id = ANY(${ids}::uuid[]) OR (shared AND workspace_id = ${workspaceId}::uuid)
-          ORDER BY created_at DESC`,
+          ORDER BY sort_order ASC, created_at DESC`,
       sql`SELECT user_id, product_id, date FROM routine_completions
           WHERE user_id = ANY(${ids}::uuid[]) AND date >= current_date - 120`,
       sql`SELECT * FROM wardrobe_items
           WHERE owner_user_id = ANY(${ids}::uuid[]) OR (shared AND workspace_id = ${workspaceId}::uuid)
-          ORDER BY created_at DESC`,
+          ORDER BY sort_order ASC, created_at DESC`,
       sql`SELECT * FROM outfits
           WHERE NOT is_temporary
             AND (owner_user_id = ANY(${ids}::uuid[]) OR (shared AND workspace_id = ${workspaceId}::uuid))
-          ORDER BY created_at DESC`,
+          ORDER BY sort_order ASC, created_at DESC`,
     ]);
 
     const productIds = productRows.map((p) => p.id);

@@ -338,6 +338,8 @@ export const api = {
     saveOutfit: (d: Record<string, unknown>, id?: string) =>
       (id ? request<{ outfit: OutfitDoc }>('PUT', `/api/data/outfits/${id}`, d) : request<{ outfit: OutfitDoc }>('POST', '/api/data/outfits', d)).then((r) => r.outfit),
     deleteOutfit: (id: string) => request('DELETE', `/api/data/outfits/${id}`),
+    reorder: (kind: 'care_products' | 'wardrobe_items' | 'outfits', orderedIds: string[]) =>
+      request<{ ok: true }>('PUT', '/api/data/reorder', { kind, orderedIds }),
   },
 
   notifications: {

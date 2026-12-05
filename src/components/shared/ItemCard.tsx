@@ -7,7 +7,8 @@ export interface ItemCardProps {
   name: string;
   brand: string;
   category: string;
-  color?: string; // hex or color name (e.g. '#38bdf8' or 'Navy Blue')
+  color?: string; // hex or color name (e.g. 'Navy Blue' or 'Rust')
+  colorHex?: string | null;
   imageUrl?: string;
   thumbnailUrl?: string;
   index?: number;
@@ -22,6 +23,7 @@ export const ItemCard: React.FC<ItemCardProps> = ({
   brand,
   category,
   color,
+  colorHex,
   imageUrl,
   thumbnailUrl,
   index = 0,
@@ -30,7 +32,7 @@ export const ItemCard: React.FC<ItemCardProps> = ({
   className = '',
 }) => {
   const displayImage = thumbnailUrl || imageUrl;
-  const resolvedColor = resolveColourHex(color);
+  const resolvedColor = colorHex || resolveColourHex(color);
 
   // Soft gradient palette tint for image-less items (no icon)
   const tintGradients = [

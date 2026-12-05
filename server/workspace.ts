@@ -114,12 +114,28 @@ workspaceRouter.post(
   })
 );
 
+const wardrobeColorSchema = z.object({
+  name: z.string().trim().min(1).max(40),
+  hex: z.string().trim().regex(/^#[0-9a-fA-F]{6}$/).transform((h) => h.toUpperCase()),
+});
+
+function dedupeWardrobeColors(list: Array<{ name: string; hex: string }>) {
+  const byKey = new Map<string, { name: string; hex: string }>();
+  for (const item of list) {
+    const key = item.name.trim().toLowerCase();
+    if (!key) continue;
+    byKey.set(key, { name: item.name.trim(), hex: item.hex.toUpperCase() });
+  }
+  return [...byKey.values()];
+}
+
 const categoryList = (max: number) => z.array(z.string().trim().min(1).max(40)).max(max).transform(dedupeCategories);
 const categoriesSchema = z.object({
   skincareCategories: categoryList(50).optional(),
   haircareCategories: categoryList(50).optional(),
   bodycareCategories: categoryList(50).optional(),
   wardrobeCategories: categoryList(60).optional(),
+  wardrobeColors: z.array(wardrobeColorSchema).max(60).transform(dedupeWardrobeColors).optional(),
 });
 
 workspaceRouter.patch(
@@ -134,7 +150,8 @@ workspaceRouter.patch(
           skincare_categories = coalesce(${c.skincareCategories ?? null}, skincare_categories),
           haircare_categories = coalesce(${c.haircareCategories ?? null}, haircare_categories),
           bodycare_categories = coalesce(${c.bodycareCategories ?? null}, bodycare_categories),
-          wardrobe_categories = coalesce(${c.wardrobeCategories ?? null}, wardrobe_categories)
+          wardrobe_categories = coalesce(${c.wardrobeCategories ?? null}, wardrobe_categories),
+          wardrobe_colors = coalesce(${c.wardrobeColors ? JSON.stringify(c.wardrobeColors) : null}::jsonb, wardrobe_colors)
         WHERE id = ${m.workspaceId}`;
       await bumpWorkspace(q, m.workspaceId);
     });

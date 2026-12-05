@@ -2,14 +2,15 @@
 import React, { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { ChevronDown, Trash2 } from 'lucide-react';
-import { WARDROBE_OCCASIONS, WARDROBE_SEASONS, WardrobeItemDoc, WardrobeItemInput } from '../../types';
+import { WARDROBE_OCCASIONS, WARDROBE_SEASONS, WardrobeColorOption, WardrobeItemDoc, WardrobeItemInput } from '../../types';
 import { tween } from '../../design/motion';
 import { PhotoField, usePhotoUpload } from '../forms/photo';
 import { CategoryPicker, fieldClass, Labelled, SectionLabel, Toggle } from '../skin/formControls';
 import { CollaredShirtNavIcon } from '../SkinIcons';
 import { Button, InlineError, Sheet, useToast } from '../ui';
-import { resolveColourHex } from '../../../shared/colour';
-import { ColourChoice, PillChoice } from './fields';
+import { extractHexColour, resolveColourHex } from '../../../shared/colour';
+import { PRESET_COLORS } from './colours';
+import { ColourChoice, CustomColourDraft, PillChoice } from './fields';
 
 interface Props {
   open: boolean;
@@ -17,11 +18,14 @@ interface Props {
   /** null = add a new piece */
   item: WardrobeItemDoc | null;
   categories: string[];
+  /** Custom workspace colours stored in Postgres. */
+  savedColors?: WardrobeColorOption[];
   /** Pre-chosen category for a new piece, usually the closet filter in use. */
   initialCategory?: string;
   /** Show the share switch (partner connected, and the piece is yours). */
   canShare: boolean;
   onAddCategory: (name: string) => Promise<boolean>;
+  onSaveColor?: (color: WardrobeColorOption) => Promise<boolean>;
   /** Resolves with the saved piece, or nothing if saving failed (the caller reports why). */
   onSubmit: (input: WardrobeItemInput, id?: string) => Promise<WardrobeItemDoc | undefined>;
   onDelete: (id: string) => Promise<unknown>;
@@ -29,7 +33,7 @@ interface Props {
   onCreated?: (item: WardrobeItemDoc) => void;
 }
 
-export const ClothingFormSheet: React.FC<Props> = ({ open, onClose, item, categories, initialCategory, canShare, onAddCategory, onSubmit, onDelete, onCreated }) => {
+export const ClothingFormSheet: React.FC<Props> = ({ open, onClose, item, categories, savedColors, initialCategory, canShare, onAddCategory, onSaveColor, onSubmit, onDelete, onCreated }) => {
   const toast = useToast();
   const editing = Boolean(item);
   const upload = usePhotoUpload('wardrobe');
@@ -38,6 +42,12 @@ export const ClothingFormSheet: React.FC<Props> = ({ open, onClose, item, catego
   const [brand, setBrand] = useState('');
   const [category, setCategory] = useState('');
   const [colour, setColour] = useState('');
+  const [colourDraft, setColourDraft] = useState<CustomColourDraft>({
+    active: false,
+    name: '',
+    hex: '#8D5B3C',
+    hasPickedHex: false,
+  });
   const [size, setSize] = useState('');
   const [occasion, setOccasion] = useState('Casual');
   const [season, setSeason] = useState('All Season');
@@ -55,7 +65,18 @@ export const ClothingFormSheet: React.FC<Props> = ({ open, onClose, item, catego
     setName(item?.name ?? '');
     setBrand(item?.brand ?? '');
     setCategory(item?.category ?? (initialCategory && initialCategory !== 'All' ? initialCategory : categories[0] ?? ''));
-    setColour(item?.color ?? '');
+    const rawColor = item?.color ?? '';
+    const legacyHex = extractHexColour(rawColor);
+    const knownInPalette = [...PRESET_COLORS, ...(savedColors ?? [])].some(
+      (c) => c.name.toLowerCase() === rawColor.trim().toLowerCase()
+    );
+    setColour(legacyHex ? '' : rawColor);
+    setColourDraft({
+      active: Boolean(legacyHex || (rawColor && !knownInPalette)),
+      name: legacyHex ? '' : knownInPalette ? '' : rawColor,
+      hex: legacyHex || '#8D5B3C',
+      hasPickedHex: Boolean(legacyHex),
+    });
     setSize(item?.size ?? '');
     setOccasion(item?.occasion || 'Casual');
     setSeason(item?.season || 'All Season');
@@ -80,11 +101,26 @@ export const ClothingFormSheet: React.FC<Props> = ({ open, onClose, item, catego
     if (saving || upload.uploading) return;
     setError(null);
     if (!name.trim()) return setError('Give the piece a name.');
+    let finalColour = colour.trim();
+    if (colourDraft.active) {
+      const draftName = colourDraft.name.trim();
+      if (!draftName) {
+        if (colourDraft.hasPickedHex) {
+          return setError('Give your new colour a name (e.g. Rust or Cream).');
+        }
+      } else {
+        if (onSaveColor) {
+          const ok = await onSaveColor({ name: draftName, hex: colourDraft.hex });
+          if (!ok) return;
+        }
+        finalColour = draftName;
+      }
+    }
     const input: WardrobeItemInput = {
       name: name.trim(),
       category: category || categories[0] || 'Other',
       brand: brand.trim(),
-      color: colour.trim(),
+      color: finalColour,
       size: size.trim(),
       occasion,
       season,
@@ -155,28 +191,42 @@ export const ClothingFormSheet: React.FC<Props> = ({ open, onClose, item, catego
         </section>
 
         <section className="space-y-2.5">
-          <SectionLabel
-            aside={
-              colour ? (
-                <span className="inline-flex items-center gap-1.5 text-[11px] text-zinc-400">
-                  {resolveColourHex(colour) && (
-                    <span
-                      className="h-2.5 w-2.5 rounded-full border border-white/25"
-                      style={{ backgroundColor: resolveColourHex(colour) || undefined }}
-                    />
-                  )}
-                  <span>{colour}</span>
-                </span>
-              ) : undefined
-            }
-          >
-            Colour
-          </SectionLabel>
+          {(() => {
+            const activeName = colourDraft.active ? colourDraft.name.trim() : colour;
+            const activeHex = colourDraft.active
+              ? colourDraft.hasPickedHex
+                ? colourDraft.hex
+                : resolveColourHex(activeName, savedColors)
+              : resolveColourHex(colour, savedColors);
+            return (
+              <SectionLabel
+                aside={
+                  activeName || activeHex ? (
+                    <span className="inline-flex items-center gap-1.5 text-[11px] text-zinc-400">
+                      {activeHex && (
+                        <span
+                          className="h-2.5 w-2.5 rounded-full border border-white/25"
+                          style={{ backgroundColor: activeHex }}
+                        />
+                      )}
+                      <span>{activeName || 'Name new colour'}</span>
+                    </span>
+                  ) : undefined
+                }
+              >
+                Colour
+              </SectionLabel>
+            );
+          })()}
           <ColourChoice
             value={colour}
             onChange={setColour}
             photoUrl={upload.sampleUrl || upload.photo}
             imageMediaId={upload.mediaId === undefined ? item?.imageMediaId : upload.mediaId}
+            savedColors={savedColors}
+            draft={colourDraft}
+            onDraftChange={setColourDraft}
+            onSaveColor={onSaveColor}
           />
         </section>
 

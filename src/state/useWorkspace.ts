@@ -327,6 +327,24 @@ export function useWorkspace(me: Me | null, onMeChange: (me: Me) => void, onErro
     [guard, patch]
   );
 
+  const reorderItems = useCallback(
+    async (kind: 'care_products' | 'wardrobe_items' | 'outfits', orderedIds: string[]) => {
+      const rank = new Map(orderedIds.map((id, idx) => [id, idx + 1]));
+      const sortWithRank = <T extends { id: string; sortOrder?: number }>(list: T[]) =>
+        list
+          .map((entry) => (rank.has(entry.id) ? { ...entry, sortOrder: rank.get(entry.id)! } : entry))
+          .sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0));
+
+      patch((s) => {
+        if (kind === 'care_products') return { ...s, careProducts: sortWithRank(s.careProducts) };
+        if (kind === 'wardrobe_items') return { ...s, wardrobeItems: sortWithRank(s.wardrobeItems) };
+        return { ...s, outfits: sortWithRank(s.outfits) };
+      });
+      await guard(() => api.data.reorder(kind, orderedIds));
+    },
+    [guard, patch]
+  );
+
   // ── Derived, view-ready collections ──────────────────────────────────────
   const healthLogsBySlot = useMemo(() => {
     const out: Record<ProfileSlot, Record<string, HealthLogDoc>> = { self: {}, partner: {} };
@@ -368,6 +386,7 @@ export function useWorkspace(me: Me | null, onMeChange: (me: Me) => void, onErro
       deleteWardrobeItem,
       saveOutfit,
       deleteOutfit,
+      reorderItems,
     },
   };
 }

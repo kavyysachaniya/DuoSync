@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Plus } from 'lucide-react';
+import { GripVertical, Plus } from 'lucide-react';
 import { motion } from 'motion/react';
 import type { WorkspaceApi } from '../state/useWorkspace';
 import {
@@ -8,11 +8,15 @@ import {
   TodayRow,
   ItemCard,
   EmptyState,
+  SortAndReorderBar,
+  useGridReorder,
+  type SortOption,
 } from './shared';
 import { spring } from '../design/motion';
 import { useBackLayer } from '../design/backStack';
 import { ProductDetailSheet } from './skin/ProductDetailSheet';
 import { ProductFormSheet } from './skin/ProductFormSheet';
+import { CareSortKey, mergeReorderedSubset, sortCareProducts } from '../../shared/sorting';
 import {
   CareProduct,
   CareSegment,
@@ -38,7 +42,16 @@ interface SkinDashboardProps {
   /** Resolves true once the category is saved to the workspace. */
   onAddSubCategory: (segment: CareSegment, categoryName: string) => Promise<boolean>;
   onRemoveSubCategory: (segment: CareSegment, categoryName: string) => Promise<void>;
+  onReorderProducts?: (orderedIds: string[]) => Promise<void>;
 }
+
+const CARE_SORT_OPTIONS: ReadonlyArray<SortOption<CareSortKey>> = [
+  { id: 'custom', label: 'Custom Order' },
+  { id: 'newest', label: 'Newest First' },
+  { id: 'name', label: 'Name A–Z' },
+  { id: 'brand', label: 'Brand A–Z' },
+  { id: 'routine', label: 'Routine' },
+];
 
 const SEGMENT_META: Record<CareSegment, { title: string }> = {
   skincare: { title: 'Skincare' },
@@ -59,6 +72,7 @@ export const SkinDashboard: React.FC<SkinDashboardProps> = ({
   inventory,
   onToggleRoutineCompletion,
   onAddSubCategory,
+  onReorderProducts,
 }) => {
   // 1. Top segment toggle - starts from where user left it
   const [activeSegment, setActiveSegment] = useState<CareSegment>(() => {
@@ -92,7 +106,25 @@ export const SkinDashboard: React.FC<SkinDashboardProps> = ({
   const [formOpen, setFormOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [showArchived, setShowArchived] = useState(false);
+  const [reordering, setReordering] = useState(false);
+  const [sortKey, setSortKey] = useState<CareSortKey>(() => {
+    if (typeof localStorage !== 'undefined') {
+      const saved = localStorage.getItem('duosync_skin_sort');
+      if (saved === 'custom' || saved === 'newest' || saved === 'name' || saved === 'brand' || saved === 'routine') return saved;
+    }
+    return 'custom';
+  });
   useBackLayer(showArchived, () => setShowArchived(false));
+
+  useEffect(() => {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem('duosync_skin_sort', sortKey);
+    }
+  }, [sortKey]);
+
+  useEffect(() => {
+    if (readOnly || showArchived) setReordering(false);
+  }, [readOnly, showArchived, activeSegment, profile.slot]);
 
   const categoriesBySegment: Record<CareSegment, string[]> = useMemo(
     () => ({
@@ -115,9 +147,43 @@ export const SkinDashboard: React.FC<SkinDashboardProps> = ({
 
   const filteredGridProducts = useMemo(() => {
     const shelf = showArchived ? archivedProducts : segmentProducts;
-    if (selectedSubCategory === 'all') return shelf;
-    return shelf.filter((p) => p.subCategory === selectedSubCategory);
-  }, [segmentProducts, archivedProducts, showArchived, selectedSubCategory]);
+    const subFiltered = selectedSubCategory === 'all' ? shelf : shelf.filter((p) => p.subCategory === selectedSubCategory);
+    return sortCareProducts(subFiltered, sortKey);
+  }, [segmentProducts, archivedProducts, showArchived, selectedSubCategory, sortKey]);
+
+  const canReorder = !readOnly && !showArchived && Boolean(onReorderProducts) && filteredGridProducts.length > 1;
+  const visibleIds = useMemo(() => filteredGridProducts.map((p) => p.id), [filteredGridProducts]);
+  const segmentAllIds = useMemo(
+    () => sortCareProducts(segmentProducts, 'custom').map((p) => p.id),
+    [segmentProducts]
+  );
+
+  const commitProductOrder = async (nextVisibleIds: string[]) => {
+    if (!onReorderProducts) return;
+    const baseIds = sortKey === 'custom' ? segmentAllIds : sortCareProducts(segmentProducts, sortKey).map((p) => p.id);
+    const merged = mergeReorderedSubset(baseIds, nextVisibleIds);
+    await onReorderProducts(merged);
+  };
+
+  const reorder = useGridReorder({
+    itemIds: visibleIds,
+    enabled: reordering && canReorder,
+    onCommitOrder: commitProductOrder,
+  });
+
+  const orderedGridProducts = useMemo(() => {
+    const byId = new Map(filteredGridProducts.map((p) => [p.id, p]));
+    return reorder.orderedIds.map((id) => byId.get(id)).filter((p): p is CareProduct => Boolean(p));
+  }, [filteredGridProducts, reorder.orderedIds]);
+
+  const toggleReorderMode = () => {
+    if (!canReorder) return;
+    if (!reordering && sortKey !== 'custom') {
+      void commitProductOrder(visibleIds);
+      setSortKey('custom');
+    }
+    setReordering((v) => !v);
+  };
 
   // 2. Today's Weekly Routine Checklist. The routine follows the product, so it stays listed between bottles.
   const todayScheduledProducts = useMemo(() => {
@@ -233,21 +299,36 @@ export const SkinDashboard: React.FC<SkinDashboardProps> = ({
         )}
       </TodayRow>
 
-      {/* 4. CATEGORY CHIP BAR (Single row, ghost inactive, rose active, no icons) */}
-      <ChipBar
-        categories={[
-          { id: 'all', label: 'All' },
-          ...activeCategories.map((cat) => ({
-            id: cat,
-            label: cat,
-          })),
-        ]}
-        selectedCategory={selectedSubCategory}
-        onSelectCategory={setSelectedSubCategory}
-      />
+      {/* 4. CATEGORY CHIP BAR + SORT / REORDER */}
+      <div className="space-y-2.5">
+        <ChipBar
+          categories={[
+            { id: 'all', label: 'All' },
+            ...activeCategories.map((cat) => ({
+              id: cat,
+              label: cat,
+            })),
+          ]}
+          selectedCategory={selectedSubCategory}
+          onSelectCategory={setSelectedSubCategory}
+        />
+
+        <SortAndReorderBar
+          options={CARE_SORT_OPTIONS}
+          sortKey={sortKey}
+          onChangeSort={(next) => {
+            setSortKey(next);
+            if (next !== 'custom') setReordering(false);
+          }}
+          canReorder={canReorder}
+          reordering={reordering}
+          onToggleReorder={toggleReorderMode}
+          itemCount={orderedGridProducts.length}
+        />
+      </div>
 
       {/* 5. 2-COLUMN PRODUCT GRID OR TEXT-ONLY EMPTY STATE */}
-      {filteredGridProducts.length === 0 ? (
+      {orderedGridProducts.length === 0 ? (
         <EmptyState
           title={showArchived ? 'Nothing archived here' : 'No products yet'}
           subtitle={
@@ -262,19 +343,45 @@ export const SkinDashboard: React.FC<SkinDashboardProps> = ({
         />
       ) : (
         <div className="grid grid-cols-2 gap-3">
-          {filteredGridProducts.map((product, idx) => (
-            <ItemCard
-              key={product.id}
-              id={product.id}
-              name={product.name}
-              brand={product.brand}
-              category={product.subCategory}
-              imageUrl={product.imageUrl}
-              thumbnailUrl={product.thumbnailUrl}
-              index={idx}
-              onClick={() => setDetailId(product.id)}
-            />
-          ))}
+          {orderedGridProducts.map((product, idx) => {
+            const dragProps = reorder.getDragProps(product.id);
+            return (
+              <div
+                key={product.id}
+                ref={reorder.registerRef(product.id)}
+                style={dragProps.style}
+                onPointerDown={dragProps.onPointerDown}
+                onPointerMove={dragProps.onPointerMove}
+                onPointerUp={dragProps.onPointerUp}
+                onPointerCancel={dragProps.onPointerCancel}
+                className={`relative rounded-[22px] ${
+                  reordering ? 'touch-none select-none cursor-grab active:cursor-grabbing' : ''
+                } ${dragProps.isDragged ? 'ring-2 ring-accent-500/80 shadow-2xl' : ''}`}
+              >
+                {reordering && (
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute top-3.5 left-3.5 z-10 flex h-7 w-7 items-center justify-center rounded-full bg-black/80 border border-white/20 text-white shadow-md backdrop-blur-md"
+                  >
+                    <GripVertical className="w-3.5 h-3.5" />
+                  </span>
+                )}
+                <ItemCard
+                  id={product.id}
+                  name={product.name}
+                  brand={product.brand}
+                  category={product.subCategory}
+                  imageUrl={product.imageUrl}
+                  thumbnailUrl={product.thumbnailUrl}
+                  index={idx}
+                  onClick={() => {
+                    if (!reordering) setDetailId(product.id);
+                  }}
+                  onLongPress={canReorder && !reordering ? toggleReorderMode : undefined}
+                />
+              </div>
+            );
+          })}
         </div>
       )}
 

@@ -1,6 +1,7 @@
 /**
- * Colours are typed freely, while the filter offers named presets. A typed "Navy" or "Cream" therefore has to match
- * "Navy Blue" or "Beige / Cream", and a longer "Off-White" still has to match "White".
+ * Colours are typed freely or saved by name, while the filter offers named presets.
+ * A typed "Navy" or "Cream" therefore matches "Navy Blue" or "Beige / Cream",
+ * and a longer "Off-White" matches "White".
  */
 export function matchesColour(typed: string, preset: string): boolean {
   const own = typed.trim().toLowerCase();
@@ -13,29 +14,38 @@ export function matchesColour(typed: string, preset: string): boolean {
 }
 
 export const NAMED_COLOUR_HEX: Record<string, string> = {
-  black: '#09090b',
-  white: '#f8fafc',
+  // Current 12 default wardrobe colours
+  white: '#F8FAFC',
+  beige: '#EAE0CC',
+  black: '#09090B',
+  'navy blue': '#172554',
+  'olive green': '#556B2F',
+  'sage green': '#9CAF88',
+  'light blue': '#7DD3FC',
+  'pastel yellow': '#FEF08A',
+  'baby pink': '#FBCFE8',
+  maroon: '#7F1D1D',
+  'dark brown': '#3E2723',
+  'earth brown': '#8D5B3C',
+  // Aliases & previous presets preserved so existing items always keep their dot colour
+  cream: '#EAE0CC',
+  'beige / cream': '#EAE0CC',
+  navy: '#172554',
+  olive: '#556B2F',
+  sage: '#9CAF88',
+  'sky blue': '#7DD3FC',
+  sky: '#7DD3FC',
   'heather grey': '#64748b',
   grey: '#64748b',
   gray: '#64748b',
-  'navy blue': '#1e3a8a',
-  navy: '#1e3a8a',
-  'sky blue': '#38bdf8',
-  sky: '#38bdf8',
-  'beige / cream': '#d6c7a1',
-  beige: '#d6c7a1',
-  cream: '#d6c7a1',
-  'olive green': '#4d7c0f',
-  olive: '#4d7c0f',
   'forest green': '#14532d',
   green: '#14532d',
-  'earth brown': '#78350f',
-  brown: '#78350f',
-  'burgundy / wine': '#881337',
-  burgundy: '#881337',
-  wine: '#881337',
-  'soft pink': '#f472b6',
-  pink: '#f472b6',
+  brown: '#8D5B3C',
+  'burgundy / wine': '#7F1D1D',
+  burgundy: '#7F1D1D',
+  wine: '#7F1D1D',
+  'soft pink': '#FBCFE8',
+  pink: '#FBCFE8',
   rose: '#f43f5e',
   charcoal: '#27272a',
   blue: '#2563eb',
@@ -67,14 +77,22 @@ export function extractHexColour(value?: string | null): string | null {
   return null;
 }
 
-/** Resolves a saved colour label, hex code, or `rgb(...)` value to a displayable CSS colour. */
-export function resolveColourHex(colorStr?: string | null): string | null {
+/** Resolves a saved colour label, custom workspace colour, hex code, or `rgb(...)` value to CSS colour. */
+export function resolveColourHex(
+  colorStr?: string | null,
+  customColors?: ReadonlyArray<{ name: string; hex: string }>
+): string | null {
   if (!colorStr) return null;
   const trimmed = colorStr.trim();
+  const lowered = trimmed.toLowerCase();
+  if (customColors?.length) {
+    const found = customColors.find((c) => c.name.trim().toLowerCase() === lowered);
+    if (found?.hex) return found.hex;
+  }
   const hex = extractHexColour(trimmed);
   if (hex) return hex;
-  if (trimmed.toLowerCase().startsWith('rgb')) return trimmed;
-  return NAMED_COLOUR_HEX[trimmed.toLowerCase()] || null;
+  if (lowered.startsWith('rgb')) return trimmed;
+  return NAMED_COLOUR_HEX[lowered] || null;
 }
 
 /** True when foreground icons/checkmarks over `hex` should use dark ink instead of white. */
@@ -146,7 +164,6 @@ export function extractDistinctPhotoColours(
       const r = data[idx];
       const g = data[idx + 1];
       const b = data[idx + 2];
-      // Quantize into 24-step buckets so subtle texture folds merge cleanly.
       const key = `${Math.floor(r / 24)}:${Math.floor(g / 24)}:${Math.floor(b / 24)}`;
       const entry = buckets.get(key) ?? { rSum: 0, gSum: 0, bSum: 0, hits: 0 };
       entry.rSum += r;

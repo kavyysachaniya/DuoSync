@@ -13,6 +13,7 @@ import {
   ProfileSlot,
   SuggestionIntent,
   TopNavSection,
+  WardrobeColorOption,
   WardrobeItemInput,
   dashboardLabel,
 } from './types';
@@ -44,8 +45,11 @@ const UI_PREF_KEYS = new Set([
   'duosync_active_section',
   'duosync_skin_active_segment',
   'duosync_skin_selected_subcategory',
+  'duosync_skin_sort',
   'duosync_wardrobe_active_tab',
   'duosync_wardrobe_selected_category',
+  'duosync_wardrobe_closet_sort',
+  'duosync_wardrobe_fits_sort',
 ]);
 const LAST_USER_KEY = 'duosync_last_user';
 
@@ -466,6 +470,22 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
       return false;
     }
   };
+  const handleAddWardrobeColor = async (color: WardrobeColorOption): Promise<boolean> => {
+    const existing = workspace.wardrobeColors ?? [];
+    const cleanName = color.name.trim();
+    if (!cleanName) return false;
+    const next = [
+      ...existing.filter((c) => c.name.toLowerCase() !== cleanName.toLowerCase()),
+      { name: cleanName, hex: color.hex.toUpperCase() },
+    ];
+    try {
+      setMe(await api.workspace.updateSettings({ wardrobeColors: next }));
+      return true;
+    } catch (err) {
+      toastError(err instanceof Error ? err.message : 'Could not save that colour.');
+      return false;
+    }
+  };
 
   // Partner switcher: you first, your partner second. Colour follows each person's dashboard (His = sky, Her = rose).
   const pillTone = (gender: string | null | undefined) => (gender === 'female' ? 'bg-[#f4a0c1]' : 'bg-[#8ab4f8]');
@@ -662,6 +682,7 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
                 inventory={actions}
                 onAddSubCategory={handleAddSubCategory}
                 onRemoveSubCategory={handleRemoveSubCategory}
+                onReorderProducts={(ids) => actions.reorderItems('care_products', ids)}
               />
             ) : (
               <WardrobeDashboard
@@ -671,13 +692,17 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
                 readOnly={readOnly}
                 canShare={Boolean(me.partner)}
                 onAddCategory={handleAddWardrobeCategory}
+                onSaveColor={handleAddWardrobeColor}
                 items={ws.wardrobeItems}
                 outfits={ws.outfits}
                 wardrobeCategories={workspace.wardrobeCategories || DEFAULT_WARDROBE_CATEGORIES}
+                wardrobeColors={workspace.wardrobeColors ?? []}
                 onSaveItem={handleSaveWardrobeItem}
                 onDeleteItem={actions.deleteWardrobeItem}
                 onSaveOutfit={handleSaveOutfit}
                 onDeleteOutfit={actions.deleteOutfit}
+                onReorderItems={(ids) => actions.reorderItems('wardrobe_items', ids)}
+                onReorderOutfits={(ids) => actions.reorderItems('outfits', ids)}
                 onCreatePartnerFit={me.partner ? handleCreatePartnerFit : undefined}
                 onSuggestOutfit={(id) => {
                   setSuggestOutfitId(id);

@@ -54,6 +54,11 @@ export interface MeProfile {
   avatarUrl: string | null;
 }
 
+export interface WardrobeColorOption {
+  name: string;
+  hex: string;
+}
+
 export interface MeWorkspace {
   id: string;
   role: 'owner' | 'member';
@@ -61,6 +66,7 @@ export interface MeWorkspace {
   haircareCategories: string[];
   bodycareCategories: string[];
   wardrobeCategories: string[];
+  wardrobeColors?: WardrobeColorOption[];
 }
 
 export interface Me {
@@ -142,6 +148,7 @@ export interface CareProduct {
   scheduleType: 'daily' | 'weekly';
   scheduledDays: WeekDay[];
   archivedAt: string | null;
+  sortOrder?: number;
   units: CareUnit[];
   createdAt?: string | null;
   updatedAt?: string | null;
@@ -282,6 +289,7 @@ export interface WardrobeItemDoc {
   imageUrl: string;
   thumbnailUrl?: string;
   notes: string;
+  sortOrder?: number;
   createdAt?: Timestamp | null;
   updatedAt?: Timestamp | null;
 }
@@ -297,6 +305,7 @@ export interface OutfitDoc {
   coverMediaId: string | null;
   coverUrl: string;
   notes: string;
+  sortOrder?: number;
   createdAt?: Timestamp | null;
   updatedAt?: Timestamp | null;
 }

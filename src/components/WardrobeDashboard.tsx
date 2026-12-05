@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Edit3, Layers, Plus, Send, Trash2 } from 'lucide-react';
+import { Edit3, GripVertical, Layers, Plus, Send, Trash2 } from 'lucide-react';
 import { motion } from 'motion/react';
 import {
   ScreenHeader,
@@ -8,20 +8,31 @@ import {
   ItemCard,
   EmptyState,
   FilterSheet,
+  SortAndReorderBar,
+  useGridReorder,
+  type SortOption,
 } from './shared';
 import { ClothingFormSheet } from './wardrobe/ClothingFormSheet';
 import { ClothingViewSheet } from './wardrobe/ClothingViewSheet';
 import { FitFormSheet } from './wardrobe/FitFormSheet';
-import { PRESET_COLORS } from './wardrobe/colours';
+import { mergeWardrobeColors } from './wardrobe/colours';
 import { useToast } from './ui';
 import { useBackLayer } from '../design/backStack';
 import { spring } from '../design/motion';
-import { matchesColour } from '../../shared/colour';
+import { matchesColour, resolveColourHex } from '../../shared/colour';
 import { byUse } from '../../shared/categories';
+import {
+  ClosetSortKey,
+  FitsSortKey,
+  mergeReorderedSubset,
+  sortOutfits,
+  sortWardrobeItems,
+} from '../../shared/sorting';
 import {
   OutfitDoc,
   OutfitInput,
   PartnerFitInput,
+  WardrobeColorOption,
   WardrobeItemInput,
   PartnerProfileView,
   WARDROBE_CATEGORIES,
@@ -45,14 +56,35 @@ interface WardrobeDashboardProps {
   items: WardrobeItemDoc[];
   outfits: OutfitDoc[];
   wardrobeCategories?: string[];
+  wardrobeColors?: WardrobeColorOption[];
   /** Resolves true once the category is saved to the workspace. */
   onAddCategory: (name: string) => Promise<boolean>;
+  /** Saves a custom workspace colour to Postgres. */
+  onSaveColor?: (color: WardrobeColorOption) => Promise<boolean>;
   /** Resolves with the saved record, or nothing if saving failed. */
   onSaveItem: (item: WardrobeItemInput, existingId?: string) => Promise<WardrobeItemDoc | undefined>;
   onDeleteItem: (itemId: string) => Promise<unknown>;
   onSaveOutfit: (outfit: OutfitInput, existingId?: string) => Promise<OutfitDoc | undefined>;
   onDeleteOutfit: (outfitId: string) => Promise<unknown>;
+  onReorderItems?: (orderedIds: string[]) => Promise<void>;
+  onReorderOutfits?: (orderedIds: string[]) => Promise<void>;
 }
+
+const CLOSET_SORT_OPTIONS: ReadonlyArray<SortOption<ClosetSortKey>> = [
+  { id: 'custom', label: 'Custom Order' },
+  { id: 'newest', label: 'Newest First' },
+  { id: 'name', label: 'Name A–Z' },
+  { id: 'brand', label: 'Brand A–Z' },
+  { id: 'category', label: 'Category' },
+];
+
+const FITS_SORT_OPTIONS: ReadonlyArray<SortOption<FitsSortKey>> = [
+  { id: 'custom', label: 'Custom Order' },
+  { id: 'newest', label: 'Newest First' },
+  { id: 'name', label: 'Name A–Z' },
+  { id: 'occasion', label: 'Occasion' },
+  { id: 'pieces', label: 'Most Pieces' },
+];
 
 // Occasion badge color mapper
 function getOccasionColor(occasion: string) {
@@ -85,11 +117,15 @@ export const WardrobeDashboard: React.FC<WardrobeDashboardProps> = ({
   items,
   outfits,
   wardrobeCategories,
+  wardrobeColors,
   onAddCategory,
+  onSaveColor,
   onSaveItem,
   onDeleteItem,
   onSaveOutfit,
   onDeleteOutfit,
+  onReorderItems,
+  onReorderOutfits,
 }) => {
   const toast = useToast();
 
@@ -166,12 +202,60 @@ export const WardrobeDashboard: React.FC<WardrobeDashboardProps> = ({
   // A remembered category that no longer exists shows everything.
   const category = chipCategories.includes(selectedCategory) ? selectedCategory : 'All';
 
+  const allColorOptions = useMemo(() => mergeWardrobeColors(wardrobeColors), [wardrobeColors]);
+  const [closetSort, setClosetSort] = useState<ClosetSortKey>(() => {
+    if (typeof localStorage !== 'undefined') {
+      const s = localStorage.getItem('duosync_wardrobe_closet_sort');
+      if (s === 'custom' || s === 'newest' || s === 'name' || s === 'brand' || s === 'category') return s;
+    }
+    return 'custom';
+  });
+  const [fitsSort, setFitsSort] = useState<FitsSortKey>(() => {
+    if (typeof localStorage !== 'undefined') {
+      const s = localStorage.getItem('duosync_wardrobe_fits_sort');
+      if (s === 'custom' || s === 'newest' || s === 'name' || s === 'occasion' || s === 'pieces') return s;
+    }
+    return 'custom';
+  });
+  const [closetReordering, setClosetReordering] = useState(false);
+  const [fitsReordering, setFitsReordering] = useState(false);
+
+  useEffect(() => {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem('duosync_wardrobe_closet_sort', closetSort);
+    }
+  }, [closetSort]);
+
+  useEffect(() => {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem('duosync_wardrobe_fits_sort', fitsSort);
+    }
+  }, [fitsSort]);
+
+  useEffect(() => {
+    if (readOnly) {
+      setClosetReordering(false);
+      setFitsReordering(false);
+    }
+  }, [readOnly, activeTab, profile.slot]);
+
   // Filtered wardrobe items
+  const ownClosetItems = useMemo(
+    () => items.filter((item) => item.profileSlot === profile.slot || item.profileSlot === 'shared'),
+    [items, profile.slot]
+  );
+
   const filteredItems = useMemo(() => {
-    return items.filter((item) => {
+    const matched = items.filter((item) => {
       if (category !== 'All' && item.category !== category) return false;
       if (selectedOccasionFilter !== 'All' && item.occasion !== selectedOccasionFilter) return false;
-      if (selectedColorFilter !== 'All' && !matchesColour(item.color, selectedColorFilter)) return false;
+      if (
+        selectedColorFilter !== 'All' &&
+        item.color.trim().toLowerCase() !== selectedColorFilter.trim().toLowerCase() &&
+        !matchesColour(item.color, selectedColorFilter)
+      ) {
+        return false;
+      }
 
       if (ownerFilter === 'me') {
         if (item.profileSlot !== profile.slot) return false;
@@ -194,11 +278,17 @@ export const WardrobeDashboard: React.FC<WardrobeDashboardProps> = ({
       }
       return true;
     });
-  }, [items, category, selectedOccasionFilter, selectedColorFilter, ownerFilter, searchQuery, profile.slot, partnerProfile?.slot]);
+    return sortWardrobeItems(matched, closetSort);
+  }, [items, category, selectedOccasionFilter, selectedColorFilter, ownerFilter, searchQuery, profile.slot, partnerProfile?.slot, closetSort]);
+
+  const ownOutfits = useMemo(
+    () => outfits.filter((o) => o.profileSlot === profile.slot || o.profileSlot === 'shared'),
+    [outfits, profile.slot]
+  );
 
   // Filtered outfits
   const filteredOutfits = useMemo(() => {
-    return outfits.filter((outfit) => {
+    const matched = outfits.filter((outfit) => {
       if (ownerFilter === 'me') {
         if (outfit.profileSlot !== profile.slot) return false;
       } else if (ownerFilter === 'partner') {
@@ -211,7 +301,60 @@ export const WardrobeDashboard: React.FC<WardrobeDashboardProps> = ({
       }
       return true;
     });
-  }, [outfits, ownerFilter, profile.slot, partnerProfile?.slot]);
+    return sortOutfits(matched, fitsSort);
+  }, [outfits, ownerFilter, profile.slot, partnerProfile?.slot, fitsSort]);
+
+  // Drag-and-reorder state for Closet items
+  const canReorderCloset = !readOnly && Boolean(onReorderItems) && filteredItems.length > 1;
+  const visibleClosetIds = useMemo(() => filteredItems.map((i) => i.id), [filteredItems]);
+  const commitClosetOrder = async (nextVisibleIds: string[]) => {
+    if (!onReorderItems) return;
+    const baseIds = sortWardrobeItems(ownClosetItems, closetSort).map((i) => i.id);
+    await onReorderItems(mergeReorderedSubset(baseIds, nextVisibleIds));
+  };
+  const closetReorder = useGridReorder({
+    itemIds: visibleClosetIds,
+    enabled: closetReordering && canReorderCloset,
+    onCommitOrder: commitClosetOrder,
+  });
+  const orderedClosetItems = useMemo(() => {
+    const byId = new Map(filteredItems.map((i) => [i.id, i]));
+    return closetReorder.orderedIds.map((id) => byId.get(id)).filter((i): i is WardrobeItemDoc => Boolean(i));
+  }, [filteredItems, closetReorder.orderedIds]);
+  const toggleClosetReorder = () => {
+    if (!canReorderCloset) return;
+    if (!closetReordering && closetSort !== 'custom') {
+      void commitClosetOrder(visibleClosetIds);
+      setClosetSort('custom');
+    }
+    setClosetReordering((v) => !v);
+  };
+
+  // Drag-and-reorder state for Saved Fits
+  const canReorderFits = !readOnly && Boolean(onReorderOutfits) && filteredOutfits.length > 1;
+  const visibleFitIds = useMemo(() => filteredOutfits.map((o) => o.id), [filteredOutfits]);
+  const commitFitsOrder = async (nextVisibleIds: string[]) => {
+    if (!onReorderOutfits) return;
+    const baseIds = sortOutfits(ownOutfits, fitsSort).map((o) => o.id);
+    await onReorderOutfits(mergeReorderedSubset(baseIds, nextVisibleIds));
+  };
+  const fitsReorder = useGridReorder({
+    itemIds: visibleFitIds,
+    enabled: fitsReordering && canReorderFits,
+    onCommitOrder: commitFitsOrder,
+  });
+  const orderedOutfits = useMemo(() => {
+    const byId = new Map(filteredOutfits.map((o) => [o.id, o]));
+    return fitsReorder.orderedIds.map((id) => byId.get(id)).filter((o): o is OutfitDoc => Boolean(o));
+  }, [filteredOutfits, fitsReorder.orderedIds]);
+  const toggleFitsReorder = () => {
+    if (!canReorderFits) return;
+    if (!fitsReordering && fitsSort !== 'custom') {
+      void commitFitsOrder(visibleFitIds);
+      setFitsSort('custom');
+    }
+    setFitsReordering((v) => !v);
+  };
 
   // Helper map of wardrobe items by ID
   const itemsById = useMemo(() => {
@@ -351,21 +494,36 @@ export const WardrobeDashboard: React.FC<WardrobeDashboardProps> = ({
             hasActiveFilters={selectedOccasionFilter !== 'All' || selectedColorFilter !== 'All'}
           />
 
-          {/* 4. CATEGORY CHIP BAR (Directly on --bg, single row, ghost inactive, rose active) */}
-          <ChipBar
-            categories={[
-              { id: 'All', label: 'All' },
-              ...chipCategories.map((cat) => ({
-                id: cat,
-                label: cat,
-              })),
-            ]}
-            selectedCategory={category}
-            onSelectCategory={(cat) => setSelectedCategory(cat as WardrobeCategory | 'All')}
-          />
+          {/* 4. CATEGORY CHIP BAR + SORT / REORDER */}
+          <div className="space-y-2.5">
+            <ChipBar
+              categories={[
+                { id: 'All', label: 'All' },
+                ...chipCategories.map((cat) => ({
+                  id: cat,
+                  label: cat,
+                })),
+              ]}
+              selectedCategory={category}
+              onSelectCategory={(cat) => setSelectedCategory(cat as WardrobeCategory | 'All')}
+            />
+
+            <SortAndReorderBar
+              options={CLOSET_SORT_OPTIONS}
+              sortKey={closetSort}
+              onChangeSort={(next) => {
+                setClosetSort(next);
+                if (next !== 'custom') setClosetReordering(false);
+              }}
+              canReorder={canReorderCloset}
+              reordering={closetReordering}
+              onToggleReorder={toggleClosetReorder}
+              itemCount={orderedClosetItems.length}
+            />
+          </div>
 
           {/* 5. 2-COLUMN CLOTHING GRID OR EMPTY STATE */}
-          {filteredItems.length === 0 ? (
+          {orderedClosetItems.length === 0 ? (
             <EmptyState
               title="No clothing pieces yet"
               subtitle="Add your first piece to start building fits."
@@ -374,20 +532,50 @@ export const WardrobeDashboard: React.FC<WardrobeDashboardProps> = ({
             />
           ) : (
             <div className="grid grid-cols-2 gap-3">
-              {filteredItems.map((item, idx) => (
-                <ItemCard
-                  key={item.id}
-                  id={item.id}
-                  name={item.name}
-                  brand={item.brand}
-                  category={item.category}
-                  color={item.color}
-                  imageUrl={item.imageUrl}
-                  thumbnailUrl={item.thumbnailUrl}
-                  index={idx}
-                  onClick={() => (readOnly ? setViewItemId(item.id) : openItem(item.id))}
-                />
-              ))}
+              {orderedClosetItems.map((item, idx) => {
+                const dragProps = closetReorder.getDragProps(item.id);
+                return (
+                  <div
+                    key={item.id}
+                    ref={closetReorder.registerRef(item.id)}
+                    style={dragProps.style}
+                    onPointerDown={dragProps.onPointerDown}
+                    onPointerMove={dragProps.onPointerMove}
+                    onPointerUp={dragProps.onPointerUp}
+                    onPointerCancel={dragProps.onPointerCancel}
+                    className={`relative rounded-[22px] ${
+                      closetReordering ? 'touch-none select-none cursor-grab active:cursor-grabbing' : ''
+                    } ${dragProps.isDragged ? 'ring-2 ring-accent-500/80 shadow-2xl' : ''}`}
+                  >
+                    {closetReordering && (
+                      <span
+                        aria-hidden="true"
+                        className="pointer-events-none absolute top-3.5 left-3.5 z-10 flex h-7 w-7 items-center justify-center rounded-full bg-black/80 border border-white/20 text-white shadow-md backdrop-blur-md"
+                      >
+                        <GripVertical className="w-3.5 h-3.5" />
+                      </span>
+                    )}
+                    <ItemCard
+                      id={item.id}
+                      name={item.name}
+                      brand={item.brand}
+                      category={item.category}
+                      color={item.color}
+                      colorHex={resolveColourHex(item.color, wardrobeColors)}
+                      imageUrl={item.imageUrl}
+                      thumbnailUrl={item.thumbnailUrl}
+                      index={idx}
+                      onClick={() => {
+                        if (!closetReordering) {
+                          if (readOnly) setViewItemId(item.id);
+                          else openItem(item.id);
+                        }
+                      }}
+                      onLongPress={canReorderCloset && !closetReordering ? toggleClosetReorder : undefined}
+                    />
+                  </div>
+                );
+              })}
             </div>
           )}
 
@@ -397,7 +585,7 @@ export const WardrobeDashboard: React.FC<WardrobeDashboardProps> = ({
             onClose={() => setIsFilterSheetOpen(false)}
             occasionOptions={WARDROBE_OCCASIONS}
             selectedOccasion={selectedOccasionFilter}
-            colorOptions={PRESET_COLORS}
+            colorOptions={allColorOptions}
             selectedColor={selectedColorFilter}
             onApply={(occ, col) => {
               setSelectedOccasionFilter(occ);
@@ -457,7 +645,20 @@ export const WardrobeDashboard: React.FC<WardrobeDashboardProps> = ({
             </div>
           </div>
 
-          {filteredOutfits.length === 0 ? (
+          <SortAndReorderBar
+            options={FITS_SORT_OPTIONS}
+            sortKey={fitsSort}
+            onChangeSort={(next) => {
+              setFitsSort(next);
+              if (next !== 'custom') setFitsReordering(false);
+            }}
+            canReorder={canReorderFits}
+            reordering={fitsReordering}
+            onToggleReorder={toggleFitsReorder}
+            itemCount={orderedOutfits.length}
+          />
+
+          {orderedOutfits.length === 0 ? (
             <div className="rounded-3xl bg-[#0A0A0F] border border-white/8 p-10 sm:p-14 text-center space-y-4">
               <div className="w-16 h-16 rounded-3xl bg-zinc-900 border border-white/10 flex items-center justify-center mx-auto text-accent-400 shadow-xl shadow-accent-500/5">
                 <Layers className="w-8 h-8" />
@@ -475,15 +676,26 @@ export const WardrobeDashboard: React.FC<WardrobeDashboardProps> = ({
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-              {filteredOutfits.map((outfit) => {
+              {orderedOutfits.map((outfit) => {
                 const outfitItems = (outfit.itemIds || [])
                   .map((id) => itemsById.get(id))
                   .filter((it): it is WardrobeItemDoc => Boolean(it));
+                const dragProps = fitsReorder.getDragProps(outfit.id);
 
                 return (
                   <div
                     key={outfit.id}
-                    className="rounded-3xl bg-[#0A0A0F] border border-white/10 hover:border-white/20 p-5 space-y-4 flex flex-col justify-between transition-all duration-200 shadow-xl"
+                    ref={fitsReorder.registerRef(outfit.id)}
+                    style={dragProps.style}
+                    onPointerDown={dragProps.onPointerDown}
+                    onPointerMove={dragProps.onPointerMove}
+                    onPointerUp={dragProps.onPointerUp}
+                    onPointerCancel={dragProps.onPointerCancel}
+                    className={`rounded-3xl bg-[#0A0A0F] border p-5 space-y-4 flex flex-col justify-between transition-all duration-200 shadow-xl ${
+                      fitsReordering
+                        ? 'touch-none select-none cursor-grab active:cursor-grabbing border-white/20'
+                        : 'border-white/10 hover:border-white/20'
+                    } ${dragProps.isDragged ? 'ring-2 ring-accent-500/80 shadow-2xl' : ''}`}
                   >
                     <div className="space-y-3.5">
                       <div className="flex items-center justify-between gap-2">
@@ -494,32 +706,41 @@ export const WardrobeDashboard: React.FC<WardrobeDashboardProps> = ({
                         >
                           {outfit.occasion}
                         </span>
-                        {!readOnly && (
-                        <div className="flex items-center gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => openFit(outfit.id)}
-                            className="min-w-[36px] min-h-[36px] rounded-xl bg-white/5 hover:bg-white/10 text-zinc-400 hover:text-white flex items-center justify-center transition-colors active:scale-90"
-                            title="Edit Fit"
-                            aria-label="Edit Fit"
+                        {fitsReordering ? (
+                          <span
+                            aria-hidden="true"
+                            className="min-w-[36px] min-h-[36px] rounded-xl bg-white/10 border border-white/15 text-white flex items-center justify-center"
                           >
-                            <Edit3 className="w-4 h-4" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteOutfit(outfit.id)}
-                            className={`min-w-[36px] min-h-[36px] rounded-xl flex items-center justify-center gap-1 text-xs font-semibold transition-colors active:scale-90 ${
-                              confirmDeleteId === outfit.id
-                                ? 'bg-rose-600 text-white px-2.5'
-                                : 'bg-white/5 hover:bg-rose-500/15 text-zinc-400 hover:text-rose-400'
-                            }`}
-                            title="Delete Fit"
-                            aria-label={confirmDeleteId === outfit.id ? 'Confirm delete fit' : 'Delete Fit'}
-                          >
-                            <Trash2 className="w-4 h-4" />
-                            {confirmDeleteId === outfit.id && <span>Confirm</span>}
-                          </button>
-                        </div>
+                            <GripVertical className="w-4 h-4" />
+                          </span>
+                        ) : (
+                          !readOnly && (
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => openFit(outfit.id)}
+                              className="min-w-[36px] min-h-[36px] rounded-xl bg-white/5 hover:bg-white/10 text-zinc-400 hover:text-white flex items-center justify-center transition-colors active:scale-90"
+                              title="Edit Fit"
+                              aria-label="Edit Fit"
+                            >
+                              <Edit3 className="w-4 h-4" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteOutfit(outfit.id)}
+                              className={`min-w-[36px] min-h-[36px] rounded-xl flex items-center justify-center gap-1 text-xs font-semibold transition-colors active:scale-90 ${
+                                confirmDeleteId === outfit.id
+                                  ? 'bg-rose-600 text-white px-2.5'
+                                  : 'bg-white/5 hover:bg-rose-500/15 text-zinc-400 hover:text-rose-400'
+                              }`}
+                              title="Delete Fit"
+                              aria-label={confirmDeleteId === outfit.id ? 'Confirm delete fit' : 'Delete Fit'}
+                            >
+                              <Trash2 className="w-4 h-4" />
+                              {confirmDeleteId === outfit.id && <span>Confirm</span>}
+                            </button>
+                          </div>
+                          )
                         )}
                       </div>
 
@@ -581,7 +802,7 @@ export const WardrobeDashboard: React.FC<WardrobeDashboardProps> = ({
                       )}
                     </div>
 
-                    {partnerProfile && onSuggestOutfit && (
+                    {partnerProfile && onSuggestOutfit && !fitsReordering && (
                       <button
                         type="button"
                         onClick={() => onSuggestOutfit(outfit.id)}
@@ -619,15 +840,17 @@ export const WardrobeDashboard: React.FC<WardrobeDashboardProps> = ({
         onClose={() => setItemSheet((s) => ({ ...s, open: false }))}
         item={editingItem}
         categories={activeCategories}
+        savedColors={wardrobeColors}
         initialCategory={category}
         canShare={canShare && (!editingItem || editingItem.ownerUserId === profile.userId)}
         onAddCategory={onAddCategory}
+        onSaveColor={onSaveColor}
         onSubmit={onSaveItem}
         onDelete={onDeleteItem}
         onCreated={(item) => setNewPieceId(item.id)}
       />
 
-      <ClothingViewSheet item={viewedItem} ownerName={profile.name} onClose={() => setViewItemId(null)} />
+      <ClothingViewSheet item={viewedItem} ownerName={profile.name} savedColors={wardrobeColors} onClose={() => setViewItemId(null)} />
     </div>
   );
 };

@@ -28,7 +28,8 @@ describe('closet colour filter', () => {
     assert.equal(extractHexColour('Terracotta #a3523a'), '#A3523A');
     assert.equal(extractHexColour('#abc'), '#AABBCC');
     assert.equal(resolveColourHex('#4d7c0f'), '#4D7C0F');
-    assert.equal(resolveColourHex('Olive Green'), '#4d7c0f');
+    assert.equal(resolveColourHex('Olive Green'), '#556B2F');
+    assert.equal(resolveColourHex('Terracotta', [{ name: 'Terracotta', hex: '#A3523A' }]), '#A3523A');
     assert.equal(resolveColourHex('Unknown Shade'), null);
     assert.equal(isLightColourHex('#F8FAFC'), true);
     assert.equal(isLightColourHex('#1E3A8A'), false);

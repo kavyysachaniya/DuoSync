@@ -1,11 +1,16 @@
 // A partner's piece: everything about it, nothing to change.
 import React, { useRef } from 'react';
 import { resolveColourHex } from '../../../shared/colour';
-import { WardrobeItemDoc } from '../../types';
+import type { WardrobeColorOption, WardrobeItemDoc } from '../../types';
 import { CollaredShirtNavIcon } from '../SkinIcons';
 import { Badge, Sheet } from '../ui';
 
-export const ClothingViewSheet: React.FC<{ item: WardrobeItemDoc | null; ownerName: string; onClose: () => void }> = ({ item, ownerName, onClose }) => {
+export const ClothingViewSheet: React.FC<{
+  item: WardrobeItemDoc | null;
+  ownerName: string;
+  savedColors?: WardrobeColorOption[];
+  onClose: () => void;
+}> = ({ item, ownerName, savedColors, onClose }) => {
   // Keep showing the last piece while the sheet animates away.
   const last = useRef<WardrobeItemDoc | null>(null);
   if (item) last.current = item;
@@ -39,7 +44,7 @@ export const ClothingViewSheet: React.FC<{ item: WardrobeItemDoc | null; ownerNa
           </div>
           <dl className="divide-y divide-white/[0.06] rounded-2xl border border-white/10 bg-white/[0.03] px-4">
             {details.map(([term, value]) => {
-              const colourHex = term === 'Colour' ? resolveColourHex(value) : null;
+              const colourHex = term === 'Colour' ? resolveColourHex(value, savedColors) : null;
               return (
                 <div key={term} className="flex min-h-[44px] items-center justify-between gap-4 py-2">
                   <dt className="text-[13px] text-zinc-400">{term}</dt>
