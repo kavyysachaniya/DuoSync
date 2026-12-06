@@ -598,8 +598,23 @@ export const WardrobeDashboard: React.FC<WardrobeDashboardProps> = ({
       {/* TAB 2: SAVED OUTFITS ("FITS") */}
       {activeTab === 'fits' && (
         <div className="space-y-4">
+          {/* Section Header */}
+          <div>
+            <div className="flex items-center gap-2">
+              <h2 className="text-lg sm:text-xl font-bold text-white tracking-tight">
+                {readOnly ? `${profile.name}’s Saved Fits` : 'Your Saved Fits'}
+              </h2>
+              <span className="px-2.5 py-0.5 rounded-full bg-accent-500/15 border border-accent-500/30 text-accent-300 text-xs font-semibold">
+                {filteredOutfits.length}
+              </span>
+            </div>
+            <p className="text-xs sm:text-sm text-zinc-400 mt-0.5">
+              Complete coordinated looks and styled combinations ready to wear.
+            </p>
+          </div>
+
           <TodayRow
-            title={readOnly ? `${profile.name}’s Saved Fits` : 'Saved Fits'}
+            title="Find a Fit"
             statusText={
               ownOutfits.length === 0
                 ? 'No fits saved'
