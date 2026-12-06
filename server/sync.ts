@@ -92,7 +92,10 @@ syncRouter.get(
     // Rows above are already scoped to what this account may read; sign their images for a short time.
     const urls = await signMedia([
       ...productRows.map((p) => p.image_media_id),
-      ...wardrobeRows.map((w) => w.image_media_id),
+      ...wardrobeRows.flatMap((w) => [
+        w.image_media_id,
+        ...((w.image_media_ids as string[] | undefined) ?? []),
+      ]),
       ...outfitRows.map((o) => o.cover_media_id),
     ]);
 

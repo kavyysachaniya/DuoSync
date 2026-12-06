@@ -559,7 +559,9 @@ export const WardrobeDashboard: React.FC<WardrobeDashboardProps> = ({
                       color={item.color}
                       colorHex={resolveColourHex(item.color, wardrobeColors)}
                       imageUrl={item.imageUrl}
+                      imageUrls={item.imageUrls}
                       thumbnailUrl={item.thumbnailUrl}
+                      disableCarousel={closetReordering}
                       index={idx}
                       onClick={() => {
                         if (!closetReordering) {

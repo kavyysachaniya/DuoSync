@@ -4,7 +4,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import { ChevronDown, Trash2 } from 'lucide-react';
 import { WARDROBE_OCCASIONS, WARDROBE_SEASONS, WardrobeColorOption, WardrobeItemDoc, WardrobeItemInput } from '../../types';
 import { tween } from '../../design/motion';
-import { PhotoField, usePhotoUpload } from '../forms/photo';
+import { MultiPhotoField, useMultiPhotoUpload } from '../forms/photo';
 import { CategoryPicker, fieldClass, Labelled, SectionLabel, Toggle } from '../skin/formControls';
 import { CollaredShirtNavIcon } from '../SkinIcons';
 import { Button, InlineError, Sheet, useToast } from '../ui';
@@ -37,7 +37,7 @@ interface Props {
 export const ClothingFormSheet: React.FC<Props> = ({ open, onClose, item, categories, savedColors, initialCategory, canShare, onAddCategory, onSaveColor, onDeleteColor, onSubmit, onDelete, onCreated }) => {
   const toast = useToast();
   const editing = Boolean(item);
-  const upload = usePhotoUpload('wardrobe');
+  const upload = useMultiPhotoUpload('wardrobe', 8);
 
   const [name, setName] = useState('');
   const [brand, setBrand] = useState('');
@@ -88,7 +88,16 @@ export const ClothingFormSheet: React.FC<Props> = ({ open, onClose, item, catego
     setSaving(false);
     setError(null);
     setFormKey((k) => k + 1);
-    upload.reset(item?.thumbnailUrl || item?.imageUrl || '');
+    const initialPhotos =
+      item?.imageMediaIds && item.imageMediaIds.length > 0
+        ? item.imageMediaIds.map((id, i) => ({
+            mediaId: id,
+            url: item.imageUrls?.[i] || (i === 0 ? item.thumbnailUrl || item.imageUrl : '') || '',
+          }))
+        : item?.imageMediaId && (item.thumbnailUrl || item.imageUrl)
+          ? [{ mediaId: item.imageMediaId, url: item.thumbnailUrl || item.imageUrl }]
+          : [];
+    upload.reset(initialPhotos);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
@@ -117,6 +126,7 @@ export const ClothingFormSheet: React.FC<Props> = ({ open, onClose, item, catego
         finalColour = draftName;
       }
     }
+    const dirtyMediaIds = upload.dirtyMediaIds();
     const input: WardrobeItemInput = {
       name: name.trim(),
       category: category || categories[0] || 'Other',
@@ -126,7 +136,7 @@ export const ClothingFormSheet: React.FC<Props> = ({ open, onClose, item, catego
       occasion,
       season,
       notes: notes.trim(),
-      ...(upload.mediaId !== undefined ? { imageMediaId: upload.mediaId } : {}),
+      ...(dirtyMediaIds !== undefined ? { imageMediaIds: dirtyMediaIds } : {}),
       ...(canShare && shared !== (item?.shared ?? false) ? { shared } : {}),
     };
     setSaving(true);
@@ -157,7 +167,7 @@ export const ClothingFormSheet: React.FC<Props> = ({ open, onClose, item, catego
       size="lg"
       eyebrow="Closet"
       title={editing ? 'Edit piece' : 'Add a piece'}
-      dismissible={!saving}
+      dismissible={!saving && !upload.uploading}
       footer={
         <div className="space-y-2">
           <InlineError message={error || upload.error} />
@@ -171,18 +181,37 @@ export const ClothingFormSheet: React.FC<Props> = ({ open, onClose, item, catego
         {/* Enter in a text field submits, without a visible second button */}
         <button type="submit" className="hidden" aria-hidden tabIndex={-1} />
 
-        <section className="space-y-2.5">
-          <SectionLabel>Piece</SectionLabel>
-          <div className="flex items-start gap-3 max-[339px]:flex-col max-[339px]:items-center">
-            <PhotoField upload={upload} noun="clothing" placeholder={<CollaredShirtNavIcon className="h-9 w-9 text-zinc-600" />} />
-            <div className="min-w-0 flex-1 space-y-2 max-[339px]:w-full">
-              <Labelled label="Name">
-                {(id) => <input id={id} type="text" maxLength={120} value={name} onChange={(e) => setName(e.target.value)} placeholder="White linen shirt" className={fieldClass} />}
-              </Labelled>
-              <Labelled label="Brand">
-                {(id) => <input id={id} type="text" maxLength={80} value={brand} onChange={(e) => setBrand(e.target.value)} placeholder="Zara" className={fieldClass} />}
-              </Labelled>
-            </div>
+        <section className="space-y-3">
+          <SectionLabel
+            aside={
+              upload.photos.length > 0 ? (
+                <span className="text-[11px] font-mono text-zinc-500">
+                  {upload.photos.length}/{upload.maxPhotos} photos
+                </span>
+              ) : (
+                <span className="text-[11px] font-normal text-zinc-500">Up to {upload.maxPhotos}</span>
+              )
+            }
+          >
+            Photos
+          </SectionLabel>
+          <MultiPhotoField
+            upload={upload}
+            placeholder={<CollaredShirtNavIcon className="h-8 w-8 text-zinc-600" />}
+            highlightSelected={colourDraft.active && upload.photos.length > 1}
+          />
+          {colourDraft.active && upload.photos.length > 1 && (
+            <p className="text-[11px] text-zinc-500">
+              Tap any photo above to sample its shade in the colour picker below.
+            </p>
+          )}
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+            <Labelled label="Name">
+              {(id) => <input id={id} type="text" maxLength={120} value={name} onChange={(e) => setName(e.target.value)} placeholder="White linen shirt" className={fieldClass} />}
+            </Labelled>
+            <Labelled label="Brand">
+              {(id) => <input id={id} type="text" maxLength={80} value={brand} onChange={(e) => setBrand(e.target.value)} placeholder="Zara" className={fieldClass} />}
+            </Labelled>
           </div>
         </section>
 
@@ -222,8 +251,17 @@ export const ClothingFormSheet: React.FC<Props> = ({ open, onClose, item, catego
           <ColourChoice
             value={colour}
             onChange={setColour}
-            photoUrl={upload.sampleUrl || upload.photo}
-            imageMediaId={upload.mediaId === undefined ? item?.imageMediaId : upload.mediaId}
+            photoUrl={
+              upload.photos[upload.selectedIndex]?.sampleUrl ||
+              upload.photos[upload.selectedIndex]?.url ||
+              upload.photos[0]?.sampleUrl ||
+              upload.photos[0]?.url
+            }
+            imageMediaId={
+              upload.photos[upload.selectedIndex]?.mediaId ??
+              upload.photos[0]?.mediaId ??
+              null
+            }
             savedColors={savedColors}
             draft={colourDraft}
             onDraftChange={setColourDraft}

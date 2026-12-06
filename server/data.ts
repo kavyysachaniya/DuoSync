@@ -586,6 +586,7 @@ const wardrobeFields = {
   season: text(30),
   occasion: text(40),
   imageMediaId: mediaRef,
+  imageMediaIds: z.array(zUuid).max(8),
   notes: text(1000),
   shared: z.boolean(),
 };
@@ -597,10 +598,24 @@ const wardrobeCreate = z.object({
   season: wardrobeFields.season.default('All Season'),
   occasion: wardrobeFields.occasion.default('Casual'),
   imageMediaId: wardrobeFields.imageMediaId.default(null),
+  imageMediaIds: wardrobeFields.imageMediaIds.optional(),
   notes: wardrobeFields.notes.default(''),
   shared: wardrobeFields.shared.default(false),
 });
 const wardrobeUpdate = z.object(wardrobeFields).partial();
+
+function normalizeMediaIdList(ids?: string[], single?: string | null): string[] {
+  const raw = ids !== undefined ? ids : single ? [single] : [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const id of raw) {
+    if (id && !seen.has(id)) {
+      seen.add(id);
+      out.push(id);
+    }
+  }
+  return out;
+}
 
 async function writableOwned(q: Sql, table: 'wardrobe_items' | 'outfits', userId: string, id: string) {
   const rows =
@@ -614,10 +629,13 @@ async function writableOwned(q: Sql, table: 'wardrobe_items' | 'outfits', userId
   return { row, membership: m };
 }
 
-async function withItemMedia<T extends { imageMediaId?: string | null }>(item: T): Promise<T> {
-  if (!item.imageMediaId) return item;
-  const url = (await signMedia([item.imageMediaId])).get(item.imageMediaId) ?? '';
-  return { ...item, imageUrl: url, thumbnailUrl: url };
+async function withItemMedia<T extends { imageMediaId?: string | null; imageMediaIds?: string[] }>(item: T): Promise<T> {
+  const ids = item.imageMediaIds?.length ? item.imageMediaIds : item.imageMediaId ? [item.imageMediaId] : [];
+  if (ids.length === 0) return { ...item, imageUrl: '', thumbnailUrl: '', imageUrls: [] };
+  const urlMap = await signMedia(ids);
+  const imageUrls = ids.map((id) => urlMap.get(id) ?? '').filter(Boolean);
+  const primary = imageUrls[0] ?? '';
+  return { ...item, imageUrl: primary, thumbnailUrl: primary, imageUrls };
 }
 
 dataRouter.post(
@@ -628,12 +646,14 @@ dataRouter.post(
     const item = await tx(async (q) => {
       const m = await resolveWorkspaceMember(userId, null, q);
       const ws = sharedWorkspace(b.shared, m) ?? null;
-      if (b.imageMediaId) await assertOwnMedia(q, userId, b.imageMediaId, 'wardrobe');
+      const mediaIds = normalizeMediaIdList(b.imageMediaIds, b.imageMediaId);
+      for (const mid of mediaIds) await assertOwnMedia(q, userId, mid, 'wardrobe');
+      const primaryMediaId = mediaIds[0] ?? null;
       const [row] = await q`
         INSERT INTO wardrobe_items (owner_user_id, workspace_id, shared, name, category, brand, color, size, season, occasion,
-          image_media_id, notes)
+          image_media_id, image_media_ids, notes)
         VALUES (${userId}, ${ws}, ${b.shared}, ${b.name}, ${b.category}, ${b.brand}, ${b.color}, ${b.size}, ${b.season},
-          ${b.occasion}, ${b.imageMediaId}, ${b.notes})
+          ${b.occasion}, ${primaryMediaId}, ${mediaIds}::uuid[], ${b.notes})
         RETURNING *`;
       await bumpUser(q, userId);
       return toWardrobeItem(row, userId);
@@ -648,20 +668,33 @@ dataRouter.put(
     const userId = me(req);
     const id = parse(zUuid, req.params.id);
     const b = parse(wardrobeUpdate, req.body);
-    let replaced: string | null = null;
+    let replaced: string[] = [];
     const item = await tx(async (q) => {
       const { row, membership } = await writableOwned(q, 'wardrobe_items', userId, id);
-      if (b.imageMediaId) await assertOwnMedia(q, userId, b.imageMediaId, 'wardrobe');
-      if (b.imageMediaId !== undefined && row.image_media_id && row.image_media_id !== b.imageMediaId) replaced = row.image_media_id;
+      const existingIds = normalizeMediaIdList(
+        (row.image_media_ids as string[] | undefined) ?? undefined,
+        row.image_media_id as string | null
+      );
+      const hasMediaPatch = b.imageMediaIds !== undefined || b.imageMediaId !== undefined;
+      const nextIds = hasMediaPatch ? normalizeMediaIdList(b.imageMediaIds, b.imageMediaId) : existingIds;
+      // Photos already on a shared item stay allowed when edited by a partner; newly added ones must belong to caller.
+      for (const mid of nextIds.filter((x) => !existingIds.includes(x))) {
+        await assertOwnMedia(q, userId, mid, 'wardrobe');
+      }
+      if (hasMediaPatch) {
+        replaced = existingIds.filter((x) => !nextIds.includes(x));
+      }
       if (b.shared !== undefined && b.shared !== row.shared && row.owner_user_id !== userId) throw new HttpError(403, 'Only the owner can change sharing.', 'read_only');
       const ws = sharedWorkspace(b.shared, membership);
+      const primaryMediaId = nextIds[0] ?? null;
       const [r] = await q`
         UPDATE wardrobe_items SET
           name = coalesce(${b.name ?? null}, name), category = coalesce(${b.category ?? null}, category),
           brand = coalesce(${b.brand ?? null}, brand), color = coalesce(${b.color ?? null}, color),
           size = coalesce(${b.size ?? null}, size), season = coalesce(${b.season ?? null}, season),
           occasion = coalesce(${b.occasion ?? null}, occasion),
-          image_media_id = CASE WHEN ${b.imageMediaId === undefined} THEN image_media_id ELSE ${b.imageMediaId ?? null}::uuid END,
+          image_media_id = CASE WHEN ${!hasMediaPatch} THEN image_media_id ELSE ${primaryMediaId}::uuid END,
+          image_media_ids = CASE WHEN ${!hasMediaPatch} THEN image_media_ids ELSE ${nextIds}::uuid[] END,
           notes = coalesce(${b.notes ?? null}, notes),
           shared = coalesce(${b.shared ?? null}, shared),
           workspace_id = CASE WHEN ${ws === undefined} THEN workspace_id ELSE ${ws ?? null}::uuid END,
@@ -670,7 +703,7 @@ dataRouter.put(
       await bumpUser(q, row.owner_user_id);
       return toWardrobeItem(r, userId);
     });
-    if (replaced) await purgeMedia([replaced]);
+    if (replaced.length > 0) await purgeMedia(replaced);
     res.json({ item: await withItemMedia(item) });
   })
 );
@@ -685,9 +718,12 @@ dataRouter.delete(
       await q`UPDATE outfits SET item_ids = array_remove(item_ids, ${id}::uuid), updated_at = now() WHERE ${id}::uuid = ANY(item_ids)`;
       await q`DELETE FROM wardrobe_items WHERE id = ${id}`;
       await bumpUser(q, row.owner_user_id);
-      return row.image_media_id as string | null;
+      return normalizeMediaIdList(
+        (row.image_media_ids as string[] | undefined) ?? undefined,
+        row.image_media_id as string | null
+      );
     });
-    await purgeMedia([media]);
+    await purgeMedia(media);
     res.json({ ok: true });
   })
 );

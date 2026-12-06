@@ -73,7 +73,11 @@ export function toProduct(r: Row, viewerId: string, units: ReturnType<typeof toU
 }
 
 export function toWardrobeItem(r: Row, viewerId: string, urls?: UrlMap) {
-  const imageUrl = (r.image_media_id && urls?.get(r.image_media_id)) || '';
+  const rawIds = Array.isArray(r.image_media_ids) ? (r.image_media_ids as string[]) : [];
+  const imageMediaIds = rawIds.length > 0 ? rawIds : r.image_media_id ? [r.image_media_id as string] : [];
+  const primaryId = imageMediaIds[0] ?? null;
+  const imageUrls = imageMediaIds.map((id) => urls?.get(id) || '').filter(Boolean);
+  const imageUrl = imageUrls[0] || '';
   return {
     id: r.id as string,
     ownerUserId: r.owner_user_id as string,
@@ -86,8 +90,10 @@ export function toWardrobeItem(r: Row, viewerId: string, urls?: UrlMap) {
     size: r.size as string,
     season: r.season as string,
     occasion: r.occasion as string,
-    imageMediaId: (r.image_media_id as string | null) ?? null,
+    imageMediaId: primaryId,
+    imageMediaIds,
     imageUrl,
+    imageUrls,
     thumbnailUrl: imageUrl,
     notes: r.notes as string,
     sortOrder: Number(r.sort_order ?? 0),

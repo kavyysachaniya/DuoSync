@@ -147,7 +147,13 @@ mediaRouter.delete(
     const id = parse(zUuid, req.params.id);
     const [m] = await sql`SELECT owner_user_id FROM media_objects WHERE id = ${id}`;
     if (!m || m.owner_user_id !== userId) throw new HttpError(404, 'Not found.', 'not_found');
-    await purgeMedia([id]); // references are cleared by ON DELETE SET NULL
+    await sql`
+      UPDATE wardrobe_items
+      SET image_media_ids = array_remove(image_media_ids, ${id}::uuid),
+          image_media_id = (array_remove(image_media_ids, ${id}::uuid))[1],
+          updated_at = now()
+      WHERE ${id}::uuid = ANY(image_media_ids) OR image_media_id = ${id}::uuid`;
+    await purgeMedia([id]); // remaining single-ref columns are cleared by ON DELETE SET NULL
     await sql`UPDATE users SET data_version = nextval('sync_version_seq') WHERE id = ${userId}`;
     res.json({ ok: true });
   })

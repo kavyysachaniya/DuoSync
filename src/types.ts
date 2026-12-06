@@ -286,7 +286,9 @@ export interface WardrobeItemDoc {
   season: string;
   occasion: string;
   imageMediaId: string | null;
+  imageMediaIds?: string[];
   imageUrl: string;
+  imageUrls?: string[];
   thumbnailUrl?: string;
   notes: string;
   sortOrder?: number;
@@ -483,6 +485,8 @@ export interface WardrobeItemInput {
   occasion: string;
   /** undefined = keep, null = remove, string = new stored object */
   imageMediaId?: string | null;
+  /** Replaces the ordered list of photos (up to 8); omit to keep existing photos. */
+  imageMediaIds?: string[];
   notes: string;
   /** Sent only when it changes; only the owner may change it. */
   shared?: boolean;

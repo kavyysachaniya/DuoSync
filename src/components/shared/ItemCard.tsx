@@ -1,6 +1,7 @@
 import React from 'react';
 import { motion } from 'motion/react';
 import { resolveColourHex } from '../../../shared/colour';
+import { SeamlessCarousel } from './SeamlessCarousel';
 
 export interface ItemCardProps {
   id: string;
@@ -10,7 +11,9 @@ export interface ItemCardProps {
   color?: string; // hex or color name (e.g. 'Navy Blue' or 'Rust')
   colorHex?: string | null;
   imageUrl?: string;
+  imageUrls?: string[];
   thumbnailUrl?: string;
+  disableCarousel?: boolean;
   index?: number;
   onClick?: () => void;
   onLongPress?: () => void;
@@ -25,13 +28,16 @@ export const ItemCard: React.FC<ItemCardProps> = ({
   color,
   colorHex,
   imageUrl,
+  imageUrls,
   thumbnailUrl,
+  disableCarousel = false,
   index = 0,
   onClick,
   onLongPress,
   className = '',
 }) => {
   const displayImage = thumbnailUrl || imageUrl;
+  const gallery = imageUrls && imageUrls.length > 0 ? imageUrls : displayImage ? [displayImage] : [];
   const resolvedColor = colorHex || resolveColourHex(color);
 
   // Soft gradient palette tint for image-less items (no icon)
@@ -55,24 +61,48 @@ export const ItemCard: React.FC<ItemCardProps> = ({
       }}
       className={`rounded-[22px] bg-[#0A0A0F] border border-white/[0.08] hover:border-white/[0.16] overflow-hidden cursor-pointer transition-colors shadow-lg active:scale-[0.98] select-none flex flex-col justify-between ${className}`}
     >
-      {/* Top: 3:4 Aspect Ratio Image Area */}
+      {/* Top: 3:4 Aspect Ratio Image Area (seamless horizontal carousel when 2+ photos exist) */}
       <div className="w-full p-2 pb-0">
-        <div className="aspect-[3/4] w-full rounded-[16px] overflow-hidden relative bg-zinc-900/60">
-          {displayImage ? (
-            <img
-              src={displayImage}
-              alt={name}
-              loading="lazy"
-              decoding="async"
-              className="w-full h-full object-cover transition-transform duration-300 hover:scale-105"
-            />
-          ) : (
-            /* Soft gradient tile with faint palette tint - NO ICON on placeholder */
-            <div
-              className={`w-full h-full bg-gradient-to-br ${placeholderGradient} flex items-center justify-center`}
-            />
-          )}
-        </div>
+        {gallery.length > 1 ? (
+          <SeamlessCarousel
+            slideCount={gallery.length}
+            resetKey={gallery.join('|')}
+            disabled={disableCarousel}
+            onTap={onClick}
+          >
+            {gallery.map((src, photoIdx) => (
+              <div
+                key={`${src}-${photoIdx}`}
+                className="h-full w-full shrink-0 snap-center select-none"
+              >
+                <img
+                  src={src}
+                  alt={photoIdx === 0 ? name : `${name} (${photoIdx + 1})`}
+                  loading="lazy"
+                  decoding="async"
+                  className="h-full w-full object-cover"
+                />
+              </div>
+            ))}
+          </SeamlessCarousel>
+        ) : (
+          <div className="aspect-[3/4] w-full rounded-[16px] overflow-hidden relative bg-zinc-900/60">
+            {gallery[0] ? (
+              <img
+                src={gallery[0]}
+                alt={name}
+                loading="lazy"
+                decoding="async"
+                className="w-full h-full object-cover transition-transform duration-300 hover:scale-105"
+              />
+            ) : (
+              /* Soft gradient tile with faint palette tint - NO ICON on placeholder */
+              <div
+                className={`w-full h-full bg-gradient-to-br ${placeholderGradient} flex items-center justify-center`}
+              />
+            )}
+          </div>
+        )}
       </div>
 
       {/* Below Image: brand row then name, 12px padding (p-3) */}

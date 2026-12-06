@@ -2,6 +2,7 @@
 import React, { useRef } from 'react';
 import { resolveColourHex } from '../../../shared/colour';
 import type { WardrobeColorOption, WardrobeItemDoc } from '../../types';
+import { SeamlessCarousel } from '../shared/SeamlessCarousel';
 import { CollaredShirtNavIcon } from '../SkinIcons';
 import { Badge, Sheet } from '../ui';
 
@@ -15,7 +16,8 @@ export const ClothingViewSheet: React.FC<{
   const last = useRef<WardrobeItemDoc | null>(null);
   if (item) last.current = item;
   const piece = last.current;
-  const photo = piece?.thumbnailUrl || piece?.imageUrl;
+  const primaryPhoto = piece?.thumbnailUrl || piece?.imageUrl || '';
+  const gallery = piece?.imageUrls && piece.imageUrls.length > 0 ? piece.imageUrls : primaryPhoto ? [primaryPhoto] : [];
   const details = piece
     ? [
         ['Brand', piece.brand],
@@ -30,14 +32,29 @@ export const ClothingViewSheet: React.FC<{
     <Sheet open={Boolean(item)} onClose={onClose} eyebrow={piece?.category} title={piece?.name ?? ''}>
       {piece && (
         <>
-          <div className="mx-auto aspect-[3/4] w-full max-w-[240px] overflow-hidden rounded-2xl border border-white/10 bg-zinc-950">
-            {photo ? (
-              <img src={photo} alt={piece.name} className="h-full w-full object-cover" />
-            ) : (
-              <div className="flex h-full w-full items-center justify-center text-zinc-700">
-                <CollaredShirtNavIcon className="h-10 w-10" />
-              </div>
-            )}
+          <div className="mx-auto w-full max-w-[240px]">
+            <SeamlessCarousel
+              slideCount={gallery.length}
+              resetKey={`${piece.id}:${gallery.join('|')}`}
+              roundedClass="rounded-2xl border border-white/10"
+              placeholder={
+                <div className="flex h-full w-full items-center justify-center bg-zinc-950 text-zinc-700">
+                  <CollaredShirtNavIcon className="h-10 w-10" />
+                </div>
+              }
+            >
+              {gallery.map((src, idx) => (
+                <div key={`${src}-${idx}`} className="h-full w-full shrink-0 snap-center select-none bg-zinc-950">
+                  <img
+                    src={src}
+                    alt={idx === 0 ? piece.name : `${piece.name} (${idx + 1})`}
+                    loading="lazy"
+                    decoding="async"
+                    className="h-full w-full object-cover"
+                  />
+                </div>
+              ))}
+            </SeamlessCarousel>
           </div>
           <div className="flex justify-center gap-1.5">
             <Badge>{piece.shared ? 'Shared' : ownerName}</Badge>

@@ -113,4 +113,59 @@ describe('media storage', () => {
     assert.equal((await temp.del('/api/auth/account', { confirm: 'DELETE MY ACCOUNT' })).status, 200);
     assert.equal(memoryBucket.has(key), false);
   });
+
+  it('supports multiple photos per wardrobe piece with ordered primary sync, shared edits, and full purge on delete', async () => {
+    const m1 = (await upload(a, 'wardrobe')).body.media;
+    const m2 = (await upload(a, 'wardrobe')).body.media;
+    const m3 = (await upload(a, 'wardrobe')).body.media;
+    const mB = (await upload(b, 'wardrobe')).body.media;
+    const k1 = ((await srv.pg.query(`SELECT object_key FROM media_objects WHERE id = '${m1.id}'`)).rows[0] as any).object_key;
+    const k2 = ((await srv.pg.query(`SELECT object_key FROM media_objects WHERE id = '${m2.id}'`)).rows[0] as any).object_key;
+    const k3 = ((await srv.pg.query(`SELECT object_key FROM media_objects WHERE id = '${m3.id}'`)).rows[0] as any).object_key;
+    const kB = ((await srv.pg.query(`SELECT object_key FROM media_objects WHERE id = '${mB.id}'`)).rows[0] as any).object_key;
+
+    // Create with 3 ordered photos + reject unowned mixed in
+    assert.equal((await a.post('/api/data/wardrobe-items', { name: 'Bad', category: 'Shirts', imageMediaIds: [m1.id, mB.id] })).status, 400);
+    const created = await a.post('/api/data/wardrobe-items', {
+      name: 'Multi Jacket',
+      category: 'Jackets',
+      shared: true,
+      imageMediaIds: [m1.id, m2.id, m3.id],
+    });
+    assert.equal(created.status, 201, JSON.stringify(created.body));
+    const item = created.body.item;
+    assert.deepEqual(item.imageMediaIds, [m1.id, m2.id, m3.id]);
+    assert.equal(item.imageMediaId, m1.id);
+    assert.equal(item.imageUrls.length, 3);
+    assert.equal(item.imageUrl, item.imageUrls[0]);
+
+    // Partner sees all 3 signed URLs in sync snapshot
+    const partnerSync = (await b.get('/api/sync/all')).body.wardrobeItems.find((w: any) => w.id === item.id);
+    assert.deepEqual(partnerSync.imageMediaIds, [m1.id, m2.id, m3.id]);
+    assert.equal(partnerSync.imageUrls.length, 3);
+
+    // Partial update preserves all photos
+    const renamed = await a.put(`/api/data/wardrobe-items/${item.id}`, { name: 'Oversized Jacket' });
+    assert.equal(renamed.status, 200);
+    assert.deepEqual(renamed.body.item.imageMediaIds, [m1.id, m2.id, m3.id]);
+
+    // Partner editing shared piece can keep existing photos + append their own, dropping m2
+    const partnerUpd = await b.put(`/api/data/wardrobe-items/${item.id}`, { imageMediaIds: [m3.id, m1.id, mB.id] });
+    assert.equal(partnerUpd.status, 200, JSON.stringify(partnerUpd.body));
+    assert.deepEqual(partnerUpd.body.item.imageMediaIds, [m3.id, m1.id, mB.id]);
+    assert.equal(partnerUpd.body.item.imageMediaId, m3.id, 'primary photo updates to first element');
+    assert.equal(memoryBucket.has(k2), false, 'removed image is purged from bucket');
+
+    // Deleting a single media object clears it from array and promotes next primary cleanly
+    assert.equal((await a.del(`/api/media/${m3.id}`)).status, 200);
+    assert.equal(memoryBucket.has(k3), false);
+    const afterSingleDel = (await a.get('/api/sync/all')).body.wardrobeItems.find((w: any) => w.id === item.id);
+    assert.deepEqual(afterSingleDel.imageMediaIds, [m1.id, mB.id]);
+    assert.equal(afterSingleDel.imageMediaId, m1.id);
+
+    // Deleting the clothing item purges all remaining attached photos
+    assert.equal((await a.del(`/api/data/wardrobe-items/${item.id}`)).status, 200);
+    assert.equal(memoryBucket.has(k1), false);
+    assert.equal(memoryBucket.has(kB), false);
+  });
 });
