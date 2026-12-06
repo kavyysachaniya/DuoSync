@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Edit3, GripVertical, Layers, Plus, Send, Trash2 } from 'lucide-react';
+import { Edit3, GripVertical, Layers, Plus, Send } from 'lucide-react';
 import { motion } from 'motion/react';
 import {
   ScreenHeader,
@@ -14,8 +14,10 @@ import {
 } from './shared';
 import { ClothingFormSheet } from './wardrobe/ClothingFormSheet';
 import { ClothingViewSheet } from './wardrobe/ClothingViewSheet';
+import { FitCardCarousel } from './wardrobe/FitCardCarousel';
+import { FitDetailSheet } from './wardrobe/FitDetailSheet';
 import { FitFormSheet } from './wardrobe/FitFormSheet';
-import { PRESET_COLORS, mergeWardrobeColors } from './wardrobe/colours';
+import { PRESET_COLORS, getOccasionBadgeClass, mergeWardrobeColors } from './wardrobe/colours';
 import { useToast } from './ui';
 import { useBackLayer } from '../design/backStack';
 import { spring } from '../design/motion';
@@ -88,26 +90,6 @@ const FITS_SORT_OPTIONS: ReadonlyArray<SortOption<FitsSortKey>> = [
   { id: 'occasion', label: 'Occasion' },
   { id: 'pieces', label: 'Most Pieces' },
 ];
-
-// Occasion badge color mapper
-function getOccasionColor(occasion: string) {
-  switch (occasion.toLowerCase()) {
-    case 'date night':
-      return 'bg-accent-500/15 text-accent-300 border-accent-500/30';
-    case 'party':
-      return 'bg-purple-500/15 text-purple-300 border-purple-500/30';
-    case 'formal':
-      return 'bg-amber-500/15 text-amber-300 border-amber-500/30';
-    case 'college':
-      return 'bg-sky-500/15 text-sky-300 border-sky-500/30';
-    case 'work':
-      return 'bg-indigo-500/15 text-indigo-300 border-indigo-500/30';
-    case 'athletic':
-      return 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30';
-    default:
-      return 'bg-zinc-800 text-zinc-300 border-white/10';
-  }
-}
 
 export const WardrobeDashboard: React.FC<WardrobeDashboardProps> = ({
   selfName,
@@ -195,19 +177,13 @@ export const WardrobeDashboard: React.FC<WardrobeDashboardProps> = ({
   const [itemSheet, setItemSheet] = useState<{ open: boolean; id: string | null }>({ open: false, id: null });
   const [fitSheet, setFitSheet] = useState<{ open: boolean; id: string | null }>({ open: false, id: null });
   const [viewItemId, setViewItemId] = useState<string | null>(null);
+  const [viewFitId, setViewFitId] = useState<string | null>(null);
   const [newPieceId, setNewPieceId] = useState<string | null>(null);
 
   const editingItem = items.find((i) => i.id === itemSheet.id) ?? null;
   const editingFit = outfits.find((o) => o.id === fitSheet.id) ?? null;
   const viewedItem = items.find((i) => i.id === viewItemId) ?? null;
-
-  // The fit waiting for its second "delete" tap.
-  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
-  useEffect(() => {
-    if (!confirmDeleteId) return;
-    const timer = setTimeout(() => setConfirmDeleteId(null), 4000);
-    return () => clearTimeout(timer);
-  }, [confirmDeleteId]);
+  const viewedFit = outfits.find((o) => o.id === viewFitId) ?? null;
 
   // The category bar lists what this closet holds most of first.
   const chipCategories = useMemo(
@@ -316,11 +292,6 @@ export const WardrobeDashboard: React.FC<WardrobeDashboardProps> = ({
     [outfits, profile.slot]
   );
 
-  const fitsOccasionOptions = useMemo(
-    () => byUse(WARDROBE_OCCASIONS, ownOutfits.map((o) => o.occasion)),
-    [ownOutfits]
-  );
-
   // Filtered outfits
   const filteredOutfits = useMemo(() => {
     const slotMatched = outfits.filter((outfit) => {
@@ -406,36 +377,15 @@ export const WardrobeDashboard: React.FC<WardrobeDashboardProps> = ({
     setFitsReordering((v) => !v);
   };
 
-  // Statistics for Saved Fits overview
-  const fitsStats = useMemo(() => {
-    const totalFits = filteredOutfits.length;
-    const uniquePieces = new Set<string>();
-    const occasionCounts: Record<string, number> = {};
-
-    filteredOutfits.forEach((fit) => {
-      (fit.itemIds || []).forEach((id) => uniquePieces.add(id));
-      if (fit.occasion) {
-        occasionCounts[fit.occasion] = (occasionCounts[fit.occasion] || 0) + 1;
-      }
-    });
-
-    let topOccasion = 'Versatile';
-    let maxCount = 0;
-    Object.entries(occasionCounts).forEach(([occ, count]) => {
-      if (count > maxCount) {
-        maxCount = count;
-        topOccasion = occ;
-      }
-    });
-
-    return {
-      totalFits,
-      piecesStyled: uniquePieces.size,
-      topOccasion,
-    };
-  }, [filteredOutfits]);
-
   const canCreatePartnerFit = Boolean(partnerProfile && onCreatePartnerFit);
+
+  const viewedFitItems = useMemo(
+    () =>
+      (viewedFit?.itemIds || [])
+        .map((id) => itemsById.get(id))
+        .filter((it): it is WardrobeItemDoc => Boolean(it)),
+    [viewedFit, itemsById]
+  );
 
   const openItem = (id: string | null) => {
     if (!readOnly) setItemSheet({ open: true, id });
@@ -447,11 +397,6 @@ export const WardrobeDashboard: React.FC<WardrobeDashboardProps> = ({
   };
 
   const handleDeleteOutfit = async (id: string) => {
-    if (confirmDeleteId !== id) {
-      setConfirmDeleteId(id);
-      return;
-    }
-    setConfirmDeleteId(null);
     await onDeleteOutfit(id);
     toast('Fit deleted');
   };
@@ -652,94 +597,38 @@ export const WardrobeDashboard: React.FC<WardrobeDashboardProps> = ({
 
       {/* TAB 2: SAVED OUTFITS ("FITS") */}
       {activeTab === 'fits' && (
-        <div className="space-y-6">
-          {/* Section Header & Metrics */}
-          <div>
-            <div>
-              <div className="flex items-center gap-2">
-                <h2 className="text-lg sm:text-xl font-bold text-white tracking-tight">{readOnly ? `${profile.name}’s Saved Fits` : 'Your Saved Fits'}</h2>
-                <span className="px-2.5 py-0.5 rounded-full bg-accent-500/15 border border-accent-500/30 text-accent-300 text-xs font-semibold">
-                  {filteredOutfits.length}
-                </span>
-              </div>
-              <p className="text-xs sm:text-sm text-zinc-400 mt-0.5">
-                Complete coordinated looks and styled combinations ready to wear.
-              </p>
-            </div>
-          </div>
+        <div className="space-y-4">
+          <TodayRow
+            title={readOnly ? `${profile.name}’s Saved Fits` : 'Saved Fits'}
+            statusText={
+              ownOutfits.length === 0
+                ? 'No fits saved'
+                : hasFitsFilters
+                  ? `${filteredOutfits.length} of ${ownOutfits.length} fits`
+                  : `${ownOutfits.length} ${ownOutfits.length === 1 ? 'fit' : 'fits'}`
+            }
+            showSearchFilter={true}
+            isSearchOpen={isFitsSearchOpen}
+            onToggleSearch={() => setIsFitsSearchOpen((prev) => !prev)}
+            searchValue={fitsSearchQuery}
+            searchPlaceholder="Search fits, pieces, notes..."
+            onSearchChange={setFitsSearchQuery}
+            onOpenFilter={() => setIsFitsFilterSheetOpen(true)}
+            hasActiveFilters={fitsOccasionFilter !== 'All' || fitsColorFilter !== 'All'}
+          />
 
-          {/* Metric Summary Cards */}
-          <div className="grid grid-cols-3 gap-2.5 sm:gap-4">
-            <div className="rounded-2xl bg-[#0A0A0F] border border-white/8 p-3 sm:p-4 space-y-1">
-              <span className="text-[10px] sm:text-xs font-medium text-zinc-400 uppercase tracking-wider block">
-                Total Fits
-              </span>
-              <span className="text-lg sm:text-2xl font-bold text-white font-mono tabular-nums block">
-                {fitsStats.totalFits}
-              </span>
-            </div>
-            <div className="rounded-2xl bg-[#0A0A0F] border border-white/8 p-3 sm:p-4 space-y-1">
-              <span className="text-[10px] sm:text-xs font-medium text-zinc-400 uppercase tracking-wider block">
-                Pieces in Looks
-              </span>
-              <span className="text-lg sm:text-2xl font-bold text-accent-400 font-mono tabular-nums block">
-                {fitsStats.piecesStyled}
-              </span>
-            </div>
-            <div className="rounded-2xl bg-[#0A0A0F] border border-white/8 p-3 sm:p-4 space-y-1">
-              <span className="text-[10px] sm:text-xs font-medium text-zinc-400 uppercase tracking-wider block">
-                Top Occasion
-              </span>
-              <span className="text-sm sm:text-lg font-bold text-white truncate block">
-                {fitsStats.topOccasion}
-              </span>
-            </div>
-          </div>
-
-          <div className="space-y-3">
-            <TodayRow
-              title="Find a Fit"
-              statusText={
-                ownOutfits.length === 0
-                  ? 'No fits saved'
-                  : hasFitsFilters
-                    ? `${filteredOutfits.length} of ${ownOutfits.length} fits`
-                    : `${ownOutfits.length} ${ownOutfits.length === 1 ? 'fit' : 'fits'}`
-              }
-              showSearchFilter={true}
-              isSearchOpen={isFitsSearchOpen}
-              onToggleSearch={() => setIsFitsSearchOpen((prev) => !prev)}
-              searchValue={fitsSearchQuery}
-              searchPlaceholder="Search fits, pieces, notes..."
-              onSearchChange={setFitsSearchQuery}
-              onOpenFilter={() => setIsFitsFilterSheetOpen(true)}
-              hasActiveFilters={fitsOccasionFilter !== 'All' || fitsColorFilter !== 'All'}
-            />
-
-            {fitsOccasionOptions.length > 0 && (
-              <ChipBar
-                categories={[
-                  { id: 'All', label: 'All' },
-                  ...fitsOccasionOptions.map((occ) => ({ id: occ, label: occ })),
-                ]}
-                selectedCategory={fitsOccasionFilter}
-                onSelectCategory={setFitsOccasionFilter}
-              />
-            )}
-
-            <SortAndReorderBar
-              options={FITS_SORT_OPTIONS}
-              sortKey={fitsSort}
-              onChangeSort={(next) => {
-                setFitsSort(next);
-                if (next !== 'custom') setFitsReordering(false);
-              }}
-              canReorder={canReorderFits}
-              reordering={fitsReordering}
-              onToggleReorder={toggleFitsReorder}
-              itemCount={orderedOutfits.length}
-            />
-          </div>
+          <SortAndReorderBar
+            options={FITS_SORT_OPTIONS}
+            sortKey={fitsSort}
+            onChangeSort={(next) => {
+              setFitsSort(next);
+              if (next !== 'custom') setFitsReordering(false);
+            }}
+            canReorder={canReorderFits}
+            reordering={fitsReordering}
+            onToggleReorder={toggleFitsReorder}
+            itemCount={orderedOutfits.length}
+          />
 
           {orderedOutfits.length === 0 ? (
             ownOutfits.length > 0 && hasFitsFilters ? (
@@ -767,7 +656,7 @@ export const WardrobeDashboard: React.FC<WardrobeDashboardProps> = ({
             </div>
             )
           ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">
               {orderedOutfits.map((outfit) => {
                 const outfitItems = (outfit.itemIds || [])
                   .map((id) => itemsById.get(id))
@@ -779,184 +668,95 @@ export const WardrobeDashboard: React.FC<WardrobeDashboardProps> = ({
                     key={outfit.id}
                     ref={fitsReorder.registerRef(outfit.id)}
                     style={dragProps.style}
-                    className={`rounded-3xl bg-[#0A0A0F] border p-5 space-y-4 flex flex-col justify-between transition-all duration-200 shadow-xl ${
+                    onContextMenu={(e) => {
+                      if (canReorderFits && !fitsReordering) {
+                        e.preventDefault();
+                        toggleFitsReorder();
+                      }
+                    }}
+                    className={`relative rounded-[22px] bg-[#0A0A0F] border overflow-hidden flex flex-col justify-between transition-colors shadow-lg select-none ${
                       fitsReordering
                         ? 'border-white/20'
-                        : 'border-white/10 hover:border-white/20'
+                        : 'border-white/[0.08] hover:border-white/[0.16]'
                     } ${dragProps.isDragged ? 'ring-2 ring-accent-500/80 shadow-2xl' : ''}`}
                   >
-                    <div className="space-y-3.5">
-                      <div className="flex items-center justify-between gap-2">
-                        <span
-                          className={`px-3 py-1 rounded-full border text-xs font-semibold ${getOccasionColor(
-                            outfit.occasion
-                          )}`}
-                        >
-                          {outfit.occasion}
-                        </span>
-                        {fitsReordering && dragProps.handleProps ? (
-                          <button
-                            type="button"
-                            {...dragProps.handleProps}
-                            aria-label={`Drag to reorder ${outfit.name}`}
-                            className="touch-none select-none cursor-grab active:cursor-grabbing min-h-[40px] min-w-[44px] px-3.5 rounded-xl bg-white/[0.12] border border-white/25 text-white flex items-center justify-center gap-1.5 text-xs font-semibold"
+                    {fitsReordering && dragProps.handleProps && (
+                      <button
+                        type="button"
+                        {...dragProps.handleProps}
+                        aria-label={`Drag to reorder ${outfit.name}`}
+                        className="touch-none select-none cursor-grab active:cursor-grabbing absolute top-2.5 right-2.5 z-20 min-h-[40px] min-w-[44px] px-3 rounded-full bg-black/85 border border-white/25 text-white shadow-lg backdrop-blur-md flex items-center justify-center gap-1 text-[11px] font-semibold"
+                      >
+                        <GripVertical className="w-3.5 h-3.5 text-accent-400 shrink-0" />
+                        <span>Drag</span>
+                      </button>
+                    )}
+
+                    {/* Top: 3:4 Horizontally Scrollable Cover & Pieces Carousel */}
+                    <div className="w-full p-2 pb-0">
+                      <FitCardCarousel
+                        fitName={outfit.name}
+                        coverUrl={outfit.coverUrl}
+                        items={outfitItems}
+                        disabled={fitsReordering}
+                        onTapSlide={() => setViewFitId(outfit.id)}
+                      />
+                    </div>
+
+                    {/* Bottom: Compact summary + quick action */}
+                    <div className="p-2.5 sm:p-3 pt-2 space-y-2">
+                      <div
+                        onClick={() => {
+                          if (!fitsReordering) setViewFitId(outfit.id);
+                        }}
+                        className={`space-y-1 ${fitsReordering ? '' : 'cursor-pointer'}`}
+                      >
+                        <div className="flex items-center gap-1.5">
+                          <span className="min-w-0 flex-1 truncate text-[11px] font-medium text-white/55">
+                            {outfitItems.length} {outfitItems.length === 1 ? 'piece' : 'pieces'}
+                          </span>
+                          <span
+                            className={`max-w-[65%] shrink-0 truncate rounded-full border px-2 py-0.5 text-[10px] font-medium ${getOccasionBadgeClass(
+                              outfit.occasion
+                            )}`}
                           >
-                            <GripVertical className="w-4 h-4 text-accent-400 shrink-0" />
-                            <span>Drag</span>
-                          </button>
-                        ) : (
-                          !readOnly && (
-                          <div className="flex items-center gap-1.5">
+                            {outfit.occasion}
+                          </span>
+                        </div>
+                        <h3 className="text-sm font-medium text-white line-clamp-1 leading-snug">
+                          {outfit.name}
+                        </h3>
+                      </div>
+
+                      {!fitsReordering && ((partnerProfile && onSuggestOutfit) || !readOnly) && (
+                        <div className="flex items-center gap-1.5 pt-0.5">
+                          {partnerProfile && onSuggestOutfit && (
+                            <button
+                              type="button"
+                              onClick={() => onSuggestOutfit(outfit.id)}
+                              className="flex-1 min-w-0 min-h-[34px] px-2.5 rounded-xl bg-white hover:bg-zinc-200 text-zinc-950 text-[11px] font-bold flex items-center justify-center gap-1 transition-colors active:scale-95"
+                            >
+                              <Send className="w-3 h-3 shrink-0" />
+                              <span className="truncate">{readOnly ? 'Suggest' : 'Wear'}</span>
+                            </button>
+                          )}
+                          {!readOnly && (
                             <button
                               type="button"
                               onClick={() => openFit(outfit.id)}
-                              className="min-w-[36px] min-h-[36px] rounded-xl bg-white/5 hover:bg-white/10 text-zinc-400 hover:text-white flex items-center justify-center transition-colors active:scale-90"
-                              title="Edit Fit"
-                              aria-label="Edit Fit"
-                            >
-                              <Edit3 className="w-4 h-4" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleDeleteOutfit(outfit.id)}
-                              className={`min-w-[36px] min-h-[36px] rounded-xl flex items-center justify-center gap-1 text-xs font-semibold transition-colors active:scale-90 ${
-                                confirmDeleteId === outfit.id
-                                  ? 'bg-rose-600 text-white px-2.5'
-                                  : 'bg-white/5 hover:bg-rose-500/15 text-zinc-400 hover:text-rose-400'
+                              className={`min-h-[34px] rounded-xl bg-white/[0.06] hover:bg-white/[0.12] text-zinc-300 hover:text-white flex items-center justify-center gap-1.5 text-[11px] font-semibold transition-colors active:scale-90 ${
+                                partnerProfile && onSuggestOutfit ? 'w-[34px] shrink-0' : 'flex-1 px-2.5'
                               }`}
-                              title="Delete Fit"
-                              aria-label={confirmDeleteId === outfit.id ? 'Confirm delete fit' : 'Delete Fit'}
+                              title="Edit Fit"
+                              aria-label={`Edit ${outfit.name}`}
                             >
-                              <Trash2 className="w-4 h-4" />
-                              {confirmDeleteId === outfit.id && <span>Confirm</span>}
+                              <Edit3 className="w-3.5 h-3.5 shrink-0" />
+                              {!(partnerProfile && onSuggestOutfit) && <span>Edit</span>}
                             </button>
-                          </div>
-                          )
-                        )}
-                      </div>
-
-                      <div>
-                        <h3 className="text-base sm:text-lg font-bold text-white tracking-tight">{outfit.name}</h3>
-                        <p className="text-xs text-zinc-400 mt-0.5">
-                          {outfitItems.length} {outfitItems.length === 1 ? 'piece' : 'pieces'} styled
-                        </p>
-                      </div>
-
-                      {/* Cover photo + piece collage / Strip of pieces */}
-                      {outfit.coverUrl ? (
-                        outfitItems.length > 0 ? (
-                          <div className="grid grid-cols-[1.15fr_1fr] gap-2 pt-1 items-start">
-                            <div className="aspect-[3/4] rounded-2xl bg-zinc-950 border border-white/10 overflow-hidden relative group/cover">
-                              <img
-                                src={outfit.coverUrl}
-                                alt={outfit.name}
-                                loading="lazy"
-                                decoding="async"
-                                className="w-full h-full object-cover group-hover/cover:scale-105 transition-transform duration-300"
-                              />
-                            </div>
-                            <div className="grid grid-cols-2 gap-1.5">
-                              {outfitItems.slice(0, 4).map((piece, idx) => (
-                                <div
-                                  key={piece.id}
-                                  className="aspect-[3/4] rounded-xl bg-zinc-950 border border-white/8 overflow-hidden relative group/piece"
-                                  title={`${piece.category}: ${piece.name}`}
-                                >
-                                  {piece.imageUrl ? (
-                                    <img
-                                      src={piece.thumbnailUrl || piece.imageUrl}
-                                      alt={piece.name}
-                                      loading="lazy"
-                                      decoding="async"
-                                      className="w-full h-full object-cover group-hover/piece:scale-105 transition-transform duration-300"
-                                    />
-                                  ) : (
-                                    <div className="w-full h-full flex flex-col items-center justify-center p-1 text-[9px] text-zinc-500 font-mono text-center">
-                                      <span>{piece.category.slice(0, 4)}</span>
-                                    </div>
-                                  )}
-                                  {idx === 3 && outfitItems.length > 4 && (
-                                    <span className="absolute inset-0 bg-black/65 flex items-center justify-center text-[11px] font-bold text-white">
-                                      +{outfitItems.length - 4}
-                                    </span>
-                                  )}
-                                </div>
-                              ))}
-                            </div>
-                          </div>
-                        ) : (
-                          <div className="aspect-[3/4] max-w-[200px] rounded-2xl bg-zinc-950 border border-white/10 overflow-hidden relative group/cover">
-                            <img
-                              src={outfit.coverUrl}
-                              alt={outfit.name}
-                              loading="lazy"
-                              decoding="async"
-                              className="w-full h-full object-cover group-hover/cover:scale-105 transition-transform duration-300"
-                            />
-                          </div>
-                        )
-                      ) : (
-                        <div className="grid grid-cols-4 gap-2 pt-1">
-                          {outfitItems.slice(0, 4).map((piece) => (
-                            <div
-                              key={piece.id}
-                              className="aspect-[3/4] rounded-2xl bg-zinc-950 border border-white/8 overflow-hidden relative group/piece"
-                              title={`${piece.category}: ${piece.name}`}
-                            >
-                              {piece.imageUrl ? (
-                                <img
-                                  src={piece.thumbnailUrl || piece.imageUrl}
-                                  alt={piece.name}
-                                  loading="lazy"
-                                  decoding="async"
-                                  className="w-full h-full object-cover group-hover/piece:scale-105 transition-transform duration-300"
-                                />
-                              ) : (
-                                <div className="w-full h-full flex flex-col items-center justify-center p-1 text-[9px] text-zinc-500 font-mono text-center">
-                                  <span>{piece.category.slice(0, 4)}</span>
-                                </div>
-                              )}
-                            </div>
-                          ))}
-                        </div>
-                      )}
-
-                      {/* Item Names List */}
-                      <div className="space-y-1.5 pt-2 border-t border-white/6">
-                        {outfitItems.map((piece) => (
-                          <div
-                            key={piece.id}
-                            className="text-xs text-zinc-300 flex items-center justify-between gap-2"
-                          >
-                            <span className="truncate flex items-center gap-1.5">
-                              <span className="w-1.5 h-1.5 rounded-full bg-accent-400 shrink-0" />
-                              <span className="text-zinc-500 font-mono text-[10px]">[{piece.category}]</span>
-                              <span className="truncate">{piece.name}</span>
-                            </span>
-                            <span className="text-[10px] text-zinc-500 font-mono shrink-0">{piece.brand}</span>
-                          </div>
-                        ))}
-                      </div>
-
-                      {outfit.notes && (
-                        <div className="border-l-2 border-accent-500/60 bg-white/2 pl-3 py-1.5 rounded-r-xl">
-                          <p className="text-xs text-zinc-400 italic">
-                            "{outfit.notes}"
-                          </p>
+                          )}
                         </div>
                       )}
                     </div>
-
-                    {partnerProfile && onSuggestOutfit && !fitsReordering && (
-                      <button
-                        type="button"
-                        onClick={() => onSuggestOutfit(outfit.id)}
-                        className="w-full min-h-[44px] px-4 rounded-2xl bg-white text-zinc-950 hover:bg-zinc-200 text-xs font-bold flex items-center justify-center gap-2 transition-colors active:scale-[0.98]"
-                      >
-                        <Send className="w-3.5 h-3.5 shrink-0" />
-                        <span className="truncate">{readOnly ? `Suggest to ${profile.name}` : 'I’m wearing this'}</span>
-                      </button>
-                    )}
                   </div>
                 );
               })}
@@ -1017,6 +817,23 @@ export const WardrobeDashboard: React.FC<WardrobeDashboardProps> = ({
       />
 
       <ClothingViewSheet item={viewedItem} ownerName={profile.name} savedColors={wardrobeColors} onClose={() => setViewItemId(null)} />
+
+      <FitDetailSheet
+        outfit={viewedFit}
+        items={viewedFitItems}
+        ownerName={profile.name}
+        readOnly={readOnly}
+        savedColors={wardrobeColors}
+        canSuggest={Boolean(partnerProfile && onSuggestOutfit)}
+        onClose={() => setViewFitId(null)}
+        onSuggest={(id) => onSuggestOutfit?.(id)}
+        onEdit={(id) => openFit(id)}
+        onDelete={handleDeleteOutfit}
+        onSelectPiece={(pieceId) => {
+          if (readOnly) setViewItemId(pieceId);
+          else openItem(pieceId);
+        }}
+      />
     </div>
   );
 };
