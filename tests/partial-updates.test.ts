@@ -5,9 +5,10 @@ import { pngDataUrl } from './png.ts';
 
 let srv: Awaited<ReturnType<typeof startServer>>;
 let a: Client;
+let b: Client;
 before(async () => {
   srv = await startServer();
-  ({ a } = await pairedCouple(srv.base, { email: 'part.a@example.com', name: 'A', gender: 'male' }, { email: 'part.b@example.com', name: 'B', gender: 'female' }));
+  ({ a, b } = await pairedCouple(srv.base, { email: 'part.a@example.com', name: 'A', gender: 'male' }, { email: 'part.b@example.com', name: 'B', gender: 'female' }));
 });
 after(async () => srv.close());
 
@@ -42,7 +43,16 @@ describe('updates change only what they send', () => {
     const r = await a.put(`/api/data/outfits/${made.id}`, { name: 'Sunday brunch' });
     assert.equal(r.status, 200, JSON.stringify(r.body));
     const o = r.body.outfit;
+    const coverKey = (await storedKey(cover))!;
     assert.deepEqual([o.name, o.occasion, o.itemIds, o.notes, o.coverMediaId, o.shared], ['Sunday brunch', 'Party', [piece.id], 'roll sleeves', cover, true]);
-    assert.ok(memoryBucket.has((await storedKey(cover))!));
+    assert.ok(memoryBucket.has(coverKey));
+
+    // Suggestion inbox exposes the signed outfit coverUrl to the partner
+    const sent = await a.post('/api/notifications/outfit-suggestions', { intent: 'wearing', outfitId: made.id, occasion: 'Party' });
+    assert.equal(sent.status, 201, JSON.stringify(sent.body));
+    const inbox = await b.get('/api/notifications');
+    assert.equal(inbox.status, 200);
+    const sug = inbox.body.notifications.find((n: any) => n.suggestion?.outfit?.id === made.id)?.suggestion;
+    assert.ok(sug?.outfit?.coverUrl?.includes(coverKey), 'outfit coverUrl should be returned in notifications');
   });
 });

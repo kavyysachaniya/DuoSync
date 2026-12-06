@@ -8,7 +8,7 @@ import { PhotoAdjustSheet } from './PhotoAdjustSheet';
  * Upload state for one form. Photos uploaded but never saved with the record are deleted again, so closing a form
  * leaves nothing behind in storage.
  */
-export function usePhotoUpload(kind: 'skincare' | 'wardrobe') {
+export function usePhotoUpload(kind: 'skincare' | 'wardrobe' | 'outfit') {
   const session = useRef(0);
   const drafts = useRef<string[]>([]);
   const [photo, setPhoto] = useState('');

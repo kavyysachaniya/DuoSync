@@ -25,7 +25,8 @@ interface Props {
   /** Show the share switch (partner connected, and the piece is yours). */
   canShare: boolean;
   onAddCategory: (name: string) => Promise<boolean>;
-  onSaveColor?: (color: WardrobeColorOption) => Promise<boolean>;
+  onSaveColor?: (color: WardrobeColorOption, replaceName?: string) => Promise<boolean>;
+  onDeleteColor?: (colorName: string) => Promise<boolean>;
   /** Resolves with the saved piece, or nothing if saving failed (the caller reports why). */
   onSubmit: (input: WardrobeItemInput, id?: string) => Promise<WardrobeItemDoc | undefined>;
   onDelete: (id: string) => Promise<unknown>;
@@ -33,7 +34,7 @@ interface Props {
   onCreated?: (item: WardrobeItemDoc) => void;
 }
 
-export const ClothingFormSheet: React.FC<Props> = ({ open, onClose, item, categories, savedColors, initialCategory, canShare, onAddCategory, onSaveColor, onSubmit, onDelete, onCreated }) => {
+export const ClothingFormSheet: React.FC<Props> = ({ open, onClose, item, categories, savedColors, initialCategory, canShare, onAddCategory, onSaveColor, onDeleteColor, onSubmit, onDelete, onCreated }) => {
   const toast = useToast();
   const editing = Boolean(item);
   const upload = usePhotoUpload('wardrobe');
@@ -110,7 +111,7 @@ export const ClothingFormSheet: React.FC<Props> = ({ open, onClose, item, catego
         }
       } else {
         if (onSaveColor) {
-          const ok = await onSaveColor({ name: draftName, hex: colourDraft.hex });
+          const ok = await onSaveColor({ name: draftName, hex: colourDraft.hex }, colourDraft.replaceName);
           if (!ok) return;
         }
         finalColour = draftName;
@@ -227,6 +228,7 @@ export const ClothingFormSheet: React.FC<Props> = ({ open, onClose, item, catego
             draft={colourDraft}
             onDraftChange={setColourDraft}
             onSaveColor={onSaveColor}
+            onDeleteColor={onDeleteColor}
           />
         </section>
 

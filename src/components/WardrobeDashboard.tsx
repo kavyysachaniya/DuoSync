@@ -15,11 +15,12 @@ import {
 import { ClothingFormSheet } from './wardrobe/ClothingFormSheet';
 import { ClothingViewSheet } from './wardrobe/ClothingViewSheet';
 import { FitFormSheet } from './wardrobe/FitFormSheet';
-import { mergeWardrobeColors } from './wardrobe/colours';
+import { PRESET_COLORS, mergeWardrobeColors } from './wardrobe/colours';
 import { useToast } from './ui';
 import { useBackLayer } from '../design/backStack';
 import { spring } from '../design/motion';
-import { matchesColour, resolveColourHex } from '../../shared/colour';
+import { matchesColourFilter, resolveColourHex } from '../../shared/colour';
+import { filterOutfits } from '../../shared/filters';
 import { byUse } from '../../shared/categories';
 import {
   ClosetSortKey,
@@ -59,8 +60,10 @@ interface WardrobeDashboardProps {
   wardrobeColors?: WardrobeColorOption[];
   /** Resolves true once the category is saved to the workspace. */
   onAddCategory: (name: string) => Promise<boolean>;
-  /** Saves a custom workspace colour to Postgres. */
-  onSaveColor?: (color: WardrobeColorOption) => Promise<boolean>;
+  /** Saves or updates a custom workspace colour to Postgres. */
+  onSaveColor?: (color: WardrobeColorOption, replaceName?: string) => Promise<boolean>;
+  /** Removes a saved custom workspace colour from Postgres. */
+  onDeleteColor?: (colorName: string) => Promise<boolean>;
   /** Resolves with the saved record, or nothing if saving failed. */
   onSaveItem: (item: WardrobeItemInput, existingId?: string) => Promise<WardrobeItemDoc | undefined>;
   onDeleteItem: (itemId: string) => Promise<unknown>;
@@ -120,6 +123,7 @@ export const WardrobeDashboard: React.FC<WardrobeDashboardProps> = ({
   wardrobeColors,
   onAddCategory,
   onSaveColor,
+  onDeleteColor,
   onSaveItem,
   onDeleteItem,
   onSaveOutfit,
@@ -174,6 +178,17 @@ export const WardrobeDashboard: React.FC<WardrobeDashboardProps> = ({
   useBackLayer(isSearchOpen, () => {
     setIsSearchOpen(false);
     setSearchQuery('');
+  });
+
+  // Search & filter state for Fits tab
+  const [fitsSearchQuery, setFitsSearchQuery] = useState('');
+  const [isFitsSearchOpen, setIsFitsSearchOpen] = useState(false);
+  const [fitsOccasionFilter, setFitsOccasionFilter] = useState<string>('All');
+  const [fitsColorFilter, setFitsColorFilter] = useState<string>('All');
+  const [isFitsFilterSheetOpen, setIsFitsFilterSheetOpen] = useState(false);
+  useBackLayer(isFitsSearchOpen, () => {
+    setIsFitsSearchOpen(false);
+    setFitsSearchQuery('');
   });
 
   // Sheets. The last id is kept while a sheet closes, so its content does not change mid-animation.
@@ -251,8 +266,7 @@ export const WardrobeDashboard: React.FC<WardrobeDashboardProps> = ({
       if (selectedOccasionFilter !== 'All' && item.occasion !== selectedOccasionFilter) return false;
       if (
         selectedColorFilter !== 'All' &&
-        item.color.trim().toLowerCase() !== selectedColorFilter.trim().toLowerCase() &&
-        !matchesColour(item.color, selectedColorFilter)
+        !matchesColourFilter(item.color, selectedColorFilter, wardrobeColors, PRESET_COLORS)
       ) {
         return false;
       }
@@ -279,16 +293,37 @@ export const WardrobeDashboard: React.FC<WardrobeDashboardProps> = ({
       return true;
     });
     return sortWardrobeItems(matched, closetSort);
-  }, [items, category, selectedOccasionFilter, selectedColorFilter, ownerFilter, searchQuery, profile.slot, partnerProfile?.slot, closetSort]);
+  }, [items, category, selectedOccasionFilter, selectedColorFilter, ownerFilter, searchQuery, profile.slot, partnerProfile?.slot, closetSort, wardrobeColors]);
+
+  const hasClosetFilters = Boolean(searchQuery.trim()) || selectedOccasionFilter !== 'All' || selectedColorFilter !== 'All' || category !== 'All';
+  const clearClosetFilters = () => {
+    setSearchQuery('');
+    setIsSearchOpen(false);
+    setSelectedOccasionFilter('All');
+    setSelectedColorFilter('All');
+    setSelectedCategory('All');
+  };
+
+  // Helper map of wardrobe items by ID
+  const itemsById = useMemo(() => {
+    const map = new Map<string, WardrobeItemDoc>();
+    items.forEach((it) => map.set(it.id, it));
+    return map;
+  }, [items]);
 
   const ownOutfits = useMemo(
     () => outfits.filter((o) => o.profileSlot === profile.slot || o.profileSlot === 'shared'),
     [outfits, profile.slot]
   );
 
+  const fitsOccasionOptions = useMemo(
+    () => byUse(WARDROBE_OCCASIONS, ownOutfits.map((o) => o.occasion)),
+    [ownOutfits]
+  );
+
   // Filtered outfits
   const filteredOutfits = useMemo(() => {
-    const matched = outfits.filter((outfit) => {
+    const slotMatched = outfits.filter((outfit) => {
       if (ownerFilter === 'me') {
         if (outfit.profileSlot !== profile.slot) return false;
       } else if (ownerFilter === 'partner') {
@@ -301,8 +336,23 @@ export const WardrobeDashboard: React.FC<WardrobeDashboardProps> = ({
       }
       return true;
     });
+    const matched = filterOutfits(slotMatched, itemsById, {
+      occasion: fitsOccasionFilter,
+      color: fitsColorFilter,
+      searchQuery: fitsSearchQuery,
+      customPalette: wardrobeColors,
+      basePresets: PRESET_COLORS,
+    });
     return sortOutfits(matched, fitsSort);
-  }, [outfits, ownerFilter, profile.slot, partnerProfile?.slot, fitsSort]);
+  }, [outfits, ownerFilter, profile.slot, partnerProfile?.slot, itemsById, fitsOccasionFilter, fitsColorFilter, fitsSearchQuery, wardrobeColors, fitsSort]);
+
+  const hasFitsFilters = Boolean(fitsSearchQuery.trim()) || fitsOccasionFilter !== 'All' || fitsColorFilter !== 'All';
+  const clearFitsFilters = () => {
+    setFitsSearchQuery('');
+    setIsFitsSearchOpen(false);
+    setFitsOccasionFilter('All');
+    setFitsColorFilter('All');
+  };
 
   // Drag-and-reorder state for Closet items
   const canReorderCloset = !readOnly && Boolean(onReorderItems) && filteredItems.length > 1;
@@ -355,13 +405,6 @@ export const WardrobeDashboard: React.FC<WardrobeDashboardProps> = ({
     }
     setFitsReordering((v) => !v);
   };
-
-  // Helper map of wardrobe items by ID
-  const itemsById = useMemo(() => {
-    const map = new Map<string, WardrobeItemDoc>();
-    items.forEach((it) => map.set(it.id, it));
-    return map;
-  }, [items]);
 
   // Statistics for Saved Fits overview
   const fitsStats = useMemo(() => {
@@ -524,12 +567,21 @@ export const WardrobeDashboard: React.FC<WardrobeDashboardProps> = ({
 
           {/* 5. 2-COLUMN CLOTHING GRID OR EMPTY STATE */}
           {orderedClosetItems.length === 0 ? (
-            <EmptyState
-              title="No clothing pieces yet"
-              subtitle="Add your first piece to start building fits."
-              actionLabel={readOnly ? undefined : '+ Add Clothing'}
-              onAction={readOnly ? undefined : () => openItem(null)}
-            />
+            ownClosetItems.length > 0 && hasClosetFilters ? (
+              <EmptyState
+                title="No matching pieces"
+                subtitle="Try clearing your search or active colour/occasion filters."
+                actionLabel="Clear filters"
+                onAction={clearClosetFilters}
+              />
+            ) : (
+              <EmptyState
+                title="No clothing pieces yet"
+                subtitle="Add your first piece to start building fits."
+                actionLabel={readOnly ? undefined : '+ Add Clothing'}
+                onAction={readOnly ? undefined : () => openItem(null)}
+              />
+            )
           ) : (
             <div className="grid grid-cols-2 gap-3">
               {orderedClosetItems.map((item, idx) => {
@@ -644,20 +696,60 @@ export const WardrobeDashboard: React.FC<WardrobeDashboardProps> = ({
             </div>
           </div>
 
-          <SortAndReorderBar
-            options={FITS_SORT_OPTIONS}
-            sortKey={fitsSort}
-            onChangeSort={(next) => {
-              setFitsSort(next);
-              if (next !== 'custom') setFitsReordering(false);
-            }}
-            canReorder={canReorderFits}
-            reordering={fitsReordering}
-            onToggleReorder={toggleFitsReorder}
-            itemCount={orderedOutfits.length}
-          />
+          <div className="space-y-3">
+            <TodayRow
+              title="Find a Fit"
+              statusText={
+                ownOutfits.length === 0
+                  ? 'No fits saved'
+                  : hasFitsFilters
+                    ? `${filteredOutfits.length} of ${ownOutfits.length} fits`
+                    : `${ownOutfits.length} ${ownOutfits.length === 1 ? 'fit' : 'fits'}`
+              }
+              showSearchFilter={true}
+              isSearchOpen={isFitsSearchOpen}
+              onToggleSearch={() => setIsFitsSearchOpen((prev) => !prev)}
+              searchValue={fitsSearchQuery}
+              searchPlaceholder="Search fits, pieces, notes..."
+              onSearchChange={setFitsSearchQuery}
+              onOpenFilter={() => setIsFitsFilterSheetOpen(true)}
+              hasActiveFilters={fitsOccasionFilter !== 'All' || fitsColorFilter !== 'All'}
+            />
+
+            {fitsOccasionOptions.length > 0 && (
+              <ChipBar
+                categories={[
+                  { id: 'All', label: 'All' },
+                  ...fitsOccasionOptions.map((occ) => ({ id: occ, label: occ })),
+                ]}
+                selectedCategory={fitsOccasionFilter}
+                onSelectCategory={setFitsOccasionFilter}
+              />
+            )}
+
+            <SortAndReorderBar
+              options={FITS_SORT_OPTIONS}
+              sortKey={fitsSort}
+              onChangeSort={(next) => {
+                setFitsSort(next);
+                if (next !== 'custom') setFitsReordering(false);
+              }}
+              canReorder={canReorderFits}
+              reordering={fitsReordering}
+              onToggleReorder={toggleFitsReorder}
+              itemCount={orderedOutfits.length}
+            />
+          </div>
 
           {orderedOutfits.length === 0 ? (
+            ownOutfits.length > 0 && hasFitsFilters ? (
+              <EmptyState
+                title="No matching fits"
+                subtitle="Try clearing your search or occasion/colour filters."
+                actionLabel="Clear filters"
+                onAction={clearFitsFilters}
+              />
+            ) : (
             <div className="rounded-3xl bg-[#0A0A0F] border border-white/8 p-10 sm:p-14 text-center space-y-4">
               <div className="w-16 h-16 rounded-3xl bg-zinc-900 border border-white/10 flex items-center justify-center mx-auto text-accent-400 shadow-xl shadow-accent-500/5">
                 <Layers className="w-8 h-8" />
@@ -673,6 +765,7 @@ export const WardrobeDashboard: React.FC<WardrobeDashboardProps> = ({
                 </p>
               </div>
             </div>
+            )
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
               {orderedOutfits.map((outfit) => {
@@ -749,30 +842,84 @@ export const WardrobeDashboard: React.FC<WardrobeDashboardProps> = ({
                         </p>
                       </div>
 
-                      {/* Collage / Strip of pieces with smooth image zoom */}
-                      <div className="grid grid-cols-4 gap-2 pt-1">
-                        {outfitItems.slice(0, 4).map((piece) => (
-                          <div
-                            key={piece.id}
-                            className="aspect-[3/4] rounded-2xl bg-zinc-950 border border-white/8 overflow-hidden relative group/piece"
-                            title={`${piece.category}: ${piece.name}`}
-                          >
-                            {piece.imageUrl ? (
+                      {/* Cover photo + piece collage / Strip of pieces */}
+                      {outfit.coverUrl ? (
+                        outfitItems.length > 0 ? (
+                          <div className="grid grid-cols-[1.15fr_1fr] gap-2 pt-1 items-start">
+                            <div className="aspect-[3/4] rounded-2xl bg-zinc-950 border border-white/10 overflow-hidden relative group/cover">
                               <img
-                                src={piece.thumbnailUrl || piece.imageUrl}
-                                alt={piece.name}
+                                src={outfit.coverUrl}
+                                alt={outfit.name}
                                 loading="lazy"
                                 decoding="async"
-                                className="w-full h-full object-cover group-hover/piece:scale-105 transition-transform duration-300"
+                                className="w-full h-full object-cover group-hover/cover:scale-105 transition-transform duration-300"
                               />
-                            ) : (
-                              <div className="w-full h-full flex flex-col items-center justify-center p-1 text-[9px] text-zinc-500 font-mono text-center">
-                                <span>{piece.category.slice(0, 4)}</span>
-                              </div>
-                            )}
+                            </div>
+                            <div className="grid grid-cols-2 gap-1.5">
+                              {outfitItems.slice(0, 4).map((piece, idx) => (
+                                <div
+                                  key={piece.id}
+                                  className="aspect-[3/4] rounded-xl bg-zinc-950 border border-white/8 overflow-hidden relative group/piece"
+                                  title={`${piece.category}: ${piece.name}`}
+                                >
+                                  {piece.imageUrl ? (
+                                    <img
+                                      src={piece.thumbnailUrl || piece.imageUrl}
+                                      alt={piece.name}
+                                      loading="lazy"
+                                      decoding="async"
+                                      className="w-full h-full object-cover group-hover/piece:scale-105 transition-transform duration-300"
+                                    />
+                                  ) : (
+                                    <div className="w-full h-full flex flex-col items-center justify-center p-1 text-[9px] text-zinc-500 font-mono text-center">
+                                      <span>{piece.category.slice(0, 4)}</span>
+                                    </div>
+                                  )}
+                                  {idx === 3 && outfitItems.length > 4 && (
+                                    <span className="absolute inset-0 bg-black/65 flex items-center justify-center text-[11px] font-bold text-white">
+                                      +{outfitItems.length - 4}
+                                    </span>
+                                  )}
+                                </div>
+                              ))}
+                            </div>
                           </div>
-                        ))}
-                      </div>
+                        ) : (
+                          <div className="aspect-[3/4] max-w-[200px] rounded-2xl bg-zinc-950 border border-white/10 overflow-hidden relative group/cover">
+                            <img
+                              src={outfit.coverUrl}
+                              alt={outfit.name}
+                              loading="lazy"
+                              decoding="async"
+                              className="w-full h-full object-cover group-hover/cover:scale-105 transition-transform duration-300"
+                            />
+                          </div>
+                        )
+                      ) : (
+                        <div className="grid grid-cols-4 gap-2 pt-1">
+                          {outfitItems.slice(0, 4).map((piece) => (
+                            <div
+                              key={piece.id}
+                              className="aspect-[3/4] rounded-2xl bg-zinc-950 border border-white/8 overflow-hidden relative group/piece"
+                              title={`${piece.category}: ${piece.name}`}
+                            >
+                              {piece.imageUrl ? (
+                                <img
+                                  src={piece.thumbnailUrl || piece.imageUrl}
+                                  alt={piece.name}
+                                  loading="lazy"
+                                  decoding="async"
+                                  className="w-full h-full object-cover group-hover/piece:scale-105 transition-transform duration-300"
+                                />
+                              ) : (
+                                <div className="w-full h-full flex flex-col items-center justify-center p-1 text-[9px] text-zinc-500 font-mono text-center">
+                                  <span>{piece.category.slice(0, 4)}</span>
+                                </div>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      )}
 
                       {/* Item Names List */}
                       <div className="space-y-1.5 pt-2 border-t border-white/6">
@@ -815,6 +962,26 @@ export const WardrobeDashboard: React.FC<WardrobeDashboardProps> = ({
               })}
             </div>
           )}
+          <FilterSheet
+            isOpen={isFitsFilterSheetOpen}
+            onClose={() => setIsFitsFilterSheetOpen(false)}
+            title="Filter Fits"
+            subtitle="Filter by occasion and piece colour"
+            colorLabel="Piece Colour"
+            ariaLabel="Filter saved fits"
+            occasionOptions={WARDROBE_OCCASIONS}
+            selectedOccasion={fitsOccasionFilter}
+            colorOptions={allColorOptions}
+            selectedColor={fitsColorFilter}
+            onApply={(occ, col) => {
+              setFitsOccasionFilter(occ);
+              setFitsColorFilter(col);
+            }}
+            onReset={() => {
+              setFitsOccasionFilter('All');
+              setFitsColorFilter('All');
+            }}
+          />
         </div>
       )}
 
@@ -843,6 +1010,7 @@ export const WardrobeDashboard: React.FC<WardrobeDashboardProps> = ({
         canShare={canShare && (!editingItem || editingItem.ownerUserId === profile.userId)}
         onAddCategory={onAddCategory}
         onSaveColor={onSaveColor}
+        onDeleteColor={onDeleteColor}
         onSubmit={onSaveItem}
         onDelete={onDeleteItem}
         onCreated={(item) => setNewPieceId(item.id)}

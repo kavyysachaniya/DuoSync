@@ -377,7 +377,7 @@ export interface ApiNotification {
     message: string;
     reaction: SuggestionResponse | 'like' | null;
     savedOutfitId: string | null;
-    outfit: { id: string; name: string; items: { id: string; name: string; thumbnailUrl: string; category: string }[] } | null;
+    outfit: { id: string; name: string; coverUrl?: string; items: { id: string; name: string; thumbnailUrl: string; category: string }[] } | null;
   } | null;
 }
 
@@ -493,6 +493,8 @@ export interface OutfitInput {
   occasion: string;
   itemIds: string[];
   notes: string;
+  /** undefined = keep, null = remove, string = new stored object */
+  coverMediaId?: string | null;
   /** Sent only when it changes; only the owner may change it. */
   shared?: boolean;
 }

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion, MotionConfig } from 'motion/react';
 import { Activity, AlertCircle, Bell, RotateCcw } from 'lucide-react';
 import {
@@ -20,24 +20,37 @@ import {
 import { api, onSessionEnded } from './services/apiClient';
 import { categoryError, normalizeCategory } from '../shared/careProduct';
 import { useWorkspace } from './state/useWorkspace';
-import { HealthDashboard } from './components/HealthDashboard';
-import { SkinDashboard } from './components/SkinDashboard';
-import { WardrobeDashboard } from './components/WardrobeDashboard';
-import { AccountModal } from './components/AccountModal';
 import { screen, spring } from './design/motion';
 import { setJoinIntent } from './utils/joinIntent';
 import { UserAvatar } from './components/UserAvatar';
-import { OnboardingFlow } from './components/OnboardingFlow';
-import { LandingPage } from './components/landing/LandingPage';
-import { ResetPasswordScreen, VerifyEmailScreen } from './components/EmailLinkScreens';
-import { NotificationInbox } from './components/NotificationInbox';
-import { SuggestOutfitSheet } from './components/SuggestOutfitSheet';
 import { InstallPrompt } from './components/InstallPrompt';
 import { useAccent } from './design/accent';
 import { useToday } from './design/hooks';
 import { disablePush, syncPush } from './services/push';
 import { ShampooBottleNavIcon, CollaredShirtNavIcon } from './components/SkinIcons';
 import { ToastProvider, useToast } from './components/ui';
+
+const HealthDashboard = lazy(() => import('./components/HealthDashboard').then((m) => ({ default: m.HealthDashboard })));
+const SkinDashboard = lazy(() => import('./components/SkinDashboard').then((m) => ({ default: m.SkinDashboard })));
+const WardrobeDashboard = lazy(() => import('./components/WardrobeDashboard').then((m) => ({ default: m.WardrobeDashboard })));
+const AccountModal = lazy(() => import('./components/AccountModal').then((m) => ({ default: m.AccountModal })));
+const OnboardingFlow = lazy(() => import('./components/OnboardingFlow').then((m) => ({ default: m.OnboardingFlow })));
+const LandingPage = lazy(() => import('./components/landing/LandingPage').then((m) => ({ default: m.LandingPage })));
+const VerifyEmailScreen = lazy(() => import('./components/EmailLinkScreens').then((m) => ({ default: m.VerifyEmailScreen })));
+const ResetPasswordScreen = lazy(() => import('./components/EmailLinkScreens').then((m) => ({ default: m.ResetPasswordScreen })));
+const NotificationInbox = lazy(() => import('./components/NotificationInbox').then((m) => ({ default: m.NotificationInbox })));
+const SuggestOutfitSheet = lazy(() => import('./components/SuggestOutfitSheet').then((m) => ({ default: m.SuggestOutfitSheet })));
+
+const DashboardFallback = () => (
+  <div className="min-h-[55dvh] space-y-4 animate-pulse" aria-busy="true" aria-label="Loading view">
+    <div className="h-12 w-56 rounded-2xl bg-white/[0.04]" />
+    <div className="h-28 rounded-3xl bg-white/[0.03] border border-white/[0.06]" />
+    <div className="grid grid-cols-2 gap-3">
+      <div className="h-44 rounded-3xl bg-white/[0.03] border border-white/[0.06]" />
+      <div className="h-44 rounded-3xl bg-white/[0.03] border border-white/[0.06]" />
+    </div>
+  </div>
+);
 
 // Display preferences only. Nothing here authenticates anyone: the session is an HttpOnly cookie plus an
 // in-memory token, and private data is never cached in localStorage.
@@ -226,8 +239,20 @@ function Root() {
     setLink(null);
   };
 
-  if (link?.kind === 'verify') return <VerifyEmailScreen token={link.token} onDone={clearLink} />;
-  if (link?.kind === 'reset') return <ResetPasswordScreen token={link.token} onDone={clearLink} />;
+  if (link?.kind === 'verify') {
+    return (
+      <Suspense fallback={<BootScreen />}>
+        <VerifyEmailScreen token={link.token} onDone={clearLink} />
+      </Suspense>
+    );
+  }
+  if (link?.kind === 'reset') {
+    return (
+      <Suspense fallback={<BootScreen />}>
+        <ResetPasswordScreen token={link.token} onDone={clearLink} />
+      </Suspense>
+    );
+  }
   if (boot === 'checking') return <BootScreen />;
 
   const screenView =
@@ -239,18 +264,22 @@ function Root() {
         alternative={{ label: 'Sign in again instead', onClick: () => setBoot('ready') }}
       />
     ) : !me ? (
-      <LandingPage onAuthSuccess={adopt} />
+      <Suspense fallback={<BootScreen />}>
+        <LandingPage onAuthSuccess={adopt} />
+      </Suspense>
     ) : me.onboardingStep !== 'done' || !me.workspace || !me.profile?.gender ? (
-      <OnboardingFlow
-        key={me.user.id}
-        me={me}
-        onMeChange={update}
-        onSignOut={async () => {
-          await api.auth.logout();
-          void disablePush({ tellServer: false });
-          signedOut();
-        }}
-      />
+      <Suspense fallback={<BootScreen />}>
+        <OnboardingFlow
+          key={me.user.id}
+          me={me}
+          onMeChange={update}
+          onSignOut={async () => {
+            await api.auth.logout();
+            void disablePush({ tellServer: false });
+            signedOut();
+          }}
+        />
+      </Suspense>
     ) : (
       <Shell key={me.user.id} me={me} setMe={update} onSignedOut={signedOut} toastError={(m) => toast(m, 'error')} />
     );
@@ -308,9 +337,12 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
     }
   });
   const [isAccountModalOpen, setIsAccountModalOpen] = useState(false);
+  const [accountMounted, setAccountMounted] = useState(false);
   const [manualWizardOpen, setManualWizardOpen] = useState(false);
   const [inboxOpen, setInboxOpen] = useState(false);
+  const [inboxMounted, setInboxMounted] = useState(false);
   const [suggestOpen, setSuggestOpen] = useState(false);
+  const [suggestMounted, setSuggestMounted] = useState(false);
   const [suggestOutfitId, setSuggestOutfitId] = useState<string | null>(null);
   const [suggestIntent, setSuggestIntent] = useState<SuggestionIntent>('suggest');
   /** Bumped to reopen the current screen: for "Open Fits", and to close its sheets when a notification is tapped. */
@@ -392,7 +424,12 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
       setIsAccountModalOpen(false);
       setSuggestOpen(false);
       setFitsVisit((n) => n + 1);
-      setInboxOpen(target === 'notifications');
+      if (target === 'notifications') {
+        setInboxMounted(true);
+        setInboxOpen(true);
+      } else {
+        setInboxOpen(false);
+      }
       if (target === 'health') {
         setActiveSection('health');
         setActiveSlot('self');
@@ -470,12 +507,16 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
       return false;
     }
   };
-  const handleAddWardrobeColor = async (color: WardrobeColorOption): Promise<boolean> => {
+  const handleAddWardrobeColor = async (color: WardrobeColorOption, replaceName?: string): Promise<boolean> => {
     const existing = workspace.wardrobeColors ?? [];
     const cleanName = color.name.trim();
     if (!cleanName) return false;
+    const oldKey = replaceName?.trim().toLowerCase();
     const next = [
-      ...existing.filter((c) => c.name.toLowerCase() !== cleanName.toLowerCase()),
+      ...existing.filter((c) => {
+        const key = c.name.toLowerCase();
+        return key !== cleanName.toLowerCase() && (!oldKey || key !== oldKey);
+      }),
       { name: cleanName, hex: color.hex.toUpperCase() },
     ];
     try {
@@ -486,11 +527,26 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
       return false;
     }
   };
+  const handleDeleteWardrobeColor = async (colorName: string): Promise<boolean> => {
+    const target = colorName.trim().toLowerCase();
+    if (!target) return false;
+    const existing = workspace.wardrobeColors ?? [];
+    const next = existing.filter((c) => c.name.trim().toLowerCase() !== target);
+    if (next.length === existing.length) return false;
+    try {
+      setMe(await api.workspace.updateSettings({ wardrobeColors: next }));
+      return true;
+    } catch (err) {
+      toastError(err instanceof Error ? err.message : 'Could not delete that colour.');
+      return false;
+    }
+  };
 
   // Partner switcher: you first, your partner second. Colour follows each person's dashboard (His = sky, Her = rose).
   const pillTone = (gender: string | null | undefined) => (gender === 'female' ? 'bg-[#f4a0c1]' : 'bg-[#8ab4f8]');
   const switchTo = (slot: ProfileSlot) => {
     if (slot === 'partner' && !partnerProfile) {
+      setAccountMounted(true);
       setIsAccountModalOpen(true); // not linked yet: open pairing
       return;
     }
@@ -498,7 +554,11 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
   };
 
   if (manualWizardOpen) {
-    return <OnboardingFlow me={me} onMeChange={setMe} editMode onClose={() => setManualWizardOpen(false)} />;
+    return (
+      <Suspense fallback={<BootScreen />}>
+        <OnboardingFlow me={me} onMeChange={setMe} editMode onClose={() => setManualWizardOpen(false)} />
+      </Suspense>
+    );
   }
 
   // First sync after sign-in: the start-up animation simply carries on until the data is here.
@@ -621,7 +681,10 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
           {/* Activity / notifications */}
           <button
             type="button"
-            onClick={() => setInboxOpen(true)}
+            onClick={() => {
+              setInboxMounted(true);
+              setInboxOpen(true);
+            }}
             className="relative w-11 h-11 min-w-[44px] min-h-[44px] rounded-full flex items-center justify-center shrink-0 text-zinc-300 hover:text-white hover:bg-white/5 active:scale-95 transition-colors cursor-pointer"
             aria-label={me.unreadNotifications > 0 ? `Notifications, ${me.unreadNotifications} unread` : 'Notifications'}
             title="Notifications"
@@ -637,7 +700,10 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
           {/* Account Profile Button: Pure circular avatar with NO outer oval or extra padding */}
           <button
             type="button"
-            onClick={() => setIsAccountModalOpen(true)}
+            onClick={() => {
+              setAccountMounted(true);
+              setIsAccountModalOpen(true);
+            }}
             className="w-11 h-11 min-w-[44px] min-h-[44px] rounded-full flex items-center justify-center shrink-0 active:scale-95 cursor-pointer transition-transform focus:outline-none"
             title="Account & Partner Settings"
             aria-label="Account & Partner Settings"
@@ -655,63 +721,67 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
       <main className="max-w-6xl w-full mx-auto flex-1 px-3 sm:px-6 pt-3 sm:pt-5 pb-[calc(5.5rem+env(safe-area-inset-bottom,0px))] sm:pb-12 min-w-0 min-h-[calc(100dvh-9.5rem)]">
         <AnimatePresence mode="wait" initial={false}>
           <motion.div key={`${activeSection}-${activeSlot}-${fitsVisit}`} variants={screen} initial="hidden" animate="show" exit="exit">
-            {activeSection === 'health' ? (
-              <HealthDashboard
-                profile={activeProfile}
-                readOnly={readOnly}
-                selectedDate={selectedDate}
-                todayDate={todayDate}
-                onSelectDate={setSelectedDate}
-                logsByDate={ws.healthLogsBySlot[activeProfile.slot]}
-                onSaveHealthLog={actions.saveHealthLog}
-                onUpdateProfileGoals={(g) => actions.updateGoals(g)}
-              />
-            ) : activeSection === 'skin' ? (
-              <SkinDashboard
-                profile={activeProfile}
-                partnerProfile={otherProfile}
-                readOnly={readOnly}
-                canShare={Boolean(me.partner)}
-                products={ws.products}
-                skincareCategories={workspace.skincareCategories || DEFAULT_SKINCARE_CATEGORIES}
-                haircareCategories={workspace.haircareCategories || DEFAULT_HAIRCARE_CATEGORIES}
-                bodycareCategories={workspace.bodycareCategories || DEFAULT_BODYCARE_CATEGORIES}
-                todayDate={todayDate}
-                routineCompletionsMap={routineCompletionsMap}
-                onToggleRoutineCompletion={actions.toggleRoutine}
-                inventory={actions}
-                onAddSubCategory={handleAddSubCategory}
-                onRemoveSubCategory={handleRemoveSubCategory}
-                onReorderProducts={(ids) => actions.reorderItems('care_products', ids)}
-              />
-            ) : (
-              <WardrobeDashboard
-                selfName={selfProfile.name}
-                profile={activeProfile}
-                partnerProfile={otherProfile}
-                readOnly={readOnly}
-                canShare={Boolean(me.partner)}
-                onAddCategory={handleAddWardrobeCategory}
-                onSaveColor={handleAddWardrobeColor}
-                items={ws.wardrobeItems}
-                outfits={ws.outfits}
-                wardrobeCategories={workspace.wardrobeCategories || DEFAULT_WARDROBE_CATEGORIES}
-                wardrobeColors={workspace.wardrobeColors ?? []}
-                onSaveItem={handleSaveWardrobeItem}
-                onDeleteItem={actions.deleteWardrobeItem}
-                onSaveOutfit={handleSaveOutfit}
-                onDeleteOutfit={actions.deleteOutfit}
-                onReorderItems={(ids) => actions.reorderItems('wardrobe_items', ids)}
-                onReorderOutfits={(ids) => actions.reorderItems('outfits', ids)}
-                onCreatePartnerFit={me.partner ? handleCreatePartnerFit : undefined}
-                onSuggestOutfit={(id) => {
-                  setSuggestOutfitId(id);
-                  // On my own fits I say what I'm wearing; on my partner's I suggest one.
-                  setSuggestIntent(readOnly ? 'suggest' : 'wearing');
-                  setSuggestOpen(true);
-                }}
-              />
-            )}
+            <Suspense fallback={<DashboardFallback />}>
+              {activeSection === 'health' ? (
+                <HealthDashboard
+                  profile={activeProfile}
+                  readOnly={readOnly}
+                  selectedDate={selectedDate}
+                  todayDate={todayDate}
+                  onSelectDate={setSelectedDate}
+                  logsByDate={ws.healthLogsBySlot[activeProfile.slot]}
+                  onSaveHealthLog={actions.saveHealthLog}
+                  onUpdateProfileGoals={(g) => actions.updateGoals(g)}
+                />
+              ) : activeSection === 'skin' ? (
+                <SkinDashboard
+                  profile={activeProfile}
+                  partnerProfile={otherProfile}
+                  readOnly={readOnly}
+                  canShare={Boolean(me.partner)}
+                  products={ws.products}
+                  skincareCategories={workspace.skincareCategories || DEFAULT_SKINCARE_CATEGORIES}
+                  haircareCategories={workspace.haircareCategories || DEFAULT_HAIRCARE_CATEGORIES}
+                  bodycareCategories={workspace.bodycareCategories || DEFAULT_BODYCARE_CATEGORIES}
+                  todayDate={todayDate}
+                  routineCompletionsMap={routineCompletionsMap}
+                  onToggleRoutineCompletion={actions.toggleRoutine}
+                  inventory={actions}
+                  onAddSubCategory={handleAddSubCategory}
+                  onRemoveSubCategory={handleRemoveSubCategory}
+                  onReorderProducts={(ids) => actions.reorderItems('care_products', ids)}
+                />
+              ) : (
+                <WardrobeDashboard
+                  selfName={selfProfile.name}
+                  profile={activeProfile}
+                  partnerProfile={otherProfile}
+                  readOnly={readOnly}
+                  canShare={Boolean(me.partner)}
+                  onAddCategory={handleAddWardrobeCategory}
+                  onSaveColor={handleAddWardrobeColor}
+                  onDeleteColor={handleDeleteWardrobeColor}
+                  items={ws.wardrobeItems}
+                  outfits={ws.outfits}
+                  wardrobeCategories={workspace.wardrobeCategories || DEFAULT_WARDROBE_CATEGORIES}
+                  wardrobeColors={workspace.wardrobeColors ?? []}
+                  onSaveItem={handleSaveWardrobeItem}
+                  onDeleteItem={actions.deleteWardrobeItem}
+                  onSaveOutfit={handleSaveOutfit}
+                  onDeleteOutfit={actions.deleteOutfit}
+                  onReorderItems={(ids) => actions.reorderItems('wardrobe_items', ids)}
+                  onReorderOutfits={(ids) => actions.reorderItems('outfits', ids)}
+                  onCreatePartnerFit={me.partner ? handleCreatePartnerFit : undefined}
+                  onSuggestOutfit={(id) => {
+                    setSuggestOutfitId(id);
+                    // On my own fits I say what I'm wearing; on my partner's I suggest one.
+                    setSuggestIntent(readOnly ? 'suggest' : 'wearing');
+                    setSuggestMounted(true);
+                    setSuggestOpen(true);
+                  }}
+                />
+              )}
+            </Suspense>
           </motion.div>
         </AnimatePresence>
       </main>
@@ -787,41 +857,54 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
       </div>
 
       {/* Account Profile, Partner Pairing & Preferences Modal */}
-      <AccountModal
-        isOpen={isAccountModalOpen}
-        onClose={() => setIsAccountModalOpen(false)}
-        me={me}
-        onMeChange={setMe}
-        onOpenEditOnboarding={() => setManualWizardOpen(true)}
-        onSignOut={onSignedOut}
-      />
+      {(accountMounted || isAccountModalOpen) && (
+        <Suspense fallback={null}>
+          <AccountModal
+            isOpen={isAccountModalOpen}
+            onClose={() => setIsAccountModalOpen(false)}
+            me={me}
+            onMeChange={setMe}
+            onOpenEditOnboarding={() => setManualWizardOpen(true)}
+            onSignOut={onSignedOut}
+          />
+        </Suspense>
+      )}
 
-      <NotificationInbox
-        open={inboxOpen}
-        onClose={() => setInboxOpen(false)}
-        syncVersion={snapshot.version}
-        onUnreadChange={handleUnreadChange}
-        onSaved={() => void ws.refresh()}
-        onOpenFits={(whose) => {
-          try {
-            localStorage.setItem('duosync_wardrobe_active_tab', 'fits');
-          } catch {
-            /* ignore */
-          }
-          setFitsVisit((n) => n + 1);
-          setActiveSection('wardrobe');
-          setActiveSlot(whose === 'partner' && partnerProfile ? 'partner' : 'self');
-        }}
-      />
-      <SuggestOutfitSheet
-        open={suggestOpen}
-        onClose={() => setSuggestOpen(false)}
-        partnerName={partnerProfile?.name ?? 'your partner'}
-        intent={suggestIntent}
-        outfits={ws.outfits.filter((o) => o.profileSlot === 'shared' || o.profileSlot === (suggestIntent === 'wearing' ? 'self' : 'partner'))}
-        items={ws.wardrobeItems}
-        initialOutfitId={suggestOutfitId}
-      />
+      {(inboxMounted || inboxOpen) && (
+        <Suspense fallback={null}>
+          <NotificationInbox
+            open={inboxOpen}
+            onClose={() => setInboxOpen(false)}
+            syncVersion={snapshot.version}
+            onUnreadChange={handleUnreadChange}
+            onSaved={() => void ws.refresh()}
+            onOpenFits={(whose) => {
+              try {
+                localStorage.setItem('duosync_wardrobe_active_tab', 'fits');
+              } catch {
+                /* ignore */
+              }
+              setFitsVisit((n) => n + 1);
+              setActiveSection('wardrobe');
+              setActiveSlot(whose === 'partner' && partnerProfile ? 'partner' : 'self');
+            }}
+          />
+        </Suspense>
+      )}
+
+      {(suggestMounted || suggestOpen) && (
+        <Suspense fallback={null}>
+          <SuggestOutfitSheet
+            open={suggestOpen}
+            onClose={() => setSuggestOpen(false)}
+            partnerName={partnerProfile?.name ?? 'your partner'}
+            intent={suggestIntent}
+            outfits={ws.outfits.filter((o) => o.profileSlot === 'shared' || o.profileSlot === (suggestIntent === 'wearing' ? 'self' : 'partner'))}
+            items={ws.wardrobeItems}
+            initialOutfitId={suggestOutfitId}
+          />
+        </Suspense>
+      )}
     </div>
   );
 

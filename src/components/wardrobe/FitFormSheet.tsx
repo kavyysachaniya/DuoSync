@@ -1,9 +1,10 @@
 // Create / edit a fit: tap the pieces, give it a name if you like, save.
 import React, { useEffect, useState } from 'react';
-import { Check, Plus, X } from 'lucide-react';
+import { Check, Layers, Plus, X } from 'lucide-react';
 import { OutfitDoc, OutfitInput, PartnerFitInput, WARDROBE_OCCASIONS, WardrobeItemDoc } from '../../types';
 import { ChipBar } from '../shared';
 import { byUse } from '../../../shared/categories';
+import { PhotoField, usePhotoUpload } from '../forms/photo';
 import { fieldClass, SectionLabel, Toggle } from '../skin/formControls';
 import { CollaredShirtNavIcon } from '../SkinIcons';
 import { Button, InlineError, Sheet, useToast } from '../ui';
@@ -57,6 +58,7 @@ export const FitFormSheet: React.FC<Props> = ({
 }) => {
   const toast = useToast();
   const editing = Boolean(outfit);
+  const coverUpload = usePhotoUpload('outfit');
   const canCreateForPartner = !editing && Boolean(partnerName && onCreatePartnerFit);
   const [target, setTarget] = useState<'self' | 'partner'>('self');
   const [picked, setPicked] = useState<string[]>([]);
@@ -81,6 +83,7 @@ export const FitFormSheet: React.FC<Props> = ({
     setFilter('All');
     setSaving(false);
     setError(null);
+    coverUpload.reset(outfit?.coverUrl || '');
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
@@ -104,8 +107,17 @@ export const FitFormSheet: React.FC<Props> = ({
   const chosen = picked.map((id) => items.find((i) => i.id === id)).filter((i): i is WardrobeItemDoc => Boolean(i));
   const defaultName = `${occasion} fit`;
 
+  const close = () => {
+    coverUpload.cancel();
+    onClose();
+  };
+
   const switchTarget = (next: 'self' | 'partner') => {
     if (next === target) return;
+    if (next === 'partner') {
+      coverUpload.cancel();
+      coverUpload.reset('');
+    }
     setTarget(next);
     setPicked([]);
     setFilter('All');
@@ -126,7 +138,7 @@ export const FitFormSheet: React.FC<Props> = ({
 
   const submit = async (e?: React.FormEvent) => {
     e?.preventDefault();
-    if (saving) return;
+    if (saving || coverUpload.uploading) return;
     if (!chosen.length) return setError('Tap at least one piece.');
     setSaving(true);
     try {
@@ -140,6 +152,7 @@ export const FitFormSheet: React.FC<Props> = ({
           ...(trimmedMsg ? { message: trimmedMsg } : {}),
         });
         if (!ok) return;
+        coverUpload.cancel();
         toast(`Sent fit to ${partnerName}`);
         onClose();
         return;
@@ -150,9 +163,11 @@ export const FitFormSheet: React.FC<Props> = ({
         occasion,
         itemIds: chosen.map((i) => i.id),
         notes: notes.trim(),
+        ...(coverUpload.mediaId !== undefined ? { coverMediaId: coverUpload.mediaId } : {}),
         ...(canShare && shared !== (outfit?.shared ?? false) ? { shared } : {}),
       };
       if (!(await onSubmit(input, outfit?.id))) return;
+      coverUpload.saved();
       toast(editing ? 'Fit updated' : 'Fit saved');
       onClose();
     } finally {
@@ -163,14 +178,14 @@ export const FitFormSheet: React.FC<Props> = ({
   return (
     <Sheet
       open={open}
-      onClose={onClose}
+      onClose={close}
       size="lg"
       eyebrow="Fits"
       title={editing ? 'Edit fit' : forPartner ? `Create a fit for ${partnerName}` : 'Create a fit'}
-      dismissible={!saving}
+      dismissible={!saving && !coverUpload.uploading}
       footer={
         <div className="space-y-2">
-          <InlineError message={error} />
+          <InlineError message={error || coverUpload.error} />
           {chosen.length > 0 && (
             <ul className="flex gap-1.5 overflow-x-auto no-scrollbar" aria-label="Chosen pieces">
               {chosen.map((i) => (
@@ -185,12 +200,14 @@ export const FitFormSheet: React.FC<Props> = ({
               ))}
             </ul>
           )}
-          <Button block loading={saving} disabled={!chosen.length} onClick={() => void submit()}>
-            {!chosen.length
-              ? 'Tap pieces to add them'
-              : forPartner
-                ? `Send to ${partnerName} · ${chosen.length} ${chosen.length === 1 ? 'piece' : 'pieces'}`
-                : `${editing ? 'Save changes' : 'Save fit'} · ${chosen.length} ${chosen.length === 1 ? 'piece' : 'pieces'}`}
+          <Button block loading={saving} disabled={!chosen.length || coverUpload.uploading} onClick={() => void submit()}>
+            {coverUpload.uploading
+              ? 'Uploading cover…'
+              : !chosen.length
+                ? 'Tap pieces to add them'
+                : forPartner
+                  ? `Send to ${partnerName} · ${chosen.length} ${chosen.length === 1 ? 'piece' : 'pieces'}`
+                  : `${editing ? 'Save changes' : 'Save fit'} · ${chosen.length} ${chosen.length === 1 ? 'piece' : 'pieces'}`}
           </Button>
         </div>
       }
@@ -265,6 +282,18 @@ export const FitFormSheet: React.FC<Props> = ({
           <SectionLabel>Name</SectionLabel>
           <input type="text" maxLength={100} value={name} onChange={(e) => setName(e.target.value)} aria-label="Fit name" placeholder={defaultName} className={fieldClass} />
         </section>
+
+        {!forPartner && (
+          <section className="space-y-2.5">
+            <SectionLabel aside={<span className="text-[11px] font-normal text-zinc-500">Optional</span>}>Cover photo</SectionLabel>
+            <div className="flex items-center gap-3.5 max-[339px]:flex-col max-[339px]:items-center">
+              <PhotoField upload={coverUpload} noun="fit cover" placeholder={<Layers className="h-7 w-7 text-zinc-600" />} />
+              <p className="text-xs leading-relaxed text-zinc-400">
+                Add a full-look or mirror photo for this fit. Without one, the card shows a collage of your pieces.
+              </p>
+            </div>
+          </section>
+        )}
 
         <section className="space-y-2.5">
           <SectionLabel>Occasion</SectionLabel>

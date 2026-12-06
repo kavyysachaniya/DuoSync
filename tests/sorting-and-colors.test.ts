@@ -1,7 +1,8 @@
 import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { Client, pairedCouple, signUp, startServer } from './helpers.ts';
-import { PRESET_COLORS, mergeWardrobeColors } from '../src/components/wardrobe/colours.ts';
+import { PRESET_COLORS, isPresetColorName, mergeWardrobeColors } from '../src/components/wardrobe/colours.ts';
+import { filterCareProducts, filterOutfits } from '../shared/filters.ts';
 import {
   arrayMove,
   computeEdgeScrollSpeed,
@@ -77,6 +78,19 @@ describe('wardrobe default colours, DB custom colours, and card sorting/reorder'
       { name: 'terracotta', hex: '#B45C42' },
       { name: 'Butter Cream', hex: '#F4E3B2' },
     ]);
+
+    // Deleting one custom colour removes it without disturbing the rest; deleting all stores [] cleanly
+    const deletedOne = await a.patch('/api/workspace/settings', {
+      wardrobeColors: [{ name: 'Butter Cream', hex: '#F4E3B2' }],
+    });
+    assert.equal(deletedOne.status, 200);
+    assert.deepEqual(deletedOne.body.me.workspace.wardrobeColors, [
+      { name: 'Butter Cream', hex: '#F4E3B2' },
+    ]);
+
+    const clearedAll = await a.patch('/api/workspace/settings', { wardrobeColors: [] });
+    assert.equal(clearedAll.status, 200);
+    assert.deepEqual(clearedAll.body.me.workspace.wardrobeColors, []);
   });
 
   it('persists drag-and-reorder positions across care products, closet items, and fits', async () => {
@@ -144,5 +158,112 @@ describe('wardrobe default colours, DB custom colours, and card sorting/reorder'
     assert.ok(computeEdgeScrollSpeed(20, 800) < 0);
     assert.equal(computeEdgeScrollSpeed(400, 800), 0);
     assert.ok(computeEdgeScrollSpeed(780, 800) > 0);
+    assert.equal(isPresetColorName('olive green'), true);
+    assert.equal(isPresetColorName('Terracotta'), false);
+  });
+
+  it('filters care products and outfits across search, routine/stock, occasion, and piece colour', () => {
+    const today = '2026-12-06';
+    const baseUnit = {
+      orderedOn: null,
+      deliveredOn: null,
+      openedOn: '2026-11-01',
+      finishedOn: null,
+      discardedOn: null,
+      estimatedFields: [],
+    };
+    const careProducts = [
+      {
+        id: 'c1',
+        name: 'Gentle Cleanser',
+        brand: 'CeraVe',
+        subCategory: 'Cleanser',
+        notes: 'hydrating',
+        routineTime: 'both' as const,
+        scheduleType: 'daily' as const,
+        units: [{ ...baseUnit, status: 'in_use' as const, expiryOn: '2027-06-01' }],
+      },
+      {
+        id: 'c2',
+        name: 'Retinol Serum',
+        brand: 'Ordinary',
+        subCategory: 'Serum',
+        notes: 'night only',
+        routineTime: 'pm' as const,
+        scheduleType: 'daily' as const,
+        units: [
+          { ...baseUnit, status: 'sealed' as const, openedOn: null, expiryOn: '2026-12-20' },
+        ],
+      },
+      {
+        id: 'c3',
+        name: 'AHA Mask',
+        brand: 'Ordinary',
+        subCategory: 'Face Mask',
+        notes: 'sundays',
+        routineTime: 'weekly' as const,
+        scheduleType: 'weekly' as const,
+        units: [{ ...baseUnit, status: 'finished' as const, finishedOn: '2026-11-20', expiryOn: null }],
+      },
+    ];
+
+    assert.deepEqual(
+      filterCareProducts(careProducts, {
+        subCategory: 'all',
+        searchQuery: 'ordinary',
+        routineFilter: 'pm',
+        stockFilter: 'expiring',
+        todayDate: today,
+      }).map((p) => p.id),
+      ['c2']
+    );
+    assert.deepEqual(
+      filterCareProducts(careProducts, {
+        subCategory: 'all',
+        routineFilter: 'am',
+        stockFilter: 'in_use',
+        todayDate: today,
+      }).map((p) => p.id),
+      ['c1']
+    );
+    assert.deepEqual(
+      filterCareProducts(careProducts, {
+        subCategory: 'all',
+        routineFilter: 'weekly',
+        stockFilter: 'low',
+        todayDate: today,
+      }).map((p) => p.id),
+      ['c3']
+    );
+
+    const piecesById = new Map([
+      ['p1', { id: 'p1', name: 'Linen Shirt', brand: 'Zara', category: 'Shirts', color: 'Moss' }],
+      ['p2', { id: 'p2', name: 'Black Chinos', brand: 'Uniqlo', category: 'Chinos', color: 'Black' }],
+    ]);
+    const customPalette = [{ name: 'Moss', hex: '#5E6F3A' }];
+    const outfitsList = [
+      { id: 'o1', name: 'Coffee Look', occasion: 'Casual', notes: 'roll sleeves', itemIds: ['p1', 'p2'] },
+      { id: 'o2', name: 'Office Crisp', occasion: 'Work', notes: 'tucked in', itemIds: ['p2'] },
+    ];
+
+    assert.deepEqual(
+      filterOutfits(outfitsList, piecesById, {
+        occasion: 'Casual',
+        color: 'Olive Green',
+        customPalette,
+        basePresets: PRESET_COLORS,
+      }).map((o) => o.id),
+      ['o1']
+    );
+    assert.deepEqual(
+      filterOutfits(outfitsList, piecesById, {
+        occasion: 'All',
+        color: 'All',
+        searchQuery: 'zara',
+        customPalette,
+        basePresets: PRESET_COLORS,
+      }).map((o) => o.id),
+      ['o1']
+    );
   });
 });

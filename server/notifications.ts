@@ -303,16 +303,16 @@ notificationsRouter.get(
 
     // Outfit previews are only exposed while the sender is still this user's partner.
     const outfitIds = rows.filter((r) => r.outfit_id && canReadOwner(userId, r.sender_id, m)).map((r) => r.outfit_id);
-    const outfits = outfitIds.length ? await sql`SELECT id, owner_user_id, name, is_temporary, item_ids FROM outfits WHERE id = ANY(${outfitIds}::uuid[])` : [];
+    const outfits = outfitIds.length ? await sql`SELECT id, owner_user_id, name, is_temporary, item_ids, cover_media_id FROM outfits WHERE id = ANY(${outfitIds}::uuid[])` : [];
     const itemIds = [...new Set(outfits.flatMap((o) => o.item_ids as string[]))];
     const items = itemIds.length
       ? await sql`SELECT id, name, image_media_id, category
                   FROM wardrobe_items WHERE id = ANY(${itemIds}::uuid[])`
       : [];
-    // Only items of an outfit the viewer may see (sender is still the partner) are signed.
-    const thumbUrls = await signMedia(items.map((i) => i.image_media_id));
+    // Only media of an outfit the viewer may see (sender is still the partner) is signed.
+    const mediaUrls = await signMedia([...items.map((i) => i.image_media_id), ...outfits.map((o) => o.cover_media_id)]);
     const itemById = new Map<string, { id: string; name: string; category: string; thumb: string }>(
-      items.map((i) => [i.id, { id: i.id, name: i.name, category: i.category, thumb: (i.image_media_id && thumbUrls.get(i.image_media_id)) || '' }])
+      items.map((i) => [i.id, { id: i.id, name: i.name, category: i.category, thumb: (i.image_media_id && mediaUrls.get(i.image_media_id)) || '' }])
     );
     const outfitById = new Map(outfits.map((o) => [o.id, o]));
 
@@ -358,6 +358,7 @@ notificationsRouter.get(
                   ? {
                       id: o.id,
                       name: o.name,
+                      coverUrl: (o.cover_media_id && mediaUrls.get(o.cover_media_id)) || '',
                       items: (o.item_ids as string[]).map((id) => itemById.get(id)).filter(Boolean).map((i) => ({ id: i!.id, name: i!.name, thumbnailUrl: i!.thumb, category: i!.category })),
                     }
                   : null,

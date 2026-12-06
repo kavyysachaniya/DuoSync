@@ -1,10 +1,10 @@
 // Tap-to-choose controls for the closet forms.
 import React, { useEffect, useMemo, useState } from 'react';
-import { Check, Loader2, Pipette } from 'lucide-react';
+import { Check, Loader2, Pencil, Pipette, SlidersHorizontal, Trash2 } from 'lucide-react';
 import { extractHexColour, isLightColourHex } from '../../../shared/colour';
 import type { WardrobeColorOption } from '../../types';
 import { fieldClass } from '../skin/formControls';
-import { mergeWardrobeColors } from './colours';
+import { isPresetColorName, mergeWardrobeColors } from './colours';
 import { ImageColorPicker } from './ImageColorPicker';
 
 const pill = (on: boolean) =>
@@ -28,6 +28,7 @@ export interface CustomColourDraft {
   name: string;
   hex: string;
   hasPickedHex: boolean;
+  replaceName?: string;
 }
 
 /** Colour swatches (12 defaults + DB custom colours). Adding a custom colour keeps its hex separate from its name. */
@@ -39,24 +40,38 @@ export const ColourChoice: React.FC<{
   savedColors?: WardrobeColorOption[];
   draft: CustomColourDraft;
   onDraftChange: (next: CustomColourDraft) => void;
-  onSaveColor?: (color: WardrobeColorOption) => Promise<boolean>;
-}> = ({ value, onChange, photoUrl, imageMediaId, savedColors, draft, onDraftChange, onSaveColor }) => {
+  onSaveColor?: (color: WardrobeColorOption, replaceName?: string) => Promise<boolean>;
+  onDeleteColor?: (colorName: string) => Promise<boolean>;
+}> = ({ value, onChange, photoUrl, imageMediaId, savedColors, draft, onDraftChange, onSaveColor, onDeleteColor }) => {
   const allColors = useMemo(() => mergeWardrobeColors(savedColors), [savedColors]);
+  const customColors = useMemo(() => allColors.filter((c) => !isPresetColorName(c.name)), [allColors]);
   const selectedPreset = allColors.find((c) => c.name.toLowerCase() === value.trim().toLowerCase());
+  const selectedCustom = !draft.active && selectedPreset && !isPresetColorName(selectedPreset.name) ? selectedPreset : null;
+
   const [pickerOpen, setPickerOpen] = useState(false);
   const [savingColor, setSavingColor] = useState(false);
+  const [managingCustom, setManagingCustom] = useState(false);
+  const [confirmDeleteName, setConfirmDeleteName] = useState<string | null>(null);
+  const [deletingName, setDeletingName] = useState<string | null>(null);
 
   // If the editing piece carries a legacy hex-only colour string, populate the swatch without using hex as the name.
   useEffect(() => {
     if (!photoUrl) setPickerOpen(false);
   }, [photoUrl]);
 
+  useEffect(() => {
+    if (customColors.length === 0) {
+      setManagingCustom(false);
+      setConfirmDeleteName(null);
+    }
+  }, [customColors.length]);
+
   const handleSaveCustom = async () => {
     const cleanName = draft.name.trim();
     if (!cleanName || !onSaveColor || savingColor) return;
     setSavingColor(true);
     try {
-      const ok = await onSaveColor({ name: cleanName, hex: draft.hex });
+      const ok = await onSaveColor({ name: cleanName, hex: draft.hex }, draft.replaceName);
       if (ok) {
         onChange(cleanName);
         onDraftChange({ active: false, name: '', hex: draft.hex, hasPickedHex: false });
@@ -67,9 +82,42 @@ export const ColourChoice: React.FC<{
     }
   };
 
+  const handleDeleteCustom = async (colorName: string) => {
+    if (!onDeleteColor || deletingName) return;
+    if (confirmDeleteName !== colorName) {
+      setConfirmDeleteName(colorName);
+      return;
+    }
+    setDeletingName(colorName);
+    try {
+      const ok = await onDeleteColor(colorName);
+      if (ok) {
+        if (value.trim().toLowerCase() === colorName.trim().toLowerCase()) {
+          onChange('');
+        }
+        setConfirmDeleteName(null);
+      }
+    } finally {
+      setDeletingName(null);
+    }
+  };
+
+  const startEditCustom = (c: WardrobeColorOption) => {
+    setManagingCustom(false);
+    setConfirmDeleteName(null);
+    setPickerOpen(false);
+    onDraftChange({
+      active: true,
+      name: c.name,
+      hex: c.hex,
+      hasPickedHex: true,
+      replaceName: c.name,
+    });
+  };
+
   return (
     <div className="space-y-2.5">
-      <div className="flex flex-wrap gap-1" role="radiogroup" aria-label="Colour">
+      <div className="flex flex-wrap items-center gap-1" role="radiogroup" aria-label="Colour">
         {allColors.map((c) => {
           const on = !draft.active && selectedPreset?.name === c.name;
           const darkCheck = isLightColourHex(c.hex);
@@ -83,7 +131,8 @@ export const ColourChoice: React.FC<{
               title={c.name}
               onClick={() => {
                 setPickerOpen(false);
-                onDraftChange({ ...draft, active: false });
+                setConfirmDeleteName(null);
+                onDraftChange({ ...draft, active: false, replaceName: undefined });
                 onChange(on ? '' : c.name);
               }}
               className="flex h-11 w-11 items-center justify-center rounded-full active:scale-90"
@@ -105,6 +154,8 @@ export const ColourChoice: React.FC<{
           aria-checked={draft.active}
           onClick={() => {
             const nextActive = !draft.active;
+            setManagingCustom(false);
+            setConfirmDeleteName(null);
             if (nextActive) {
               const legacyHex = extractHexColour(value);
               const seededName = legacyHex || selectedPreset ? '' : value;
@@ -113,18 +164,178 @@ export const ColourChoice: React.FC<{
                 name: draft.name || seededName,
                 hex: draft.hasPickedHex ? draft.hex : legacyHex || '#8D5B3C',
                 hasPickedHex: draft.hasPickedHex || Boolean(legacyHex),
+                replaceName: undefined,
               });
               if (photoUrl) setPickerOpen(true);
             } else {
               setPickerOpen(false);
-              onDraftChange({ ...draft, active: false });
+              onDraftChange({ ...draft, active: false, replaceName: undefined });
             }
           }}
-          className={`${pill(draft.active)} mt-1 border-dashed`}
+          className={`${pill(draft.active)} border-dashed`}
         >
           {draft.active ? 'Cancel' : '+ New colour'}
         </button>
+        {customColors.length > 0 && onDeleteColor && !draft.active && (
+          <button
+            type="button"
+            onClick={() => {
+              setManagingCustom((v) => !v);
+              setConfirmDeleteName(null);
+            }}
+            aria-expanded={managingCustom}
+            className={`hit-44 min-h-[36px] rounded-full border px-3 py-1.5 text-xs font-medium flex items-center gap-1.5 transition-colors active:scale-95 ${
+              managingCustom
+                ? 'border-white/30 bg-white/10 text-white'
+                : 'border-white/10 bg-black text-zinc-400 hover:text-white'
+            }`}
+          >
+            <SlidersHorizontal className="h-3 w-3" />
+            <span>Custom ({customColors.length})</span>
+          </button>
+        )}
       </div>
+
+      {!draft.active && !managingCustom && selectedCustom && (onSaveColor || onDeleteColor) && (
+        <div className="flex items-center justify-between gap-2 rounded-2xl border border-white/10 bg-white/[0.025] px-3 py-2">
+          <div className="flex min-w-0 items-center gap-2">
+            <span
+              className="h-3.5 w-3.5 shrink-0 rounded-full border border-white/25"
+              style={{ backgroundColor: selectedCustom.hex }}
+            />
+            <span className="truncate text-xs font-medium text-zinc-200">{selectedCustom.name}</span>
+            <span className="text-[10px] font-medium text-zinc-500">Saved</span>
+          </div>
+          <div className="flex shrink-0 items-center gap-1.5">
+            {onSaveColor && (
+              <button
+                type="button"
+                onClick={() => startEditCustom(selectedCustom)}
+                className="min-h-[34px] rounded-xl border border-white/10 bg-white/[0.04] px-2.5 text-[11px] font-medium text-zinc-300 hover:bg-white/10 hover:text-white flex items-center gap-1"
+              >
+                <Pencil className="h-3 w-3" />
+                <span>Edit</span>
+              </button>
+            )}
+            {onDeleteColor && (
+              confirmDeleteName === selectedCustom.name ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmDeleteName(null)}
+                    className="min-h-[34px] rounded-xl border border-white/10 bg-white/[0.04] px-2.5 text-[11px] font-medium text-zinc-300 hover:text-white"
+                  >
+                    Keep
+                  </button>
+                  <button
+                    type="button"
+                    disabled={deletingName === selectedCustom.name}
+                    onClick={() => void handleDeleteCustom(selectedCustom.name)}
+                    className="min-h-[34px] rounded-xl bg-rose-600 px-2.5 text-[11px] font-semibold text-white hover:bg-rose-500 flex items-center gap-1 disabled:opacity-50"
+                  >
+                    {deletingName === selectedCustom.name ? (
+                      <Loader2 className="h-3 w-3 animate-spin" />
+                    ) : (
+                      <Trash2 className="h-3 w-3" />
+                    )}
+                    <span>Delete</span>
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setConfirmDeleteName(selectedCustom.name)}
+                  aria-label={`Delete custom colour ${selectedCustom.name}`}
+                  className="min-h-[34px] rounded-xl border border-white/10 bg-white/[0.04] px-2.5 text-[11px] font-medium text-zinc-300 hover:border-rose-500/40 hover:bg-rose-500/15 hover:text-rose-300 flex items-center gap-1"
+                >
+                  <Trash2 className="h-3 w-3" />
+                  <span>Delete</span>
+                </button>
+              )
+            )}
+          </div>
+        </div>
+      )}
+
+      {!draft.active && managingCustom && customColors.length > 0 && (
+        <div className="space-y-1.5 rounded-2xl border border-white/10 bg-white/[0.02] p-2.5">
+          <div className="flex items-center justify-between px-1 pb-1">
+            <span className="text-[11px] font-medium text-zinc-400">Saved custom colours</span>
+            <button
+              type="button"
+              onClick={() => {
+                setManagingCustom(false);
+                setConfirmDeleteName(null);
+              }}
+              className="text-[11px] font-medium text-zinc-400 hover:text-white"
+            >
+              Done
+            </button>
+          </div>
+          {customColors.map((c) => {
+            const confirming = confirmDeleteName === c.name;
+            const busy = deletingName === c.name;
+            return (
+              <div
+                key={c.name}
+                className="flex items-center justify-between gap-2 rounded-xl border border-white/[0.06] bg-black/40 px-2.5 py-1.5"
+              >
+                <div className="flex min-w-0 items-center gap-2">
+                  <span
+                    className="h-3.5 w-3.5 shrink-0 rounded-full border border-white/25"
+                    style={{ backgroundColor: c.hex }}
+                  />
+                  <span className="truncate text-xs font-medium text-zinc-200">{c.name}</span>
+                </div>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  {onSaveColor && !confirming && (
+                    <button
+                      type="button"
+                      onClick={() => startEditCustom(c)}
+                      className="min-h-[32px] rounded-lg border border-white/10 bg-white/[0.04] px-2 text-[11px] text-zinc-300 hover:text-white flex items-center gap-1"
+                    >
+                      <Pencil className="h-3 w-3" />
+                      <span>Edit</span>
+                    </button>
+                  )}
+                  {onDeleteColor && (
+                    confirming ? (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteName(null)}
+                          className="min-h-[32px] rounded-lg border border-white/10 bg-white/[0.04] px-2 text-[11px] text-zinc-300 hover:text-white"
+                        >
+                          Keep
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => void handleDeleteCustom(c.name)}
+                          className="min-h-[32px] rounded-lg bg-rose-600 px-2.5 text-[11px] font-semibold text-white hover:bg-rose-500 flex items-center gap-1 disabled:opacity-50"
+                        >
+                          {busy ? <Loader2 className="h-3 w-3 animate-spin" /> : <Trash2 className="h-3 w-3" />}
+                          <span>Delete</span>
+                        </button>
+                      </>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteName(c.name)}
+                        aria-label={`Delete custom colour ${c.name}`}
+                        className="min-h-[32px] rounded-lg border border-white/10 bg-white/[0.04] px-2 text-[11px] text-zinc-300 hover:border-rose-500/40 hover:bg-rose-500/15 hover:text-rose-300 flex items-center gap-1"
+                      >
+                        <Trash2 className="h-3 w-3" />
+                        <span>Delete</span>
+                      </button>
+                    )
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
 
       {draft.active && (
         <div className="space-y-2.5 rounded-2xl border border-white/10 bg-white/[0.02] p-3">

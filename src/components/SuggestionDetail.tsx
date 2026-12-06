@@ -92,8 +92,13 @@ export const SuggestionDetail: React.FC<Props> = ({ n, saving, sending, onRespon
       </figure>
 
       {s.outfit ? (
-        <div className="space-y-2">
+        <div className="space-y-2.5">
           <p className="text-sm font-semibold text-white">{s.outfit.name}</p>
+          {s.outfit.coverUrl && (
+            <div className="aspect-[3/4] w-full max-w-[220px] overflow-hidden rounded-2xl border border-white/10 bg-zinc-950">
+              <img src={s.outfit.coverUrl} alt={s.outfit.name} className="h-full w-full object-cover" loading="lazy" />
+            </div>
+          )}
           <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3">
             {s.outfit.items.map((it) => (
               <li key={it.id} className="overflow-hidden rounded-2xl border border-white/10 bg-black">

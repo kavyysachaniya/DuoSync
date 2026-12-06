@@ -133,6 +133,14 @@ export const SuggestOutfitSheet: React.FC<Props> = ({ open, onClose, intent, par
             )}
             {/* Every piece, whole, side by side. Keyed so another fit starts from its first piece. */}
             <ul key={outfitId} className="-mx-5 flex snap-x gap-3 overflow-x-auto scroll-px-5 px-5 pb-1 no-scrollbar" aria-label="Pieces in this fit">
+              {chosen?.coverUrl && (
+                <li key="__cover__" className="w-[132px] shrink-0 snap-start">
+                  <div className="aspect-[3/4] overflow-hidden rounded-2xl border border-accent-500/40 bg-zinc-950">
+                    <img src={chosen.coverUrl} alt={chosen.name} className="h-full w-full object-cover" />
+                  </div>
+                  <p className="mt-1.5 px-0.5 text-xs font-medium leading-snug text-accent-300 text-pretty">Cover photo</p>
+                </li>
+              )}
               {pieces.map((p) => (
                 <li key={p.id} className="w-[132px] shrink-0 snap-start">
                   <div className="aspect-[3/4] overflow-hidden rounded-2xl border border-white/10 bg-zinc-950">

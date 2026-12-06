@@ -16,7 +16,9 @@ import { spring } from '../design/motion';
 import { useBackLayer } from '../design/backStack';
 import { ProductDetailSheet } from './skin/ProductDetailSheet';
 import { ProductFormSheet } from './skin/ProductFormSheet';
+import { SkinFilterSheet } from './skin/SkinFilterSheet';
 import { CareSortKey, mergeReorderedSubset, sortCareProducts } from '../../shared/sorting';
+import { filterCareProducts, type SkinRoutineFilter, type SkinStockFilter } from '../../shared/filters';
 import {
   CareProduct,
   CareSegment,
@@ -106,6 +108,11 @@ export const SkinDashboard: React.FC<SkinDashboardProps> = ({
   const [formOpen, setFormOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [showArchived, setShowArchived] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [isSearchOpen, setIsSearchOpen] = useState(false);
+  const [isFilterSheetOpen, setIsFilterSheetOpen] = useState(false);
+  const [routineFilter, setRoutineFilter] = useState<SkinRoutineFilter>('all');
+  const [stockFilter, setStockFilter] = useState<SkinStockFilter>('all');
   const [reordering, setReordering] = useState(false);
   const [sortKey, setSortKey] = useState<CareSortKey>(() => {
     if (typeof localStorage !== 'undefined') {
@@ -115,6 +122,10 @@ export const SkinDashboard: React.FC<SkinDashboardProps> = ({
     return 'custom';
   });
   useBackLayer(showArchived, () => setShowArchived(false));
+  useBackLayer(isSearchOpen, () => {
+    setIsSearchOpen(false);
+    setSearchQuery('');
+  });
 
   useEffect(() => {
     if (typeof localStorage !== 'undefined') {
@@ -145,11 +156,28 @@ export const SkinDashboard: React.FC<SkinDashboardProps> = ({
   const segmentProducts = useMemo(() => ownSegment.filter((p) => !p.archivedAt), [ownSegment]);
   const archivedProducts = useMemo(() => ownSegment.filter((p) => p.archivedAt), [ownSegment]);
 
+  const hasActiveSkinFilters = routineFilter !== 'all' || stockFilter !== 'all';
+  const hasActiveSearchOrFilters = Boolean(searchQuery.trim()) || hasActiveSkinFilters || selectedSubCategory !== 'all';
+  const activeShelf = showArchived ? archivedProducts : segmentProducts;
+
   const filteredGridProducts = useMemo(() => {
-    const shelf = showArchived ? archivedProducts : segmentProducts;
-    const subFiltered = selectedSubCategory === 'all' ? shelf : shelf.filter((p) => p.subCategory === selectedSubCategory);
-    return sortCareProducts(subFiltered, sortKey);
-  }, [segmentProducts, archivedProducts, showArchived, selectedSubCategory, sortKey]);
+    const filtered = filterCareProducts(activeShelf, {
+      subCategory: selectedSubCategory,
+      searchQuery,
+      routineFilter,
+      stockFilter,
+      todayDate,
+    });
+    return sortCareProducts(filtered, sortKey);
+  }, [activeShelf, selectedSubCategory, searchQuery, routineFilter, stockFilter, todayDate, sortKey]);
+
+  const clearSkinFilters = () => {
+    setSearchQuery('');
+    setIsSearchOpen(false);
+    setRoutineFilter('all');
+    setStockFilter('all');
+    setSelectedSubCategory('all');
+  };
 
   const canReorder = !readOnly && !showArchived && Boolean(onReorderProducts) && filteredGridProducts.length > 1;
   const visibleIds = useMemo(() => filteredGridProducts.map((p) => p.id), [filteredGridProducts]);
@@ -267,6 +295,14 @@ export const SkinDashboard: React.FC<SkinDashboardProps> = ({
             ? 'No routine today'
             : `${checklistDoneCount}/${todayScheduledProducts.length} completed`
         }
+        showSearchFilter={true}
+        isSearchOpen={isSearchOpen}
+        onToggleSearch={() => setIsSearchOpen((prev) => !prev)}
+        searchValue={searchQuery}
+        searchPlaceholder="Search products, brands, notes..."
+        onSearchChange={setSearchQuery}
+        onOpenFilter={() => setIsFilterSheetOpen(true)}
+        hasActiveFilters={hasActiveSkinFilters}
       >
         {todayScheduledProducts.length > 0 && (
           <div className="flex items-center gap-2 overflow-x-auto no-scrollbar py-1.5">
@@ -329,18 +365,27 @@ export const SkinDashboard: React.FC<SkinDashboardProps> = ({
 
       {/* 5. 2-COLUMN PRODUCT GRID OR TEXT-ONLY EMPTY STATE */}
       {orderedGridProducts.length === 0 ? (
-        <EmptyState
-          title={showArchived ? 'Nothing archived here' : 'No products yet'}
-          subtitle={
-            showArchived
-              ? 'Archived products keep their full bottle history.'
-              : selectedSubCategory === 'all'
-              ? `Add your first ${SEGMENT_META[activeSegment].title.toLowerCase()} product to start your care routine.`
-              : `No products in "${selectedSubCategory}". Add your first product to this shelf.`
-          }
-          actionLabel={readOnly || showArchived ? undefined : '+ Add Product'}
-          onAction={readOnly || showArchived ? undefined : () => handleOpenAddProduct()}
-        />
+        activeShelf.length > 0 && hasActiveSearchOrFilters ? (
+          <EmptyState
+            title="No matching products"
+            subtitle="Try adjusting your search or active filters."
+            actionLabel="Clear filters"
+            onAction={clearSkinFilters}
+          />
+        ) : (
+          <EmptyState
+            title={showArchived ? 'Nothing archived here' : 'No products yet'}
+            subtitle={
+              showArchived
+                ? 'Archived products keep their full bottle history.'
+                : selectedSubCategory === 'all'
+                ? `Add your first ${SEGMENT_META[activeSegment].title.toLowerCase()} product to start your care routine.`
+                : `No products in "${selectedSubCategory}". Add your first product to this shelf.`
+            }
+            actionLabel={readOnly || showArchived ? undefined : '+ Add Product'}
+            onAction={readOnly || showArchived ? undefined : () => handleOpenAddProduct()}
+          />
+        )
       ) : (
         <div className="grid grid-cols-2 gap-3">
           {orderedGridProducts.map((product, idx) => {
@@ -420,6 +465,21 @@ export const SkinDashboard: React.FC<SkinDashboardProps> = ({
         canShare={canShare && (!editing || editing.ownerUserId === profile.userId)}
         onAddCategory={onAddSubCategory}
         onSubmit={(input, id) => (id ? inventory.updateProduct(id, input) : inventory.createProduct(input))}
+      />
+
+      <SkinFilterSheet
+        isOpen={isFilterSheetOpen}
+        onClose={() => setIsFilterSheetOpen(false)}
+        routineFilter={routineFilter}
+        stockFilter={stockFilter}
+        onApply={(routine, stock) => {
+          setRoutineFilter(routine);
+          setStockFilter(stock);
+        }}
+        onReset={() => {
+          setRoutineFilter('all');
+          setStockFilter('all');
+        }}
       />
     </div>
   );

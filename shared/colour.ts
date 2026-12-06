@@ -1,3 +1,24 @@
+export interface ColourOptionLike {
+  name: string;
+  hex: string;
+}
+
+/** 12 built-in default wardrobe colours shared by the client palette and filter matching. */
+export const DEFAULT_WARDROBE_COLORS: ReadonlyArray<ColourOptionLike> = [
+  { name: 'White', hex: '#F8FAFC' },
+  { name: 'Beige', hex: '#EAE0CC' },
+  { name: 'Black', hex: '#09090B' },
+  { name: 'Navy Blue', hex: '#172554' },
+  { name: 'Olive Green', hex: '#556B2F' },
+  { name: 'Sage Green', hex: '#9CAF88' },
+  { name: 'Light Blue', hex: '#7DD3FC' },
+  { name: 'Pastel Yellow', hex: '#FEF08A' },
+  { name: 'Baby Pink', hex: '#FBCFE8' },
+  { name: 'Maroon', hex: '#7F1D1D' },
+  { name: 'Dark Brown', hex: '#3E2723' },
+  { name: 'Earth Brown', hex: '#8D5B3C' },
+];
+
 /**
  * Colours are typed freely or saved by name, while the filter offers named presets.
  * A typed "Navy" or "Cream" therefore matches "Navy Blue" or "Beige / Cream",
@@ -14,19 +35,7 @@ export function matchesColour(typed: string, preset: string): boolean {
 }
 
 export const NAMED_COLOUR_HEX: Record<string, string> = {
-  // Current 12 default wardrobe colours
-  white: '#F8FAFC',
-  beige: '#EAE0CC',
-  black: '#09090B',
-  'navy blue': '#172554',
-  'olive green': '#556B2F',
-  'sage green': '#9CAF88',
-  'light blue': '#7DD3FC',
-  'pastel yellow': '#FEF08A',
-  'baby pink': '#FBCFE8',
-  maroon: '#7F1D1D',
-  'dark brown': '#3E2723',
-  'earth brown': '#8D5B3C',
+  ...Object.fromEntries(DEFAULT_WARDROBE_COLORS.map((c) => [c.name.toLowerCase(), c.hex])),
   // Aliases & previous presets preserved so existing items always keep their dot colour
   cream: '#EAE0CC',
   'beige / cream': '#EAE0CC',
@@ -51,6 +60,83 @@ export const NAMED_COLOUR_HEX: Record<string, string> = {
   blue: '#2563eb',
   indigo: '#4f46e5',
 };
+
+function hexToLab(hex: string): [number, number, number] | null {
+  const parsed = extractHexColour(hex);
+  if (!parsed) return null;
+  const toLinear = (channel: number) => {
+    const s = channel / 255;
+    return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+  };
+  const r = toLinear(parseInt(parsed.slice(1, 3), 16));
+  const g = toLinear(parseInt(parsed.slice(3, 5), 16));
+  const b = toLinear(parseInt(parsed.slice(5, 7), 16));
+
+  const x = (r * 0.4124564 + g * 0.3575761 + b * 0.1804375) / 0.95047;
+  const y = r * 0.2126729 + g * 0.7151522 + b * 0.072175;
+  const z = (r * 0.0193339 + g * 0.119192 + b * 0.9503041) / 1.08883;
+  const f = (t: number) => (t > 0.008856 ? Math.cbrt(t) : 7.787 * t + 16 / 116);
+  const fx = f(x);
+  const fy = f(y);
+  const fz = f(z);
+  return [116 * fy - 16, 500 * (fx - fy), 200 * (fy - fz)];
+}
+
+/** Perceptual CIE Lab distance (Delta E 76) between two hex colours. */
+export function colourDistanceLab(hexA: string, hexB: string): number {
+  const labA = hexToLab(hexA);
+  const labB = hexToLab(hexB);
+  if (!labA || !labB) return Infinity;
+  return Math.hypot(labA[0] - labB[0], labA[1] - labB[1], labA[2] - labB[2]);
+}
+
+/**
+ * Matches a clothing item's colour string against a selected filter option.
+ * Handles exact/alias text matches AND perceptual hex matching so custom colours
+ * picked from photos (e.g. "Moss" `#5E6F3A`) match nearest preset filters (e.g. "Olive Green").
+ */
+export function matchesColourFilter(
+  itemColor: string | undefined,
+  filterColor: string,
+  customPalette?: ReadonlyArray<ColourOptionLike>,
+  basePresets: ReadonlyArray<ColourOptionLike> = DEFAULT_WARDROBE_COLORS
+): boolean {
+  const cleanItem = (itemColor ?? '').trim();
+  const cleanFilter = filterColor.trim();
+  if (!cleanItem || !cleanFilter) return false;
+  if (cleanItem.toLowerCase() === cleanFilter.toLowerCase()) return true;
+  if (matchesColour(cleanItem, cleanFilter)) return true;
+
+  const itemHex = resolveColourHex(cleanItem, customPalette);
+  const filterHex = resolveColourHex(cleanFilter, customPalette);
+  if (!itemHex || !filterHex) return false;
+  if (itemHex.toUpperCase() === filterHex.toUpperCase()) return true;
+
+  const filterPreset = basePresets.find((p) => p.name.toLowerCase() === cleanFilter.toLowerCase());
+  if (filterPreset) {
+    // Keep distinct built-in presets cleanly separated (e.g. Sage Green != Olive Green, Beige != White)
+    const explicitOtherPreset = basePresets.find(
+      (p) =>
+        p.name.toLowerCase() !== filterPreset.name.toLowerCase() &&
+        (p.name.toLowerCase() === cleanItem.toLowerCase() || matchesColour(cleanItem, p.name))
+    );
+    if (explicitOtherPreset) return false;
+
+    let bestPreset = basePresets[0];
+    let bestDist = Infinity;
+    for (const preset of basePresets) {
+      const dist = colourDistanceLab(itemHex, preset.hex);
+      if (dist < bestDist) {
+        bestDist = dist;
+        bestPreset = preset;
+      }
+    }
+    return bestPreset?.name.toLowerCase() === filterPreset.name.toLowerCase() && bestDist <= 36;
+  }
+
+  // Filtering by a custom colour: match identical or very close shades
+  return colourDistanceLab(itemHex, filterHex) <= 18;
+}
 
 /** Formats 0-255 RGB channels into an uppercase `#RRGGBB` hex string. */
 export function rgbToHex(r: number, g: number, b: number): string {

@@ -1,10 +1,12 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  DEFAULT_WARDROBE_COLORS,
   extractDistinctPhotoColours,
   extractHexColour,
   isLightColourHex,
   matchesColour,
+  matchesColourFilter,
   resolveColourHex,
   rgbToHex,
   sampleAveragePixelHex,
@@ -76,5 +78,25 @@ describe('closet colour filter', () => {
     }
     const shades = extractDistinctPhotoColours(data, w, h, 6);
     assert.deepEqual(shades, ['#1E3A8A', '#D6C7A1']);
+  });
+
+  it('matches custom hex-named shades cleanly to nearest preset filter without false positives', () => {
+    const customPalette = [
+      { name: 'Moss', hex: '#5E6F3A' },
+      { name: 'Sand', hex: '#D9CBAF' },
+      { name: 'Ice', hex: '#87CBEB' },
+      { name: 'Terracotta', hex: '#A3523A' },
+    ];
+    assert.equal(matchesColourFilter('Moss', 'Olive Green', customPalette, DEFAULT_WARDROBE_COLORS), true);
+    assert.equal(matchesColourFilter('Moss', 'Sage Green', customPalette, DEFAULT_WARDROBE_COLORS), false);
+    assert.equal(matchesColourFilter('Sand', 'Beige', customPalette, DEFAULT_WARDROBE_COLORS), true);
+    assert.equal(matchesColourFilter('Ice', 'Light Blue', customPalette, DEFAULT_WARDROBE_COLORS), true);
+    assert.equal(matchesColourFilter('Terracotta', 'Earth Brown', customPalette, DEFAULT_WARDROBE_COLORS), true);
+    assert.equal(matchesColourFilter('Terracotta', '#A6563E', customPalette, DEFAULT_WARDROBE_COLORS), true);
+
+    // Distinct built-in presets remain strictly separated
+    assert.equal(matchesColourFilter('White', 'Beige', customPalette, DEFAULT_WARDROBE_COLORS), false);
+    assert.equal(matchesColourFilter('Dark Brown', 'Black', customPalette, DEFAULT_WARDROBE_COLORS), false);
+    assert.equal(matchesColourFilter('Sage Green', 'Olive Green', customPalette, DEFAULT_WARDROBE_COLORS), false);
   });
 });

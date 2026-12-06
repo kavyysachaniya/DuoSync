@@ -7,6 +7,10 @@ import { useBackLayer } from '../../design/backStack';
 interface FilterSheetProps {
   isOpen: boolean;
   onClose: () => void;
+  title?: string;
+  subtitle?: string;
+  colorLabel?: string;
+  ariaLabel?: string;
   occasionOptions: string[];
   selectedOccasion: string;
   colorOptions: { name: string; hex?: string }[];
@@ -18,6 +22,10 @@ interface FilterSheetProps {
 export const FilterSheet: React.FC<FilterSheetProps> = ({
   isOpen,
   onClose,
+  title = 'Filter Pieces',
+  subtitle = 'Filter by occasion and color',
+  colorLabel = 'Color',
+  ariaLabel = 'Filter wardrobe items',
   occasionOptions,
   selectedOccasion,
   colorOptions,
@@ -56,7 +64,7 @@ export const FilterSheet: React.FC<FilterSheetProps> = ({
         <div
           role="dialog"
           aria-modal="true"
-          aria-label="Filter wardrobe items"
+          aria-label={ariaLabel}
           className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/80 backdrop-blur-md"
         >
           {/* Backdrop */}
@@ -79,8 +87,8 @@ export const FilterSheet: React.FC<FilterSheetProps> = ({
             {/* Header */}
             <div className="flex items-center justify-between pb-1 border-b border-white/[0.06]">
               <div>
-                <h3 className="text-base font-semibold text-white">Filter Pieces</h3>
-                <p className="text-xs text-white/60 mt-0.5">Filter by occasion and color</p>
+                <h3 className="text-base font-semibold text-white">{title}</h3>
+                <p className="text-xs text-white/60 mt-0.5">{subtitle}</p>
               </div>
               <button
                 type="button"
@@ -121,7 +129,7 @@ export const FilterSheet: React.FC<FilterSheetProps> = ({
             {/* Color Section (Chip-Style with Color Dots) */}
             <div className="space-y-2">
               <span className="text-[11px] font-semibold text-white/50 uppercase tracking-wider block">
-                Color
+                {colorLabel}
               </span>
               <div className="flex flex-wrap gap-1.5">
                 <button

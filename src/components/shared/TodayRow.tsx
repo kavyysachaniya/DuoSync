@@ -9,6 +9,7 @@ interface TodayRowProps {
   isSearchOpen?: boolean;
   onToggleSearch?: () => void;
   searchValue?: string;
+  searchPlaceholder?: string;
   onSearchChange?: (val: string) => void;
   onOpenFilter?: () => void;
   hasActiveFilters?: boolean;
@@ -23,6 +24,7 @@ export const TodayRow: React.FC<TodayRowProps> = ({
   isSearchOpen = false,
   onToggleSearch,
   searchValue = '',
+  searchPlaceholder = 'Search pieces, brands, colors...',
   onSearchChange,
   onOpenFilter,
   hasActiveFilters = false,
@@ -48,7 +50,8 @@ export const TodayRow: React.FC<TodayRowProps> = ({
                 <input
                   autoFocus
                   type="text"
-                  placeholder="Search pieces, brands, colors..."
+                  placeholder={searchPlaceholder}
+                  aria-label={searchPlaceholder}
                   value={searchValue}
                   onChange={(e) => onSearchChange?.(e.target.value)}
                   className="w-full h-8 px-3 rounded-full bg-white/[0.06] border border-white/[0.12] text-xs text-white placeholder-white/40 focus:outline-none focus:border-accent-400"

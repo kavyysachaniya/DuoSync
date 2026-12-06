@@ -37,6 +37,23 @@ export default defineConfig(() => {
     plugins: [react(), tailwindcss(), apiDevMiddleware()],
     // package.json is the single source of the version shown in Account & Settings.
     define: { __APP_VERSION__: JSON.stringify(version) },
+    build: {
+      rollupOptions: {
+        output: {
+          manualChunks(id) {
+            if (id.includes('/node_modules/react/') || id.includes('/node_modules/react-dom/') || id.includes('\\node_modules\\react\\') || id.includes('\\node_modules\\react-dom\\')) {
+              return 'vendor-react';
+            }
+            if (id.includes('/node_modules/motion/') || id.includes('\\node_modules\\motion\\')) {
+              return 'vendor-motion';
+            }
+            if (id.includes('/node_modules/lucide-react/') || id.includes('\\node_modules\\lucide-react\\')) {
+              return 'vendor-icons';
+            }
+          },
+        },
+      },
+    },
     resolve: {
       alias: {
         '@': path.resolve(import.meta.dirname, '.'),
