@@ -171,7 +171,7 @@ export const FitCardCarousel: React.FC<FitCardCarouselProps> = ({
                 )}
                 <span
                   className={`pointer-events-none absolute left-2 max-w-[78%] truncate rounded-md bg-black/70 px-1.5 py-0.5 font-medium text-white/90 backdrop-blur-sm ${
-                    detailed ? 'bottom-7 text-[11px]' : 'bottom-6 text-[9px]'
+                    detailed ? 'bottom-2.5 text-[11px]' : 'bottom-2 text-[9px]'
                   }`}
                 >
                   {slide.piece.category}
@@ -213,26 +213,6 @@ export const FitCardCarousel: React.FC<FitCardCarouselProps> = ({
             </button>
           )}
         </>
-      )}
-
-      {/* Slide indicator dots */}
-      {slideCount > 1 && !disabled && (
-        <div
-          onClick={(e) => e.stopPropagation()}
-          className="absolute bottom-1.5 left-1/2 -translate-x-1/2 z-10 flex items-center gap-1 rounded-full bg-black/60 px-2 py-1 backdrop-blur-sm"
-        >
-          {slides.map((s, idx) => (
-            <button
-              key={s.key}
-              type="button"
-              onClick={() => scrollToSlide(idx)}
-              aria-label={`View slide ${idx + 1} of ${slideCount}`}
-              className={`h-1.5 rounded-full transition-all ${
-                idx === activeIndex ? 'w-3 bg-white' : 'w-1.5 bg-white/40 hover:bg-white/70'
-              }`}
-            />
-          ))}
-        </div>
       )}
     </div>
   );
