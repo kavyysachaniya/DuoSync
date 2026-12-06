@@ -299,17 +299,22 @@ export const Aurora: React.FC<AuroraProps> = ({
     }) as WebGL2RenderingContext | null;
     if (!container || !canvas || !gl) return undefined;
 
-    const program = link(gl);
+    let program = link(gl);
     if (!program) return undefined;
-    const u = program.uniforms;
 
-    const buffer = gl.createBuffer();
-    const vao = gl.createVertexArray();
-    gl.bindVertexArray(vao);
-    gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
-    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
-    gl.enableVertexAttribArray(0);
-    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+    let buffer: WebGLBuffer | null = null;
+    let vao: WebGLVertexArrayObject | null = null;
+    const uploadQuad = () => {
+      if (!program) return;
+      buffer = gl.createBuffer();
+      vao = gl.createVertexArray();
+      gl.bindVertexArray(vao);
+      gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+      gl.enableVertexAttribArray(0);
+      gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+    };
+    uploadQuad();
 
     const probe = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
     const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
@@ -344,6 +349,8 @@ export const Aurora: React.FC<AuroraProps> = ({
     let visible = true;
 
     const render = () => {
+      if (gl.isContextLost() || !program || !vao) return;
+      const u = program.uniforms;
       const s = settingsRef.current;
       unwrapHues(s.stops.map(value => toOklch(parse(value)))).forEach((stop, index) => palette.set(stop, index * 3));
       const reveal = state.reveal;
@@ -438,8 +445,21 @@ export const Aurora: React.FC<AuroraProps> = ({
     };
 
     const onVisibility = () => {
+      if (!document.hidden && gl.isContextLost()) return;
       last = 0;
       wake();
+    };
+    const onContextLost = (event: Event) => {
+      event.preventDefault();
+      cancelAnimationFrame(raf);
+      raf = 0;
+    };
+    const onContextRestored = () => {
+      program = link(gl);
+      if (!program) return;
+      uploadQuad();
+      last = 0;
+      resize();
     };
 
     const resizeObserver = new ResizeObserver(resize);
@@ -458,6 +478,8 @@ export const Aurora: React.FC<AuroraProps> = ({
     window.addEventListener('pointercancel', onPointerUp, { passive: true });
     document.documentElement.addEventListener('pointerleave', onPointerLeave);
     document.addEventListener('visibilitychange', onVisibility);
+    canvas.addEventListener('webglcontextlost', onContextLost);
+    canvas.addEventListener('webglcontextrestored', onContextRestored);
     resize();
 
     let lastDpr = settingsRef.current.dpr;
@@ -483,9 +505,11 @@ export const Aurora: React.FC<AuroraProps> = ({
       window.removeEventListener('pointercancel', onPointerUp);
       document.documentElement.removeEventListener('pointerleave', onPointerLeave);
       document.removeEventListener('visibilitychange', onVisibility);
-      gl.deleteProgram(program.program);
-      gl.deleteBuffer(buffer);
-      gl.deleteVertexArray(vao);
+      canvas.removeEventListener('webglcontextlost', onContextLost);
+      canvas.removeEventListener('webglcontextrestored', onContextRestored);
+      if (program) gl.deleteProgram(program.program);
+      if (buffer) gl.deleteBuffer(buffer);
+      if (vao) gl.deleteVertexArray(vao);
       if (!canvas.isConnected) gl.getExtension('WEBGL_lose_context')?.loseContext();
     };
   }, []);

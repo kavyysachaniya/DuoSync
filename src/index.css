@@ -44,17 +44,13 @@
     color: #F4F4F5;
     -webkit-tap-highlight-color: transparent;
     overflow-x: clip;
-    overflow-y: auto;
   }
 
-
-
   body {
+    background-color: #000000;
     min-height: 100vh;
     min-height: 100dvh;
     overflow-x: clip;
-    overflow-y: auto;
-    -webkit-overflow-scrolling: touch;
   }
 
   #root {

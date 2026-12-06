@@ -5,10 +5,60 @@ import fs from 'fs';
 import path from 'path';
 import vm from 'node:vm';
 
-function worker(windows: { url: string }[] = []) {
+function worker(
+  windows: { url: string }[] = [],
+  opts?: {
+    fetchImpl?: (req: any) => Promise<any>;
+    initialCaches?: Record<string, Record<string, any>>;
+  }
+) {
   const handlers: Record<string, (event: any) => void> = {};
   const shown: { title: string; options: any }[] = [];
   const log: unknown[] = [];
+  const cacheStores = new Map<string, Map<string, any>>();
+  for (const [name, entries] of Object.entries(opts?.initialCaches ?? {})) {
+    cacheStores.set(name, new Map(Object.entries(entries)));
+  }
+  const cachesMock = {
+    keys: async () => [...cacheStores.keys()],
+    delete: async (k: string) => cacheStores.delete(k),
+    open: async (name: string) => {
+      if (!cacheStores.has(name)) cacheStores.set(name, new Map());
+      const store = cacheStores.get(name)!;
+      return {
+        put: async (req: any, res: any) => {
+          const raw = typeof req === 'string' ? req : req.url;
+          store.set(new URL(raw, 'https://duosync.test').href, res);
+        },
+      };
+    },
+    match: async (req: any) => {
+      const raw = typeof req === 'string' ? req : req.url;
+      const key = new URL(raw, 'https://duosync.test').href;
+      for (const store of cacheStores.values()) {
+        if (store.has(key)) return store.get(key);
+      }
+      return undefined;
+    },
+  };
+  class FakeResponse {
+    status: number;
+    type: string;
+    body: unknown;
+    headers: { get: (k: string) => string | null };
+    constructor(body: unknown, init?: { status?: number; type?: string; headers?: Record<string, string> }) {
+      this.body = body;
+      this.status = init?.status ?? 200;
+      this.type = init?.type ?? 'basic';
+      const hdrs = Object.fromEntries(
+        Object.entries(init?.headers ?? {}).map(([k, v]) => [k.toLowerCase(), v])
+      );
+      this.headers = { get: (k: string) => hdrs[k.toLowerCase()] ?? null };
+    }
+    clone() {
+      return this;
+    }
+  }
   const clients = windows.map((w) => ({
     url: w.url,
     focus: async () => void log.push(['focus', w.url]),
@@ -21,13 +71,23 @@ function worker(windows: { url: string }[] = []) {
     clients: { matchAll: async () => clients, openWindow: async (url: string) => void log.push(['open', url]), claim: () => {} },
     skipWaiting: () => {},
   };
-  vm.runInNewContext(fs.readFileSync(path.resolve(import.meta.dirname, '../public/sw.js'), 'utf8'), { self, caches: {}, URL, fetch: () => {}, Response });
+  vm.runInNewContext(fs.readFileSync(path.resolve(import.meta.dirname, '../public/sw.js'), 'utf8'), {
+    self,
+    caches: cachesMock,
+    URL,
+    fetch: opts?.fetchImpl ?? (() => Promise.reject(new Error('offline'))),
+    Response: FakeResponse,
+  });
   const dispatch = async (type: string, event: Record<string, unknown>) => {
     let work: Promise<unknown> = Promise.resolve();
-    handlers[type]({ ...event, waitUntil: (p: Promise<unknown>) => (work = p) });
-    await work;
+    handlers[type]({
+      ...event,
+      waitUntil: (p: Promise<unknown>) => (work = p),
+      respondWith: (p: Promise<unknown>) => (work = p),
+    });
+    return work;
   };
-  return { shown, log, dispatch, handlers };
+  return { shown, log, dispatch, handlers, cacheStores, FakeResponse };
 }
 const push = (payload: unknown) => ({ data: { json: () => (typeof payload === 'string' ? JSON.parse(payload) : payload) } });
 const click = (url: unknown) => ({ notification: { data: { url }, close: () => {} } });
@@ -66,5 +126,86 @@ describe('service worker push', () => {
 
   it('keeps its caching handlers', () => {
     assert.deepEqual(Object.keys(worker().handlers).sort(), ['activate', 'fetch', 'install', 'notificationclick', 'push']);
+  });
+});
+
+function makeReq(url: string, init?: { mode?: string; accept?: string }) {
+  return {
+    method: 'GET',
+    url,
+    mode: init?.mode ?? 'cors',
+    headers: {
+      has: () => false,
+      get: (k: string) => (k.toLowerCase() === 'accept' ? init?.accept ?? null : null),
+    },
+  };
+}
+
+describe('service worker cache isolation and asset protection', () => {
+  it('purges legacy duosync-pwa-v2 cache on activate', async () => {
+    const w = worker([], {
+      initialCaches: {
+        'duosync-pwa-v2': { 'https://duosync.test/': {} },
+        'duosync-pwa-v3': {},
+      },
+    });
+    await w.dispatch('activate', {});
+    assert.equal(w.cacheStores.has('duosync-pwa-v2'), false);
+    assert.equal(w.cacheStores.has('duosync-pwa-v3'), true);
+  });
+
+  it('never caches HTML fallback pages for hashed JS chunks under /assets/', async () => {
+    const w = worker([], {
+      fetchImpl: async () =>
+        new w.FakeResponse('<!doctype html>', { status: 200, headers: { 'content-type': 'text/html' } }),
+    });
+    const res: any = await w.dispatch('fetch', {
+      request: makeReq('https://duosync.test/assets/SkinDashboard-OLD.js'),
+    });
+    assert.equal(res.status, 404);
+    const store = w.cacheStores.get('duosync-pwa-v3');
+    assert.equal(store?.has('https://duosync.test/assets/SkinDashboard-OLD.js') ?? false, false);
+  });
+
+  it('serves cached valid JS assets cleanly when offline on mobile wake-up', async () => {
+    let fetches = 0;
+    const w = worker([], {
+      fetchImpl: async () => {
+        fetches += 1;
+        return new w.FakeResponse('export const ok = 1;', {
+          status: 200,
+          headers: { 'content-type': 'application/javascript' },
+        });
+      },
+    });
+    const first: any = await w.dispatch('fetch', {
+      request: makeReq('https://duosync.test/assets/WardrobeDashboard-abc.js'),
+    });
+    assert.equal(first.status, 200);
+    // Allow microtask cache.put to settle
+    await new Promise((r) => setTimeout(r, 10));
+    const second: any = await w.dispatch('fetch', {
+      request: makeReq('https://duosync.test/assets/WardrobeDashboard-abc.js'),
+    });
+    assert.equal(second.status, 200);
+    assert.equal(fetches, 1);
+  });
+
+  it('serves cached root HTML on offline navigation fallback', async () => {
+    const w = worker([], {
+      fetchImpl: async () => {
+        throw new Error('network suspended on wake');
+      },
+    });
+    // Populate '/' in current cache
+    w.cacheStores.set(
+      'duosync-pwa-v3',
+      new Map([['https://duosync.test/', new w.FakeResponse('<html>ok</html>', { headers: { 'content-type': 'text/html' } })]])
+    );
+    const res: any = await w.dispatch('fetch', {
+      request: makeReq('https://duosync.test/health', { mode: 'navigate', accept: 'text/html' }),
+    });
+    assert.equal(res.status, 200);
+    assert.equal(res.body, '<html>ok</html>');
   });
 });

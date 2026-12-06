@@ -1,6 +1,8 @@
-import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AnimatePresence, motion, MotionConfig } from 'motion/react';
+import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { motion, MotionConfig } from 'motion/react';
 import { Activity, AlertCircle, Bell, RotateCcw } from 'lucide-react';
+import { AppErrorBoundary } from './components/AppErrorBoundary';
+import { lazyWithRetry } from './utils/lazyWithRetry';
 import {
   CareSegment,
   DEFAULT_BODYCARE_CATEGORIES,
@@ -30,16 +32,16 @@ import { disablePush, syncPush } from './services/push';
 import { ShampooBottleNavIcon, CollaredShirtNavIcon } from './components/SkinIcons';
 import { ToastProvider, useToast } from './components/ui';
 
-const HealthDashboard = lazy(() => import('./components/HealthDashboard').then((m) => ({ default: m.HealthDashboard })));
-const SkinDashboard = lazy(() => import('./components/SkinDashboard').then((m) => ({ default: m.SkinDashboard })));
-const WardrobeDashboard = lazy(() => import('./components/WardrobeDashboard').then((m) => ({ default: m.WardrobeDashboard })));
-const AccountModal = lazy(() => import('./components/AccountModal').then((m) => ({ default: m.AccountModal })));
-const OnboardingFlow = lazy(() => import('./components/OnboardingFlow').then((m) => ({ default: m.OnboardingFlow })));
-const LandingPage = lazy(() => import('./components/landing/LandingPage').then((m) => ({ default: m.LandingPage })));
-const VerifyEmailScreen = lazy(() => import('./components/EmailLinkScreens').then((m) => ({ default: m.VerifyEmailScreen })));
-const ResetPasswordScreen = lazy(() => import('./components/EmailLinkScreens').then((m) => ({ default: m.ResetPasswordScreen })));
-const NotificationInbox = lazy(() => import('./components/NotificationInbox').then((m) => ({ default: m.NotificationInbox })));
-const SuggestOutfitSheet = lazy(() => import('./components/SuggestOutfitSheet').then((m) => ({ default: m.SuggestOutfitSheet })));
+const HealthDashboard = lazyWithRetry(() => import('./components/HealthDashboard').then((m) => ({ default: m.HealthDashboard })));
+const SkinDashboard = lazyWithRetry(() => import('./components/SkinDashboard').then((m) => ({ default: m.SkinDashboard })));
+const WardrobeDashboard = lazyWithRetry(() => import('./components/WardrobeDashboard').then((m) => ({ default: m.WardrobeDashboard })));
+const AccountModal = lazyWithRetry(() => import('./components/AccountModal').then((m) => ({ default: m.AccountModal })));
+const OnboardingFlow = lazyWithRetry(() => import('./components/OnboardingFlow').then((m) => ({ default: m.OnboardingFlow })));
+const LandingPage = lazyWithRetry(() => import('./components/landing/LandingPage').then((m) => ({ default: m.LandingPage })));
+const VerifyEmailScreen = lazyWithRetry(() => import('./components/EmailLinkScreens').then((m) => ({ default: m.VerifyEmailScreen })));
+const ResetPasswordScreen = lazyWithRetry(() => import('./components/EmailLinkScreens').then((m) => ({ default: m.ResetPasswordScreen })));
+const NotificationInbox = lazyWithRetry(() => import('./components/NotificationInbox').then((m) => ({ default: m.NotificationInbox })));
+const SuggestOutfitSheet = lazyWithRetry(() => import('./components/SuggestOutfitSheet').then((m) => ({ default: m.SuggestOutfitSheet })));
 
 const DashboardFallback = () => (
   <div className="min-h-[55dvh] space-y-4 animate-pulse" aria-busy="true" aria-label="Loading view">
@@ -123,11 +125,13 @@ const ConnectionCard: React.FC<{ title: string; message: string; onRetry: () => 
 
 export default function App() {
   return (
-    <MotionConfig reducedMotion="user">
-      <ToastProvider>
-        <Root />
-      </ToastProvider>
-    </MotionConfig>
+    <AppErrorBoundary>
+      <MotionConfig reducedMotion="user">
+        <ToastProvider>
+          <Root />
+        </ToastProvider>
+      </MotionConfig>
+    </AppErrorBoundary>
   );
 }
 
@@ -719,8 +723,8 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
 
       {/* Main Content Area */}
       <main className="max-w-6xl w-full mx-auto flex-1 px-3 sm:px-6 pt-3 sm:pt-5 pb-[calc(5.5rem+env(safe-area-inset-bottom,0px))] sm:pb-12 min-w-0 min-h-[calc(100dvh-9.5rem)]">
-        <AnimatePresence mode="wait" initial={false}>
-          <motion.div key={`${activeSection}-${activeSlot}-${fitsVisit}`} variants={screen} initial="hidden" animate="show" exit="exit">
+        <motion.div key={`${activeSection}-${activeSlot}-${fitsVisit}`} variants={screen} initial="hidden" animate="show">
+          <AppErrorBoundary compact key={`boundary-${activeSection}-${activeSlot}`}>
             <Suspense fallback={<DashboardFallback />}>
               {activeSection === 'health' ? (
                 <HealthDashboard
@@ -782,27 +786,13 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
                 />
               )}
             </Suspense>
-          </motion.div>
-        </AnimatePresence>
+          </AppErrorBoundary>
+        </motion.div>
       </main>
 
-      {/* Premium Top Blur Effect (diffuses content scrolling under top header) */}
-      <div
-        className="fixed top-0 inset-x-0 h-24 bg-gradient-to-b from-black via-black/85 to-transparent pointer-events-none z-30 backdrop-blur-[8px]"
-        style={{
-          WebkitMaskImage: 'linear-gradient(to bottom, black 50%, transparent)',
-          maskImage: 'linear-gradient(to bottom, black 50%, transparent)',
-        }}
-      />
-
-      {/* Premium Bottom Blur Effect (obscures content behind bottom nav so it is not visible) */}
-      <div
-        className="fixed bottom-0 inset-x-0 h-32 bg-gradient-to-t from-black via-black/95 to-transparent pointer-events-none z-30 backdrop-blur-[12px]"
-        style={{
-          WebkitMaskImage: 'linear-gradient(to top, black 55%, transparent)',
-          maskImage: 'linear-gradient(to top, black 55%, transparent)',
-        }}
-      />
+      {/* Top & bottom gradient scrims without stacked backdrop-filter + mask-image (prevents Android PWA resume blackouts) */}
+      <div className="fixed top-0 inset-x-0 h-20 bg-gradient-to-b from-black via-black/80 to-transparent pointer-events-none z-30" aria-hidden="true" />
+      <div className="fixed bottom-0 inset-x-0 h-28 bg-gradient-to-t from-black via-black/90 to-transparent pointer-events-none z-30" aria-hidden="true" />
 
       {/* Mobile-Only Floating Bottom Navbar Pill [ Health | Skin | Fits ] */}
       <div className="sm:hidden fixed bottom-[max(0.75rem,env(safe-area-inset-bottom,0px))] inset-x-0 mx-auto w-[min(92%,360px)] z-40">

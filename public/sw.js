@@ -1,5 +1,5 @@
 // DuoSync Progressive Web App Service Worker
-const CACHE_NAME = 'duosync-pwa-v2';
+const CACHE_NAME = 'duosync-pwa-v3';
 
 self.addEventListener('install', (event) => {
   self.skipWaiting();
@@ -53,30 +53,79 @@ self.addEventListener('notificationclick', (event) => {
   );
 });
 
-// Network-first with cache fallback to satisfy Chrome/Brave PWA installability requirements
+function contentTypeOf(res) {
+  try {
+    return String(res?.headers?.get?.('content-type') || '').toLowerCase();
+  } catch (e) {
+    return '';
+  }
+}
+
+function isHtmlResponse(res) {
+  return contentTypeOf(res).includes('text/html');
+}
+
+function cacheResponse(request, res, cacheRootFallback) {
+  if (!res || res.status !== 200 || res.type !== 'basic') return;
+  const copy = res.clone();
+  const rootCopy = cacheRootFallback ? res.clone() : null;
+  caches.open(CACHE_NAME).then((cache) => {
+    cache.put(request, copy);
+    if (rootCopy) cache.put(new URL('/', self.location.origin).href, rootCopy);
+  });
+}
+
+// Navigation: network-first (never cache broken error HTML); hashed /assets/*: cache-first when valid non-HTML.
 self.addEventListener('fetch', (event) => {
-  // Only handle same-origin GET requests and skip API requests
   if (event.request.method !== 'GET') return;
+  if (event.request.headers?.has?.('range')) return;
   const url = new URL(event.request.url);
   if (url.origin !== self.location.origin) return;
   if (url.pathname.startsWith('/api/')) return;
 
+  const isAsset = url.pathname.startsWith('/assets/');
+  const isNav =
+    event.request.mode === 'navigate' ||
+    Boolean(event.request.headers?.get?.('accept')?.includes('text/html'));
+
+  if (isAsset) {
+    event.respondWith(
+      caches.match(event.request).then((cached) => {
+        if (cached && cached.status === 200 && !isHtmlResponse(cached)) return cached;
+        return fetch(event.request)
+          .then((networkResponse) => {
+            if (networkResponse && networkResponse.status === 200 && isHtmlResponse(networkResponse)) {
+              return new Response('Chunk unavailable', { status: 404, headers: { 'Content-Type': 'text/plain' } });
+            }
+            cacheResponse(event.request, networkResponse, false);
+            return networkResponse;
+          })
+          .catch(() => {
+            if (cached && !isHtmlResponse(cached)) return cached;
+            return new Response('Network error', { status: 408, headers: { 'Content-Type': 'text/plain' } });
+          });
+      })
+    );
+    return;
+  }
+
   event.respondWith(
     fetch(event.request)
       .then((networkResponse) => {
-        if (networkResponse && networkResponse.status === 200 && networkResponse.type === 'basic') {
-          const responseToCache = networkResponse.clone();
-          caches.open(CACHE_NAME).then((cache) => {
-            cache.put(event.request, responseToCache);
-          });
+        if (isNav) {
+          if (isHtmlResponse(networkResponse)) {
+            cacheResponse(event.request, networkResponse, url.pathname !== '/');
+          }
+        } else if (!isHtmlResponse(networkResponse)) {
+          cacheResponse(event.request, networkResponse, false);
         }
         return networkResponse;
       })
       .catch(() => {
         return caches.match(event.request).then((cachedResponse) => {
           if (cachedResponse) return cachedResponse;
-          if (event.request.headers.get('accept')?.includes('text/html')) {
-            return caches.match('/');
+          if (isNav) {
+            return caches.match(new URL('/', self.location.origin).href).then((root) => root || new Response('Offline', { status: 503, headers: { 'Content-Type': 'text/plain' } }));
           }
           return new Response('Network error', { status: 408, headers: { 'Content-Type': 'text/plain' } });
         });
