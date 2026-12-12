@@ -30,6 +30,9 @@ interface PeriodTrackerCardProps {
     updates: { flow?: CycleFlow; symptoms?: string[]; note?: string }
   ) => Promise<unknown>;
   onUpdateCycleSettings: (updates: Partial<CycleSettingsData>) => Promise<unknown>;
+  onConnectGoogleCalendar: () => Promise<unknown>;
+  onSyncGoogleCalendar: () => Promise<unknown>;
+  onDisconnectGoogleCalendar: () => Promise<unknown>;
 }
 
 const FLOW_LABELS: Record<CycleFlow, string> = {
@@ -86,6 +89,9 @@ export const PeriodTrackerCard: React.FC<PeriodTrackerCardProps> = ({
   onDeletePeriod,
   onSaveCycleDaily,
   onUpdateCycleSettings,
+  onConnectGoogleCalendar,
+  onSyncGoogleCalendar,
+  onDisconnectGoogleCalendar,
 }) => {
   const settings = cycle?.settings ?? DEFAULT_CYCLE_SETTINGS;
   const periods = cycle?.periods ?? [];
@@ -367,7 +373,11 @@ export const PeriodTrackerCard: React.FC<PeriodTrackerCardProps> = ({
             onClose={() => setSettingsOpen(false)}
             settings={settings}
             summary={summary}
+            googleCalendar={cycle?.googleCalendar}
             onSave={onUpdateCycleSettings}
+            onConnectGoogleCalendar={onConnectGoogleCalendar}
+            onSyncGoogleCalendar={onSyncGoogleCalendar}
+            onDisconnectGoogleCalendar={onDisconnectGoogleCalendar}
           />
         </>
       )}

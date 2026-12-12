@@ -71,6 +71,9 @@ interface HealthDashboardProps {
     updates: { flow?: CycleFlow; symptoms?: string[]; note?: string }
   ) => Promise<unknown>;
   onUpdateCycleSettings?: (updates: Partial<CycleSettingsData>) => Promise<unknown>;
+  onConnectGoogleCalendar?: () => Promise<unknown>;
+  onSyncGoogleCalendar?: () => Promise<unknown>;
+  onDisconnectGoogleCalendar?: () => Promise<unknown>;
 }
 
 function calculateWeightProgress(
@@ -140,6 +143,9 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
   onDeletePeriod = async () => {},
   onSaveCycleDaily = async () => {},
   onUpdateCycleSettings = async () => {},
+  onConnectGoogleCalendar = async () => {},
+  onSyncGoogleCalendar = async () => {},
+  onDisconnectGoogleCalendar = async () => {},
 }) => {
   const currentLog = logsByDate[selectedDate];
 
@@ -1362,6 +1368,9 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
             onDeletePeriod={onDeletePeriod}
             onSaveCycleDaily={onSaveCycleDaily}
             onUpdateCycleSettings={onUpdateCycleSettings}
+            onConnectGoogleCalendar={onConnectGoogleCalendar}
+            onSyncGoogleCalendar={onSyncGoogleCalendar}
+            onDisconnectGoogleCalendar={onDisconnectGoogleCalendar}
           />
         </div>
       )}

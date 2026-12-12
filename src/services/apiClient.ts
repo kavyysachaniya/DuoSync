@@ -14,6 +14,7 @@ import type {
   CycleFlow,
   CyclePeriodData,
   CycleSettingsData,
+  GoogleCalendarStatus,
   Me,
   OutfitDoc,
   PartnerFitInput,
@@ -353,6 +354,12 @@ export const api = {
       request<{ log: CycleDailyLogData }>('PUT', '/api/data/cycle/daily', d).then((r) => r.log),
     updateCycleSettings: (d: Partial<CycleSettingsData>) =>
       request<{ settings: CycleSettingsData }>('PUT', '/api/data/cycle/settings', d).then((r) => r.settings),
+    connectGoogleCalendar: () =>
+      request<{ authUrl: string }>('POST', '/api/data/cycle/google/connect', {}),
+    syncGoogleCalendar: () =>
+      request<{ ok: boolean; googleCalendar: GoogleCalendarStatus }>('POST', '/api/data/cycle/google/sync', {}),
+    disconnectGoogleCalendar: () =>
+      request<{ ok: boolean; googleCalendar: GoogleCalendarStatus }>('DELETE', '/api/data/cycle/google'),
   },
 
   notifications: {

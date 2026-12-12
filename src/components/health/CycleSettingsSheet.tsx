@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Minus, Plus } from 'lucide-react';
+import { Calendar, CheckCircle2, Minus, Plus, RefreshCw, Unlink } from 'lucide-react';
 import {
   MAX_CYCLE_LENGTH,
   MAX_PERIOD_LENGTH,
@@ -9,6 +9,7 @@ import {
   validatePeriodLength,
   type CycleSettingsData,
   type CycleSummary,
+  type GoogleCalendarStatus,
 } from '../../../shared/cycle';
 import { Button, InlineError, Sheet } from '../ui';
 
@@ -17,7 +18,11 @@ interface CycleSettingsSheetProps {
   onClose: () => void;
   settings: CycleSettingsData;
   summary: CycleSummary;
+  googleCalendar?: GoogleCalendarStatus;
   onSave: (updates: Partial<CycleSettingsData>) => Promise<unknown>;
+  onConnectGoogleCalendar: () => Promise<unknown>;
+  onSyncGoogleCalendar: () => Promise<unknown>;
+  onDisconnectGoogleCalendar: () => Promise<unknown>;
 }
 
 export const CycleSettingsSheet: React.FC<CycleSettingsSheetProps> = ({
@@ -25,13 +30,18 @@ export const CycleSettingsSheet: React.FC<CycleSettingsSheetProps> = ({
   onClose,
   settings,
   summary,
+  googleCalendar,
   onSave,
+  onConnectGoogleCalendar,
+  onSyncGoogleCalendar,
+  onDisconnectGoogleCalendar,
 }) => {
   const [cycleLength, setCycleLength] = useState(settings.averageCycleLength);
   const [periodLength, setPeriodLength] = useState(settings.averagePeriodLength);
   const [shareWithPartner, setShareWithPartner] = useState(settings.shareWithPartner);
   const [reminderEnabled, setReminderEnabled] = useState(settings.reminderEnabled);
   const [saving, setSaving] = useState(false);
+  const [gcalBusy, setGcalBusy] = useState<'connect' | 'sync' | 'disconnect' | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -208,6 +218,103 @@ export const CycleSettingsSheet: React.FC<CycleSettingsSheetProps> = ({
             <Plus className="w-4 h-4" />
           </button>
         </div>
+      </div>
+
+      {/* Google Calendar Instant Sync */}
+      <div className="rounded-2xl border border-white/[0.08] bg-black/70 p-3.5 space-y-3">
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-1.5">
+              <Calendar className="w-3.5 h-3.5 text-accent-400 shrink-0" />
+              <p className="text-sm font-medium text-white">Google Calendar Sync</p>
+            </div>
+            <p className="mt-0.5 text-xs text-zinc-400 leading-relaxed">
+              Automatically mirrors logged periods, predicted next period, and estimated ovulation into a private “DuoSync Cycle” calendar.
+            </p>
+          </div>
+          {googleCalendar?.connected && (
+            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 border border-emerald-500/30 px-2 py-0.5 text-[10px] font-semibold text-emerald-300 shrink-0">
+              <CheckCircle2 className="w-3 h-3" />
+              Connected
+            </span>
+          )}
+        </div>
+
+        {!googleCalendar?.configured ? (
+          <p className="text-[11px] text-zinc-500">
+            Google Calendar OAuth credentials are not configured on this server yet.
+          </p>
+        ) : googleCalendar.connected ? (
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-zinc-400">
+              <span className="truncate">{googleCalendar.email || 'Connected Google account'}</span>
+              {googleCalendar.lastSyncedAt && (
+                <span className="font-mono text-zinc-500">
+                  Synced {new Date(googleCalendar.lastSyncedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}
+                </span>
+              )}
+            </div>
+            {googleCalendar.lastError && (
+              <p className="text-[11px] text-rose-400">{googleCalendar.lastError}</p>
+            )}
+            <div className="grid grid-cols-2 gap-2">
+              <Button
+                size="sm"
+                variant="secondary"
+                loading={gcalBusy === 'sync'}
+                disabled={gcalBusy !== null}
+                leading={<RefreshCw className="w-3.5 h-3.5" />}
+                onClick={async () => {
+                  setGcalBusy('sync');
+                  try {
+                    await onSyncGoogleCalendar();
+                  } finally {
+                    setGcalBusy(null);
+                  }
+                }}
+              >
+                Sync Now
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                loading={gcalBusy === 'disconnect'}
+                disabled={gcalBusy !== null}
+                className="text-rose-300 hover:text-rose-200"
+                leading={<Unlink className="w-3.5 h-3.5" />}
+                onClick={async () => {
+                  setGcalBusy('disconnect');
+                  try {
+                    await onDisconnectGoogleCalendar();
+                  } finally {
+                    setGcalBusy(null);
+                  }
+                }}
+              >
+                Disconnect
+              </Button>
+            </div>
+          </div>
+        ) : (
+          <Button
+            size="sm"
+            variant="secondary"
+            block
+            loading={gcalBusy === 'connect'}
+            disabled={gcalBusy !== null}
+            leading={<Calendar className="w-3.5 h-3.5 text-accent-400" />}
+            onClick={async () => {
+              setGcalBusy('connect');
+              try {
+                await onConnectGoogleCalendar();
+              } finally {
+                setGcalBusy(null);
+              }
+            }}
+          >
+            Connect Google Calendar
+          </Button>
+        )}
       </div>
 
       <InlineError message={error} />

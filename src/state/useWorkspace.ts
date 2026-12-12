@@ -473,6 +473,32 @@ export function useWorkspace(me: Me | null, onMeChange: (me: Me) => void, onErro
     [guard, patchSelfCycle, refresh]
   );
 
+  const connectGoogleCalendar = useCallback(async () => {
+    const res = await guard(() => api.data.connectGoogleCalendar());
+    if (res?.authUrl && typeof window !== 'undefined') {
+      window.location.assign(res.authUrl);
+    }
+    return res;
+  }, [guard]);
+
+  const syncGoogleCalendar = useCallback(async () => {
+    const res = await guard(() => api.data.syncGoogleCalendar());
+    if (res?.googleCalendar) {
+      patchSelfCycle((b) => ({ ...b, googleCalendar: res.googleCalendar }));
+      void refresh();
+    }
+    return res;
+  }, [guard, patchSelfCycle, refresh]);
+
+  const disconnectGoogleCalendar = useCallback(async () => {
+    const res = await guard(() => api.data.disconnectGoogleCalendar());
+    if (res?.googleCalendar) {
+      patchSelfCycle((b) => ({ ...b, googleCalendar: res.googleCalendar }));
+      void refresh();
+    }
+    return res;
+  }, [guard, patchSelfCycle, refresh]);
+
   const cycleData: SyncCycleData = snapshot?.cycleData ?? { self: null, partner: null };
 
   // ── Derived, view-ready collections ──────────────────────────────────────
@@ -524,6 +550,9 @@ export function useWorkspace(me: Me | null, onMeChange: (me: Me) => void, onErro
       deletePeriod,
       saveCycleDaily,
       updateCycleSettings,
+      connectGoogleCalendar,
+      syncGoogleCalendar,
+      disconnectGoogleCalendar,
     },
   };
 }

@@ -2,9 +2,19 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { Sql, sql, tx } from './db.js';
 import { AuthenticatedRequest, auth } from './authn.js';
+import { getAppUrl, isProduction } from './config.js';
 import { buildMe } from './me.js';
+import {
+  GCAL_STATE_COOKIE,
+  completeGoogleCalendarOAuth,
+  createGoogleConnectUrl,
+  disconnectGoogleCalendar,
+  getGoogleCalendarStatus,
+  syncCycleToGoogleCalendar,
+  triggerCycleGoogleSync,
+} from './googleCalendar.js';
 import { bumpUser, resolveWorkspaceMember } from './membership.js';
-import { HttpError, handler, parse, zDate, zUuid } from './security.js';
+import { HttpError, handler, parse, randomToken, readCookie, zDate, zUuid } from './security.js';
 import { toCycleDailyLog, toCyclePeriod, toCycleSettings } from './serialize.js';
 import {
   CYCLE_FLOWS,
@@ -83,11 +93,15 @@ export async function loadCycleBundle(
     q`SELECT * FROM user_cycle_logs WHERE user_id = ${targetUserId} AND date >= current_date - 400 ORDER BY date DESC`,
   ]);
 
-  return {
+  const base: CycleBundle = {
     settings: toCycleSettings(settingsRow, { maskPrivate: opts?.isPartnerView }),
     periods: periodRows.map(toCyclePeriod),
     logs: logRows.map(toCycleDailyLog),
   };
+  if (!opts?.isPartnerView) {
+    base.googleCalendar = await getGoogleCalendarStatus(targetUserId);
+  }
+  return base;
 }
 
 // ── Cycle snapshot ─────────────────────────────────────────────────────────
@@ -142,6 +156,7 @@ cycleRouter.put(
       await bumpUser(q, userId);
       return toCycleSettings(row);
     });
+    triggerCycleGoogleSync(userId);
     res.json({ settings });
   })
 );
@@ -175,6 +190,7 @@ cycleRouter.post(
       await bumpUser(q, userId);
       return toCyclePeriod(row);
     });
+    triggerCycleGoogleSync(userId);
     res.status(201).json({ period });
   })
 );
@@ -213,6 +229,7 @@ cycleRouter.patch(
       await bumpUser(q, userId);
       return toCyclePeriod(updated);
     });
+    triggerCycleGoogleSync(userId);
     res.json({ period });
   })
 );
@@ -227,6 +244,7 @@ cycleRouter.delete(
       await q`DELETE FROM user_cycle_periods WHERE id = ${id}`;
       await bumpUser(q, userId);
     });
+    triggerCycleGoogleSync(userId);
     res.json({ ok: true });
   })
 );
@@ -265,5 +283,80 @@ cycleRouter.put(
       return toCycleDailyLog(row);
     });
     res.json({ log });
+  })
+);
+
+// ── Google Calendar OAuth & Sync (owner only) ──────────────────────────────
+function setGcalStateCookie(res: any, value: string): void {
+  const attrs = [`${GCAL_STATE_COOKIE}=${value}`, 'HttpOnly', 'SameSite=Lax', 'Path=/api', 'Max-Age=600'];
+  if (isProduction) attrs.push('Secure');
+  res.append('Set-Cookie', attrs.join('; '));
+}
+
+function clearGcalStateCookie(res: any): void {
+  const attrs = [`${GCAL_STATE_COOKIE}=`, 'HttpOnly', 'SameSite=Lax', 'Path=/api', 'Max-Age=0'];
+  if (isProduction) attrs.push('Secure');
+  res.append('Set-Cookie', attrs.join('; '));
+}
+
+export const googleOAuthCallbackHandler = handler(async (req, res) => {
+  const appUrl = getAppUrl();
+  const nonceCookie = readCookie(req, GCAL_STATE_COOKIE);
+  clearGcalStateCookie(res);
+
+  if (typeof req.query.error === 'string' && req.query.error) {
+    const code = req.query.error === 'access_denied' ? 'cancelled' : 'error';
+    res.redirect(302, `${appUrl}/?gcal=${code}`);
+    return;
+  }
+
+  const code = typeof req.query.code === 'string' ? req.query.code : '';
+  const state = typeof req.query.state === 'string' ? req.query.state : '';
+  if (!code || !state) {
+    res.redirect(302, `${appUrl}/?gcal=error`);
+    return;
+  }
+
+  try {
+    await completeGoogleCalendarOAuth(code, state, nonceCookie);
+    res.redirect(302, `${appUrl}/?gcal=connected`);
+  } catch (err) {
+    console.error('[googleCalendar] callback failed:', err instanceof Error ? err.message : err);
+    res.redirect(302, `${appUrl}/?gcal=error`);
+  }
+});
+
+cycleRouter.post(
+  '/google/connect',
+  handler(async (req, res) => {
+    const userId = meId(req);
+    await requireFemaleOwner(sql, userId);
+    const nonce = randomToken(24);
+    const authUrl = createGoogleConnectUrl(userId, nonce);
+    setGcalStateCookie(res, nonce);
+    res.json({ authUrl });
+  })
+);
+
+cycleRouter.post(
+  '/google/sync',
+  handler(async (req, res) => {
+    const userId = meId(req);
+    await requireFemaleOwner(sql, userId);
+    const ok = await syncCycleToGoogleCalendar(userId);
+    await bumpUser(sql, userId);
+    const googleCalendar = await getGoogleCalendarStatus(userId);
+    res.json({ ok, googleCalendar });
+  })
+);
+
+cycleRouter.delete(
+  '/google',
+  handler(async (req, res) => {
+    const userId = meId(req);
+    await requireFemaleOwner(sql, userId);
+    await disconnectGoogleCalendar(userId);
+    const googleCalendar = await getGoogleCalendarStatus(userId);
+    res.json({ ok: true, googleCalendar });
   })
 );
