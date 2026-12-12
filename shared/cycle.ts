@@ -58,19 +58,10 @@ export interface CycleDailyLogData {
   updatedAt?: string | null;
 }
 
-export interface GoogleCalendarStatus {
-  configured: boolean;
-  connected: boolean;
-  email: string | null;
-  lastSyncedAt: string | null;
-  lastError: string | null;
-}
-
 export interface CycleBundle {
   settings: CycleSettingsData;
   periods: CyclePeriodData[];
   logs: CycleDailyLogData[];
-  googleCalendar?: GoogleCalendarStatus;
 }
 
 export interface CycleAverages {

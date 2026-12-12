@@ -228,15 +228,6 @@ function Root() {
     } catch {
       /* ignore */
     }
-    const gcal = new URLSearchParams(window.location.search).get('gcal');
-    if (gcal) {
-      if (gcal === 'connected') toast('Google Calendar connected and synced.');
-      else if (gcal === 'cancelled') toast('Google Calendar connection cancelled.');
-      else toast('Could not connect Google Calendar. Please try again.', 'error');
-      const url = new URL(window.location.href);
-      url.searchParams.delete('gcal');
-      window.history.replaceState(window.history.state, '', url.pathname + url.search);
-    }
     if (link) {
       setBoot('ready');
       return;
@@ -752,9 +743,6 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
                   onDeletePeriod={actions.deletePeriod}
                   onSaveCycleDaily={actions.saveCycleDaily}
                   onUpdateCycleSettings={actions.updateCycleSettings}
-                  onConnectGoogleCalendar={actions.connectGoogleCalendar}
-                  onSyncGoogleCalendar={actions.syncGoogleCalendar}
-                  onDisconnectGoogleCalendar={actions.disconnectGoogleCalendar}
                 />
               ) : activeSection === 'skin' ? (
                 <SkinDashboard

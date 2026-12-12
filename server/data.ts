@@ -15,11 +15,9 @@ import { toHealthLog, toOutfit, toProduct, toUnit, toWardrobeItem, ymd } from '.
 import { InventoryRuleError, applyAction, purchaseDateError, summarizeUnits, UnitAction, undoFinishError } from '../shared/inventory.js';
 import { isAcceptableSize } from '../shared/careProduct.js';
 import { assertOwnMedia, purgeMedia, signMedia } from './media.js';
-import { cycleRouter, googleOAuthCallbackHandler } from './cycle.js';
+import { cycleRouter } from './cycle.js';
 
 export const dataRouter = Router();
-// OAuth callback receives a direct browser redirect from accounts.google.com and verifies its own signed state + CSRF cookie.
-dataRouter.get('/cycle/google/callback', googleOAuthCallbackHandler);
 dataRouter.use(requireAuth);
 dataRouter.use('/cycle', cycleRouter);
 

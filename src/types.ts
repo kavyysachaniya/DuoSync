@@ -4,7 +4,6 @@ import type {
   CycleFlow,
   CyclePeriodData,
   CycleSettingsData,
-  GoogleCalendarStatus,
 } from '../shared/cycle';
 
 export type {
@@ -13,7 +12,6 @@ export type {
   CycleFlow,
   CyclePeriodData,
   CycleSettingsData,
-  GoogleCalendarStatus,
 };
 
 export type AppTimestamp = string | Date | number | { seconds: number; nanoseconds: number };
