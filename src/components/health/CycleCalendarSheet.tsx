@@ -7,6 +7,7 @@ import {
   type CycleSummary,
 } from '../../../shared/cycle';
 import { Button, InlineError, Sheet } from '../ui';
+import { DuoDatePicker } from '../ui/DuoDatePicker';
 
 interface CycleCalendarSheetProps {
   open: boolean;
@@ -106,7 +107,9 @@ export const CycleCalendarSheet: React.FC<CycleCalendarSheetProps> = ({
     [periods, selectedDate, summary.activePeriod]
   );
 
-  const canEndActiveOnSelected = Boolean(summary.activePeriod && selectedDate >= summary.activePeriod.startDate && !summary.activePeriod.endDate);
+  const canEndActiveOnSelected = Boolean(
+    summary.activePeriod && selectedDate >= summary.activePeriod.startDate && !summary.activePeriod.endDate
+  );
 
   const saveEdit = async (periodId: string) => {
     const cleanEnd = editEnd.trim() ? editEnd.trim() : null;
@@ -141,60 +144,62 @@ export const CycleCalendarSheet: React.FC<CycleCalendarSheetProps> = ({
       onClose={onClose}
       size="lg"
       eyebrow="Cycle Calendar"
-      title="Period & Prediction Calendar"
-      description={readOnly ? 'View logged cycles and upcoming estimated dates.' : 'Tap any date to inspect, start, or update logged periods.'}
+      title="Cycle & History"
+      description={readOnly ? 'Logged cycles and estimated dates.' : 'Tap any day to inspect or update logged periods.'}
     >
-      {/* Month controls */}
-      <div className="flex items-center justify-between gap-2">
-        <button
-          type="button"
-          onClick={() => stepMonth(-1)}
-          aria-label="Previous month"
-          className="w-11 h-11 min-w-[44px] min-h-[44px] rounded-xl bg-white/[0.04] hover:bg-white/10 border border-white/10 flex items-center justify-center text-zinc-300"
-        >
-          <ChevronLeft className="w-4 h-4" />
-        </button>
-        <div className="flex items-center gap-2 min-w-0">
-          <span className="text-sm font-semibold text-white truncate">{monthLabel}</span>
-          <button
-            type="button"
-            onClick={() => setView(parseMonth(todayDate))}
-            className="min-h-[36px] px-2.5 rounded-lg bg-white/[0.05] hover:bg-white/10 text-[11px] font-medium text-zinc-300"
-          >
-            Current
-          </button>
+      {/* Calendar Card matching DuoDatePicker style */}
+      <div className="rounded-3xl bg-black border border-white/[0.08] p-3.5 sm:p-4 space-y-3">
+        <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-white/[0.08]">
+          <span className="text-sm font-bold font-display text-white">{monthLabel}</span>
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => setView(parseMonth(todayDate))}
+              className="px-2.5 py-1 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] text-[11px] font-medium text-zinc-300 hover:text-white transition-colors"
+            >
+              Current
+            </button>
+            <button
+              type="button"
+              onClick={() => stepMonth(-1)}
+              aria-label="Previous month"
+              className="w-8 h-8 rounded-lg flex items-center justify-center text-zinc-400 hover:text-white hover:bg-white/10 transition-colors"
+            >
+              <ChevronLeft className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => stepMonth(1)}
+              aria-label="Next month"
+              className="w-8 h-8 rounded-lg flex items-center justify-center text-zinc-400 hover:text-white hover:bg-white/10 transition-colors"
+            >
+              <ChevronRight className="w-4 h-4" />
+            </button>
+          </div>
         </div>
-        <button
-          type="button"
-          onClick={() => stepMonth(1)}
-          aria-label="Next month"
-          className="w-11 h-11 min-w-[44px] min-h-[44px] rounded-xl bg-white/[0.04] hover:bg-white/10 border border-white/10 flex items-center justify-center text-zinc-300"
-        >
-          <ChevronRight className="w-4 h-4" />
-        </button>
-      </div>
 
-      {/* Calendar grid */}
-      <div className="rounded-2xl bg-black border border-white/[0.08] p-3">
-        <div className="grid grid-cols-7 gap-1 pb-2 text-center text-[10px] font-mono uppercase text-zinc-500">
+        <div className="grid grid-cols-7 gap-1 text-center">
           {WEEKDAYS.map((d) => (
-            <div key={d}>{d}</div>
+            <div key={d} className="text-[11px] font-medium text-zinc-500 py-0.5">
+              {d}
+            </div>
           ))}
         </div>
+
         <div className="grid grid-cols-7 gap-1">
           {cells.map((cell, idx) => {
-            if (!cell) return <div key={`empty-${idx}`} className="h-10" />;
+            if (!cell) return <div key={`empty-${idx}`} className="h-9" />;
             const isSelected = cell.dateStr === selectedDate;
             const isToday = cell.dateStr === todayDate;
-            let tone = 'bg-transparent border-transparent text-zinc-300 hover:bg-white/[0.05]';
+            let tone = 'bg-transparent border-transparent text-zinc-200 hover:bg-white/10';
             if (cell.kind === 'logged_period') {
               tone = 'bg-[#f4a0c1]/25 border-[#f4a0c1]/60 text-white font-semibold';
             } else if (cell.kind === 'predicted_period') {
               tone = 'bg-[#f4a0c1]/[0.06] border-dashed border-[#f4a0c1]/55 text-[#f4a0c1]';
             } else if (cell.kind === 'ovulation') {
-              tone = 'bg-violet-400/15 border-violet-400/60 text-violet-200 font-semibold';
+              tone = 'bg-purple-300/20 border-purple-300/60 text-purple-200 font-semibold';
             } else if (cell.kind === 'fertile') {
-              tone = 'bg-emerald-400/10 border-emerald-400/30 text-emerald-200';
+              tone = 'bg-purple-300/[0.08] border-purple-300/25 text-purple-200/80';
             }
 
             return (
@@ -202,47 +207,47 @@ export const CycleCalendarSheet: React.FC<CycleCalendarSheetProps> = ({
                 key={cell.dateStr}
                 type="button"
                 onClick={() => onSelectDate(cell.dateStr)}
-                className={`relative h-10 rounded-xl border text-xs font-mono tabular-nums flex items-center justify-center transition-colors ${tone} ${
-                  isSelected ? 'ring-2 ring-white/80' : isToday ? 'ring-1 ring-white/30' : ''
+                className={`relative h-9 rounded-xl border text-xs font-mono tabular-nums flex items-center justify-center transition-colors ${tone} ${
+                  isSelected ? 'ring-2 ring-white text-white font-bold' : isToday ? 'ring-1 ring-white/30' : ''
                 }`}
               >
                 <span>{cell.day}</span>
                 {cell.kind === 'ovulation' && (
-                  <span className="absolute bottom-1 h-1 w-1 rounded-full bg-violet-300" aria-hidden />
+                  <span className="absolute bottom-1 h-1 w-1 rounded-full bg-purple-300" aria-hidden />
                 )}
               </button>
             );
           })}
         </div>
-      </div>
 
-      {/* Legend */}
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[11px] text-zinc-400 px-1">
-        <span className="flex items-center gap-1.5">
-          <span className="h-2.5 w-2.5 rounded-sm bg-[#f4a0c1]/35 border border-[#f4a0c1]/70" />
-          Logged
-        </span>
-        <span className="flex items-center gap-1.5">
-          <span className="h-2.5 w-2.5 rounded-sm border border-dashed border-[#f4a0c1]/70" />
-          Predicted
-        </span>
-        <span className="flex items-center gap-1.5">
-          <span className="h-2.5 w-2.5 rounded-sm bg-violet-400/20 border border-violet-400/65" />
-          Ovulation
-        </span>
-        <span className="flex items-center gap-1.5">
-          <span className="h-2.5 w-2.5 rounded-sm bg-emerald-400/15 border border-emerald-400/40" />
-          Fertile
-        </span>
-      </div>
-
-      {/* Quick selected date action */}
-      {!readOnly && (
-        <div className="rounded-2xl bg-white/[0.03] border border-white/[0.08] p-3 flex flex-wrap items-center justify-between gap-2">
-          <span className="text-xs text-zinc-300">
-            Selected: <span className="font-mono text-white">{formatShort(selectedDate)}</span>
+        {/* Clean 4-item legend */}
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 pt-2.5 border-t border-white/[0.08] text-[11px] text-zinc-400">
+          <span className="flex items-center gap-1.5">
+            <span className="h-2.5 w-2.5 rounded-sm bg-[#f4a0c1]/35 border border-[#f4a0c1]/70" />
+            Period
           </span>
-          <div className="flex items-center gap-2">
+          <span className="flex items-center gap-1.5">
+            <span className="h-2.5 w-2.5 rounded-sm border border-dashed border-[#f4a0c1]/70" />
+            Predicted
+          </span>
+          <span className="flex items-center gap-1.5">
+            <span className="h-2.5 w-2.5 rounded-sm bg-purple-300/20 border border-purple-300/60" />
+            Ovulation
+          </span>
+          <span className="flex items-center gap-1.5">
+            <span className="h-2.5 w-2.5 rounded-sm bg-purple-300/10 border border-purple-300/30" />
+            Fertile
+          </span>
+        </div>
+      </div>
+
+      {/* Selected day quick trigger */}
+      {!readOnly && (
+        <div className="rounded-2xl bg-black/70 border border-white/[0.08] p-3 flex flex-wrap items-center justify-between gap-2">
+          <span className="text-xs text-zinc-400">
+            Selected: <span className="font-mono text-white font-medium">{formatShort(selectedDate)}</span>
+          </span>
+          <div>
             {canEndActiveOnSelected && summary.activePeriod ? (
               <Button
                 size="sm"
@@ -258,7 +263,7 @@ export const CycleCalendarSheet: React.FC<CycleCalendarSheetProps> = ({
                   }
                 }}
               >
-                End active period on {formatShort(selectedDate)}
+                End Period ({formatShort(selectedDate)})
               </Button>
             ) : !selectedDayPeriod ? (
               <Button
@@ -274,10 +279,10 @@ export const CycleCalendarSheet: React.FC<CycleCalendarSheetProps> = ({
                   }
                 }}
               >
-                Start period on {formatShort(selectedDate)}
+                Start Period ({formatShort(selectedDate)})
               </Button>
             ) : (
-              <span className="text-[11px] font-medium text-[#f4a0c1]">Logged period day</span>
+              <span className="text-[11px] font-medium text-[#f4a0c1]">Logged Period Day</span>
             )}
           </div>
         </div>
@@ -287,11 +292,11 @@ export const CycleCalendarSheet: React.FC<CycleCalendarSheetProps> = ({
       <div className="space-y-2">
         <div className="flex items-center justify-between">
           <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
-            Recent Cycle History
+            History
           </h3>
           {summary.averages.cycleSampleCount >= 2 && (
             <span className="text-[11px] font-mono text-zinc-500">
-              Avg {summary.averages.effectiveCycleLength}d cycle · {summary.averages.effectivePeriodLength}d period
+              {summary.averages.effectiveCycleLength}d cycle · {summary.averages.effectivePeriodLength}d period
             </span>
           )}
         </div>
@@ -361,25 +366,19 @@ export const CycleCalendarSheet: React.FC<CycleCalendarSheetProps> = ({
 
                   {!readOnly && isEditing && (
                     <div className="space-y-2.5 border-t border-white/[0.06] pt-2.5">
-                      <div className="grid grid-cols-2 gap-2">
-                        <div>
-                          <label className="block text-[10px] text-zinc-400 mb-1">Start date</label>
-                          <input
-                            type="date"
-                            value={editStart}
-                            onChange={(e) => setEditStart(e.target.value)}
-                            className="w-full min-h-[44px] rounded-xl bg-[#0A0A0F] border border-white/10 px-2.5 text-xs font-mono text-white"
-                          />
-                        </div>
-                        <div>
-                          <label className="block text-[10px] text-zinc-400 mb-1">End date (optional)</label>
-                          <input
-                            type="date"
-                            value={editEnd}
-                            onChange={(e) => setEditEnd(e.target.value)}
-                            className="w-full min-h-[44px] rounded-xl bg-[#0A0A0F] border border-white/10 px-2.5 text-xs font-mono text-white"
-                          />
-                        </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        <DuoDatePicker
+                          label="Start date"
+                          value={editStart}
+                          onChange={(val) => setEditStart(val)}
+                        />
+                        <DuoDatePicker
+                          label="End date"
+                          placeholder="Ongoing"
+                          clearable
+                          value={editEnd}
+                          onChange={(val) => setEditEnd(val)}
+                        />
                       </div>
                       <InlineError message={editError} />
                       <div className="flex items-center justify-end gap-2">

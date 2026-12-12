@@ -1,9 +1,9 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { Calendar, Droplet, Settings2, Sparkles } from 'lucide-react';
+import React, { useMemo, useState } from 'react';
+import { Calendar, Droplet, SlidersHorizontal } from 'lucide-react';
 import {
-  CYCLE_FLOWS,
-  CYCLE_SYMPTOMS,
   DEFAULT_CYCLE_SETTINGS,
+  addDaysUtc,
+  classifyCycleCalendarDay,
   computeCycleSummary,
   diffDays,
   type CycleBundle,
@@ -12,6 +12,7 @@ import {
 } from '../../../shared/cycle';
 import { CircularProgressRing } from '../CircularProgressRing';
 import { CycleCalendarSheet } from './CycleCalendarSheet';
+import { CycleDailySheet } from './CycleDailySheet';
 import { CycleSettingsSheet } from './CycleSettingsSheet';
 
 interface PeriodTrackerCardProps {
@@ -45,20 +46,32 @@ const SYMPTOM_LABELS: Record<string, string> = {
   bloating: 'Bloating',
   headache: 'Headache',
   mood_swings: 'Mood swings',
-  tender: 'Tender',
+  tender: 'Tenderness',
   cravings: 'Cravings',
-  acne: 'Acne',
+  acne: 'Breakouts',
 };
 
-function formatCountdown(daysUntil: number | null, hasPeriods: boolean, isPeriod: boolean, periodDay: number | null): string {
-  if (!hasPeriods) return 'Log your first period to start predictions';
+function shortDate(ymdStr: string | null): string {
+  if (!ymdStr) return '—';
+  const [y, m, d] = ymdStr.split('-').map(Number);
+  if (!y || !m || !d) return ymdStr;
+  return new Date(y, m - 1, d).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+}
+
+function countdownHeadline(
+  daysUntil: number | null,
+  hasPeriods: boolean,
+  isPeriod: boolean,
+  periodDay: number | null
+): string {
+  if (!hasPeriods) return 'Not started';
   if (isPeriod && periodDay !== null) return `Period · Day ${periodDay}`;
-  if (daysUntil === null) return 'Tracking cycle';
-  if (daysUntil === 0) return 'Period due today';
-  if (daysUntil === 1) return 'Period expected tomorrow';
-  if (daysUntil > 1) return `Period expected in ${daysUntil} days`;
+  if (daysUntil === null) return 'Tracking';
+  if (daysUntil === 0) return 'Due today';
+  if (daysUntil === 1) return 'Tomorrow';
+  if (daysUntil > 1) return `In ${daysUntil} days`;
   const late = Math.abs(daysUntil);
-  return `${late} ${late === 1 ? 'day' : 'days'} past predicted start`;
+  return `${late}d late`;
 }
 
 export const PeriodTrackerCard: React.FC<PeriodTrackerCardProps> = ({
@@ -89,38 +102,51 @@ export const PeriodTrackerCard: React.FC<PeriodTrackerCardProps> = ({
   );
 
   const [calendarOpen, setCalendarOpen] = useState(false);
+  const [dailyOpen, setDailyOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [periodBusy, setPeriodBusy] = useState(false);
-  const [noteInput, setNoteInput] = useState(dayLog?.note ?? '');
-  const [savingNote, setSavingNote] = useState(false);
-
-  useEffect(() => {
-    setNoteInput(dayLog?.note ?? '');
-  }, [selectedDate, dayLog?.note]);
 
   const activePeriod = summary.activePeriod;
-  const isOngoingActive = Boolean(activePeriod && activePeriod.endDate === null && selectedDate >= activePeriod.startDate);
+  const isOngoingActive = Boolean(
+    activePeriod && activePeriod.endDate === null && selectedDate >= activePeriod.startDate
+  );
   const periodDay =
     activePeriod && selectedDate >= activePeriod.startDate
       ? diffDays(activePeriod.startDate, selectedDate) + 1
       : null;
 
+  const effectiveCycleLength = summary.averages.effectiveCycleLength || 28;
   const ringPercentage = useMemo(() => {
     if (summary.cycleDay === null) return 0;
-    const total = summary.averages.effectiveCycleLength || 28;
-    return Math.min(100, Math.max(4, Math.round((summary.cycleDay / total) * 100)));
-  }, [summary.cycleDay, summary.averages.effectiveCycleLength]);
+    return Math.min(100, Math.max(5, Math.round((summary.cycleDay / effectiveCycleLength) * 100)));
+  }, [summary.cycleDay, effectiveCycleLength]);
 
   const currentFlow: CycleFlow = dayLog?.flow ?? 'none';
   const currentSymptoms = dayLog?.symptoms ?? [];
+  const hasDailyDetails = currentFlow !== 'none' || currentSymptoms.length > 0 || Boolean(dayLog?.note);
 
-  const togglePeriodBtn = async () => {
+  // Build compact day-by-day strip across the current cycle length
+  const cycleStrip = useMemo(() => {
+    const start = summary.currentCycleStart;
+    return Array.from({ length: effectiveCycleLength }, (_, i) => {
+      const day = i + 1;
+      if (!start) return { day, kind: null as ReturnType<typeof classifyCycleCalendarDay>, isCurrent: false };
+      const dStr = addDaysUtc(start, i);
+      return {
+        day,
+        kind: classifyCycleCalendarDay(dStr, periods, summary),
+        isCurrent: summary.cycleDay === day,
+      };
+    });
+  }, [summary, effectiveCycleLength, periods]);
+
+  const togglePeriod = async () => {
     if (readOnly || periodBusy) return;
     setPeriodBusy(true);
     try {
       if (isOngoingActive && activePeriod) {
         await onEndPeriod(activePeriod.id, selectedDate);
-      } else {
+      } else if (!activePeriod) {
         await onStartPeriod(selectedDate);
       }
     } finally {
@@ -128,56 +154,42 @@ export const PeriodTrackerCard: React.FC<PeriodTrackerCardProps> = ({
     }
   };
 
-  const toggleSymptom = (symptom: string) => {
-    if (readOnly) return;
-    const exists = currentSymptoms.includes(symptom);
-    const next = exists
-      ? currentSymptoms.filter((s) => s !== symptom)
-      : [...currentSymptoms, symptom];
-    void onSaveCycleDaily(selectedDate, { symptoms: next });
-  };
-
-  const handleSaveNote = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (readOnly || savingNote) return;
-    setSavingNote(true);
-    try {
-      await onSaveCycleDaily(selectedDate, { note: noteInput.slice(0, 500) });
-    } finally {
-      setSavingNote(false);
-    }
-  };
-
-  const countdown = formatCountdown(
+  const headline = countdownHeadline(
     summary.daysUntilNextPeriod,
     periods.length > 0,
     summary.phase === 'period',
     periodDay
   );
 
+  const dailySummaryParts: string[] = [];
+  if (currentFlow !== 'none') dailySummaryParts.push(`Flow: ${FLOW_LABELS[currentFlow]}`);
+  if (currentSymptoms.length > 0) {
+    dailySummaryParts.push(currentSymptoms.map((s) => SYMPTOM_LABELS[s] ?? s).join(', '));
+  }
+
   return (
     <section
       aria-label="Cycle & Period Tracker"
-      className="rounded-3xl bg-[#0A0A0F] border border-white/[0.08] p-4 sm:p-5 space-y-4 shadow-2xl"
+      className="rounded-3xl bg-[#0A0A0F] border border-white/[0.08] p-4 flex flex-col gap-3 shadow-2xl"
     >
-      {/* Header row */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2 text-xs font-semibold text-[#f4a0c1]">
+      {/* Header Row matching Weight / Sleep / Hydration */}
+      <div className="flex items-center justify-between gap-2 pb-1">
+        <div className="flex items-center gap-1.5 text-xs text-accent-400 font-semibold min-w-0">
           <Droplet className="w-3.5 h-3.5 shrink-0" />
-          <span>Cycle &amp; Period Tracker</span>
-          <span className="px-2 py-0.5 rounded-full bg-[#f4a0c1]/15 border border-[#f4a0c1]/30 text-[10px] font-medium text-[#f4a0c1]">
-            {summary.phaseLabel}
-          </span>
+          <span>Cycle</span>
+          <span className="text-zinc-600 font-normal">·</span>
+          <span className="text-zinc-200 font-medium truncate">{summary.phaseLabel}</span>
         </div>
 
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center gap-1.5 shrink-0">
           {cycle && (
             <button
               type="button"
               onClick={() => setCalendarOpen(true)}
-              className="min-h-[44px] px-3 rounded-xl bg-white/[0.05] hover:bg-white/10 border border-white/10 text-xs font-medium text-zinc-200 flex items-center gap-1.5 transition-colors cursor-pointer"
+              aria-label="Open cycle calendar"
+              className="hit-44 h-8 px-2.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] text-[11px] font-medium text-zinc-300 hover:text-white flex items-center gap-1.5 transition-colors cursor-pointer"
             >
-              <Calendar className="w-3.5 h-3.5 text-[#f4a0c1]" />
+              <Calendar className="w-3 h-3 text-accent-400" />
               <span>Calendar</span>
             </button>
           )}
@@ -186,162 +198,140 @@ export const PeriodTrackerCard: React.FC<PeriodTrackerCardProps> = ({
               type="button"
               onClick={() => setSettingsOpen(true)}
               aria-label="Cycle Settings"
-              className="min-w-[44px] min-h-[44px] px-2.5 rounded-xl bg-white/[0.05] hover:bg-white/10 border border-white/10 text-xs font-medium text-zinc-300 hover:text-white flex items-center justify-center transition-colors cursor-pointer"
+              className="hit-44 w-8 h-8 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] text-zinc-400 hover:text-white flex items-center justify-center transition-colors cursor-pointer"
             >
-              <Settings2 className="w-4 h-4" />
+              <SlidersHorizontal className="w-3.5 h-3.5" />
             </button>
           )}
         </div>
       </div>
 
-      {/* Glance row */}
-      <div className="flex items-center gap-4">
-        <CircularProgressRing
-          percentage={ringPercentage}
-          size={88}
-          strokeWidth={7}
-          color="#f4a0c1"
-        >
-          <span className="text-base font-bold font-mono tabular-nums text-white leading-none">
-            {periodDay !== null ? `Day ${periodDay}` : summary.cycleDay !== null ? `Day ${summary.cycleDay}` : '—'}
-          </span>
-          <span className="text-[10px] font-mono text-[#f4a0c1] leading-none mt-1">
-            {periodDay !== null ? 'period' : summary.cycleDay !== null ? 'of cycle' : 'start'}
-          </span>
-        </CircularProgressRing>
+      {/* Main 2-Column Bento Row matching Body Weight / Sleep / Hydration */}
+      <div className="flex items-center gap-3 w-full">
+        {/* LEFT 50%: Circular Progress Ring */}
+        <div className="w-1/2 shrink-0 flex items-center justify-center">
+          <CircularProgressRing
+            percentage={ringPercentage}
+            size={106}
+            strokeWidth={8.5}
+            color="#f4a0c1"
+          >
+            <span className="text-xl font-bold font-mono tabular-nums text-white leading-none">
+              {summary.cycleDay !== null ? summary.cycleDay : '—'}
+            </span>
+            <span className="text-[10px] font-mono text-zinc-400 leading-none mt-1">
+              {periodDay !== null ? `period d${periodDay}` : 'cycle day'}
+            </span>
+            <span className="text-[10px] font-mono text-accent-400 leading-none mt-0.5 font-bold">
+              {effectiveCycleLength}d avg
+            </span>
+          </CircularProgressRing>
+        </div>
 
-        <div className="min-w-0 flex-1 space-y-1.5">
-          <p className="text-sm font-semibold text-white leading-snug">{countdown}</p>
-          <p className="text-xs text-zinc-400 leading-relaxed">
-            {readOnly ? summary.partnerHint : summary.supportiveHint}
-          </p>
-          {summary.nextPeriodStart && (
-            <p className="text-[11px] font-mono text-zinc-500">
-              Next predicted: <span className="text-zinc-300">{summary.nextPeriodStart}</span>
-              {summary.ovulationDate ? ` · Ovulation ~${summary.ovulationDate}` : ''}
+        {/* RIGHT 50%: Status Box + 2 Clean Action Buttons */}
+        <div className="w-1/2 flex-1 min-w-0 flex flex-col gap-2">
+          <div className="w-full rounded-xl bg-black border border-white/10 px-3 py-2 space-y-0.5">
+            <p className="text-sm font-bold text-white leading-tight truncate">{headline}</p>
+            <p className="text-[11px] font-mono tabular-nums text-zinc-400 truncate">
+              {summary.nextPeriodStart
+                ? `Next ${shortDate(summary.nextPeriodStart)}`
+                : 'Tap Start to log'}
             </p>
+          </div>
+
+          {!readOnly ? (
+            <div className="grid grid-cols-2 gap-1.5 w-full">
+              <button
+                type="button"
+                onClick={() => setDailyOpen(true)}
+                className="h-11 min-h-[44px] rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-white/10 text-xs font-semibold text-zinc-200 flex items-center justify-center px-2 transition-colors active:scale-95 cursor-pointer truncate"
+              >
+                {hasDailyDetails
+                  ? `Log (${currentSymptoms.length + (currentFlow !== 'none' ? 1 : 0)})`
+                  : 'Symptoms'}
+              </button>
+              <button
+                type="button"
+                disabled={periodBusy || Boolean(activePeriod && !isOngoingActive)}
+                onClick={() => void togglePeriod()}
+                className={`h-11 min-h-[44px] rounded-xl text-xs font-bold flex items-center justify-center px-2 transition-all active:scale-95 cursor-pointer disabled:opacity-45 truncate ${
+                  isOngoingActive
+                    ? 'bg-white hover:bg-zinc-200 text-zinc-950'
+                    : 'bg-accent-500 hover:bg-accent-600 text-zinc-950 shadow-md shadow-accent-500/20'
+                }`}
+              >
+                {periodBusy
+                  ? '…'
+                  : isOngoingActive
+                    ? 'End'
+                    : activePeriod
+                      ? 'Logged'
+                      : 'Start'}
+              </button>
+            </div>
+          ) : (
+            <div className="w-full rounded-xl bg-black/60 border border-white/[0.06] px-3 py-2">
+              <p className="text-[11px] text-zinc-400 leading-snug line-clamp-2">
+                {summary.partnerHint}
+              </p>
+            </div>
           )}
         </div>
       </div>
 
-      {/* Editable controls (Her only) */}
-      {!readOnly ? (
-        <div className="space-y-3 border-t border-white/[0.06] pt-3">
-          {/* Period start/end CTA + Flow pills */}
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <button
-              type="button"
-              disabled={periodBusy || Boolean(activePeriod && !isOngoingActive)}
-              onClick={() => void togglePeriodBtn()}
-              className={`min-h-[44px] px-4 rounded-xl text-xs font-semibold transition-all active:scale-95 cursor-pointer disabled:opacity-50 ${
-                isOngoingActive
-                  ? 'bg-white text-zinc-950 hover:bg-zinc-200'
-                  : 'bg-[#f4a0c1] hover:bg-[#f7b3ce] text-zinc-950 shadow-md shadow-[#f4a0c1]/15'
-              }`}
-            >
-              {periodBusy
-                ? 'Saving…'
-                : isOngoingActive
-                  ? 'End Period'
-                  : activePeriod
-                    ? 'Logged Period Day'
-                    : 'Period Started'}
-            </button>
-
-            <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Flow level">
-              {CYCLE_FLOWS.map((flow) => {
-                const on = currentFlow === flow;
-                return (
-                  <button
-                    key={flow}
-                    type="button"
-                    aria-pressed={on}
-                    onClick={() => void onSaveCycleDaily(selectedDate, { flow })}
-                    className={`min-h-[44px] px-2.5 rounded-xl border text-[11px] font-medium transition-colors cursor-pointer ${
-                      on
-                        ? 'bg-[#f4a0c1]/20 border-[#f4a0c1]/60 text-white'
-                        : 'bg-black/70 border-white/10 text-zinc-400 hover:text-white'
-                    }`}
-                  >
-                    {FLOW_LABELS[flow]}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Symptoms */}
-          <div className="space-y-1.5">
-            <p className="text-[11px] font-medium text-zinc-400">Symptoms ({selectedDate})</p>
-            <div className="flex flex-wrap gap-1.5">
-              {CYCLE_SYMPTOMS.map((sym) => {
-                const on = currentSymptoms.includes(sym);
-                return (
-                  <button
-                    key={sym}
-                    type="button"
-                    aria-pressed={on}
-                    onClick={() => toggleSymptom(sym)}
-                    className={`min-h-[44px] px-3 rounded-full border text-xs transition-colors cursor-pointer ${
-                      on
-                        ? 'bg-[#f4a0c1]/20 border-[#f4a0c1]/60 text-[#f4a0c1] font-medium'
-                        : 'bg-black/60 border-white/10 text-zinc-400 hover:text-white'
-                    }`}
-                  >
-                    {SYMPTOM_LABELS[sym] ?? sym}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Daily cycle note */}
-          <form onSubmit={handleSaveNote} className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 pt-1">
-            <div className="flex items-center gap-1.5 text-xs text-zinc-400 shrink-0">
-              <Sparkles className="w-3.5 h-3.5 text-[#f4a0c1]" />
-              <span>Cycle Note:</span>
-            </div>
-            <input
-              type="text"
-              maxLength={500}
-              value={noteInput}
-              onChange={(e) => setNoteInput(e.target.value)}
-              placeholder="Energy, pain level, or notes for today..."
-              className="flex-1 min-h-[44px] bg-black border border-white/10 rounded-xl px-3.5 text-base sm:text-sm text-white placeholder:text-zinc-600 focus:outline-none focus:border-[#f4a0c1]/60"
-            />
-            <button
-              type="submit"
-              disabled={savingNote}
-              className="min-h-[44px] px-4 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-semibold text-white transition-colors shrink-0 active:scale-95"
-            >
-              {savingNote ? 'Saving…' : 'Save Note'}
-            </button>
-          </form>
+      {/* Whisper-quiet Cycle Timeline Strip */}
+      <div className="space-y-1.5 pt-0.5">
+        <div className="flex items-center gap-[2px] h-3" aria-hidden="true">
+          {cycleStrip.map((slot) => {
+            let barClass = 'bg-white/[0.08] h-1.5';
+            if (slot.kind === 'logged_period' || slot.kind === 'predicted_period') {
+              barClass = 'bg-[#f4a0c1]/75 h-2';
+            } else if (slot.kind === 'ovulation') {
+              barClass = 'bg-purple-300 h-2.5';
+            } else if (slot.kind === 'fertile') {
+              barClass = 'bg-purple-300/40 h-2';
+            }
+            if (slot.isCurrent) {
+              barClass = 'bg-white h-3 shadow-[0_0_6px_rgba(255,255,255,0.6)]';
+            }
+            return (
+              <div
+                key={slot.day}
+                className={`flex-1 rounded-full transition-all ${barClass}`}
+              />
+            );
+          })}
         </div>
-      ) : (
-        /* Partner Read-Only Context Badges */
-        (currentFlow !== 'none' || currentSymptoms.length > 0 || Boolean(dayLog?.note)) && (
-          <div className="space-y-2 border-t border-white/[0.06] pt-3">
-            <div className="flex flex-wrap items-center gap-1.5">
-              {currentFlow !== 'none' && (
-                <span className="px-2.5 py-1 rounded-full bg-[#f4a0c1]/15 border border-[#f4a0c1]/35 text-[11px] font-medium text-[#f4a0c1]">
-                  Flow: {FLOW_LABELS[currentFlow]}
-                </span>
-              )}
-              {currentSymptoms.map((sym) => (
-                <span
-                  key={sym}
-                  className="px-2.5 py-1 rounded-full bg-white/[0.05] border border-white/10 text-[11px] text-zinc-300"
-                >
-                  {SYMPTOM_LABELS[sym] ?? sym}
-                </span>
-              ))}
-            </div>
-            {dayLog?.note && (
-              <p className="text-xs text-zinc-400 leading-relaxed">{dayLog.note}</p>
-            )}
-          </div>
-        )
+
+        <div className="flex items-center justify-between gap-2 text-[11px] text-zinc-400">
+          <span className="truncate">
+            {!readOnly ? summary.supportiveHint : summary.ovulationDate ? `Ovulation ~${shortDate(summary.ovulationDate)}` : 'Read-only partner view'}
+          </span>
+          {summary.fertileWindowStart && summary.fertileWindowEnd && !readOnly && (
+            <span className="font-mono text-[10px] text-zinc-500 shrink-0">
+              Fertile {shortDate(summary.fertileWindowStart)}–{shortDate(summary.fertileWindowEnd)}
+            </span>
+          )}
+        </div>
+      </div>
+
+      {/* Concise Logged-Today Summary Strip (shown only when data exists for selectedDate) */}
+      {hasDailyDetails && (
+        <button
+          type="button"
+          disabled={readOnly}
+          onClick={() => !readOnly && setDailyOpen(true)}
+          className={`w-full text-left rounded-xl bg-black/70 border border-white/[0.06] px-3 py-2 flex items-center justify-between gap-2 ${
+            readOnly ? 'cursor-default' : 'hover:border-white/15 cursor-pointer'
+          }`}
+        >
+          <span className="text-[11px] text-zinc-300 truncate">
+            {dailySummaryParts.join(' · ') || dayLog?.note}
+          </span>
+          {dayLog?.note && dailySummaryParts.length > 0 && (
+            <span className="text-[11px] text-zinc-500 truncate max-w-[40%]">{dayLog.note}</span>
+          )}
+        </button>
       )}
 
       {cycle && (
@@ -362,13 +352,24 @@ export const PeriodTrackerCard: React.FC<PeriodTrackerCardProps> = ({
       )}
 
       {!readOnly && (
-        <CycleSettingsSheet
-          open={settingsOpen}
-          onClose={() => setSettingsOpen(false)}
-          settings={settings}
-          summary={summary}
-          onSave={onUpdateCycleSettings}
-        />
+        <>
+          <CycleDailySheet
+            open={dailyOpen}
+            onClose={() => setDailyOpen(false)}
+            selectedDate={selectedDate}
+            flow={currentFlow}
+            symptoms={currentSymptoms}
+            note={dayLog?.note ?? ''}
+            onSaveDaily={onSaveCycleDaily}
+          />
+          <CycleSettingsSheet
+            open={settingsOpen}
+            onClose={() => setSettingsOpen(false)}
+            settings={settings}
+            summary={summary}
+            onSave={onUpdateCycleSettings}
+          />
+        </>
       )}
     </section>
   );
