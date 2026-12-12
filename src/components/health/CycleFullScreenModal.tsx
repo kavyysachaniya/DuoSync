@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { motion } from 'motion/react';
 import {
   Activity,
   BarChart3,
@@ -34,6 +35,7 @@ import {
   type CycleSettingsData,
 } from '../../../shared/cycle';
 import { useBackLayer } from '../../design/backStack';
+import { spring } from '../../design/motion';
 import { Button, InlineError, TextInput } from '../ui';
 import { DuoDatePicker } from '../ui/DuoDatePicker';
 import { CyclePastPeriodForm } from './CyclePastPeriodForm';
@@ -1162,73 +1164,86 @@ export const CycleFullScreenModal: React.FC<CycleFullScreenModalProps> = ({
         </div>
       </main>
 
-      {/* Bottom 4-Tab Bar (Clue-inspired inside DuoSync dark theme) */}
+      {/* Subtle bottom gradient scrim + DuoSync Floating Pill Navigation Bar */}
+      <div
+        className="pointer-events-none fixed bottom-0 inset-x-0 h-24 bg-gradient-to-t from-black via-black/90 to-transparent z-10"
+        aria-hidden="true"
+      />
       <nav
         aria-label="Cycle navigation"
-        className="shrink-0 border-t border-white/[0.08] bg-[#0A0A0F]/95 backdrop-blur-lg px-3 pt-2"
-        style={{ paddingBottom: 'max(0.6rem, var(--sab))' }}
+        className="fixed bottom-[max(0.75rem,var(--sab))] inset-x-0 mx-auto w-[min(94%,410px)] z-20"
       >
         <div
-          className={`mx-auto max-w-md grid ${
+          className={`relative bg-[#0A0A0F]/95 backdrop-blur-2xl border border-white/12 shadow-2xl shadow-black rounded-full p-1.5 grid ${
             readOnly ? 'grid-cols-3' : 'grid-cols-4'
-          } items-center gap-1`}
+          } items-center overflow-hidden`}
         >
+          <motion.div
+            initial={false}
+            className="absolute top-1.5 bottom-1.5 rounded-full bg-white shadow-md pointer-events-none"
+            style={{
+              width: readOnly ? 'calc((100% - 12px) / 3)' : 'calc((100% - 12px) / 4)',
+              left: '6px',
+            }}
+            animate={{
+              x:
+                tab === 'cycle'
+                  ? '0%'
+                  : tab === 'calendar'
+                    ? '100%'
+                    : !readOnly && tab === 'track'
+                      ? '200%'
+                      : readOnly
+                        ? '200%'
+                        : '300%',
+            }}
+            transition={spring.pill}
+          />
+
           <button
             type="button"
             onClick={() => setTab('cycle')}
-            className={`flex flex-col items-center justify-center gap-1 py-1.5 rounded-2xl transition-colors cursor-pointer ${
-              tab === 'cycle' ? 'bg-white/[0.08] text-[#5eead4]' : 'text-zinc-400 hover:text-zinc-200'
+            className={`relative min-h-[44px] rounded-full text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors z-10 cursor-pointer ${
+              tab === 'cycle' ? 'text-zinc-950 font-bold' : 'text-white/60 hover:text-white'
             }`}
           >
-            <Droplet className="w-4 h-4" />
-            <span className="text-[11px] font-medium">Cycle</span>
+            <Droplet className="w-3.5 h-3.5 shrink-0" strokeWidth={2} />
+            <span>Cycle</span>
           </button>
 
           <button
             type="button"
             onClick={() => setTab('calendar')}
-            className={`flex flex-col items-center justify-center gap-1 py-1.5 rounded-2xl transition-colors cursor-pointer ${
-              tab === 'calendar' ? 'bg-white/[0.08] text-[#5eead4]' : 'text-zinc-400 hover:text-zinc-200'
+            className={`relative min-h-[44px] rounded-full text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors z-10 cursor-pointer ${
+              tab === 'calendar' ? 'text-zinc-950 font-bold' : 'text-white/60 hover:text-white'
             }`}
           >
-            <CalendarIcon className="w-4 h-4" />
-            <span className="text-[11px] font-medium">Calendar</span>
+            <CalendarIcon className="w-3.5 h-3.5 shrink-0" strokeWidth={2} />
+            <span>Calendar</span>
           </button>
 
           {!readOnly && (
             <button
               type="button"
               onClick={() => setTab('track')}
-              className="flex flex-col items-center justify-center gap-1 py-1 rounded-2xl transition-transform active:scale-95 cursor-pointer"
+              className={`relative min-h-[44px] rounded-full text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors z-10 cursor-pointer ${
+                tab === 'track' ? 'text-zinc-950 font-bold' : 'text-white/60 hover:text-white'
+              }`}
             >
-              <span
-                className={`h-8 w-14 rounded-full flex items-center justify-center transition-colors ${
-                  tab === 'track'
-                    ? 'bg-[#2dd4bf] text-zinc-950 shadow-md shadow-[#2dd4bf]/25'
-                    : 'bg-[#5eead4]/90 text-zinc-950 hover:bg-[#5eead4]'
-                }`}
-              >
-                <Plus className="w-5 h-5 stroke-[2.5]" />
-              </span>
-              <span
-                className={`text-[10px] font-medium ${
-                  tab === 'track' ? 'text-[#5eead4]' : 'text-zinc-400'
-                }`}
-              >
-                Track
-              </span>
+              <Plus className="w-4 h-4 shrink-0" strokeWidth={2.25} />
+              <span>Track</span>
             </button>
           )}
 
           <button
             type="button"
             onClick={() => setTab('analysis')}
-            className={`flex flex-col items-center justify-center gap-1 py-1.5 rounded-2xl transition-colors cursor-pointer ${
-              tab === 'analysis' ? 'bg-white/[0.08] text-[#5eead4]' : 'text-zinc-400 hover:text-zinc-200'
+            className={`relative min-h-[44px] rounded-full text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors z-10 cursor-pointer ${
+              tab === 'analysis' ? 'text-zinc-950 font-bold' : 'text-white/60 hover:text-white'
             }`}
           >
-            <BarChart3 className="w-4 h-4" />
-            <span className="text-[11px] font-medium">Analysis</span>
+            <BarChart3 className="w-3.5 h-3.5 shrink-0" strokeWidth={2} />
+            <span>Analysis</span>
           </button>
         </div>
       </nav>
