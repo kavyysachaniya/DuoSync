@@ -18,8 +18,134 @@ export const CYCLE_SYMPTOMS = [
 ] as const;
 export type CycleSymptom = (typeof CYCLE_SYMPTOMS)[number];
 
+export interface CycleTrackCategory {
+  id: 'physical' | 'mood' | 'energy';
+  title: string;
+  options: { id: string; label: string }[];
+}
+
+export const CYCLE_TRACK_CATEGORIES: CycleTrackCategory[] = [
+  {
+    id: 'physical',
+    title: 'Physical Symptoms',
+    options: [
+      { id: 'cramps', label: 'Cramps' },
+      { id: 'backache', label: 'Backache' },
+      { id: 'bloating', label: 'Bloating' },
+      { id: 'headache', label: 'Headache' },
+      { id: 'fatigue', label: 'Fatigue' },
+      { id: 'tender', label: 'Tenderness' },
+      { id: 'nausea', label: 'Nausea' },
+      { id: 'acne', label: 'Breakouts' },
+    ],
+  },
+  {
+    id: 'mood',
+    title: 'Mood & Feelings',
+    options: [
+      { id: 'calm', label: 'Calm' },
+      { id: 'happy', label: 'Happy' },
+      { id: 'sensitive', label: 'Sensitive' },
+      { id: 'anxious', label: 'Anxious' },
+      { id: 'mood_swings', label: 'Mood swings' },
+      { id: 'irritable', label: 'Irritable' },
+    ],
+  },
+  {
+    id: 'energy',
+    title: 'Energy, Cravings & Signals',
+    options: [
+      { id: 'high_energy', label: 'High energy' },
+      { id: 'low_energy', label: 'Low energy' },
+      { id: 'cravings', label: 'Cravings' },
+      { id: 'restless_sleep', label: 'Restless sleep' },
+      { id: 'brain_fog', label: 'Brain fog' },
+      { id: 'clear_fluid', label: 'Clear fluid' },
+    ],
+  },
+];
+
+export const CYCLE_TAG_LABELS: Record<string, string> = Object.fromEntries(
+  CYCLE_TRACK_CATEGORIES.flatMap((cat) => cat.options.map((opt) => [opt.id, opt.label]))
+);
+
+export function formatCycleTag(tag: string): string {
+  return CYCLE_TAG_LABELS[tag] ?? tag.replace(/_/g, ' ');
+}
+
 export type CyclePhase = 'period' | 'follicular' | 'ovulation' | 'luteal';
 export type CycleCalendarDayKind = 'logged_period' | 'predicted_period' | 'ovulation' | 'fertile';
+
+export interface CyclePhaseGuideItem {
+  phase: CyclePhase;
+  name: string;
+  shortName: string;
+  typicalDays: string;
+  accentHex: string;
+  tagline: string;
+  whatHappens: string;
+  selfCareTip: string;
+  partnerTip: string;
+}
+
+export const CYCLE_PHASES_GUIDE: CyclePhaseGuideItem[] = [
+  {
+    phase: 'period',
+    name: 'Menstrual Phase',
+    shortName: 'Period',
+    typicalDays: 'Days 1–5',
+    accentHex: '#fb7185',
+    tagline: 'Rest, release & gentle warmth',
+    whatHappens:
+      'Estrogen and progesterone drop to their lowest levels as the uterine lining sheds. Energy can dip naturally during the first few days.',
+    selfCareTip:
+      'Prioritize warm meals, hydration, iron-rich foods, heat therapy for cramps, and lighter movement like stretching or walking.',
+    partnerTip:
+      'Offer extra warmth, check in on cramps or fatigue, handle small chores without being asked, and keep comfort snacks handy.',
+  },
+  {
+    phase: 'follicular',
+    name: 'Follicular Phase',
+    shortName: 'Follicular',
+    typicalDays: 'Days 6–12',
+    accentHex: '#f4a0c1',
+    tagline: 'Rising estrogen & fresh momentum',
+    whatHappens:
+      'Estrogen climbs steadily while follicles mature. Mental clarity, stamina, and upbeat mood often bounce back noticeably.',
+    selfCareTip:
+      'Great window for challenging workouts, planning projects, social plans, and balanced protein + complex carbs.',
+    partnerTip:
+      'Good energy for active dates, new plans, and shared projects together.',
+  },
+  {
+    phase: 'ovulation',
+    name: 'Ovulation Window',
+    shortName: 'Ovulation',
+    typicalDays: 'Mid-cycle peak',
+    accentHex: '#2dd4bf',
+    tagline: 'Peak fertility & confidence',
+    whatHappens:
+      'Estrogen peaks and triggers a surge in LH to release an egg. Energy, communication, and temperature cues often peak around this window.',
+    selfCareTip:
+      'Stay well hydrated, enjoy higher-intensity movement if it feels good, and note cervical fluid or mild mid-cycle twinges.',
+    partnerTip:
+      'Peak social energy and closeness; keep plans thoughtful and attentive.',
+  },
+  {
+    phase: 'luteal',
+    name: 'Luteal Phase',
+    shortName: 'Luteal',
+    typicalDays: 'Last ~14 days',
+    accentHex: '#c084fc',
+    tagline: 'Wind down & nurture steadiness',
+    whatHappens:
+      'Progesterone rises after ovulation, then dips if pregnancy does not occur — often bringing PMS sensitivity, bloating, cravings, or sleep changes.',
+    selfCareTip:
+      'Lean into earlier sleep, magnesium-rich foods, steady blood sugar, and gentler expectations in the final days before your period.',
+    partnerTip:
+      'Be extra patient and reassuring if mood sensitivity or fatigue shows up, and support calmer evenings.',
+  },
+];
 
 export const MIN_CYCLE_LENGTH = 21;
 export const MAX_CYCLE_LENGTH = 45;

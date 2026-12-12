@@ -1,18 +1,18 @@
 import React, { useMemo, useState } from 'react';
-import { Calendar, Droplet, SlidersHorizontal } from 'lucide-react';
+import { Calendar, Droplet, Maximize2, SlidersHorizontal } from 'lucide-react';
 import {
   DEFAULT_CYCLE_SETTINGS,
   addDaysUtc,
   classifyCycleCalendarDay,
   computeCycleSummary,
   diffDays,
+  formatCycleTag,
   type CycleBundle,
   type CycleFlow,
   type CycleSettingsData,
 } from '../../../shared/cycle';
 import { CircularProgressRing } from '../CircularProgressRing';
-import { CycleCalendarSheet } from './CycleCalendarSheet';
-import { CycleDailySheet } from './CycleDailySheet';
+import { CycleFullScreenModal, type CycleStudioTab } from './CycleFullScreenModal';
 import { CycleSettingsSheet } from './CycleSettingsSheet';
 
 interface PeriodTrackerCardProps {
@@ -21,7 +21,7 @@ interface PeriodTrackerCardProps {
   selectedDate: string;
   todayDate: string;
   onSelectDate: (date: string) => void;
-  onStartPeriod: (startDate: string) => Promise<unknown>;
+  onStartPeriod: (startDate: string, endDate?: string | null) => Promise<unknown>;
   onEndPeriod: (id: string, endDate: string) => Promise<unknown>;
   onUpdatePeriod: (id: string, input: { startDate?: string; endDate?: string | null }) => Promise<unknown>;
   onDeletePeriod: (id: string) => Promise<unknown>;
@@ -38,17 +38,6 @@ const FLOW_LABELS: Record<CycleFlow, string> = {
   light: 'Light',
   medium: 'Medium',
   heavy: 'Heavy',
-};
-
-const SYMPTOM_LABELS: Record<string, string> = {
-  cramps: 'Cramps',
-  fatigue: 'Fatigue',
-  bloating: 'Bloating',
-  headache: 'Headache',
-  mood_swings: 'Mood swings',
-  tender: 'Tenderness',
-  cravings: 'Cravings',
-  acne: 'Breakouts',
 };
 
 function shortDate(ymdStr: string | null): string {
@@ -101,8 +90,7 @@ export const PeriodTrackerCard: React.FC<PeriodTrackerCardProps> = ({
     [logs, selectedDate]
   );
 
-  const [calendarOpen, setCalendarOpen] = useState(false);
-  const [dailyOpen, setDailyOpen] = useState(false);
+  const [studioTab, setStudioTab] = useState<CycleStudioTab | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [periodBusy, setPeriodBusy] = useState(false);
 
@@ -164,7 +152,7 @@ export const PeriodTrackerCard: React.FC<PeriodTrackerCardProps> = ({
   const dailySummaryParts: string[] = [];
   if (currentFlow !== 'none') dailySummaryParts.push(`Flow: ${FLOW_LABELS[currentFlow]}`);
   if (currentSymptoms.length > 0) {
-    dailySummaryParts.push(currentSymptoms.map((s) => SYMPTOM_LABELS[s] ?? s).join(', '));
+    dailySummaryParts.push(currentSymptoms.map(formatCycleTag).join(', '));
   }
 
   return (
@@ -174,23 +162,38 @@ export const PeriodTrackerCard: React.FC<PeriodTrackerCardProps> = ({
     >
       {/* Header Row matching Weight / Sleep / Hydration */}
       <div className="flex items-center justify-between gap-2 pb-1">
-        <div className="flex items-center gap-1.5 text-xs text-accent-400 font-semibold min-w-0">
+        <button
+          type="button"
+          onClick={() => cycle && setStudioTab('cycle')}
+          className="flex items-center gap-1.5 text-xs text-accent-400 font-semibold min-w-0 cursor-pointer text-left"
+        >
           <Droplet className="w-3.5 h-3.5 shrink-0" />
           <span>Cycle</span>
           <span className="text-zinc-600 font-normal">·</span>
           <span className="text-zinc-200 font-medium truncate">{summary.phaseLabel}</span>
-        </div>
+        </button>
 
         <div className="flex items-center gap-1.5 shrink-0">
           {cycle && (
             <button
               type="button"
-              onClick={() => setCalendarOpen(true)}
+              onClick={() => setStudioTab('cycle')}
+              aria-label="Open full cycle tracker"
+              className="hit-44 h-8 px-2.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] text-[11px] font-medium text-zinc-200 hover:text-white flex items-center gap-1.5 transition-colors cursor-pointer"
+            >
+              <Maximize2 className="w-3 h-3 text-accent-400" />
+              <span>Full View</span>
+            </button>
+          )}
+          {cycle && (
+            <button
+              type="button"
+              onClick={() => setStudioTab('calendar')}
               aria-label="Open cycle calendar"
               className="hit-44 h-8 px-2.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] text-[11px] font-medium text-zinc-300 hover:text-white flex items-center gap-1.5 transition-colors cursor-pointer"
             >
               <Calendar className="w-3 h-3 text-accent-400" />
-              <span>Calendar</span>
+              <span className="hidden sm:inline">Calendar</span>
             </button>
           )}
           {!readOnly && (
@@ -208,8 +211,13 @@ export const PeriodTrackerCard: React.FC<PeriodTrackerCardProps> = ({
 
       {/* Main 2-Column Bento Row matching Body Weight / Sleep / Hydration */}
       <div className="flex items-center gap-3 w-full">
-        {/* LEFT 50%: Circular Progress Ring */}
-        <div className="w-1/2 shrink-0 flex items-center justify-center">
+        {/* LEFT 50%: Tappable Circular Progress Ring -> Opens Full-Screen Cycle Studio */}
+        <button
+          type="button"
+          onClick={() => cycle && setStudioTab('cycle')}
+          aria-label="Open full-screen cycle wheel"
+          className="w-1/2 shrink-0 flex items-center justify-center cursor-pointer transition-transform active:scale-95"
+        >
           <CircularProgressRing
             percentage={ringPercentage}
             size={106}
@@ -226,24 +234,28 @@ export const PeriodTrackerCard: React.FC<PeriodTrackerCardProps> = ({
               {effectiveCycleLength}d avg
             </span>
           </CircularProgressRing>
-        </div>
+        </button>
 
         {/* RIGHT 50%: Status Box + 2 Clean Action Buttons */}
         <div className="w-1/2 flex-1 min-w-0 flex flex-col gap-2">
-          <div className="w-full rounded-xl bg-black border border-white/10 px-3 py-2 space-y-0.5">
+          <button
+            type="button"
+            onClick={() => cycle && setStudioTab('cycle')}
+            className="w-full text-left rounded-xl bg-black border border-white/10 hover:border-white/20 px-3 py-2 space-y-0.5 transition-colors cursor-pointer"
+          >
             <p className="text-sm font-bold text-white leading-tight truncate">{headline}</p>
             <p className="text-[11px] font-mono tabular-nums text-zinc-400 truncate">
               {summary.nextPeriodStart
                 ? `Next ${shortDate(summary.nextPeriodStart)}`
-                : 'Tap Start to log'}
+                : 'Tap to track cycle'}
             </p>
-          </div>
+          </button>
 
           {!readOnly ? (
             <div className="grid grid-cols-2 gap-1.5 w-full">
               <button
                 type="button"
-                onClick={() => setDailyOpen(true)}
+                onClick={() => setStudioTab('track')}
                 className="h-11 min-h-[44px] rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-white/10 text-xs font-semibold text-zinc-200 flex items-center justify-center px-2 transition-colors active:scale-95 cursor-pointer truncate"
               >
                 {hasDailyDetails
@@ -315,15 +327,12 @@ export const PeriodTrackerCard: React.FC<PeriodTrackerCardProps> = ({
         </div>
       </div>
 
-      {/* Concise Logged-Today Summary Strip (shown only when data exists for selectedDate) */}
-      {hasDailyDetails && (
+      {/* Concise Logged-Today Summary Strip (shown only when data exists for selectedDate and owner) */}
+      {!readOnly && hasDailyDetails && (
         <button
           type="button"
-          disabled={readOnly}
-          onClick={() => !readOnly && setDailyOpen(true)}
-          className={`w-full text-left rounded-xl bg-black/70 border border-white/[0.06] px-3 py-2 flex items-center justify-between gap-2 ${
-            readOnly ? 'cursor-default' : 'hover:border-white/15 cursor-pointer'
-          }`}
+          onClick={() => setStudioTab('track')}
+          className="w-full text-left rounded-xl bg-black/70 border border-white/[0.06] hover:border-white/15 px-3 py-2 flex items-center justify-between gap-2 cursor-pointer"
         >
           <span className="text-[11px] text-zinc-300 truncate">
             {dailySummaryParts.join(' · ') || dayLog?.note}
@@ -335,41 +344,32 @@ export const PeriodTrackerCard: React.FC<PeriodTrackerCardProps> = ({
       )}
 
       {cycle && (
-        <CycleCalendarSheet
-          open={calendarOpen}
-          onClose={() => setCalendarOpen(false)}
+        <CycleFullScreenModal
+          open={studioTab !== null}
+          initialTab={studioTab ?? 'cycle'}
+          onClose={() => setStudioTab(null)}
+          cycle={cycle}
           readOnly={readOnly}
           selectedDate={selectedDate}
           todayDate={todayDate}
           onSelectDate={onSelectDate}
-          periods={periods}
-          summary={summary}
           onStartPeriod={onStartPeriod}
           onEndPeriod={onEndPeriod}
           onUpdatePeriod={onUpdatePeriod}
           onDeletePeriod={onDeletePeriod}
+          onSaveCycleDaily={onSaveCycleDaily}
+          onUpdateCycleSettings={onUpdateCycleSettings}
         />
       )}
 
       {!readOnly && (
-        <>
-          <CycleDailySheet
-            open={dailyOpen}
-            onClose={() => setDailyOpen(false)}
-            selectedDate={selectedDate}
-            flow={currentFlow}
-            symptoms={currentSymptoms}
-            note={dayLog?.note ?? ''}
-            onSaveDaily={onSaveCycleDaily}
-          />
-          <CycleSettingsSheet
-            open={settingsOpen}
-            onClose={() => setSettingsOpen(false)}
-            settings={settings}
-            summary={summary}
-            onSave={onUpdateCycleSettings}
-          />
-        </>
+        <CycleSettingsSheet
+          open={settingsOpen}
+          onClose={() => setSettingsOpen(false)}
+          settings={settings}
+          summary={summary}
+          onSave={onUpdateCycleSettings}
+        />
       )}
     </section>
   );

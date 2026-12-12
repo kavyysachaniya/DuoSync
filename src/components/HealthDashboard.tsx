@@ -62,7 +62,7 @@ interface HealthDashboardProps {
     fitnessApp: FitnessAppId;
   }) => Promise<void>;
   cycle?: CycleBundle | null;
-  onStartPeriod?: (startDate: string) => Promise<unknown>;
+  onStartPeriod?: (startDate: string, endDate?: string | null) => Promise<unknown>;
   onEndPeriod?: (id: string, endDate: string) => Promise<unknown>;
   onUpdatePeriod?: (id: string, input: { startDate?: string; endDate?: string | null }) => Promise<unknown>;
   onDeletePeriod?: (id: string) => Promise<unknown>;

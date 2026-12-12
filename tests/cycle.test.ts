@@ -2,9 +2,12 @@ import { after, before, beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import webpush from 'web-push';
 import {
+  CYCLE_PHASES_GUIDE,
+  CYCLE_TRACK_CATEGORIES,
   DEFAULT_CYCLE_SETTINGS,
   classifyCycleCalendarDay,
   computeCycleSummary,
+  formatCycleTag,
   validatePeriodRange,
   type CyclePeriodData,
 } from '../shared/cycle.ts';
@@ -70,6 +73,17 @@ describe('cycle prediction math (shared/cycle.ts)', () => {
     assert.ok(validatePeriodRange('2026-12-10', '2026-12-08', existing)?.includes('before'));
     assert.ok(validatePeriodRange('2026-12-10', '2026-12-30', existing)?.includes('exceed 20'));
     assert.equal(validatePeriodRange('2026-12-10', '2026-12-29', existing), null);
+  });
+
+  it('provides all 4 cycle phases guide metadata and categorized symptom labels', () => {
+    assert.deepEqual(
+      CYCLE_PHASES_GUIDE.map((p) => p.phase),
+      ['period', 'follicular', 'ovulation', 'luteal']
+    );
+    assert.equal(CYCLE_TRACK_CATEGORIES.length, 3);
+    assert.equal(formatCycleTag('mood_swings'), 'Mood swings');
+    assert.equal(formatCycleTag('high_energy'), 'High energy');
+    assert.equal(formatCycleTag('backache'), 'Backache');
   });
 });
 
@@ -240,5 +254,32 @@ describe('cycle API, PGlite constraints, partner privacy, and 2-day reminders', 
     assert.equal(rDup.cycle.sent, 0);
     assert.equal(pushSent.length, 1);
     assert.equal(memoryOutbox.length, 1);
+  });
+
+  it('logs historical old period ranges and extended mood/energy tags cleanly', async () => {
+    const oldP1 = await her.post('/api/data/cycle/periods', {
+      startDate: '2026-08-10',
+      endDate: '2026-08-14',
+    });
+    assert.equal(oldP1.status, 201);
+
+    const oldP2 = await her.post('/api/data/cycle/periods', {
+      startDate: '2026-09-09',
+      endDate: '2026-09-13',
+    });
+    assert.equal(oldP2.status, 201);
+
+    const logRes = await her.put('/api/data/cycle/daily', {
+      date: '2026-08-11',
+      flow: 'heavy',
+      symptoms: ['backache', 'low_energy', 'calm', 'cravings'],
+      note: 'Rest day with heating pad',
+    });
+    assert.equal(logRes.status, 200);
+    assert.deepEqual(logRes.body.log.symptoms, ['backache', 'low_energy', 'calm', 'cravings']);
+
+    const snapshot = await her.get('/api/data/cycle');
+    assert.equal(snapshot.status, 200);
+    assert.equal(snapshot.body.cycleData.self.periods.length, 2);
   });
 });
