@@ -1,0 +1,244 @@
+import { after, before, beforeEach, describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import webpush from 'web-push';
+import {
+  DEFAULT_CYCLE_SETTINGS,
+  classifyCycleCalendarDay,
+  computeCycleSummary,
+  validatePeriodRange,
+  type CyclePeriodData,
+} from '../shared/cycle.ts';
+import { Client, memoryOutbox, pairedCouple, startServer } from './helpers.ts';
+
+const { setTestPushTransport } = await import('../server/pushDelivery.js');
+const { runScheduledReminders, sendDueCycleReminders } = await import('../server/reminders.js');
+
+const vapid = webpush.generateVAPIDKeys();
+const SECRET = 'test-cron-secret-0123456789abcdef';
+
+describe('cycle prediction math (shared/cycle.ts)', () => {
+  it('falls back to saved settings (28/5) when 0 or 1 period is logged', () => {
+    const empty = computeCycleSummary([], DEFAULT_CYCLE_SETTINGS, '2026-12-12');
+    assert.equal(empty.cycleDay, null);
+    assert.equal(empty.phase, null);
+    assert.equal(empty.nextPeriodStart, null);
+    assert.equal(empty.averages.effectiveCycleLength, 28);
+    assert.equal(empty.averages.usedRollingCycleAverage, false);
+
+    const onePeriod: CyclePeriodData[] = [
+      { id: 'p1', startDate: '2026-12-01', endDate: '2026-12-05' },
+    ];
+    const sum = computeCycleSummary(onePeriod, DEFAULT_CYCLE_SETTINGS, '2026-12-14');
+    assert.equal(sum.cycleDay, 14);
+    assert.equal(sum.nextPeriodStart, '2026-12-29');
+    assert.equal(sum.nextPeriodEnd, '2027-01-02');
+    assert.equal(sum.ovulationDate, '2026-12-15');
+    assert.equal(sum.fertileWindowStart, '2026-12-10');
+    assert.equal(sum.fertileWindowEnd, '2026-12-16');
+    assert.equal(sum.phase, 'ovulation');
+    assert.equal(sum.daysUntilNextPeriod, 15);
+    assert.equal(sum.averages.usedRollingCycleAverage, false);
+  });
+
+  it('uses rolling averages when >=2 valid cycles are logged and classifies calendar days', () => {
+    const periods: CyclePeriodData[] = [
+      { id: 'p1', startDate: '2026-09-01', endDate: '2026-09-04' }, // 4d, next start +30
+      { id: 'p2', startDate: '2026-10-01', endDate: '2026-10-04' }, // 4d, next start +30
+      { id: 'p3', startDate: '2026-10-31', endDate: null },
+    ];
+    const sum = computeCycleSummary(periods, DEFAULT_CYCLE_SETTINGS, '2026-11-02');
+    assert.equal(sum.averages.usedRollingCycleAverage, true);
+    assert.equal(sum.averages.effectiveCycleLength, 30);
+    assert.equal(sum.averages.usedRollingPeriodAverage, true);
+    assert.equal(sum.averages.effectivePeriodLength, 4);
+    assert.equal(sum.phase, 'period');
+    assert.equal(sum.nextPeriodStart, '2026-11-30');
+    assert.equal(sum.ovulationDate, '2026-11-16');
+
+    assert.equal(classifyCycleCalendarDay('2026-11-02', periods, sum), 'logged_period');
+    assert.equal(classifyCycleCalendarDay('2026-11-30', periods, sum), 'predicted_period');
+    assert.equal(classifyCycleCalendarDay('2026-11-16', periods, sum), 'ovulation');
+    assert.equal(classifyCycleCalendarDay('2026-11-13', periods, sum), 'fertile');
+    assert.equal(classifyCycleCalendarDay('2026-11-22', periods, sum), null);
+  });
+
+  it('rejects overlapping and >20-day period ranges cleanly', () => {
+    const existing: CyclePeriodData[] = [
+      { id: 'p1', startDate: '2026-12-01', endDate: '2026-12-05' },
+    ];
+    assert.ok(validatePeriodRange('2026-12-04', '2026-12-08', existing)?.includes('overlaps'));
+    assert.ok(validatePeriodRange('2026-12-10', '2026-12-08', existing)?.includes('before'));
+    assert.ok(validatePeriodRange('2026-12-10', '2026-12-30', existing)?.includes('exceed 20'));
+    assert.equal(validatePeriodRange('2026-12-10', '2026-12-29', existing), null);
+  });
+});
+
+describe('cycle API, PGlite constraints, partner privacy, and 2-day reminders', () => {
+  let srv: Awaited<ReturnType<typeof startServer>>;
+  let him: Client;
+  let her: Client;
+  let pushSent: { endpoint: string; message: any }[] = [];
+
+  before(async () => {
+    process.env.VAPID_PUBLIC_KEY = vapid.publicKey;
+    process.env.VAPID_PRIVATE_KEY = vapid.privateKey;
+    process.env.VAPID_SUBJECT = 'https://duosync.test';
+    process.env.CRON_SECRET = SECRET;
+
+    srv = await startServer();
+    ({ a: him, b: her } = await pairedCouple(
+      srv.base,
+      { email: 'cycle.him@example.com', name: 'Kavy', gender: 'male' },
+      { email: 'cycle.her@example.com', name: 'Sneha', gender: 'female' }
+    ));
+
+    setTestPushTransport(async (target, payload) => {
+      pushSent.push({ endpoint: target.endpoint, message: JSON.parse(payload) });
+    });
+  });
+
+  after(async () => {
+    setTestPushTransport(null);
+    await srv.close();
+  });
+
+  beforeEach(async () => {
+    memoryOutbox.length = 0;
+    pushSent = [];
+    await srv.pg.query('DELETE FROM rate_limits');
+    await srv.pg.query('DELETE FROM user_cycle_logs');
+    await srv.pg.query('DELETE FROM user_cycle_periods');
+    await srv.pg.query('DELETE FROM user_cycle_settings');
+    await srv.pg.query('DELETE FROM push_subscriptions');
+    await srv.pg.query('DELETE FROM reminder_preferences');
+  });
+
+  it('enforces PostgreSQL schema CHECK and UNIQUE constraints in PGlite', async () => {
+    const [{ id: herId }] = (await srv.pg.query(`SELECT id FROM users WHERE email = 'cycle.her@example.com'`)).rows as { id: string }[];
+
+    await assert.rejects(
+      srv.pg.query(`INSERT INTO user_cycle_settings (user_id, average_cycle_length) VALUES ($1, 18)`, [herId])
+    );
+    await assert.rejects(
+      srv.pg.query(`INSERT INTO user_cycle_settings (user_id, average_period_length) VALUES ($1, 15)`, [herId])
+    );
+    await assert.rejects(
+      srv.pg.query(
+        `INSERT INTO user_cycle_periods (user_id, start_date, end_date) VALUES ($1, '2026-12-01', '2026-12-25')`,
+        [herId]
+      )
+    );
+    await assert.rejects(
+      srv.pg.query(
+        `INSERT INTO user_cycle_logs (user_id, date, flow) VALUES ($1, '2026-12-01', 'extreme')`,
+        [herId]
+      )
+    );
+  });
+
+  it('enforces owner-only writes and live /api/sync/all partner visibility toggle', async () => {
+    const startRes = await her.post('/api/data/cycle/periods', { startDate: '2026-12-01' });
+    assert.equal(startRes.status, 201);
+    const periodId = startRes.body.period.id;
+
+    const endRes = await her.patch(`/api/data/cycle/periods/${periodId}`, { endDate: '2026-12-05' });
+    assert.equal(endRes.status, 200);
+    assert.equal(endRes.body.period.endDate, '2026-12-05');
+
+    const dailyRes = await her.put('/api/data/cycle/daily', {
+      date: '2026-12-02',
+      flow: 'medium',
+      symptoms: ['cramps', 'fatigue'],
+      note: 'Warm tea helped',
+    });
+    assert.equal(dailyRes.status, 200);
+    assert.deepEqual(dailyRes.body.log.symptoms, ['cramps', 'fatigue']);
+
+    // By default (shareWithPartner: true), Him sees Her cycle data read-only, while His own self is null
+    const himSyncOn = await him.get('/api/sync/all');
+    assert.equal(himSyncOn.status, 200);
+    assert.equal(himSyncOn.body.cycleData.self, null);
+    assert.equal(himSyncOn.body.cycleData.partner.periods.length, 1);
+    assert.equal(himSyncOn.body.cycleData.partner.settings.shareWithPartner, true);
+    assert.equal(himSyncOn.body.cycleData.partner.settings.reminderEnabled, false);
+
+    // Partner cannot mutate Her period or write male cycle logs
+    const himPatch = await him.patch(`/api/data/cycle/periods/${periodId}`, { endDate: '2026-12-06' });
+    assert.equal(himPatch.status, 403);
+    assert.equal(himPatch.body.code, 'read_only');
+
+    const himPost = await him.post('/api/data/cycle/periods', { startDate: '2026-12-10' });
+    assert.equal(himPost.status, 403);
+    assert.equal(himPost.body.code, 'female_only');
+
+    const pollBefore = (await him.get('/api/sync/poll')).body.version;
+
+    // Her turns sharing OFF -> poll bumps and Him's sync/all omits partner cycleData completely
+    const hideRes = await her.put('/api/data/cycle/settings', { shareWithPartner: false });
+    assert.equal(hideRes.status, 200);
+    assert.equal(hideRes.body.settings.shareWithPartner, false);
+
+    const pollAfter = (await him.get('/api/sync/poll')).body.version;
+    assert.ok(pollAfter > pollBefore);
+
+    const himSyncOff = await him.get('/api/sync/all');
+    assert.equal(himSyncOff.body.cycleData.partner, null);
+
+    // While hidden, PATCH/DELETE returns 404 not_found rather than leaking existence
+    const hiddenPatch = await him.del(`/api/data/cycle/periods/${periodId}`);
+    assert.equal(hiddenPatch.status, 404);
+  });
+
+  it('delivers 2-day pre-period push and email reminders once per predicted start date', async () => {
+    const subRes = await her.post('/api/push/subscriptions', {
+      endpoint: 'https://fcm.googleapis.com/fcm/send/her-cycle-device',
+      keys: {
+        p256dh: 'BNcRdreALRFXTkOOUHK1EtK2wtaz5Ry4YfYCA_0QTpQtUbVlUls0VJXg7A8u-Ts1XbjhazAkj7I99e8QcYP7DkM',
+        auth: 'tBHItJI5svbpez7KI4CCXg',
+      },
+      device: 'Her Pixel',
+    });
+    assert.equal(subRes.status, 201);
+
+    const prefRes = await her.put('/api/push/preferences', {
+      emailEnabled: true,
+      vitalsTime: '09:00',
+      timezone: 'UTC',
+    });
+    assert.equal(prefRes.status, 200);
+
+    // Period started 2026-11-16, default 28-day cycle -> next predicted start is 2026-12-14.
+    // Two days before = 2026-12-12.
+    await her.post('/api/data/cycle/periods', {
+      startDate: '2026-11-16',
+      endDate: '2026-11-20',
+    });
+
+    // Disabled by default -> sends nothing
+    const rDisabled = await sendDueCycleReminders(new Date('2026-12-12T10:00:00Z'));
+    assert.equal(rDisabled.sent, 0);
+    assert.equal(pushSent.length, 0);
+    assert.equal(memoryOutbox.length, 0);
+
+    // Enable reminder -> 3 days before (Dec 11) sends nothing
+    await her.put('/api/data/cycle/settings', { reminderEnabled: true });
+    const rEarly = await sendDueCycleReminders(new Date('2026-12-11T10:00:00Z'));
+    assert.equal(rEarly.sent, 0);
+
+    // On Dec 12 (exactly 2 days before Dec 14): concurrent runs deliver exactly 1 push + 1 email
+    const [r1, r2] = await Promise.all([
+      sendDueCycleReminders(new Date('2026-12-12T10:00:00Z')),
+      sendDueCycleReminders(new Date('2026-12-12T10:01:00Z')),
+    ]);
+    assert.equal(r1.sent + r2.sent, 1);
+    assert.equal(pushSent.length, 1);
+    assert.equal(memoryOutbox.length, 1);
+    assert.ok(memoryOutbox[0].subject.includes('predicted') || memoryOutbox[0].text.includes('2026-12-14'));
+
+    // Re-running on same cycle sends 0 duplicates
+    const rDup = await runScheduledReminders(new Date('2026-12-12T14:00:00Z'));
+    assert.equal(rDup.cycle.sent, 0);
+    assert.equal(pushSent.length, 1);
+    assert.equal(memoryOutbox.length, 1);
+  });
+});

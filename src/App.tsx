@@ -736,6 +736,13 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
                   logsByDate={ws.healthLogsBySlot[activeProfile.slot]}
                   onSaveHealthLog={actions.saveHealthLog}
                   onUpdateProfileGoals={(g) => actions.updateGoals(g)}
+                  cycle={activeProfile.gender === 'female' ? (readOnly ? ws.cycleData.partner : ws.cycleData.self) : null}
+                  onStartPeriod={actions.startPeriod}
+                  onEndPeriod={actions.endPeriod}
+                  onUpdatePeriod={actions.updatePeriod}
+                  onDeletePeriod={actions.deletePeriod}
+                  onSaveCycleDaily={actions.saveCycleDaily}
+                  onUpdateCycleSettings={actions.updateCycleSettings}
                 />
               ) : activeSection === 'skin' ? (
                 <SkinDashboard

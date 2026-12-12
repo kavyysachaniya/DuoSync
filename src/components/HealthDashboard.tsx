@@ -17,6 +17,9 @@ import { useBackLayer } from '../design/backStack';
 import { accentHex } from '../design/accent';
 import { useMediaQuery } from '../design/hooks';
 import {
+  CycleBundle,
+  CycleFlow,
+  CycleSettingsData,
   FitnessAppId,
   formatSleepDuration,
   getLastNDates,
@@ -33,6 +36,7 @@ import { DuoDatePicker } from './ui/DuoDatePicker';
 import { Sheet } from './ui';
 import { ScreenHeader } from './shared';
 import { ScrollableTrendBars } from './health/ScrollableTrendBars';
+import { PeriodTrackerCard } from './health/PeriodTrackerCard';
 
 interface HealthDashboardProps {
   profile: PartnerProfileView;
@@ -57,6 +61,16 @@ interface HealthDashboardProps {
     waterGoalMl: number;
     fitnessApp: FitnessAppId;
   }) => Promise<void>;
+  cycle?: CycleBundle | null;
+  onStartPeriod?: (startDate: string) => Promise<unknown>;
+  onEndPeriod?: (id: string, endDate: string) => Promise<unknown>;
+  onUpdatePeriod?: (id: string, input: { startDate?: string; endDate?: string | null }) => Promise<unknown>;
+  onDeletePeriod?: (id: string) => Promise<unknown>;
+  onSaveCycleDaily?: (
+    date: string,
+    updates: { flow?: CycleFlow; symptoms?: string[]; note?: string }
+  ) => Promise<unknown>;
+  onUpdateCycleSettings?: (updates: Partial<CycleSettingsData>) => Promise<unknown>;
 }
 
 function calculateWeightProgress(
@@ -119,6 +133,13 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
   logsByDate,
   onSaveHealthLog,
   onUpdateProfileGoals,
+  cycle = null,
+  onStartPeriod = async () => {},
+  onEndPeriod = async () => {},
+  onUpdatePeriod = async () => {},
+  onDeletePeriod = async () => {},
+  onSaveCycleDaily = async () => {},
+  onUpdateCycleSettings = async () => {},
 }) => {
   const currentLog = logsByDate[selectedDate];
 
@@ -1292,7 +1313,12 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
       {/* ══════════════════════════════════════════════════════════════════════
           DAILY WELLNESS NOTE
           ══════════════════════════════════════════════════════════════════════ */}
-      <div hidden={readOnly} className="snap-start scroll-mt-[68px] sm:scroll-mt-[76px] pt-1 pb-16 sm:pb-8">
+      <div
+        hidden={readOnly}
+        className={`snap-start scroll-mt-[68px] sm:scroll-mt-[76px] pt-1 ${
+          profile.gender === 'female' && (!readOnly || cycle !== null) ? 'pb-4' : 'pb-16 sm:pb-8'
+        }`}
+      >
         <form
           onSubmit={handleSaveNote}
           className="rounded-3xl bg-[#0A0A0F] border border-white/[0.08] p-3.5 sm:p-4 flex flex-col sm:flex-row items-stretch sm:items-center gap-3"
@@ -1318,6 +1344,27 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
           </button>
         </form>
       </div>
+
+      {/* ══════════════════════════════════════════════════════════════════════
+          PERIOD & CYCLE TRACKER (Her Health Dashboard only)
+          ══════════════════════════════════════════════════════════════════════ */}
+      {profile.gender === 'female' && (!readOnly || cycle !== null) && (
+        <div className="snap-start scroll-mt-[68px] sm:scroll-mt-[76px] pt-1 pb-16 sm:pb-8">
+          <PeriodTrackerCard
+            cycle={cycle}
+            readOnly={readOnly}
+            selectedDate={selectedDate}
+            todayDate={todayDate}
+            onSelectDate={onSelectDate}
+            onStartPeriod={onStartPeriod}
+            onEndPeriod={onEndPeriod}
+            onUpdatePeriod={onUpdatePeriod}
+            onDeletePeriod={onDeletePeriod}
+            onSaveCycleDaily={onSaveCycleDaily}
+            onUpdateCycleSettings={onUpdateCycleSettings}
+          />
+        </div>
+      )}
 
       {/* ══════════════════════════════════════════════════════════════════════
           CUSTOMIZE DAILY TARGETS MODAL / DRAWER

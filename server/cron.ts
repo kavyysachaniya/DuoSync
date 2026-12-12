@@ -23,7 +23,7 @@ cronRouter.get(
     requireCronSecret(req.headers.authorization);
     const result = await runScheduledReminders();
     // Counts only, so a late reminder can be traced in the logs to the run that sent it.
-    console.log(`[reminders] due ${result.vitals.due}, sent ${result.vitals.sent}, outfit ${result.outfitReminders}`);
+    console.log(`[reminders] due ${result.vitals.due}, sent ${result.vitals.sent}, outfit ${result.outfitReminders}, cycle ${result.cycle.sent}`);
     res.json({ ok: true, ...result });
   })
 );

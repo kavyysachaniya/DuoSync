@@ -15,9 +15,11 @@ import { toHealthLog, toOutfit, toProduct, toUnit, toWardrobeItem, ymd } from '.
 import { InventoryRuleError, applyAction, purchaseDateError, summarizeUnits, UnitAction, undoFinishError } from '../shared/inventory.js';
 import { isAcceptableSize } from '../shared/careProduct.js';
 import { assertOwnMedia, purgeMedia, signMedia } from './media.js';
+import { cycleRouter } from './cycle.js';
 
 export const dataRouter = Router();
 dataRouter.use(requireAuth);
+dataRouter.use('/cycle', cycleRouter);
 
 const todayUtc = () => new Date().toISOString().slice(0, 10);
 const mediaRef = zUuid.nullable();

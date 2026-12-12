@@ -1,8 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, ApiError, ProductInput, UnitEdit, UnitInput } from '../services/apiClient';
 import { createHealthSyncQueue, type HealthLogUpdates } from './healthSyncQueue';
+import { DEFAULT_CYCLE_SETTINGS } from '../../shared/cycle';
 import {
   CareProduct,
+  CycleBundle,
+  CycleFlow,
+  CyclePeriodData,
+  CycleSettingsData,
   Gender,
   HealthLogDoc,
   Me,
@@ -11,6 +16,7 @@ import {
   PartnerProfileView,
   ProfileSlot,
   RoutineCompletionDoc,
+  SyncCycleData,
   SyncSnapshot,
   WardrobeItemDoc,
   completionKey,
@@ -379,6 +385,96 @@ export function useWorkspace(me: Me | null, onMeChange: (me: Me) => void, onErro
     [guard, patch]
   );
 
+  // ── Period & Cycle Tracking ─────────────────────────────────────────────
+  const patchSelfCycle = useCallback(
+    (fn: (bundle: CycleBundle) => CycleBundle) => {
+      patch((s) => {
+        const prev = s.cycleData ?? { self: null, partner: null };
+        const base: CycleBundle = prev.self ?? { settings: { ...DEFAULT_CYCLE_SETTINGS }, periods: [], logs: [] };
+        return { ...s, cycleData: { ...prev, self: fn(base) } };
+      });
+    },
+    [patch]
+  );
+
+  const upsertSortedPeriod = (list: CyclePeriodData[], item: CyclePeriodData) =>
+    [item, ...list.filter((p) => p.id !== item.id)].sort((a, b) => b.startDate.localeCompare(a.startDate));
+
+  const startPeriod = useCallback(
+    async (startDate: string, endDate: string | null = null) => {
+      const period = await guard(() => api.data.startPeriod({ startDate, endDate }));
+      if (period) {
+        patchSelfCycle((b) => ({ ...b, periods: upsertSortedPeriod(b.periods, period) }));
+        void refresh();
+      }
+      return period;
+    },
+    [guard, patchSelfCycle, refresh]
+  );
+
+  const updatePeriod = useCallback(
+    async (id: string, input: { startDate?: string; endDate?: string | null }) => {
+      const period = await guard(() => api.data.updatePeriod(id, input));
+      if (period) {
+        patchSelfCycle((b) => ({ ...b, periods: upsertSortedPeriod(b.periods, period) }));
+        void refresh();
+      }
+      return period;
+    },
+    [guard, patchSelfCycle, refresh]
+  );
+
+  const endPeriod = useCallback(
+    (id: string, endDate: string) => updatePeriod(id, { endDate }),
+    [updatePeriod]
+  );
+
+  const deletePeriod = useCallback(
+    async (id: string) => {
+      patchSelfCycle((b) => ({ ...b, periods: b.periods.filter((p) => p.id !== id) }));
+      const ok = await guard(() => api.data.deletePeriod(id));
+      if (ok) void refresh();
+    },
+    [guard, patchSelfCycle, refresh]
+  );
+
+  const saveCycleDaily = useCallback(
+    async (date: string, updates: { flow?: CycleFlow; symptoms?: string[]; note?: string }) => {
+      patchSelfCycle((b) => {
+        const existing = b.logs.find((l) => l.date === date);
+        const optimistic = {
+          id: existing?.id ?? `local-${date}`,
+          date,
+          flow: updates.flow ?? existing?.flow ?? 'none',
+          symptoms: updates.symptoms ?? existing?.symptoms ?? [],
+          note: updates.note ?? existing?.note ?? '',
+        };
+        return { ...b, logs: [optimistic, ...b.logs.filter((l) => l.date !== date)] };
+      });
+      const saved = await guard(() => api.data.saveCycleDaily({ date, ...updates }));
+      if (saved) {
+        patchSelfCycle((b) => ({ ...b, logs: [saved, ...b.logs.filter((l) => l.date !== date && l.id !== saved.id)] }));
+        void refresh();
+      }
+      return saved;
+    },
+    [guard, patchSelfCycle, refresh]
+  );
+
+  const updateCycleSettings = useCallback(
+    async (updates: Partial<CycleSettingsData>) => {
+      const settings = await guard(() => api.data.updateCycleSettings(updates));
+      if (settings) {
+        patchSelfCycle((b) => ({ ...b, settings }));
+        void refresh();
+      }
+      return settings;
+    },
+    [guard, patchSelfCycle, refresh]
+  );
+
+  const cycleData: SyncCycleData = snapshot?.cycleData ?? { self: null, partner: null };
+
   // ── Derived, view-ready collections ──────────────────────────────────────
   const healthLogsBySlot = useMemo(() => {
     const out: Record<ProfileSlot, Record<string, HealthLogDoc>> = { self: {}, partner: {} };
@@ -402,6 +498,7 @@ export function useWorkspace(me: Me | null, onMeChange: (me: Me) => void, onErro
     products: (snapshot?.careProducts ?? []) as CareProduct[],
     wardrobeItems: (snapshot?.wardrobeItems ?? []) as WardrobeItemDoc[],
     outfits: (snapshot?.outfits ?? []) as OutfitDoc[],
+    cycleData,
     refresh,
     actions: {
       saveHealthLog,
@@ -421,6 +518,12 @@ export function useWorkspace(me: Me | null, onMeChange: (me: Me) => void, onErro
       saveOutfit,
       deleteOutfit,
       reorderItems,
+      startPeriod,
+      endPeriod,
+      updatePeriod,
+      deletePeriod,
+      saveCycleDaily,
+      updateCycleSettings,
     },
   };
 }

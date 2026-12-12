@@ -1,3 +1,19 @@
+import type {
+  CycleBundle,
+  CycleDailyLogData,
+  CycleFlow,
+  CyclePeriodData,
+  CycleSettingsData,
+} from '../shared/cycle';
+
+export type {
+  CycleBundle,
+  CycleDailyLogData,
+  CycleFlow,
+  CyclePeriodData,
+  CycleSettingsData,
+};
+
 export type AppTimestamp = string | Date | number | { seconds: number; nanoseconds: number };
 export type Timestamp = AppTimestamp;
 
@@ -383,6 +399,11 @@ export interface ApiNotification {
   } | null;
 }
 
+export interface SyncCycleData {
+  self: CycleBundle | null;
+  partner: CycleBundle | null;
+}
+
 export interface SyncSnapshot {
   version: number;
   me: Me;
@@ -391,6 +412,7 @@ export interface SyncSnapshot {
   routineCompletions: RoutineCompletionDoc[];
   wardrobeItems: WardrobeItemDoc[];
   outfits: OutfitDoc[];
+  cycleData?: SyncCycleData;
 }
 
 export const OCCASIONS = [

@@ -210,3 +210,20 @@ export function testReminderEmail(to: string, displayName?: string): OutgoingEma
     html: layout('Email reminders are ready', escapeHtml(body), { label: 'Open DuoSync', url }),
   };
 }
+
+export function cycleReminderEmail(to: string, displayName: string, predictedStartDate: string): OutgoingEmail {
+  const url = `${getAppUrl()}/?open=health`;
+  const greeting = displayName.trim() ? `Hi ${displayName.trim()},` : 'Hi there,';
+  const body = `${greeting} your next period is expected in 2 days (${predictedStartDate}). Take care and check in anytime on DuoSync.`;
+  return {
+    to,
+    subject: 'Cycle check-in — period expected in 2 days',
+    text: `${body}\n\nOpen Health Dashboard:\n${url}\n\nYou can manage cycle reminder settings in DuoSync → Health Dashboard → Cycle Settings.`,
+    html: layout(
+      'Period expected in 2 days',
+      escapeHtml(body),
+      { label: 'Open Health Dashboard', url },
+      'You can adjust or turn off cycle reminders anytime in Health Dashboard → Cycle Settings.'
+    ),
+  };
+}

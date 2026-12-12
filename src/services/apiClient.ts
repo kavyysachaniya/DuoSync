@@ -10,6 +10,10 @@ import type {
   EmailReminderStatus,
   CareProduct,
   CareUnit,
+  CycleDailyLogData,
+  CycleFlow,
+  CyclePeriodData,
+  CycleSettingsData,
   Me,
   OutfitDoc,
   PartnerFitInput,
@@ -340,6 +344,15 @@ export const api = {
     deleteOutfit: (id: string) => request('DELETE', `/api/data/outfits/${id}`),
     reorder: (kind: 'care_products' | 'wardrobe_items' | 'outfits', orderedIds: string[]) =>
       request<{ ok: true }>('PUT', '/api/data/reorder', { kind, orderedIds }),
+    startPeriod: (d: { startDate: string; endDate?: string | null }) =>
+      request<{ period: CyclePeriodData }>('POST', '/api/data/cycle/periods', d).then((r) => r.period),
+    updatePeriod: (id: string, d: { startDate?: string; endDate?: string | null }) =>
+      request<{ period: CyclePeriodData }>('PATCH', `/api/data/cycle/periods/${id}`, d).then((r) => r.period),
+    deletePeriod: (id: string) => request<{ ok: true }>('DELETE', `/api/data/cycle/periods/${id}`),
+    saveCycleDaily: (d: { date: string; flow?: CycleFlow; symptoms?: string[]; note?: string }) =>
+      request<{ log: CycleDailyLogData }>('PUT', '/api/data/cycle/daily', d).then((r) => r.log),
+    updateCycleSettings: (d: Partial<CycleSettingsData>) =>
+      request<{ settings: CycleSettingsData }>('PUT', '/api/data/cycle/settings', d).then((r) => r.settings),
   },
 
   notifications: {

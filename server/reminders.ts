@@ -1,14 +1,23 @@
 // The daily "log your vitals" reminder: who is due now, in their own timezone, and sending it once via push and/or email.
 import { sql } from './db.js';
-import { emailProviderConfigured, sendEmail, vitalsReminderEmail } from './email.js';
+import { cycleReminderEmail, emailProviderConfigured, sendEmail, vitalsReminderEmail } from './email.js';
 import { createDueOutfitReminders, pushOutfitReminders } from './outfitReminders.js';
 import { sendPush, vapidConfig } from './pushDelivery.js';
+import { toCyclePeriod, toCycleSettings, ymd } from './serialize.js';
+import { computeCycleSummary } from '../shared/cycle.js';
 
 export const VITALS_MESSAGE = {
   title: 'DuoSync',
   body: 'Time for your daily check-in. Log your vitals on DuoSync.',
   url: '/?open=health',
   tag: 'vitals-reminder',
+};
+
+export const CYCLE_REMINDER_MESSAGE = {
+  title: 'DuoSync',
+  body: 'Heads up: your next period is predicted in 2 days.',
+  url: '/?open=health',
+  tag: 'cycle-reminder',
 };
 
 /** A late or missed run still delivers within this long after the chosen time. */
@@ -99,10 +108,101 @@ export async function sendDueVitalsReminders(now: Date = new Date()): Promise<{ 
   return result;
 }
 
+/** Sends opt-in 2-day pre-period reminders (push and/or email), deduplicated per predicted start date. */
+export async function sendDueCycleReminders(now: Date = new Date()): Promise<{ due: number; sent: number }> {
+  const result = { due: 0, sent: 0 };
+  const pushReady = Boolean(vapidConfig());
+  const emailReady = emailProviderConfigured();
+  if (!pushReady && !emailReady) return result;
+
+  const candidates = await sql`
+    SELECT s.user_id, s.average_cycle_length, s.average_period_length,
+           s.share_with_partner, s.reminder_enabled,
+           s.last_reminded_for_start::text AS last_reminded_for_start,
+           u.email, up.display_name,
+           coalesce(rp.timezone, 'UTC') AS timezone,
+           coalesce(rp.email_enabled, false) AS email_enabled,
+           EXISTS (SELECT 1 FROM push_subscriptions p WHERE p.user_id = s.user_id AND p.active) AS has_push
+    FROM user_cycle_settings s
+    JOIN users u ON u.id = s.user_id
+    JOIN user_profiles up ON up.user_id = s.user_id AND up.gender = 'female'
+    LEFT JOIN reminder_preferences rp ON rp.user_id = s.user_id
+    WHERE s.reminder_enabled = true
+      AND (
+        (${pushReady} AND EXISTS (SELECT 1 FROM push_subscriptions p WHERE p.user_id = s.user_id AND p.active))
+        OR (${emailReady} AND coalesce(rp.email_enabled, false))
+      )`;
+
+  for (const person of candidates) {
+    let todayLocal: string;
+    try {
+      todayLocal = localClock(now, person.timezone || 'UTC').date;
+    } catch {
+      todayLocal = localClock(now, 'UTC').date;
+    }
+
+    const periodRows = await sql`
+      SELECT * FROM user_cycle_periods WHERE user_id = ${person.user_id} ORDER BY start_date ASC`;
+    const periods = periodRows.map(toCyclePeriod);
+    const settings = toCycleSettings(person);
+    const summary = computeCycleSummary(periods, settings, todayLocal);
+
+    const prevReminded = ymd(person.last_reminded_for_start);
+    if (
+      !summary.nextPeriodStart ||
+      summary.activePeriod !== null ||
+      summary.daysUntilNextPeriod !== 2 ||
+      prevReminded === summary.nextPeriodStart
+    ) {
+      continue;
+    }
+
+    const claimed = await sql`
+      UPDATE user_cycle_settings
+      SET last_reminded_for_start = ${summary.nextPeriodStart}::date, updated_at = now()
+      WHERE user_id = ${person.user_id}
+        AND reminder_enabled = true
+        AND (last_reminded_for_start IS NULL OR last_reminded_for_start <> ${summary.nextPeriodStart}::date)
+      RETURNING user_id`;
+    if (!claimed[0]) continue;
+    result.due++;
+
+    let deliveredAny = false;
+    let attemptedFailed = false;
+
+    if (pushReady && person.has_push) {
+      const delivery = await sendPush(person.user_id, CYCLE_REMINDER_MESSAGE);
+      if (delivery.sent > 0) deliveredAny = true;
+      else if (delivery.failed > 0) attemptedFailed = true;
+    }
+
+    if (emailReady && person.email_enabled && person.email) {
+      const emailRes = await sendEmail(
+        cycleReminderEmail(person.email, person.display_name || '', summary.nextPeriodStart)
+      );
+      if (emailRes.delivered) deliveredAny = true;
+      else attemptedFailed = true;
+    }
+
+    if (deliveredAny) {
+      result.sent++;
+    } else if (attemptedFailed) {
+      await sql`
+        UPDATE user_cycle_settings
+        SET last_reminded_for_start = ${prevReminded}::date, updated_at = now()
+        WHERE user_id = ${person.user_id}
+          AND last_reminded_for_start = ${summary.nextPeriodStart}::date`;
+    }
+  }
+
+  return result;
+}
+
 /** Everything the scheduled job does. */
 export async function runScheduledReminders(now: Date = new Date()) {
   const vitals = await sendDueVitalsReminders(now);
   const outfit = await createDueOutfitReminders();
   await pushOutfitReminders(outfit);
-  return { vitals, outfitReminders: outfit.length };
+  const cycle = await sendDueCycleReminders(now);
+  return { vitals, outfitReminders: outfit.length, cycle };
 }

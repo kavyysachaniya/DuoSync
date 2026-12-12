@@ -1,4 +1,11 @@
 import type { Row } from './db.js';
+import {
+  DEFAULT_CYCLE_SETTINGS,
+  type CycleDailyLogData,
+  type CycleFlow,
+  type CyclePeriodData,
+  type CycleSettingsData,
+} from '../shared/cycle.js';
 
 /** DATE columns arrive as 'YYYY-MM-DD' strings from Neon; the in-process test driver yields Date objects. */
 export function ymd(v: unknown): string | null {
@@ -131,6 +138,41 @@ export function toHealthLog(r: Row, viewerId: string) {
     sleepMinutes: Number(r.sleep_minutes),
     waterMl: Number(r.water_ml),
     note: r.note as string,
+    updatedAt: iso(r.updated_at),
+  };
+}
+
+export function toCycleSettings(r: Row | undefined, options?: { maskPrivate?: boolean }): CycleSettingsData {
+  if (!r) {
+    return {
+      ...DEFAULT_CYCLE_SETTINGS,
+      reminderEnabled: options?.maskPrivate ? false : DEFAULT_CYCLE_SETTINGS.reminderEnabled,
+    };
+  }
+  return {
+    averageCycleLength: Number(r.average_cycle_length),
+    averagePeriodLength: Number(r.average_period_length),
+    shareWithPartner: Boolean(r.share_with_partner),
+    reminderEnabled: options?.maskPrivate ? false : Boolean(r.reminder_enabled),
+  };
+}
+
+export function toCyclePeriod(r: Row): CyclePeriodData {
+  return {
+    id: r.id as string,
+    startDate: ymd(r.start_date) as string,
+    endDate: ymd(r.end_date),
+    updatedAt: iso(r.updated_at),
+  };
+}
+
+export function toCycleDailyLog(r: Row): CycleDailyLogData {
+  return {
+    id: r.id as string,
+    date: ymd(r.date) as string,
+    flow: r.flow as CycleFlow,
+    symptoms: Array.isArray(r.symptoms) ? (r.symptoms as string[]) : [],
+    note: (r.note as string) ?? '',
     updatedAt: iso(r.updated_at),
   };
 }

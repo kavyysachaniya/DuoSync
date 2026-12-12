@@ -7,6 +7,7 @@ import { handler } from './security.js';
 import { toHealthLog, toOutfit, toProduct, toUnit, toWardrobeItem, ymd } from './serialize.js';
 import { signMedia } from './media.js';
 import { createDueOutfitReminders, pushOutfitReminders } from './outfitReminders.js';
+import { loadCycleBundle } from './cycle.js';
 
 export const syncRouter = Router();
 syncRouter.use(requireAuth);
@@ -90,13 +91,19 @@ syncRouter.get(
     }
 
     // Rows above are already scoped to what this account may read; sign their images for a short time.
-    const urls = await signMedia([
-      ...productRows.map((p) => p.image_media_id),
-      ...wardrobeRows.flatMap((w) => [
-        w.image_media_id,
-        ...((w.image_media_ids as string[] | undefined) ?? []),
+    const [urls, cycleSelf, cyclePartner] = await Promise.all([
+      signMedia([
+        ...productRows.map((p) => p.image_media_id),
+        ...wardrobeRows.flatMap((w) => [
+          w.image_media_id,
+          ...((w.image_media_ids as string[] | undefined) ?? []),
+        ]),
+        ...outfitRows.map((o) => o.cover_media_id),
       ]),
-      ...outfitRows.map((o) => o.cover_media_id),
+      me.profile?.gender === 'female' ? loadCycleBundle(sql, userId) : Promise.resolve(null),
+      partnerId && me.partner?.gender === 'female'
+        ? loadCycleBundle(sql, partnerId, { isPartnerView: true })
+        : Promise.resolve(null),
     ]);
 
     res.json({
@@ -112,6 +119,10 @@ syncRouter.get(
       })),
       wardrobeItems: wardrobeRows.map((r) => toWardrobeItem(r, userId, urls)),
       outfits: outfitRows.map((r) => toOutfit(r, userId, urls)),
+      cycleData: {
+        self: cycleSelf,
+        partner: cyclePartner,
+      },
     });
   })
 );
