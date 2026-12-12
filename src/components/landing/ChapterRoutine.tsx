@@ -29,12 +29,12 @@ export const ChapterRoutine: React.FC<{ progress: MotionValue<number> }> = ({ pr
   return (
     <div className="w-full flex flex-col items-center justify-center text-center space-y-6">
       {/* Centered Graphic (~65% height feel) */}
-      <div className="w-full max-w-[300px] h-64 sm:h-72 rounded-[28px] bg-[#0E0E13] border border-white/[0.08] backdrop-blur-xl p-5 flex flex-col justify-between select-none shadow-2xl">
+      <div className="w-full max-w-[300px] h-64 sm:h-72 rounded-[28px] bg-[#0A0A0F] border border-white/[0.08] backdrop-blur-xl p-5 flex flex-col justify-between select-none shadow-2xl">
         <div className="flex items-center justify-between pb-3 border-b border-white/[0.06]">
           <span className="text-xs font-mono text-[rgba(245,245,247,0.6)]">
             WEEKLY SYNC
           </span>
-          <span className="text-xs font-mono tabular-nums text-[#38BDF8] font-medium">
+          <span className="text-xs font-mono tabular-nums text-[#8ab4f8] font-medium">
             {done} / {DAYS.length} DONE
           </span>
         </div>
@@ -48,7 +48,7 @@ export const ChapterRoutine: React.FC<{ progress: MotionValue<number> }> = ({ pr
 
         {/* Micro streak pill at bottom of card */}
         <div className={`flex items-center justify-center gap-1.5 pt-2 text-[11px] font-mono text-[rgba(245,245,247,0.6)] border-t border-white/[0.06] ${complete ? 'opacity-100' : 'opacity-0'}`}>
-          <span className="w-1.5 h-1.5 rounded-full bg-[#10B981]" />
+          <span className="w-1.5 h-1.5 rounded-full bg-[#86efac]" />
           <span>Both finished today</span>
         </div>
       </div>

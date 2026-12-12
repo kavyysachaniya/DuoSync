@@ -150,16 +150,16 @@ export const ChapterFits: React.FC<ChapterFitsProps> = ({ progress }) => {
         }}
         className="relative w-full max-w-[340px] rounded-[28px] p-[1px] bg-gradient-to-b from-white/25 via-white/10 to-transparent shadow-2xl select-none"
       >
-        <div className="w-full rounded-[27px] bg-[#0E0E13] p-4 space-y-3.5 text-left border border-white/[0.04]">
+        <div className="w-full rounded-[27px] bg-[#0A0A0F] p-4 space-y-3.5 text-left border border-white/[0.04]">
           {/* 1. Header: Couple Avatars + Occasion Badge */}
           <div className="flex items-center justify-between pb-1 border-b border-white/[0.06]">
             {/* Couple avatars & direction */}
             <div className="flex items-center gap-2">
               <div className="flex items-center -space-x-1.5">
-                <div className="w-6 h-6 rounded-full bg-zinc-800 border border-white/20 flex items-center justify-center text-[10px] font-bold text-white shadow-sm">
+                <div className="w-6 h-6 rounded-full bg-[#8ab4f8]/20 border border-[#8ab4f8]/40 flex items-center justify-center text-[10px] font-bold text-[#8ab4f8] shadow-sm">
                   K
                 </div>
-                <div className="w-6 h-6 rounded-full bg-rose-500/20 border border-rose-500/40 flex items-center justify-center text-[10px] font-bold text-rose-300 shadow-sm">
+                <div className="w-6 h-6 rounded-full bg-[#f4a0c1]/20 border border-[#f4a0c1]/40 flex items-center justify-center text-[10px] font-bold text-[#f4a0c1] shadow-sm">
                   S
                 </div>
               </div>
@@ -249,7 +249,7 @@ export const ChapterFits: React.FC<ChapterFitsProps> = ({ progress }) => {
                   Bottoms
                 </span>
                 <div className="flex items-center gap-1">
-                  <span className="w-2 h-2 rounded-full bg-[#38BDF8] border border-white/30" />
+                  <span className="w-2 h-2 rounded-full bg-[#8ab4f8] border border-white/30" />
                   <span className="text-[9px] font-mono text-white/50">30</span>
                 </div>
               </div>

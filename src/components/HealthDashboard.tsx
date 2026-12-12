@@ -132,6 +132,15 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
 
   const [savingField, setSavingField] = useState<string | null>(null);
   const [savedToast, setSavedToast] = useState<string | null>(null);
+  const liveValuesRef = useRef({
+    weight: currentLog?.weight ?? 0,
+    steps: currentLog?.steps ?? 0,
+    sleepMinutes: currentLog?.sleepMinutes ?? 0,
+    waterMl: currentLog?.waterMl ?? 0,
+  });
+  const pendingCountRef = useRef({ weight: 0, steps: 0, sleep: 0, water: 0 });
+  const saveSeqRef = useRef({ weight: 0, steps: 0, sleep: 0, water: 0 });
+  const prevContextRef = useRef(`${profile.slot}:${selectedDate}`);
 
   // Goals customization drawer state
   const [isGoalsOpen, setIsGoalsOpen] = useState(false);
@@ -151,12 +160,27 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
   const [goalWaterMl, setGoalWaterMl] = useState(String(profile.waterGoalMl));
 
   useEffect(() => {
-    setWeightInput(currentLog?.weight ? String(currentLog.weight) : '');
-    setStepsInput(currentLog?.steps ? String(currentLog.steps) : '');
-    const mins = currentLog?.sleepMinutes ?? 0;
-    setSleepHoursInput(mins > 0 ? String(Math.floor(mins / 60)) : '');
-    setSleepMinsInput(mins > 0 ? String(mins % 60) : '');
-    setWaterInput(currentLog?.waterMl ? String(currentLog.waterMl) : '');
+    const ctxKey = `${profile.slot}:${selectedDate}`;
+    const ctxChanged = prevContextRef.current !== ctxKey;
+    prevContextRef.current = ctxKey;
+    if (ctxChanged || pendingCountRef.current.weight === 0) {
+      liveValuesRef.current.weight = currentLog?.weight ?? 0;
+      setWeightInput(currentLog?.weight ? String(currentLog.weight) : '');
+    }
+    if (ctxChanged || pendingCountRef.current.steps === 0) {
+      liveValuesRef.current.steps = currentLog?.steps ?? 0;
+      setStepsInput(currentLog?.steps ? String(currentLog.steps) : '');
+    }
+    if (ctxChanged || pendingCountRef.current.sleep === 0) {
+      const mins = currentLog?.sleepMinutes ?? 0;
+      liveValuesRef.current.sleepMinutes = mins;
+      setSleepHoursInput(mins > 0 ? String(Math.floor(mins / 60)) : '');
+      setSleepMinsInput(mins > 0 ? String(mins % 60) : '');
+    }
+    if (ctxChanged || pendingCountRef.current.water === 0) {
+      liveValuesRef.current.waterMl = currentLog?.waterMl ?? 0;
+      setWaterInput(currentLog?.waterMl ? String(currentLog.waterMl) : '');
+    }
     setNoteInput(currentLog?.note ?? '');
   }, [
     selectedDate,
@@ -322,13 +346,17 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
     const val = customVal !== undefined ? customVal : parseFloat(weightInput);
     if (Number.isNaN(val) || val < 0 || val > 500) return;
     const rounded = Math.round(val * 10) / 10;
+    liveValuesRef.current.weight = rounded;
     setWeightInput(String(rounded));
+    const seq = ++saveSeqRef.current.weight;
+    pendingCountRef.current.weight += 1;
     setSavingField('weight');
     try {
       await onSaveHealthLog(selectedDate, { weight: rounded });
-      showSavedFeedback('Weight saved');
+      if (saveSeqRef.current.weight === seq) showSavedFeedback('Weight saved');
     } finally {
-      setSavingField(null);
+      pendingCountRef.current.weight = Math.max(0, pendingCountRef.current.weight - 1);
+      if (saveSeqRef.current.weight === seq) setSavingField((prev) => (prev === 'weight' ? null : prev));
     }
   };
 
@@ -345,13 +373,17 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
             const val = parseInt(stepsInput.replace(/,/g, ''), 10);
             return Number.isNaN(val) ? 0 : Math.max(0, Math.min(200000, val));
           })();
+    liveValuesRef.current.steps = cleanSteps;
     setStepsInput(String(cleanSteps));
+    const seq = ++saveSeqRef.current.steps;
+    pendingCountRef.current.steps += 1;
     setSavingField('steps');
     try {
       await onSaveHealthLog(selectedDate, { steps: cleanSteps });
-      showSavedFeedback('Steps saved');
+      if (saveSeqRef.current.steps === seq) showSavedFeedback('Steps saved');
     } finally {
-      setSavingField(null);
+      pendingCountRef.current.steps = Math.max(0, pendingCountRef.current.steps - 1);
+      if (saveSeqRef.current.steps === seq) setSavingField((prev) => (prev === 'steps' ? null : prev));
     }
   };
 
@@ -366,14 +398,18 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
         (Number.isNaN(mins) ? 0 : Math.max(0, Math.min(59, mins)));
     }
     const clamped = Math.max(0, Math.min(1440, totalMins));
+    liveValuesRef.current.sleepMinutes = clamped;
     setSleepHoursInput(String(Math.floor(clamped / 60)));
     setSleepMinsInput(String(clamped % 60));
+    const seq = ++saveSeqRef.current.sleep;
+    pendingCountRef.current.sleep += 1;
     setSavingField('sleep');
     try {
       await onSaveHealthLog(selectedDate, { sleepMinutes: clamped });
-      showSavedFeedback('Sleep saved');
+      if (saveSeqRef.current.sleep === seq) showSavedFeedback('Sleep saved');
     } finally {
-      setSavingField(null);
+      pendingCountRef.current.sleep = Math.max(0, pendingCountRef.current.sleep - 1);
+      if (saveSeqRef.current.sleep === seq) setSavingField((prev) => (prev === 'sleep' ? null : prev));
     }
   };
 
@@ -381,14 +417,36 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
     if (readOnly) return;
     const raw = overrideWaterMl !== undefined ? overrideWaterMl : parseInt(waterInput || '0', 10);
     const cleanMl = Number.isNaN(raw) ? 0 : Math.max(0, Math.min(20000, raw));
+    liveValuesRef.current.waterMl = cleanMl;
     setWaterInput(String(cleanMl));
+    const seq = ++saveSeqRef.current.water;
+    pendingCountRef.current.water += 1;
     setSavingField('water');
     try {
       await onSaveHealthLog(selectedDate, { waterMl: cleanMl });
-      showSavedFeedback('Water saved');
+      if (saveSeqRef.current.water === seq) showSavedFeedback('Water saved');
     } finally {
-      setSavingField(null);
+      pendingCountRef.current.water = Math.max(0, pendingCountRef.current.water - 1);
+      if (saveSeqRef.current.water === seq) setSavingField((prev) => (prev === 'water' ? null : prev));
     }
+  };
+
+  const stepWeight = (delta: number) => {
+    const base = liveValuesRef.current.weight || profile.startWeight || profile.targetWeight || 55;
+    const next = Math.max(1, Math.min(500, Math.round((base + delta) * 10) / 10));
+    void handleSaveWeight(next);
+  };
+  const stepSteps = (delta: number) => {
+    const next = Math.max(0, Math.min(200000, liveValuesRef.current.steps + delta));
+    void handleSaveSteps(next);
+  };
+  const stepSleep = (delta: number) => {
+    const next = Math.max(0, Math.min(1440, liveValuesRef.current.sleepMinutes + delta));
+    void handleSaveSleep(next);
+  };
+  const stepWater = (delta: number) => {
+    const next = Math.max(0, Math.min(20000, liveValuesRef.current.waterMl + delta));
+    void handleSaveWater(next);
   };
 
   const handleSaveNote = async (e: React.FormEvent) => {
@@ -816,10 +874,7 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
               <div className="grid grid-cols-3 gap-1.5 w-full">
                 <button
                   type="button"
-                  onClick={() => {
-                    const base = loggedWeight || profile.startWeight || profile.targetWeight || 55;
-                    handleSaveWeight(Math.max(1, Math.round((base - 0.1) * 10) / 10));
-                  }}
+                  onClick={() => stepWeight(-0.1)}
                   className="h-11 sm:h-12 min-h-[44px] rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-white/10 text-xs font-mono font-bold text-zinc-200 flex items-center justify-center transition-colors active:scale-95 cursor-pointer"
                   title="Decrease 0.1"
                 >
@@ -827,10 +882,7 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
                 </button>
                 <button
                   type="button"
-                  onClick={() => {
-                    const base = loggedWeight || profile.startWeight || profile.targetWeight || 55;
-                    handleSaveWeight(Math.min(500, Math.round((base + 0.1) * 10) / 10));
-                  }}
+                  onClick={() => stepWeight(0.1)}
                   className="h-11 sm:h-12 min-h-[44px] rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-white/10 text-xs font-mono font-bold text-zinc-200 flex items-center justify-center transition-colors active:scale-95 cursor-pointer"
                   title="Increase 0.1"
                 >
@@ -939,7 +991,7 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
               <div className="grid grid-cols-3 gap-1.5 w-full">
                 <button
                   type="button"
-                  onClick={() => handleSaveSteps(Math.max(0, loggedSteps - 500))}
+                  onClick={() => stepSteps(-500)}
                   className="h-11 sm:h-12 min-h-[44px] rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-white/10 text-xs font-mono font-bold text-zinc-200 flex items-center justify-center transition-colors active:scale-95 cursor-pointer"
                   title="Decrease 500 steps"
                 >
@@ -947,7 +999,7 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
                 </button>
                 <button
                   type="button"
-                  onClick={() => handleSaveSteps(loggedSteps + 500)}
+                  onClick={() => stepSteps(500)}
                   className="h-11 sm:h-12 min-h-[44px] rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-white/10 text-xs font-mono font-bold text-zinc-200 flex items-center justify-center transition-colors active:scale-95 cursor-pointer"
                   title="Increase 500 steps"
                 >
@@ -1074,7 +1126,7 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
               <div className="grid grid-cols-3 gap-1.5 w-full">
                 <button
                   type="button"
-                  onClick={() => handleSaveSleep(Math.max(0, loggedSleepMinutes - 30))}
+                  onClick={() => stepSleep(-30)}
                   className="h-11 sm:h-12 min-h-[44px] rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-white/10 text-xs font-mono font-bold text-zinc-200 flex items-center justify-center transition-colors active:scale-95 cursor-pointer"
                   title="Decrease 30 minutes"
                 >
@@ -1082,7 +1134,7 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
                 </button>
                 <button
                   type="button"
-                  onClick={() => handleSaveSleep(loggedSleepMinutes + 30)}
+                  onClick={() => stepSleep(30)}
                   className="h-11 sm:h-12 min-h-[44px] rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-white/10 text-xs font-mono font-bold text-zinc-200 flex items-center justify-center transition-colors active:scale-95 cursor-pointer"
                   title="Increase 30 minutes"
                 >
@@ -1186,7 +1238,7 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
               <div className="grid grid-cols-3 gap-1.5 w-full">
                 <button
                   type="button"
-                  onClick={() => handleSaveWater(Math.max(0, loggedWaterMl - 250))}
+                  onClick={() => stepWater(-250)}
                   className="h-11 sm:h-12 min-h-[44px] rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-white/10 text-xs font-mono font-bold text-zinc-200 flex items-center justify-center transition-colors active:scale-95 cursor-pointer"
                   title="Decrease 250 ml"
                 >
@@ -1194,7 +1246,7 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
                 </button>
                 <button
                   type="button"
-                  onClick={() => handleSaveWater(loggedWaterMl + 250)}
+                  onClick={() => stepWater(250)}
                   className="h-11 sm:h-12 min-h-[44px] rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-white/10 text-xs font-mono font-bold text-zinc-200 flex items-center justify-center transition-colors active:scale-95 cursor-pointer"
                   title="Increase 250 ml"
                 >

@@ -1,14 +1,15 @@
 import React from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { Droplet, HeartPulse, LucideIcon, Shirt } from 'lucide-react';
+import { THEME } from './theme';
 
 export type Pillar = 'health' | 'fit' | 'skin';
 
 const ICONS: Record<Pillar, LucideIcon> = { health: HeartPulse, fit: Shirt, skin: Droplet };
 const EASE = [0.22, 1, 0.36, 1] as const;
 const C = 160; // centre of the 320 × 320 drawing
-const ROSE = '#FB7185';
-const SKY = '#38BDF8';
+const HER = THEME.partnerA;
+const HIS = THEME.partnerB;
 
 interface OrbitProps {
   radius: number;
@@ -77,8 +78,8 @@ export const DuoOrbit: React.FC<{ pillar: Pillar }> = ({ pillar }) => {
       transition={{ duration: still ? 0 : 0.9, ease: EASE }}
     >
       <svg viewBox="0 0 320 320" className="absolute inset-0 h-full w-full overflow-visible" fill="none">
-        <Orbit radius={150} progress={0.82} colour={ROSE} seconds={60} start={-90} still={still} />
-        <Orbit radius={124} progress={0.74} colour={SKY} seconds={80} start={90} reverse still={still} />
+        <Orbit radius={150} progress={0.82} colour={HER} seconds={60} start={-90} still={still} />
+        <Orbit radius={124} progress={0.74} colour={HIS} seconds={80} start={90} reverse still={still} />
       </svg>
 
       <div className="absolute inset-0 flex flex-col items-center justify-center gap-3">
@@ -97,8 +98,8 @@ export const DuoOrbit: React.FC<{ pillar: Pillar }> = ({ pillar }) => {
           </AnimatePresence>
         </div>
         <div className="flex items-center gap-3 font-mono text-[12px] tabular-nums text-white/60">
-          <Value value="82%" colour={ROSE} />
-          <Value value="74%" colour={SKY} />
+          <Value value="82%" colour={HER} />
+          <Value value="74%" colour={HIS} />
         </div>
       </div>
     </motion.div>

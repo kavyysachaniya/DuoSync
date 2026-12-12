@@ -42,17 +42,17 @@ export const SyncSection: React.FC = () => {
         className="relative w-full max-w-[340px] flex items-center justify-center select-none [@media(max-height:700px)]:[zoom:0.78]"
       >
         {/* PHONE 1 (Partner 1 / Kavy) */}
-        <div className="w-[128px] sm:w-[136px] h-[220px] rounded-[24px] bg-[#0E0E13] border border-white/[0.12] backdrop-blur-xl p-2.5 flex flex-col justify-between shadow-2xl relative shrink-0">
+        <div className="w-[128px] sm:w-[136px] h-[220px] rounded-[24px] bg-[#0A0A0F] border border-white/[0.12] backdrop-blur-xl p-2.5 flex flex-col justify-between shadow-2xl relative shrink-0">
           {/* Top Notch + Label */}
           <div className="flex flex-col items-center gap-1">
             <div className="w-7 h-1.5 rounded-full bg-white/20" />
             <div className="flex items-center gap-1">
-              <span className="w-1.5 h-1.5 rounded-full bg-[#FF5C8A]" />
+              <span className="w-1.5 h-1.5 rounded-full bg-[#8ab4f8]" />
               <span className="text-[9px] font-medium text-white/70">Kavy</span>
             </div>
           </div>
 
-          {/* Activity Ring (Rose to Amber) */}
+          {/* Activity Ring (His sky accent) */}
           <div className="flex-1 flex flex-col items-center justify-center my-auto">
             <div className="relative w-16 h-16 flex items-center justify-center">
               <svg viewBox="0 0 64 64" className="w-full h-full -rotate-90">
@@ -68,7 +68,7 @@ export const SyncSection: React.FC = () => {
                   cx="32"
                   cy="32"
                   r="24"
-                  stroke="url(#syncRose)"
+                  stroke="url(#syncHis)"
                   strokeWidth="5"
                   strokeLinecap="round"
                   strokeDasharray={2 * Math.PI * 24}
@@ -76,9 +76,9 @@ export const SyncSection: React.FC = () => {
                   fill="none"
                 />
                 <defs>
-                  <linearGradient id="syncRose" x1="0%" y1="0%" x2="100%" y2="100%">
-                    <stop offset="0%" stopColor="#F43F5E" />
-                    <stop offset="100%" stopColor="#FDA4AF" />
+                  <linearGradient id="syncHis" x1="0%" y1="0%" x2="100%" y2="100%">
+                    <stop offset="0%" stopColor="#8ab4f8" />
+                    <stop offset="100%" stopColor="#bcd4fc" />
                   </linearGradient>
                 </defs>
               </svg>
@@ -96,7 +96,7 @@ export const SyncSection: React.FC = () => {
         {/* Sync Laser Bridge ONLY in the gap between the phones */}
         <div className="relative w-8 sm:w-12 h-6 flex items-center justify-center shrink-0">
           {/* Connecting Laser Line */}
-          <div className="w-full h-[1.5px] bg-gradient-to-r from-[#F43F5E] via-white to-[#38BDF8] shadow-[0_0_8px_rgba(255,255,255,0.7)]" />
+          <div className="w-full h-[1.5px] bg-gradient-to-r from-[#8ab4f8] via-white to-[#f4a0c1] shadow-[0_0_8px_rgba(255,255,255,0.7)]" />
 
           {/* Traveling Sync Pulse Dot */}
           {!shouldReduceMotion && (
@@ -116,17 +116,17 @@ export const SyncSection: React.FC = () => {
         </div>
 
         {/* PHONE 2 (Partner 2 / Sneha) */}
-        <div className="w-[128px] sm:w-[136px] h-[220px] rounded-[24px] bg-[#0E0E13] border border-white/[0.12] backdrop-blur-xl p-2.5 flex flex-col justify-between shadow-2xl relative shrink-0">
+        <div className="w-[128px] sm:w-[136px] h-[220px] rounded-[24px] bg-[#0A0A0F] border border-white/[0.12] backdrop-blur-xl p-2.5 flex flex-col justify-between shadow-2xl relative shrink-0">
           {/* Top Notch + Label */}
           <div className="flex flex-col items-center gap-1">
             <div className="w-7 h-1.5 rounded-full bg-white/20" />
             <div className="flex items-center gap-1">
-              <span className="w-1.5 h-1.5 rounded-full bg-[#38BDF8]" />
+              <span className="w-1.5 h-1.5 rounded-full bg-[#f4a0c1]" />
               <span className="text-[9px] font-medium text-white/70">Sneha</span>
             </div>
           </div>
 
-          {/* Activity Ring (Sky / Indigo) */}
+          {/* Activity Ring (Her accent) */}
           <div className="flex-1 flex flex-col items-center justify-center my-auto">
             <div className="relative w-16 h-16 flex items-center justify-center">
               <svg viewBox="0 0 64 64" className="w-full h-full -rotate-90">
@@ -142,7 +142,7 @@ export const SyncSection: React.FC = () => {
                   cx="32"
                   cy="32"
                   r="24"
-                  stroke="url(#syncSky)"
+                  stroke="url(#syncHer)"
                   strokeWidth="5"
                   strokeLinecap="round"
                   strokeDasharray={2 * Math.PI * 24}
@@ -150,9 +150,9 @@ export const SyncSection: React.FC = () => {
                   fill="none"
                 />
                 <defs>
-                  <linearGradient id="syncSky" x1="0%" y1="0%" x2="100%" y2="100%">
-                    <stop offset="0%" stopColor="#38BDF8" />
-                    <stop offset="100%" stopColor="#818CF8" />
+                  <linearGradient id="syncHer" x1="0%" y1="0%" x2="100%" y2="100%">
+                    <stop offset="0%" stopColor="#f4a0c1" />
+                    <stop offset="100%" stopColor="#f9c6da" />
                   </linearGradient>
                 </defs>
               </svg>

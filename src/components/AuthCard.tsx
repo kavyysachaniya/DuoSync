@@ -193,7 +193,7 @@ export const AuthCard: React.FC<AuthCardProps> = ({ onSuccess, initialMode = 'si
                 placeholder="e.g. Alex"
                 maxLength={40}
                 required
-                className="w-full min-h-[44px] bg-black border border-white/10 rounded-xl pl-9 pr-3 text-base sm:text-sm text-zinc-100 placeholder:text-zinc-600 focus:outline-none focus:border-rose-500/70"
+                className="w-full min-h-[44px] bg-black border border-white/10 rounded-xl pl-9 pr-3 text-base sm:text-sm text-zinc-100 placeholder:text-zinc-600 focus:outline-none focus:border-white/40"
               />
             </div>
           </div>
@@ -210,7 +210,7 @@ export const AuthCard: React.FC<AuthCardProps> = ({ onSuccess, initialMode = 'si
               onChange={(e) => setEmail(e.target.value)}
               placeholder="you@example.com"
               autoComplete="email"
-              className="w-full min-h-[44px] bg-black border border-white/10 rounded-xl pl-9 pr-3 text-base sm:text-sm text-zinc-100 placeholder:text-zinc-600 focus:outline-none focus:border-rose-500/70"
+              className="w-full min-h-[44px] bg-black border border-white/10 rounded-xl pl-9 pr-3 text-base sm:text-sm text-zinc-100 placeholder:text-zinc-600 focus:outline-none focus:border-white/40"
             />
           </div>
         </div>
@@ -223,7 +223,7 @@ export const AuthCard: React.FC<AuthCardProps> = ({ onSuccess, initialMode = 'si
                 <button
                   type="button"
                   onClick={() => switchMode('forgot')}
-                  className="text-xs font-medium text-rose-400 hover:text-rose-300 py-0.5 transition-colors cursor-pointer"
+                  className="text-xs font-medium text-zinc-400 hover:text-white py-0.5 transition-colors cursor-pointer"
                 >
                   Forgot password?
                 </button>
@@ -239,7 +239,7 @@ export const AuthCard: React.FC<AuthCardProps> = ({ onSuccess, initialMode = 'si
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder={authMode === 'signup' ? 'Min. 12 characters' : 'Your password'}
                 autoComplete={authMode === 'signup' ? 'new-password' : 'current-password'}
-                className="w-full min-h-[44px] bg-black border border-white/10 rounded-xl pl-9 pr-12 text-base sm:text-sm text-zinc-100 placeholder:text-zinc-600 focus:outline-none focus:border-rose-500/70"
+                className="w-full min-h-[44px] bg-black border border-white/10 rounded-xl pl-9 pr-12 text-base sm:text-sm text-zinc-100 placeholder:text-zinc-600 focus:outline-none focus:border-white/40"
               />
               <button
                 type="button"
@@ -292,10 +292,10 @@ export const AuthCard: React.FC<AuthCardProps> = ({ onSuccess, initialMode = 'si
         <button
           type="submit"
           disabled={loading}
-          className="w-full min-h-[46px] rounded-2xl bg-gradient-to-r from-rose-500 to-rose-600 hover:from-rose-600 hover:to-rose-700 text-white text-xs sm:text-sm font-semibold flex items-center justify-center gap-2 transition-all shadow-lg shadow-rose-500/20 disabled:opacity-60"
+          className="w-full min-h-[46px] rounded-2xl bg-white hover:bg-zinc-200 text-zinc-950 text-xs sm:text-sm font-semibold flex items-center justify-center gap-2 transition-all shadow-lg shadow-white/10 disabled:opacity-60 cursor-pointer"
         >
           {loading ? (
-            <Loader2 className="w-4 h-4 animate-spin text-white" />
+            <Loader2 className="w-4 h-4 animate-spin text-zinc-950" />
           ) : (
             <>
               <span>

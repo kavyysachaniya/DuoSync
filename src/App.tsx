@@ -360,7 +360,6 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
     lastToday.current = todayDate;
     setSelectedDate((chosen) => (chosen === previous ? todayDate : chosen));
   }, [todayDate]);
-  const headerAvatarPhoto = me.profile?.avatarUrl ?? null;
 
   useEffect(() => {
     try {
@@ -454,6 +453,7 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
   const activeProfile = activeSlot === 'partner' && partnerProfile ? partnerProfile : selfProfile;
   const otherProfile = activeProfile?.slot === 'partner' ? selfProfile : partnerProfile;
   const readOnly = activeProfile?.slot === 'partner';
+  const headerAvatarPhoto = activeProfile?.slot === 'partner' ? (me.partner?.avatarUrl ?? null) : (me.profile?.avatarUrl ?? null);
   // The setup screens set their own accent while they are open.
   useAccent(manualWizardOpen ? undefined : activeProfile?.gender ?? me.profile?.gender);
 
@@ -713,7 +713,7 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
             aria-label="Account & Partner Settings"
           >
             <UserAvatar
-              name={selfProfile.name}
+              name={activeProfile.name}
               photoUrl={headerAvatarPhoto}
               size="md"
             />

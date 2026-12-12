@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, ApiError, ProductInput, UnitEdit, UnitInput } from '../services/apiClient';
+import { createHealthSyncQueue, type HealthLogUpdates } from './healthSyncQueue';
 import {
   CareProduct,
   Gender,
@@ -51,9 +52,12 @@ export function useWorkspace(me: Me | null, onMeChange: (me: Me) => void, onErro
   const userId = me?.user.id ?? null;
   const userIdRef = useRef<string | null>(null);
   userIdRef.current = userId;
+  const healthQueueRef = useRef<ReturnType<typeof createHealthSyncQueue> | null>(null);
 
   // Drop everything the moment the account changes or signs out: no private data outlives its owner's session.
   useEffect(() => {
+    healthQueueRef.current?.dispose();
+    healthQueueRef.current = null;
     setSnapshot(null);
     setLoadError(null);
     versionRef.current = 0;
@@ -74,7 +78,9 @@ export function useWorkspace(me: Me | null, onMeChange: (me: Me) => void, onErro
       // Discard answers that belong to a previous account (e.g. sign-out + sign-in while a request was open).
       if (userIdRef.current !== forUser || snap.me.user.id !== forUser) return;
       versionRef.current = snap.version;
-      setSnapshot(snap);
+      const queue = healthQueueRef.current;
+      const mergedHealthLogs = queue ? queue.overlayPending(snap.healthLogs, snap.me.user.id) : snap.healthLogs;
+      setSnapshot(mergedHealthLogs === snap.healthLogs ? snap : { ...snap, healthLogs: mergedHealthLogs });
       setLoadError(null);
       onMeChange(snap.me);
     } catch (err) {
@@ -133,28 +139,56 @@ export function useWorkspace(me: Me | null, onMeChange: (me: Me) => void, onErro
   const patch = useCallback((fn: (s: SyncSnapshot) => SyncSnapshot) => setSnapshot((s) => (s ? fn(s) : s)), []);
 
   // ── Health ───────────────────────────────────────────────────────────────
+  const guardRef = useRef(guard);
+  guardRef.current = guard;
+  const patchRef = useRef(patch);
+  patchRef.current = patch;
+  const refreshRef = useRef(refresh);
+  refreshRef.current = refresh;
+
+  useEffect(() => {
+    if (!userId) return;
+    const queue = createHealthSyncQueue({
+      persist: (date, updates) => guardRef.current(() => api.data.saveHealthLog({ date, ...updates })),
+      onPatchSelfLog: (date, updates, serverLog) => {
+        patchRef.current((s) => {
+          const existing = s.healthLogs.find((l) => l.profileSlot === 'self' && l.date === date);
+          const base = serverLog ?? existing;
+          const next: HealthLogDoc = {
+            id: base?.id ?? `local-${date}`,
+            ownerUserId: base?.ownerUserId ?? s.me.user.id,
+            profileSlot: 'self',
+            date,
+            weight: base?.weight ?? 0,
+            steps: base?.steps ?? 0,
+            sleepMinutes: base?.sleepMinutes ?? 0,
+            waterMl: base?.waterMl ?? 0,
+            note: base?.note ?? '',
+            ...updates,
+          };
+          return { ...s, healthLogs: [next, ...s.healthLogs.filter((l) => !(l.profileSlot === 'self' && l.date === date))] };
+        });
+      },
+      onSettled: () => void refreshRef.current(),
+    });
+    healthQueueRef.current = queue;
+    return () => {
+      queue.dispose();
+      if (healthQueueRef.current === queue) healthQueueRef.current = null;
+    };
+  }, [userId]);
+
   const saveHealthLog = useCallback(
-    async (date: string, updates: Partial<Pick<HealthLogDoc, 'weight' | 'steps' | 'sleepMinutes' | 'waterMl' | 'note'>>) => {
-      patch((s) => {
-        const existing = s.healthLogs.find((l) => l.profileSlot === 'self' && l.date === date);
-        const next: HealthLogDoc = {
-          id: existing?.id ?? `local-${date}`,
-          ownerUserId: s.me.user.id,
-          profileSlot: 'self',
-          date,
-          weight: existing?.weight ?? 0,
-          steps: existing?.steps ?? 0,
-          sleepMinutes: existing?.sleepMinutes ?? 0,
-          waterMl: existing?.waterMl ?? 0,
-          note: existing?.note ?? '',
-          ...updates,
-        };
-        return { ...s, healthLogs: [next, ...s.healthLogs.filter((l) => !(l.profileSlot === 'self' && l.date === date))] };
-      });
+    async (date: string, updates: HealthLogUpdates) => {
+      const queue = healthQueueRef.current;
+      if (queue) {
+        await queue.enqueue(date, updates);
+        return;
+      }
       await guard(() => api.data.saveHealthLog({ date, ...updates }));
       void refresh();
     },
-    [guard, patch, refresh]
+    [guard, refresh]
   );
 
   const updateGoals = useCallback(
