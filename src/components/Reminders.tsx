@@ -12,17 +12,29 @@ const timeLabel = (time: string) => {
   return new Date(2000, 0, 1, h, m).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
 };
 
+type ReminderAction =
+  | 'enable'
+  | 'disable'
+  | 'toggleEmail'
+  | 'setEmail'
+  | 'setTime'
+  | 'testPush'
+  | 'testEmail'
+  | 'forget';
+
 function useReminders(userId: string, active: boolean) {
   const [prefs, setPrefs] = useState<ReminderPreferences | null>(null);
   const [emailPrefs, setEmailPrefs] = useState<EmailReminderStatus>({ enabled: false, configured: false });
   const [here, setHere] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<string | null>(null);
+  const [busyAction, setBusyAction] = useState<ReminderAction | null>(null);
+  const [pushMessage, setPushMessage] = useState<string | null>(null);
+  const [emailMessage, setEmailMessage] = useState<string | null>(null);
 
   useEffect(() => {
     if (!active) return;
     let current = true;
-    setMessage(null);
+    setPushMessage(null);
+    setEmailMessage(null);
     void (async () => {
       try {
         const res = await api.push.preferences();
@@ -33,7 +45,7 @@ function useReminders(userId: string, active: boolean) {
           setHere(subscribed);
         }
       } catch {
-        if (current) setMessage('Could not load your reminder setting.');
+        if (current) setPushMessage('Could not load your reminder setting.');
       }
     })();
     return () => {
@@ -41,15 +53,18 @@ function useReminders(userId: string, active: boolean) {
     };
   }, [userId, active]);
 
-  const run = useCallback(async (work: () => Promise<void>) => {
-    setBusy(true);
-    setMessage(null);
+  const run = useCallback(async (action: ReminderAction, target: 'push' | 'email', work: () => Promise<void>) => {
+    setBusyAction(action);
+    if (target === 'push') setPushMessage(null);
+    else setEmailMessage(null);
     try {
       await work();
     } catch (err) {
-      setMessage(err instanceof Error ? err.message : 'Could not save that.');
+      const msg = err instanceof Error ? err.message : 'Could not save that.';
+      if (target === 'push') setPushMessage(msg);
+      else setEmailMessage(msg);
     } finally {
-      setBusy(false);
+      setBusyAction(null);
     }
   }, []);
 
@@ -65,45 +80,47 @@ function useReminders(userId: string, active: boolean) {
     prefs,
     emailPrefs,
     here,
-    busy,
-    message,
+    busy: busyAction !== null,
+    busyAction,
+    pushMessage,
+    emailMessage,
     /** Permission first (it must follow the tap), then the preference. */
     enable: () =>
-      run(async () => {
+      run('enable', 'push', async () => {
         const result = await enablePush(userId);
         if (result.ok === false) {
-          setMessage(PROBLEM_HELP[result.reason]);
+          setPushMessage(PROBLEM_HELP[result.reason]);
           return;
         }
         setHere(true);
         await save({ vitalsEnabled: true });
       }),
-    disable: () => run(() => save({ vitalsEnabled: false })),
+    disable: () => run('disable', 'push', () => save({ vitalsEnabled: false })),
     toggleEmail: () =>
-      run(async () => {
+      run('toggleEmail', 'email', async () => {
         const next = !emailPrefs.enabled;
         await save({ emailEnabled: next });
         if (next && !emailPrefs.configured) {
-          setMessage('Saved. Note: email delivery is not configured on this server yet.');
+          setEmailMessage('Saved. Note: email delivery is not configured on this server yet.');
         }
       }),
-    setEmail: (enabled: boolean) => run(() => save({ emailEnabled: enabled })),
-    setTime: (vitalsTime: string) => run(() => save({ vitalsTime })),
+    setEmail: (enabled: boolean) => run('setEmail', 'email', () => save({ emailEnabled: enabled })),
+    setTime: (vitalsTime: string) => run('setTime', 'push', () => save({ vitalsTime })),
     test: () =>
-      run(async () => {
+      run('testPush', 'push', async () => {
         await api.push.test();
-        setMessage('Test sent. It should appear in a few seconds.');
+        setPushMessage('Test sent. It should appear in a few seconds.');
       }),
     testEmail: () =>
-      run(async () => {
+      run('testEmail', 'email', async () => {
         await api.push.testEmail();
-        setMessage('Test email sent. Check your inbox (and spam folder).');
+        setEmailMessage('Test email sent. Check your inbox (and spam folder).');
       }),
     forgetDevice: () =>
-      run(async () => {
+      run('forget', 'push', async () => {
         await disablePush({ tellServer: true });
         setHere(false);
-        setMessage('This device will no longer receive notifications.');
+        setPushMessage('This device will no longer receive notifications.');
       }),
   };
 }
@@ -149,14 +166,14 @@ export const OnboardingReminder: React.FC<{ userId: string }> = ({ userId }) => 
             Your phone can notify you once a day and alert you for your partner’s outfit messages, or you can get reminders by email.
           </p>
           <div className="grid grid-cols-2 gap-2">
-            <Button size="sm" loading={r.busy} onClick={r.enable}>
+            <Button size="sm" loading={r.busyAction === 'enable'} disabled={r.busy} onClick={r.enable}>
               Yes, remind me
             </Button>
             <Button size="sm" variant="secondary" disabled={r.busy} aria-pressed={declined} onClick={r.disable}>
               Not now
             </Button>
           </div>
-          {declined && !r.message && <Note text="No reminders. You can turn them on later in Account & Settings." />}
+          {declined && !r.pushMessage && <Note text="No reminders. You can turn them on later in Account & Settings." />}
         </>
       )}
       <div className="flex items-center justify-between gap-3 border-t border-white/[0.06] pt-2.5">
@@ -177,7 +194,8 @@ export const OnboardingReminder: React.FC<{ userId: string }> = ({ userId }) => 
         </button>
       </div>
       {emailOn && !on && r.prefs && <TimeField value={r.prefs.vitalsTime} disabled={r.busy} onSave={r.setTime} />}
-      <Note text={r.message} />
+      <Note text={r.pushMessage} />
+      <Note text={r.emailMessage} />
     </section>
   );
 };
@@ -210,6 +228,45 @@ export const ReminderSetting: React.FC<{ userId: string; email?: string; active:
         </button>
       </div>
 
+      {(on || r.pushMessage) && (
+        <div className="space-y-3 border-t border-white/[0.06] p-3">
+          {on && !r.here && (
+            <div className="space-y-2">
+              <p className="text-xs leading-relaxed text-amber-200">This device is not receiving push notifications yet.</p>
+              <Button size="sm" block variant="secondary" loading={r.busyAction === 'enable'} disabled={r.busy} onClick={r.enable}>
+                Enable push on this device
+              </Button>
+            </div>
+          )}
+          {on && r.here && (
+            <div className="space-y-1">
+              <Button
+                size="sm"
+                block
+                variant="secondary"
+                className="!rounded-2xl !min-h-[48px]"
+                loading={r.busyAction === 'testPush'}
+                disabled={r.busy}
+                leading={<Send className="h-4 w-4" />}
+                onClick={r.test}
+              >
+                Send test notification
+              </Button>
+              <button
+                type="button"
+                disabled={r.busy}
+                onClick={r.forgetDevice}
+                className="flex min-h-[44px] w-full items-center justify-center gap-1.5 text-xs font-medium text-zinc-500 transition-colors hover:text-white disabled:opacity-50"
+              >
+                <BellOff className="h-3.5 w-3.5" aria-hidden />
+                Stop notifications on this device
+              </button>
+            </div>
+          )}
+          <Note text={r.pushMessage} />
+        </div>
+      )}
+
       {/* Email Reminders switch row */}
       <div className={`${rowClass} border-t border-white/[0.06]`}>
         <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white/[0.06] text-zinc-300" aria-hidden>
@@ -234,34 +291,29 @@ export const ReminderSetting: React.FC<{ userId: string; email?: string; active:
         </button>
       </div>
 
-      {(on || emailOn || r.here || r.message) && (
+      {(emailOn || r.emailMessage) && (
         <div className="space-y-3 border-t border-white/[0.06] p-3">
-          {(on || emailOn) && r.prefs && <TimeField value={r.prefs.vitalsTime} disabled={r.busy} onSave={r.setTime} />}
-          {on && !r.here && (
-            <div className="space-y-2">
-              <p className="text-xs leading-relaxed text-amber-200">This device is not receiving push notifications yet.</p>
-              <Button size="sm" block variant="secondary" loading={r.busy} onClick={r.enable}>
-                Enable push on this device
-              </Button>
-            </div>
-          )}
-          {r.here && (
-            <div className="space-y-1">
-              <Button size="sm" block variant="secondary" className="!rounded-2xl !min-h-[48px]" loading={r.busy} leading={<Send className="h-4 w-4" />} onClick={r.test}>
-                Send test notification
-              </Button>
-              <button type="button" disabled={r.busy} onClick={r.forgetDevice} className="flex min-h-[44px] w-full items-center justify-center gap-1.5 text-xs font-medium text-zinc-500 transition-colors hover:text-white">
-                <BellOff className="h-3.5 w-3.5" aria-hidden />
-                Stop notifications on this device
-              </button>
-            </div>
-          )}
           {emailOn && (
-            <Button size="sm" block variant="secondary" className="!rounded-2xl !min-h-[48px]" loading={r.busy} leading={<Mail className="h-4 w-4" />} onClick={r.testEmail}>
+            <Button
+              size="sm"
+              block
+              variant="secondary"
+              className="!rounded-2xl !min-h-[48px]"
+              loading={r.busyAction === 'testEmail'}
+              disabled={r.busy}
+              leading={<Mail className="h-4 w-4" />}
+              onClick={r.testEmail}
+            >
               Send test email
             </Button>
           )}
-          <Note text={r.message} />
+          <Note text={r.emailMessage} />
+        </div>
+      )}
+
+      {(on || emailOn) && r.prefs && (
+        <div className="border-t border-white/[0.06] p-3">
+          <TimeField value={r.prefs.vitalsTime} disabled={r.busy} onSave={r.setTime} />
         </div>
       )}
     </>
