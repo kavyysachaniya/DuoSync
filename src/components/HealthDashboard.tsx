@@ -1311,13 +1311,37 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
       </div>
 
       {/* ══════════════════════════════════════════════════════════════════════
+          PERIOD & CYCLE TRACKER (Her Health Dashboard only, above Daily Log)
+          ══════════════════════════════════════════════════════════════════════ */}
+      {profile.gender === 'female' && (!readOnly || cycle !== null) && (
+        <div
+          className={`snap-start scroll-mt-[68px] sm:scroll-mt-[76px] pt-0.5 ${
+            readOnly ? 'pb-16 sm:pb-8' : ''
+          }`}
+        >
+          <PeriodTrackerCard
+            cycle={cycle}
+            readOnly={readOnly}
+            ringProps={cardRing}
+            selectedDate={selectedDate}
+            todayDate={todayDate}
+            onSelectDate={onSelectDate}
+            onStartPeriod={onStartPeriod}
+            onEndPeriod={onEndPeriod}
+            onUpdatePeriod={onUpdatePeriod}
+            onDeletePeriod={onDeletePeriod}
+            onSaveCycleDaily={onSaveCycleDaily}
+            onUpdateCycleSettings={onUpdateCycleSettings}
+          />
+        </div>
+      )}
+
+      {/* ══════════════════════════════════════════════════════════════════════
           DAILY WELLNESS NOTE
           ══════════════════════════════════════════════════════════════════════ */}
       <div
         hidden={readOnly}
-        className={`snap-start scroll-mt-[68px] sm:scroll-mt-[76px] pt-1 ${
-          profile.gender === 'female' && (!readOnly || cycle !== null) ? 'pb-4' : 'pb-16 sm:pb-8'
-        }`}
+        className="snap-start scroll-mt-[68px] sm:scroll-mt-[76px] pt-1 pb-16 sm:pb-8"
       >
         <form
           onSubmit={handleSaveNote}
@@ -1344,27 +1368,6 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
           </button>
         </form>
       </div>
-
-      {/* ══════════════════════════════════════════════════════════════════════
-          PERIOD & CYCLE TRACKER (Her Health Dashboard only)
-          ══════════════════════════════════════════════════════════════════════ */}
-      {profile.gender === 'female' && (!readOnly || cycle !== null) && (
-        <div className="snap-start scroll-mt-[68px] sm:scroll-mt-[76px] pt-1 pb-16 sm:pb-8">
-          <PeriodTrackerCard
-            cycle={cycle}
-            readOnly={readOnly}
-            selectedDate={selectedDate}
-            todayDate={todayDate}
-            onSelectDate={onSelectDate}
-            onStartPeriod={onStartPeriod}
-            onEndPeriod={onEndPeriod}
-            onUpdatePeriod={onUpdatePeriod}
-            onDeletePeriod={onDeletePeriod}
-            onSaveCycleDaily={onSaveCycleDaily}
-            onUpdateCycleSettings={onUpdateCycleSettings}
-          />
-        </div>
-      )}
 
       {/* ══════════════════════════════════════════════════════════════════════
           CUSTOMIZE DAILY TARGETS MODAL / DRAWER
