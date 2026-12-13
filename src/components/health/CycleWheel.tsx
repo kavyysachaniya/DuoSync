@@ -76,6 +76,10 @@ function polar(cx: number, cy: number, r: number, deg: number): { x: number; y: 
   };
 }
 
+/** Total angular sweep (in degrees) across Day 1..N, leaving a 38° top-left gap for the tail arrow and droplet. */
+const ARC_SPAN_DEG = 322;
+const RING_STROKE = 22;
+
 function describeArc(cx: number, cy: number, r: number, startDeg: number, endDeg: number): string {
   const span = endDeg - startDeg;
   if (span <= 0.1) return '';
@@ -90,7 +94,8 @@ function describeArc(cx: number, cy: number, r: number, startDeg: number, endDeg
 
 function dayToDeg(day: number, totalDays: number): number {
   const safeTotal = Math.max(14, totalDays);
-  return -90 + ((day - 1) / safeTotal) * 360;
+  const clampedDay = Math.min(safeTotal, Math.max(1, day));
+  return -90 + ((clampedDay - 1) / Math.max(1, safeTotal - 1)) * ARC_SPAN_DEG;
 }
 
 function formatWheelDate(dateStr: string, todayStr: string): string {
@@ -223,8 +228,8 @@ export const CycleWheel: React.FC<CycleWheelProps> = ({
 }) => {
   const cx = 170;
   const cy = 170;
-  const rTrack = 130;
-  const rDots = 107;
+  const rTrack = 128;
+  const rDots = 102;
 
   const svgRef = useRef<SVGSVGElement | null>(null);
   const draggingRef = useRef(false);
@@ -273,14 +278,18 @@ export const CycleWheel: React.FC<CycleWheelProps> = ({
       ? polar(cx, cy, rTrack, dayToDeg(summary.cycleDay, totalRingDays))
       : null;
 
-  const dropletPos = polar(cx, cy, rTrack, dayToDeg(1, totalRingDays) - 14);
+  const dropletPos = polar(cx, cy, rTrack, -90 - 17);
   const ovulationPos =
     ovulationDayNum !== null ? polar(cx, cy, rTrack, dayToDeg(ovulationDayNum, totalRingDays)) : null;
 
-  const arrowEndDeg = dayToDeg(totalRingDays, totalRingDays) - 3;
-  const arrowTip = polar(cx, cy, rTrack, arrowEndDeg);
-  const arrowLeft = polar(cx, cy, rTrack - 5, arrowEndDeg - 5);
-  const arrowRight = polar(cx, cy, rTrack + 5, arrowEndDeg - 5);
+  // Tail track extends slightly past the last day to house an integrated curved arrow inside the dark cap
+  const tailEndDeg = -90 + ARC_SPAN_DEG + 4;
+  const arrowTipDeg = tailEndDeg - 1.5;
+  const arrowShaftStartDeg = tailEndDeg - 15;
+  const arrowTip = polar(cx, cy, rTrack, arrowTipDeg);
+  const arrowBackDeg = arrowTipDeg - 5;
+  const arrowLeft = polar(cx, cy, rTrack - 4.8, arrowBackDeg);
+  const arrowRight = polar(cx, cy, rTrack + 4.8, arrowBackDeg);
 
   const { headline, subline, learnLabel } = computeCenterCopy(summary, selectedDate);
   const hasCycle = summary.cycleDay !== null;
@@ -295,8 +304,16 @@ export const CycleWheel: React.FC<CycleWheelProps> = ({
     let deg = (Math.atan2(ny - cy, nx - cx) * 180) / Math.PI + 90;
     if (deg < 0) deg += 360;
 
-    const rawDay = Math.round((deg / 360) * totalRingDays) + 1;
-    const day = ((rawDay - 1) % totalRingDays) + 1;
+    // Map top-left open gap cleanly to either Day 1 or final day
+    let ratio: number;
+    if (deg > ARC_SPAN_DEG) {
+      const gapMid = ARC_SPAN_DEG + (360 - ARC_SPAN_DEG) / 2;
+      ratio = deg >= gapMid ? 0 : 1;
+    } else {
+      ratio = deg / ARC_SPAN_DEG;
+    }
+
+    const day = Math.min(totalRingDays, Math.max(1, Math.round(ratio * Math.max(1, totalRingDays - 1)) + 1));
     const targetDate = addDaysUtc(summary.currentCycleStart, day - 1);
     if (targetDate !== selectedDate) {
       onSelectDate(targetDate);
@@ -312,48 +329,47 @@ export const CycleWheel: React.FC<CycleWheelProps> = ({
   return (
     <div className="space-y-3">
       {/* Spacious Interactive Cycle Ring */}
-      <div className="relative mx-auto w-full max-w-[316px] aspect-square select-none">
+      <div className="relative mx-auto w-full max-w-[324px] aspect-square select-none">
         <svg ref={svgRef} viewBox="0 0 340 340" className="w-full h-full overflow-visible">
-          {/* Base circular track */}
-          <circle
-            cx={cx}
-            cy={cy}
-            r={rTrack}
+          {/* Open Clue-style slate base arc from Day 1 clockwise to tail arrow */}
+          <path
+            d={describeArc(cx, cy, rTrack, -90, tailEndDeg)}
             fill="none"
-            stroke="rgba(255,255,255,0.07)"
-            strokeWidth={17}
+            stroke="#3b3b42"
+            strokeWidth={RING_STROKE}
+            strokeLinecap="round"
           />
 
-          {/* Follicular phase arc (sky-blue) */}
+          {/* Follicular phase arc starting immediately after period ends */}
           {follicularEndDay >= follicularStartDay && (
             <path
               d={describeArc(
                 cx,
                 cy,
                 rTrack,
-                dayToDeg(follicularStartDay - 0.15, totalRingDays),
-                dayToDeg(follicularEndDay + 0.15, totalRingDays)
+                dayToDeg(periodArcEndDay + 0.72, totalRingDays),
+                dayToDeg(follicularEndDay + 0.1, totalRingDays)
               )}
               fill="none"
-              stroke={hasCycle ? 'rgba(56,189,248,0.45)' : 'rgba(56,189,248,0.2)'}
-              strokeWidth={17}
+              stroke={hasCycle ? 'rgba(56,189,248,0.62)' : 'rgba(56,189,248,0.28)'}
+              strokeWidth={RING_STROKE}
               strokeLinecap="round"
             />
           )}
 
-          {/* Luteal phase arc (purple) */}
-          {lutealEndDay > lutealStartDay && (
+          {/* Luteal phase arc ending cleanly before the tail arrow cap */}
+          {lutealEndDay > lutealStartDay + 1 && (
             <path
               d={describeArc(
                 cx,
                 cy,
                 rTrack,
-                dayToDeg(lutealStartDay - 0.1, totalRingDays),
-                dayToDeg(lutealEndDay - 0.35, totalRingDays)
+                dayToDeg(lutealStartDay + 0.15, totalRingDays),
+                dayToDeg(Math.max(lutealStartDay + 1, lutealEndDay - 1.1), totalRingDays)
               )}
               fill="none"
-              stroke={hasCycle ? 'rgba(192,132,252,0.42)' : 'rgba(192,132,252,0.2)'}
-              strokeWidth={17}
+              stroke={hasCycle ? 'rgba(192,132,252,0.52)' : 'rgba(192,132,252,0.24)'}
+              strokeWidth={RING_STROKE}
               strokeLinecap="round"
             />
           )}
@@ -364,12 +380,12 @@ export const CycleWheel: React.FC<CycleWheelProps> = ({
               cx,
               cy,
               rTrack,
-              dayToDeg(1 - 0.12, totalRingDays),
-              dayToDeg(periodArcEndDay + 0.22, totalRingDays)
+              dayToDeg(1, totalRingDays),
+              dayToDeg(periodArcEndDay + 0.12, totalRingDays)
             )}
             fill="none"
-            stroke={hasCycle ? '#fb7185' : 'rgba(251,113,133,0.4)'}
-            strokeWidth={17}
+            stroke={hasCycle ? '#fb7185' : 'rgba(251,113,133,0.45)'}
+            strokeWidth={RING_STROKE}
             strokeLinecap="round"
           />
 
@@ -384,37 +400,42 @@ export const CycleWheel: React.FC<CycleWheelProps> = ({
                 dayToDeg(fertileEndDay, totalRingDays)
               )}
               fill="none"
-              stroke={hasCycle ? '#0d9488' : 'rgba(13,148,136,0.35)'}
-              strokeWidth={17}
+              stroke={hasCycle ? '#0d9488' : 'rgba(13,148,136,0.38)'}
+              strokeWidth={RING_STROKE}
               strokeLinecap="round"
             />
           )}
 
-          {/* Cycle return arrow near Day N -> Day 1 */}
-          <path
-            d={`M ${arrowLeft.x.toFixed(1)} ${arrowLeft.y.toFixed(1)} L ${arrowTip.x.toFixed(1)} ${arrowTip.y.toFixed(
-              1
-            )} L ${arrowRight.x.toFixed(1)} ${arrowRight.y.toFixed(1)}`}
-            fill="none"
-            stroke="rgba(255,255,255,0.35)"
-            strokeWidth={1.8}
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-
-          {/* Period droplet glyph left of Day 1 */}
-          <g transform={`translate(${dropletPos.x.toFixed(1)}, ${dropletPos.y.toFixed(1)})`}>
+          {/* Smooth curved cycle-continuation arrow etched inside the gray tail tip */}
+          <g fill="none" stroke="rgba(255,255,255,0.42)" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
+            <path d={describeArc(cx, cy, rTrack, arrowShaftStartDeg, arrowTipDeg)} />
             <path
-              d="M0 -7 C2.6 -2.6 4.8 0.5 4.8 3 A4.8 4.8 0 1 1 -4.8 3 C-4.8 0.5 -2.6 -2.6 0 -7 Z"
-              fill="#f43f5e"
+              d={`M ${arrowLeft.x.toFixed(1)} ${arrowLeft.y.toFixed(1)} L ${arrowTip.x.toFixed(1)} ${arrowTip.y.toFixed(
+                1
+              )} L ${arrowRight.x.toFixed(1)} ${arrowRight.y.toFixed(1)}`}
+            />
+          </g>
+
+          {/* Plump blood droplet centered cleanly in the open top-left gap */}
+          <g transform={`translate(${dropletPos.x.toFixed(1)}, ${dropletPos.y.toFixed(1)}) rotate(-12)`}>
+            <path
+              d="M0 -9.2 C3.4 -3.8 6.4 0 6.4 3.6 A6.4 6.4 0 1 1 -6.4 3.6 C-6.4 0 -3.4 -3.8 0 -9.2 Z"
+              fill="#e11d48"
+            />
+            <path
+              d="M-2.3 1.4 C-2.6 3.1 -1.8 4.9 -0.2 5.7"
+              fill="none"
+              stroke="rgba(255,255,255,0.28)"
+              strokeWidth={1.3}
+              strokeLinecap="round"
             />
           </g>
 
           {/* Ovulation peak marker */}
           {ovulationPos && (
             <g transform={`translate(${ovulationPos.x.toFixed(1)}, ${ovulationPos.y.toFixed(1)})`}>
-              <circle r={6} fill={hasCycle ? '#5eead4' : 'rgba(94,234,212,0.45)'} />
-              <circle cx={-1.5} cy={-1.5} r={1.8} fill="#042f2e" opacity={0.55} />
+              <circle r={7} fill={hasCycle ? '#5eead4' : 'rgba(94,234,212,0.45)'} />
+              <circle cx={-1.8} cy={-1.8} r={2} fill="#042f2e" opacity={0.55} />
             </g>
           )}
 
@@ -502,22 +523,22 @@ export const CycleWheel: React.FC<CycleWheelProps> = ({
               transform={`translate(${currentDayPos.x.toFixed(1)}, ${currentDayPos.y.toFixed(1)})`}
               className="pointer-events-none"
             >
-              <circle r={19} fill={activePhaseColors.bg} stroke={activePhaseColors.ring} strokeWidth={2.5} />
+              <circle r={20} fill={activePhaseColors.bg} stroke={activePhaseColors.ring} strokeWidth={2.75} />
               <text
-                y={-4.5}
+                y={-5}
                 textAnchor="middle"
                 fill={activePhaseColors.text}
-                fontSize="8"
+                fontSize="8.5"
                 fontWeight="600"
                 style={{ fontFamily: 'var(--font-sans)' }}
               >
                 Day
               </text>
               <text
-                y={9.5}
+                y={10}
                 textAnchor="middle"
                 fill="#ffffff"
-                fontSize="13.5"
+                fontSize="14.5"
                 fontWeight="800"
                 style={{ fontFamily: 'var(--font-mono)' }}
               >
