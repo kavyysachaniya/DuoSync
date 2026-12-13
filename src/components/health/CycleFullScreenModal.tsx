@@ -608,63 +608,30 @@ export const CycleFullScreenModal: React.FC<CycleFullScreenModalProps> = ({
                 </div>
               )}
 
-              {/* Quick Start / End / Undo Period & Past Dates Bar */}
+              {/* Quick Start / End Period & Past Dates Bar */}
               {!readOnly && (
                 <div className="grid grid-cols-2 gap-2.5">
-                  {isOngoingActive && activePeriod ? (
-                    <div className="grid grid-cols-3 gap-1.5">
-                      <button
-                        type="button"
-                        disabled={periodBusy}
-                        onClick={() => void handleQuickUndo()}
-                        aria-label="Undo period start"
-                        className="col-span-1 h-11 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-white/10 text-xs font-semibold text-zinc-300 flex items-center justify-center cursor-pointer disabled:opacity-45"
-                      >
-                        <Undo2 className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        disabled={periodBusy}
-                        onClick={() => void handleQuickStartOrEnd()}
-                        className="col-span-2 h-11 rounded-2xl bg-white hover:bg-zinc-200 text-zinc-950 text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer disabled:opacity-45"
-                      >
-                        <Droplet className="w-3.5 h-3.5" />
-                        <span>{periodBusy ? 'Saving…' : `End (${formatShort(selectedDate)})`}</span>
-                      </button>
-                    </div>
-                  ) : selectedDayPeriod ? (
-                    <button
-                      type="button"
-                      disabled={periodBusy}
-                      onClick={() => void handleQuickUndo()}
-                      className={`h-11 rounded-2xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer disabled:opacity-45 ${
-                        confirmDeleteId === selectedDayPeriod.id
-                          ? 'bg-rose-600 hover:bg-rose-500 text-white'
-                          : 'bg-zinc-900 hover:bg-zinc-800 border border-rose-400/35 text-rose-300'
-                      }`}
-                    >
-                      <Undo2 className="w-3.5 h-3.5" />
-                      <span>
-                        {periodBusy
-                          ? 'Saving…'
-                          : confirmDeleteId === selectedDayPeriod.id
-                            ? 'Confirm Undo'
-                            : selectedDayPeriod.endDate === selectedDate
-                              ? 'Undo Period End'
-                              : 'Undo Period Log'}
-                      </span>
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      disabled={periodBusy}
-                      onClick={() => void handleQuickStartOrEnd()}
-                      className="h-11 rounded-2xl bg-[#fb7185] text-zinc-950 hover:bg-[#f43f5e] shadow-md shadow-[#fb7185]/15 text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer disabled:opacity-45"
-                    >
-                      <Droplet className="w-3.5 h-3.5" />
-                      <span>{periodBusy ? 'Saving…' : `Start Period (${formatShort(selectedDate)})`}</span>
-                    </button>
-                  )}
+                  <button
+                    type="button"
+                    disabled={periodBusy || Boolean(selectedDayPeriod && !isOngoingActive)}
+                    onClick={() => void handleQuickStartOrEnd()}
+                    className={`h-11 rounded-2xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer disabled:opacity-45 ${
+                      isOngoingActive
+                        ? 'bg-white text-zinc-950 hover:bg-zinc-200'
+                        : 'bg-[#fb7185] text-zinc-950 hover:bg-[#f43f5e] shadow-md shadow-[#fb7185]/15'
+                    }`}
+                  >
+                    <Droplet className="w-3.5 h-3.5" />
+                    <span>
+                      {periodBusy
+                        ? 'Saving…'
+                        : isOngoingActive
+                          ? `End Period (${formatShort(selectedDate)})`
+                          : selectedDayPeriod
+                            ? 'Period Logged'
+                            : `Start Period (${formatShort(selectedDate)})`}
+                    </span>
+                  </button>
 
                   <button
                     type="button"
@@ -913,7 +880,7 @@ export const CycleFullScreenModal: React.FC<CycleFullScreenModalProps> = ({
                 )}
 
                 {!readOnly && selectedDate <= todayDate && (
-                  <div className="pt-1">
+                  <div className="pt-1 space-y-2.5">
                     {!selectedDayPeriod && (
                       <CyclePastPeriodForm
                         compact
@@ -925,14 +892,60 @@ export const CycleFullScreenModal: React.FC<CycleFullScreenModalProps> = ({
                       />
                     )}
                     {isOngoingActive && activePeriod && (
-                      <Button
-                        block
-                        variant="secondary"
-                        loading={periodBusy}
-                        onClick={() => void handleQuickStartOrEnd()}
-                      >
-                        Mark Period Ended on {formatShort(selectedDate)}
-                      </Button>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <Button
+                          block
+                          variant="secondary"
+                          loading={periodBusy}
+                          onClick={() => void handleQuickStartOrEnd()}
+                        >
+                          Mark Period Ended on {formatShort(selectedDate)}
+                        </Button>
+                        <button
+                          type="button"
+                          disabled={periodBusy}
+                          onClick={() => void handleQuickUndo()}
+                          className="h-10 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-rose-400/35 text-xs font-semibold text-rose-300 flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-45"
+                        >
+                          <Undo2 className="w-3.5 h-3.5" />
+                          <span>{periodBusy ? 'Undoing…' : 'Undo Period Start'}</span>
+                        </button>
+                      </div>
+                    )}
+                    {!isOngoingActive && selectedDayPeriod && (
+                      <div className="rounded-2xl bg-black/70 border border-white/[0.06] p-3 flex flex-wrap items-center justify-between gap-2.5">
+                        <div className="min-w-0">
+                          <p className="text-xs font-semibold text-white">
+                            Period: {formatShort(selectedDayPeriod.startDate)} – {formatShort(selectedDayPeriod.endDate)}
+                          </p>
+                          <p className="text-[11px] text-zinc-400">
+                            {selectedDayPeriod.endDate === selectedDate
+                              ? 'Reopen this period as ongoing, or undo the log.'
+                              : 'Undo or remove this logged period from your calendar.'}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={periodBusy}
+                          onClick={() => void handleQuickUndo()}
+                          className={`h-9 px-3 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-45 ${
+                            confirmDeleteId === selectedDayPeriod.id
+                              ? 'bg-rose-600 hover:bg-rose-500 text-white'
+                              : 'bg-zinc-900 hover:bg-zinc-800 border border-rose-400/35 text-rose-300'
+                          }`}
+                        >
+                          <Undo2 className="w-3.5 h-3.5" />
+                          <span>
+                            {periodBusy
+                              ? 'Undoing…'
+                              : confirmDeleteId === selectedDayPeriod.id
+                                ? 'Confirm Undo'
+                                : selectedDayPeriod.endDate === selectedDate
+                                  ? 'Undo End'
+                                  : 'Undo Period'}
+                          </span>
+                        </button>
+                      </div>
                     )}
                   </div>
                 )}

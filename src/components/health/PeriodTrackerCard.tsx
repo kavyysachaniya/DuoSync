@@ -1,5 +1,5 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { BarChart3, Calendar, Droplet, Plus, SlidersHorizontal, Undo2 } from 'lucide-react';
+import React, { useMemo, useState } from 'react';
+import { BarChart3, Calendar, Droplet, Plus, SlidersHorizontal } from 'lucide-react';
 import {
   DEFAULT_CYCLE_SETTINGS,
   computeCycleSummary,
@@ -29,11 +29,6 @@ interface PeriodTrackerCardProps {
   ) => Promise<unknown>;
   onUpdateCycleSettings: (updates: Partial<CycleSettingsData>) => Promise<unknown>;
 }
-
-type LastPeriodAction =
-  | { type: 'start'; id: string }
-  | { type: 'end'; id: string; prevEndDate: string | null }
-  | null;
 
 function shortDate(ymdStr: string | null): string {
   if (!ymdStr) return '—';
@@ -81,20 +76,14 @@ export const PeriodTrackerCard: React.FC<PeriodTrackerCardProps> = ({
     [periods, settings, selectedDate]
   );
 
+  const [studioTab, setStudioTab] = useState<CycleStudioTab | null>(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [periodBusy, setPeriodBusy] = useState(false);
+
   const dayLog = useMemo(
     () => logs.find((l) => l.date === selectedDate) ?? null,
     [logs, selectedDate]
   );
-
-  const [studioTab, setStudioTab] = useState<CycleStudioTab | null>(null);
-  const [settingsOpen, setSettingsOpen] = useState(false);
-  const [periodBusy, setPeriodBusy] = useState(false);
-  const [lastAction, setLastAction] = useState<LastPeriodAction>(null);
-  const [confirmUndoId, setConfirmUndoId] = useState<string | null>(null);
-
-  useEffect(() => {
-    setConfirmUndoId(null);
-  }, [selectedDate]);
 
   const activePeriod = summary.activePeriod;
   const isOngoingActive = Boolean(
@@ -118,48 +107,12 @@ export const PeriodTrackerCard: React.FC<PeriodTrackerCardProps> = ({
   const togglePeriod = async () => {
     if (readOnly || periodBusy) return;
     setPeriodBusy(true);
-    setConfirmUndoId(null);
     try {
       if (isOngoingActive && activePeriod) {
-        const prevEndDate = activePeriod.endDate;
         await onEndPeriod(activePeriod.id, selectedDate);
-        setLastAction({ type: 'end', id: activePeriod.id, prevEndDate });
       } else if (!activePeriod) {
-        const created = (await onStartPeriod(selectedDate)) as { id?: string } | null | undefined;
-        if (created?.id) {
-          setLastAction({ type: 'start', id: created.id });
-        }
+        await onStartPeriod(selectedDate);
       }
-    } finally {
-      setPeriodBusy(false);
-    }
-  };
-
-  const handleUndoPeriod = async () => {
-    if (readOnly || periodBusy || !activePeriod) return;
-
-    // 1-tap instant undo for just-performed actions, ongoing active period, or end-date match
-    const canInstantUndo =
-      (lastAction && lastAction.id === activePeriod.id) ||
-      isOngoingActive ||
-      activePeriod.endDate === selectedDate;
-
-    if (!canInstantUndo && confirmUndoId !== activePeriod.id) {
-      setConfirmUndoId(activePeriod.id);
-      return;
-    }
-
-    setPeriodBusy(true);
-    try {
-      if (lastAction?.id === activePeriod.id && lastAction.type === 'end') {
-        await onUpdatePeriod(activePeriod.id, { endDate: lastAction.prevEndDate });
-      } else if (!isOngoingActive && activePeriod.endDate === selectedDate) {
-        await onUpdatePeriod(activePeriod.id, { endDate: null });
-      } else {
-        await onDeletePeriod(activePeriod.id);
-      }
-      setLastAction(null);
-      setConfirmUndoId(null);
     } finally {
       setPeriodBusy(false);
     }
@@ -179,8 +132,6 @@ export const PeriodTrackerCard: React.FC<PeriodTrackerCardProps> = ({
     : summary.fertileWindowStart
       ? `Fertile ${shortDate(summary.fertileWindowStart)}`
       : 'Tap to track cycle';
-
-  const isConfirmingUndo = Boolean(activePeriod && confirmUndoId === activePeriod.id);
 
   return (
     <section
@@ -254,91 +205,35 @@ export const PeriodTrackerCard: React.FC<PeriodTrackerCardProps> = ({
           </button>
 
           {!readOnly ? (
-            isOngoingActive && activePeriod ? (
-              <div className="grid grid-cols-3 gap-1.5 w-full">
-                <button
-                  type="button"
-                  onClick={() => setStudioTab('track')}
-                  className="h-11 sm:h-12 min-h-[44px] rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-white/10 text-[11px] font-semibold text-zinc-200 flex items-center justify-center px-1.5 transition-colors active:scale-95 cursor-pointer truncate"
-                >
-                  {hasDailyDetails
-                    ? `Log (${currentSymptoms.length + (currentFlow !== 'none' ? 1 : 0)})`
-                    : 'Symptoms'}
-                </button>
-                <button
-                  type="button"
-                  disabled={periodBusy}
-                  onClick={() => void handleUndoPeriod()}
-                  aria-label="Undo period log"
-                  title="Undo started period"
-                  className="h-11 sm:h-12 min-h-[44px] rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-white/10 text-[11px] font-semibold text-zinc-300 hover:text-white flex items-center justify-center gap-1 px-1.5 transition-colors active:scale-95 cursor-pointer disabled:opacity-45 truncate"
-                >
-                  <Undo2 className="w-3 h-3 shrink-0" />
-                  <span>Undo</span>
-                </button>
-                <button
-                  type="button"
-                  disabled={periodBusy}
-                  onClick={() => void togglePeriod()}
-                  className="h-11 sm:h-12 min-h-[44px] rounded-xl bg-white hover:bg-zinc-200 text-xs font-bold text-zinc-950 flex items-center justify-center px-1.5 transition-all active:scale-95 cursor-pointer disabled:opacity-45 truncate"
-                >
-                  {periodBusy ? '…' : 'End'}
-                </button>
-              </div>
-            ) : activePeriod ? (
-              <div className="grid grid-cols-2 gap-1.5 w-full">
-                <button
-                  type="button"
-                  onClick={() => setStudioTab('track')}
-                  className="h-11 sm:h-12 min-h-[44px] rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-white/10 text-xs font-semibold text-zinc-200 flex items-center justify-center px-2 transition-colors active:scale-95 cursor-pointer truncate"
-                >
-                  {hasDailyDetails
-                    ? `Log (${currentSymptoms.length + (currentFlow !== 'none' ? 1 : 0)})`
-                    : 'Symptoms'}
-                </button>
-                <button
-                  type="button"
-                  disabled={periodBusy}
-                  onClick={() => void handleUndoPeriod()}
-                  className={`h-11 sm:h-12 min-h-[44px] rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 px-2 transition-all active:scale-95 cursor-pointer disabled:opacity-45 truncate ${
-                    isConfirmingUndo
-                      ? 'bg-rose-600 hover:bg-rose-500 text-white'
-                      : 'bg-zinc-900 hover:bg-zinc-800 border border-rose-400/35 text-rose-300'
-                  }`}
-                >
-                  <Undo2 className="w-3.5 h-3.5 shrink-0" />
-                  <span>
-                    {periodBusy
-                      ? '…'
-                      : isConfirmingUndo
-                        ? 'Confirm?'
-                        : activePeriod.endDate === selectedDate
-                          ? 'Undo End'
-                          : 'Undo'}
-                  </span>
-                </button>
-              </div>
-            ) : (
-              <div className="grid grid-cols-2 gap-1.5 w-full">
-                <button
-                  type="button"
-                  onClick={() => setStudioTab('track')}
-                  className="h-11 sm:h-12 min-h-[44px] rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-white/10 text-xs font-semibold text-zinc-200 flex items-center justify-center px-2 transition-colors active:scale-95 cursor-pointer truncate"
-                >
-                  {hasDailyDetails
-                    ? `Log (${currentSymptoms.length + (currentFlow !== 'none' ? 1 : 0)})`
-                    : 'Symptoms'}
-                </button>
-                <button
-                  type="button"
-                  disabled={periodBusy}
-                  onClick={() => void togglePeriod()}
-                  className="h-11 sm:h-12 min-h-[44px] rounded-xl bg-rose-400 hover:bg-rose-300 text-zinc-950 shadow-md shadow-rose-400/20 text-xs font-bold flex items-center justify-center px-2 transition-all active:scale-95 cursor-pointer disabled:opacity-45 truncate"
-                >
-                  {periodBusy ? '…' : 'Start'}
-                </button>
-              </div>
-            )
+            <div className="grid grid-cols-2 gap-1.5 w-full">
+              <button
+                type="button"
+                onClick={() => setStudioTab('track')}
+                className="h-11 sm:h-12 min-h-[44px] rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-white/10 text-xs font-semibold text-zinc-200 flex items-center justify-center px-2 transition-colors active:scale-95 cursor-pointer truncate"
+              >
+                {hasDailyDetails
+                  ? `Log (${currentSymptoms.length + (currentFlow !== 'none' ? 1 : 0)})`
+                  : 'Symptoms'}
+              </button>
+              <button
+                type="button"
+                disabled={periodBusy || Boolean(activePeriod && !isOngoingActive)}
+                onClick={() => void togglePeriod()}
+                className={`h-11 sm:h-12 min-h-[44px] rounded-xl text-xs font-bold flex items-center justify-center px-2 transition-all active:scale-95 cursor-pointer disabled:opacity-45 truncate ${
+                  isOngoingActive
+                    ? 'bg-white hover:bg-zinc-200 text-zinc-950'
+                    : 'bg-rose-400 hover:bg-rose-300 text-zinc-950 shadow-md shadow-rose-400/20'
+                }`}
+              >
+                {periodBusy
+                  ? '…'
+                  : isOngoingActive
+                    ? 'End'
+                    : activePeriod
+                      ? 'Logged'
+                      : 'Start'}
+              </button>
+            </div>
           ) : (
             <div className="w-full min-h-[48px] rounded-xl bg-black/60 border border-white/[0.06] px-3 py-2 flex items-center">
               <p className="text-[11px] text-zinc-400 leading-snug line-clamp-2">
