@@ -1,5 +1,5 @@
-import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { motion, MotionConfig } from 'motion/react';
+import React, { Suspense, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import { AnimatePresence, motion, MotionConfig } from 'motion/react';
 import { Activity, AlertCircle, Bell, RotateCcw } from 'lucide-react';
 import { AppErrorBoundary } from './components/AppErrorBoundary';
 import { lazyWithRetry } from './utils/lazyWithRetry';
@@ -416,7 +416,9 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
       const savedY = sessionStorage.getItem(`duosync_scroll_${activeSection}`);
       requestAnimationFrame(() => window.scrollTo({ top: savedY ? parseFloat(savedY) : 0, left: 0, behavior: 'instant' as ScrollBehavior }));
     }
-  }, [activeSection, activeSlot]);
+  }, [activeSection]);
+
+  const deferredSlot = useDeferredValue(activeSlot);
 
   // A tapped notification says where to go: through the address when it opens the app, or by message when it is open.
   useEffect(() => {
@@ -451,8 +453,10 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
   }, []);
 
   const activeProfile = activeSlot === 'partner' && partnerProfile ? partnerProfile : selfProfile;
-  const otherProfile = activeProfile?.slot === 'partner' ? selfProfile : partnerProfile;
-  const readOnly = activeProfile?.slot === 'partner';
+  const displayProfile = deferredSlot === 'partner' && partnerProfile ? partnerProfile : selfProfile;
+  const displayOtherProfile = displayProfile?.slot === 'partner' ? selfProfile : partnerProfile;
+  const displayReadOnly = displayProfile?.slot === 'partner';
+  const isSlotTransitioning = partnerProfile ? deferredSlot !== activeSlot : false;
   const headerAvatarPhoto = activeProfile?.slot === 'partner' ? (me.partner?.avatarUrl ?? null) : (me.profile?.avatarUrl ?? null);
   // The setup screens set their own accent while they are open.
   useAccent(manualWizardOpen ? undefined : activeProfile?.gender ?? me.profile?.gender);
@@ -651,36 +655,46 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
 
         {/* Partner Switcher & Actions */}
         <div className="flex items-center gap-1 sm:gap-2 shrink-0">
-          <motion.div layoutRoot className="flex items-center p-0.5 rounded-full bg-[#0A0A0F] border border-white/10">
+          <div className="relative grid grid-cols-2 items-center p-0.5 rounded-full bg-[#0A0A0F] border border-white/10 overflow-hidden">
+            <motion.div
+              initial={false}
+              className={`absolute top-0.5 bottom-0.5 rounded-full shadow-sm pointer-events-none transition-colors duration-300 ${
+                activeSlot === 'partner' && partnerProfile
+                  ? pillTone(partnerProfile.gender)
+                  : pillTone(selfProfile.gender)
+              }`}
+              style={{
+                width: 'calc((100% - 4px) / 2)',
+                left: '2px',
+              }}
+              animate={{
+                x: activeSlot === 'partner' && partnerProfile ? '100%' : '0%',
+              }}
+              transition={spring.pill}
+            />
             <button
               type="button"
               onClick={() => switchTo('self')}
-              className={`relative min-h-[34px] px-2 sm:px-3 rounded-full text-[11px] sm:text-xs font-medium transition-colors max-w-[58px] sm:max-w-[130px] ${
+              className={`relative z-10 min-h-[34px] px-2 sm:px-3.5 rounded-full text-[11px] sm:text-xs font-medium flex items-center justify-center transition-colors max-w-[60px] sm:max-w-[116px] cursor-pointer ${
                 activeSlot === 'self' ? 'text-zinc-950 font-semibold' : 'text-zinc-400 hover:text-white'
               }`}
               title={`View ${dashboardLabel(selfProfile.gender)} (${selfProfile.name})`}
               aria-label={`View ${dashboardLabel(selfProfile.gender)}`}
             >
-              {activeSlot === 'self' && (
-                <motion.span layoutId="partnerPill" transition={spring.pill} className={`absolute inset-0 rounded-full ${pillTone(selfProfile.gender)}`} />
-              )}
-              <span className="relative block truncate">{selfProfile.name}</span>
+              <span className="truncate">{selfProfile.name}</span>
             </button>
             <button
               type="button"
               onClick={() => switchTo('partner')}
-              className={`relative min-h-[34px] px-2 sm:px-3 rounded-full text-[11px] sm:text-xs font-medium transition-colors max-w-[58px] sm:max-w-[130px] ${
+              className={`relative z-10 min-h-[34px] px-2 sm:px-3.5 rounded-full text-[11px] sm:text-xs font-medium flex items-center justify-center transition-colors max-w-[60px] sm:max-w-[116px] cursor-pointer ${
                 activeSlot === 'partner' && partnerProfile ? 'text-zinc-950 font-semibold' : 'text-zinc-400 hover:text-white'
               }`}
               title={partnerProfile ? `View ${dashboardLabel(partnerProfile.gender)} (${partnerProfile.name})` : 'Invite your partner'}
               aria-label={partnerProfile ? `View ${dashboardLabel(partnerProfile.gender)}` : 'Invite your partner'}
             >
-              {activeSlot === 'partner' && partnerProfile && (
-                <motion.span layoutId="partnerPill" transition={spring.pill} className={`absolute inset-0 rounded-full ${pillTone(partnerProfile.gender)}`} />
-              )}
-              <span className="relative block truncate">{partnerProfile ? partnerProfile.name : 'Partner'}</span>
+              <span className="truncate">{partnerProfile ? partnerProfile.name : 'Partner'}</span>
             </button>
-          </motion.div>
+          </div>
 
           {/* Activity / notifications */}
           <button
@@ -721,22 +735,30 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
         </div>
       </header>
 
-      {/* Main Content Area */}
+      {/* Main Content Area (kept mounted across partner switches to eliminate remount jitter) */}
       <main className="max-w-6xl w-full mx-auto flex-1 px-3 sm:px-6 pt-3 sm:pt-5 pb-[calc(5.5rem+env(safe-area-inset-bottom,0px))] sm:pb-12 min-w-0 min-h-[calc(100dvh-9.5rem)]">
-        <motion.div key={`${activeSection}-${activeSlot}-${fitsVisit}`} variants={screen} initial="hidden" animate="show">
-          <AppErrorBoundary compact key={`boundary-${activeSection}-${activeSlot}`}>
+        <AnimatePresence mode="wait" initial={false}>
+        <motion.div
+          key={`${activeSection}-${fitsVisit}`}
+          variants={screen}
+          initial="hidden"
+          animate="show"
+          exit="exit"
+          className={`transition-opacity duration-300 ${isSlotTransitioning ? 'opacity-80' : 'opacity-100'}`}
+        >
+          <AppErrorBoundary compact key={`boundary-${activeSection}`}>
             <Suspense fallback={<DashboardFallback />}>
               {activeSection === 'health' ? (
                 <HealthDashboard
-                  profile={activeProfile}
-                  readOnly={readOnly}
+                  profile={displayProfile}
+                  readOnly={displayReadOnly}
                   selectedDate={selectedDate}
                   todayDate={todayDate}
                   onSelectDate={setSelectedDate}
-                  logsByDate={ws.healthLogsBySlot[activeProfile.slot]}
+                  logsByDate={ws.healthLogsBySlot[displayProfile.slot]}
                   onSaveHealthLog={actions.saveHealthLog}
                   onUpdateProfileGoals={(g) => actions.updateGoals(g)}
-                  cycle={activeProfile.gender === 'female' ? (readOnly ? ws.cycleData.partner : ws.cycleData.self) : null}
+                  cycle={displayProfile.gender === 'female' ? (displayReadOnly ? ws.cycleData.partner : ws.cycleData.self) : null}
                   onStartPeriod={actions.startPeriod}
                   onEndPeriod={actions.endPeriod}
                   onUpdatePeriod={actions.updatePeriod}
@@ -748,9 +770,9 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
                 />
               ) : activeSection === 'skin' ? (
                 <SkinDashboard
-                  profile={activeProfile}
-                  partnerProfile={otherProfile}
-                  readOnly={readOnly}
+                  profile={displayProfile}
+                  partnerProfile={displayOtherProfile}
+                  readOnly={displayReadOnly}
                   canShare={Boolean(me.partner)}
                   products={ws.products}
                   skincareCategories={workspace.skincareCategories || DEFAULT_SKINCARE_CATEGORIES}
@@ -767,9 +789,9 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
               ) : (
                 <WardrobeDashboard
                   selfName={selfProfile.name}
-                  profile={activeProfile}
-                  partnerProfile={otherProfile}
-                  readOnly={readOnly}
+                  profile={displayProfile}
+                  partnerProfile={displayOtherProfile}
+                  readOnly={displayReadOnly}
                   canShare={Boolean(me.partner)}
                   onAddCategory={handleAddWardrobeCategory}
                   onSaveColor={handleAddWardrobeColor}
@@ -788,7 +810,7 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
                   onSuggestOutfit={(id) => {
                     setSuggestOutfitId(id);
                     // On my own fits I say what I'm wearing; on my partner's I suggest one.
-                    setSuggestIntent(readOnly ? 'suggest' : 'wearing');
+                    setSuggestIntent(displayReadOnly ? 'suggest' : 'wearing');
                     setSuggestMounted(true);
                     setSuggestOpen(true);
                   }}
@@ -797,6 +819,7 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
             </Suspense>
           </AppErrorBoundary>
         </motion.div>
+        </AnimatePresence>
       </main>
 
       {/* Top & bottom gradient scrims without stacked backdrop-filter + mask-image (prevents Android PWA resume blackouts) */}
