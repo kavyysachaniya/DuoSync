@@ -1,19 +1,25 @@
 # DuoSync
 
-A mobile-first app for two people: each partner has their own account and dashboard for daily health, a personal care shelf with per-bottle inventory, and a closet where you can send each other outfit ideas.
+A mobile-first PWA for two people (`v3.5.0`): each partner has their own account and dashboard for daily health, cycle tracking, a personal care shelf with per-bottle inventory, and a closet where you can share outfits and daily check-ins.
 
 ## What it does
 
-- **Two real accounts per couple.** Each person registers, verifies their email and signs in separately. A private, single-use invitation code links them into one workspace.
-- **His Dashboard / Her Dashboard.** You always see your own dashboard first and can switch to your partner's in read-only mode. Labels come from each person's saved gender, which is never used for permissions.
-- **Health.** Weight, steps, sleep and water with daily goals and 7-day trends.
-- **Care inventory.** Each product tracks every physical bottle: sealed backups, the one in use, finished and discarded bottles. It records purchase history (dates, price, store, order ref), shows a lifecycle timeline, flags low stock and expiry, and calculates usage duration only from real dates. It plugs into your AM/PM and weekly routine.
-- **Fits.** Closet, outfits, and *suggest an outfit to your partner* with an occasion and either your own message or a varied suggested note. Suggestions land in a persistent activity inbox with unread badges, reactions and "save outfit".
+- **Two real accounts per couple.** Each person registers, verifies their email, and signs in separately. A private, single-use invitation code links them into one workspace.
+- **His Dashboard / Her Dashboard.** Starts on your own dashboard and switches to your partner's read-only view in-place with dynamic profile photo, theme accent (`sky` / `rose`), and preserved scroll per section.
+- **Health.** Weight, steps, sleep, and hydration with optimistic quick-tap logging, customizable daily goals, circular progress rings, and 7-day summaries.
+- **Cycle & Period Tracker.** Built into Her Dashboard (and read-only partner view when shared) with a compact card and full-screen Cycle Studio:
+  - **Cycle Ring:** Clue-inspired interactive day scrubber showing Period, Follicular, Fertile/Ovulation, and Luteal phases (`clear_fluid` ovulation signal refinement).
+  - **Calendar:** Month grid for logged/predicted periods and fertile windows, historical period entry, date editing, and undo.
+  - **Phase-Wise Track:** Essential Flo/Clue-style daily check-in (`Discharge & Cervical Fluid`, `Mood & Feelings`, `Physical Signs`, `Energy & Rest`, optional non-period `Spotting / Flow`, notes, and 1-tap `Copy Yesterday`).
+  - **Analysis:** Weighted rolling cycle/period averages, min–max regularity span, stacked past-cycle comparison strips, phase-aligned symptom patterns, and cross-metric averages (Sleep, Hydration, Steps, Weight per phase).
+  - **Partner Care & Privacy:** Separate switches for sharing cycle dates vs daily symptoms/notes, 2-day pre-period & daily-log push/email alerts, and personalized `Send Care` notes straight to her notifications.
+- **Care inventory (Skin).** Each product tracks every physical bottle: sealed backups, the one in use, finished, and discarded bottles. Records purchase history, lifecycle timelines, low-stock and expiry reminders, real usage durations, AM/PM & weekly routines, plus search, filters, sorting, and drag-to-reorder.
+- **Fits (Closet & Outfits).** Multi-photo seamless carousels, custom workspace colour palettes, search/occasion/colour filtering, drag-to-reorder, and *suggest an outfit to your partner* with reactions and a persistent notification inbox.
 - **Security.** Email verification, scrypt passwords (12+ characters), HttpOnly rotating refresh tokens with theft detection, logout-all, password reset, re-authentication before account deletion, database-backed rate limiting, and membership checks on every private endpoint.
 
 ## Stack
 
-React 19 + TypeScript + Vite + Tailwind v4 + Motion · Express API on Vercel Functions · Neon Postgres + Neon Object Storage (private bucket, signed URLs) · Zod validation · Resend for email.
+React 19 + TypeScript + Vite + Tailwind v4 + Motion · Express API on Vercel Functions · Neon Postgres + Neon Object Storage (private bucket, signed URLs) · Web Push (`web-push`) · Zod validation · Resend for email.
 
 ## Getting started
 
@@ -35,11 +41,12 @@ DUOSYNC_API_PROXY=http://localhost:3101 npx vite --port 3100
 
 | Command | What it does |
 |---|---|
-| `npm run lint` | Type-check |
-| `npm test` | 75 API integration tests (identity, pairing, sessions, inventory, Fits, media rules) on an in-process Postgres |
+| `npm run lint` | Type-check (`tsc --noEmit`) |
+| `npm test` | 247 unit & API integration tests across 50 suites (identity, pairing, sessions, health, cycle math/alerts, inventory, Fits, media rules) on PGlite |
 | `npx tsx scripts/e2e-neon.ts` | Real API against the real dev database (needs `DUOSYNC_E2E_TARGET_HOST`) |
 | `npx tsx scripts/storage-check.ts` | Upload/read/delete against the real private bucket |
-| `npm run build` | Production build |
+| `npm run build` | Production build (`vite build`) |
+| `npm run release` | Step project release version in `package.json` & `package-lock.json` |
 | `npm run db:migrate` | Apply pending migrations (never destructive) |
 | `npm run db:reset` | **Guarded** reset of a disposable database (see docs) |
 | `npm run audit:skin` | Browser screenshots + layout audit at 320–1440px (needs `dev:local` + vite) |
@@ -48,14 +55,17 @@ DUOSYNC_API_PROXY=http://localhost:3101 npx vite --port 3100
 
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): identity model, authorization, sessions, pairing, sync, skincare inventory, notifications, UI system
 - [docs/ENV_SETUP.md](docs/ENV_SETUP.md): environment variables, email provider, migrations, safe reset, deployment
+- [docs/PUSH_NOTIFICATIONS.md](docs/PUSH_NOTIFICATIONS.md): Web Push setup, VAPID configuration, and scheduled reminders
+- [docs/RELEASING.md](docs/RELEASING.md): versioning series and release workflow
+- [docs/IMPLEMENTATION_TRACKER.md](docs/IMPLEMENTATION_TRACKER.md): implementation milestones and status
 
 ## Project layout
 
 ```
-server/        Express API (auth, workspace, data, notifications, sync, upload)
-shared/        Logic shared by API and UI (inventory lifecycle rules)
+server/           Express API (auth, workspace, health, cycle, notifications, push/reminders, sync, upload)
+shared/           Logic shared by API and UI (inventory lifecycle, cycle predictions/analytics, colours, filters/sort)
 neon/migrations/  SQL schema
-src/           React app (design/ motion tokens, components/ui primitives, state/ sync hook)
-scripts/       migrate, guarded reset, local dev server, UI audit
-tests/         API integration tests
+src/              React app (design/ motion tokens, components/ui primitives, state/ sync hook)
+scripts/          migrate, guarded reset, release, local dev server, UI audit
+tests/            Unit & PGlite API integration tests
 ```
