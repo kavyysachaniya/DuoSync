@@ -11,6 +11,7 @@ import {
   type CycleSettingsData,
 } from '../../../shared/cycle';
 import { CircularProgressRing } from '../CircularProgressRing';
+import { Button, InlineError, Sheet, TextInput } from '../ui';
 import { CycleFullScreenModal, type CycleStudioTab } from './CycleFullScreenModal';
 import { CyclePhaseIcon } from './CyclePhaseIcon';
 import { CycleSettingsSheet } from './CycleSettingsSheet';
@@ -91,6 +92,9 @@ export const PeriodTrackerCard: React.FC<PeriodTrackerCardProps> = ({
 
   const [studioTab, setStudioTab] = useState<CycleStudioTab | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [careSheetOpen, setCareSheetOpen] = useState(false);
+  const [careDraft, setCareDraft] = useState('');
+  const [careError, setCareError] = useState<string | null>(null);
   const [periodBusy, setPeriodBusy] = useState(false);
   const [careBusy, setCareBusy] = useState(false);
   const [careSent, setCareSent] = useState(false);
@@ -149,24 +153,31 @@ export const PeriodTrackerCard: React.FC<PeriodTrackerCardProps> = ({
       ? `Fertile ${shortDate(summary.fertileWindowStart)}`
       : 'Tap to track cycle';
 
-  const ringStrokeHex =
-    summary.phase === 'ovulation'
-      ? '#2dd4bf'
-      : summary.phase === 'follicular'
-        ? '#38bdf8'
-        : summary.phase === 'luteal'
-          ? '#c084fc'
-          : '#fb7185';
+  // Keep the Period card progress ring consistently pinkish-red regardless of cycle phase.
+  const ringStrokeHex = '#fb7185';
 
   const partnerAlertsEnabled = Boolean(cycle?.partnerCycleAlerts || settings.notifyPartnerOnLog);
 
-  const handleQuickCare = async () => {
-    if (!onSendCareCheckin || careBusy) return;
+  const openCareComposer = () => {
+    setCareError(null);
+    setCareDraft('');
+    setCareSheetOpen(true);
+  };
+
+  const handleSendPersonalCare = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = careDraft.trim();
+    if (!onSendCareCheckin || careBusy || !trimmed) return;
     setCareBusy(true);
+    setCareError(null);
     try {
-      await onSendCareCheckin();
+      await onSendCareCheckin(trimmed);
+      setCareSheetOpen(false);
+      setCareDraft('');
       setCareSent(true);
       setTimeout(() => setCareSent(false), 3000);
+    } catch (err) {
+      setCareError(err instanceof Error ? err.message : 'Could not send care note. Try again.');
     } finally {
       setCareBusy(false);
     }
@@ -303,8 +314,8 @@ export const PeriodTrackerCard: React.FC<PeriodTrackerCardProps> = ({
           ) : (
             <button
               type="button"
-              disabled={careBusy || !onSendCareCheckin}
-              onClick={() => void handleQuickCare()}
+              disabled={!onSendCareCheckin}
+              onClick={openCareComposer}
               className={`h-11 sm:h-12 min-h-[44px] w-full rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 px-3 transition-all active:scale-95 cursor-pointer disabled:opacity-50 ${
                 careSent
                   ? 'bg-emerald-500/20 border border-emerald-400/40 text-emerald-300'
@@ -312,7 +323,7 @@ export const PeriodTrackerCard: React.FC<PeriodTrackerCardProps> = ({
               }`}
             >
               <Heart className="w-3.5 h-3.5 shrink-0" />
-              <span className="truncate">{careSent ? 'Care Sent' : careBusy ? 'Sending…' : 'Send Care'}</span>
+              <span className="truncate">{careSent ? 'Care Sent' : 'Send Care'}</span>
             </button>
           )}
         </div>
@@ -442,6 +453,70 @@ export const PeriodTrackerCard: React.FC<PeriodTrackerCardProps> = ({
           summary={summary}
           onSave={onUpdateCycleSettings}
         />
+      )}
+
+      {readOnly && onSendCareCheckin && (
+        <Sheet
+          open={careSheetOpen}
+          onClose={() => {
+            if (!careBusy) setCareSheetOpen(false);
+          }}
+          dismissible={!careBusy}
+          eyebrow={summary.phaseLabel}
+          title="Send Care Note"
+          description={
+            hasDailyDetails && settings.shareSymptomsWithPartner !== false
+              ? [
+                  currentFlow !== 'none' ? `${currentFlow} flow` : null,
+                  ...currentSymptoms.slice(0, 3).map(formatCycleTag),
+                ]
+                  .filter(Boolean)
+                  .join(' · ')
+              : 'Write a personal note delivered directly to her notifications.'
+          }
+        >
+          <form onSubmit={(e) => void handleSendPersonalCare(e)} className="space-y-3.5">
+            <div className="space-y-1.5">
+              <label htmlFor="partner-care-note-input" className="block text-xs font-medium text-zinc-300">
+                Your message for her
+              </label>
+              <TextInput
+                id="partner-care-note-input"
+                autoFocus
+                maxLength={240}
+                value={careDraft}
+                onChange={(e) => {
+                  setCareError(null);
+                  setCareDraft(e.target.value);
+                }}
+                placeholder="Write something personal and warm..."
+              />
+            </div>
+            <p className="text-[11px] text-zinc-500">
+              Sent directly to her notifications. No generic presets — write in your own words.
+            </p>
+            {careError && <InlineError message={careError} />}
+            <div className="flex items-center gap-2 pt-1">
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={careBusy}
+                onClick={() => setCareSheetOpen(false)}
+                className="flex-1"
+              >
+                Cancel
+              </Button>
+              <Button
+                type="submit"
+                loading={careBusy}
+                disabled={!careDraft.trim()}
+                className="flex-1"
+              >
+                Send Note
+              </Button>
+            </div>
+          </form>
+        </Sheet>
       )}
     </section>
   );

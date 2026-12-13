@@ -19,24 +19,21 @@ export const CYCLE_SYMPTOMS = [
 export type CycleSymptom = (typeof CYCLE_SYMPTOMS)[number];
 
 export interface CycleTrackCategory {
-  id: 'physical' | 'mood' | 'energy';
+  id: 'discharge' | 'physical' | 'mood' | 'energy';
   title: string;
   options: { id: string; label: string }[];
 }
 
 export const CYCLE_TRACK_CATEGORIES: CycleTrackCategory[] = [
   {
-    id: 'physical',
-    title: 'Physical Symptoms',
+    id: 'discharge',
+    title: 'Discharge & Cervical Fluid',
     options: [
-      { id: 'cramps', label: 'Cramps' },
-      { id: 'backache', label: 'Backache' },
-      { id: 'bloating', label: 'Bloating' },
-      { id: 'headache', label: 'Headache' },
-      { id: 'fatigue', label: 'Fatigue' },
-      { id: 'tender', label: 'Tenderness' },
-      { id: 'nausea', label: 'Nausea' },
-      { id: 'acne', label: 'Breakouts' },
+      { id: 'dry', label: 'Dry' },
+      { id: 'sticky', label: 'Sticky' },
+      { id: 'creamy', label: 'Creamy' },
+      { id: 'watery', label: 'Watery' },
+      { id: 'clear_fluid', label: 'Egg-white / Clear' },
     ],
   },
   {
@@ -45,6 +42,7 @@ export const CYCLE_TRACK_CATEGORIES: CycleTrackCategory[] = [
     options: [
       { id: 'calm', label: 'Calm' },
       { id: 'happy', label: 'Happy' },
+      { id: 'confident', label: 'Confident' },
       { id: 'sensitive', label: 'Sensitive' },
       { id: 'anxious', label: 'Anxious' },
       { id: 'mood_swings', label: 'Mood swings' },
@@ -52,15 +50,30 @@ export const CYCLE_TRACK_CATEGORIES: CycleTrackCategory[] = [
     ],
   },
   {
+    id: 'physical',
+    title: 'Physical Signs',
+    options: [
+      { id: 'cramps', label: 'Cramps' },
+      { id: 'ovulation_pain', label: 'Ovulation twinge' },
+      { id: 'backache', label: 'Backache' },
+      { id: 'bloating', label: 'Bloating' },
+      { id: 'tender', label: 'Tenderness' },
+      { id: 'headache', label: 'Headache' },
+      { id: 'fatigue', label: 'Fatigue' },
+      { id: 'nausea', label: 'Nausea' },
+      { id: 'acne', label: 'Breakouts' },
+    ],
+  },
+  {
     id: 'energy',
-    title: 'Energy, Cravings & Signals',
+    title: 'Energy & Rest',
     options: [
       { id: 'high_energy', label: 'High energy' },
-      { id: 'low_energy', label: 'Low energy' },
+      { id: 'focused', label: 'Clear mind' },
       { id: 'cravings', label: 'Cravings' },
+      { id: 'low_energy', label: 'Low energy' },
       { id: 'restless_sleep', label: 'Restless sleep' },
       { id: 'brain_fog', label: 'Brain fog' },
-      { id: 'clear_fluid', label: 'Clear fluid' },
     ],
   },
 ];

@@ -169,6 +169,7 @@ export const CycleFullScreenModal: React.FC<CycleFullScreenModalProps> = ({
   const [draftFlow, setDraftFlow] = useState<CycleFlow>('none');
   const [draftSymptoms, setDraftSymptoms] = useState<string[]>([]);
   const [draftNote, setDraftNote] = useState('');
+  const [showNonPeriodFlow, setShowNonPeriodFlow] = useState(false);
   const [savingTrack, setSavingTrack] = useState(false);
   const [savedNotice, setSavedNotice] = useState(false);
 
@@ -205,6 +206,7 @@ export const CycleFullScreenModal: React.FC<CycleFullScreenModalProps> = ({
     setDraftFlow(selectedDayLog?.flow ?? 'none');
     setDraftSymptoms(selectedDayLog?.symptoms ?? []);
     setDraftNote(selectedDayLog?.note ?? '');
+    setShowNonPeriodFlow(false);
     setSavedNotice(false);
   }, [open, selectedDate, selectedDayLog]);
 
@@ -302,12 +304,12 @@ export const CycleFullScreenModal: React.FC<CycleFullScreenModalProps> = ({
     setDraftSymptoms([...yesterdayLog.symptoms]);
   };
 
-  const handlePartnerCareSend = async (customText?: string) => {
-    if (!onSendCareCheckin || careBusy) return;
-    const msg = (customText ?? careMsg).trim();
+  const handlePartnerCareSend = async () => {
+    const msg = careMsg.trim();
+    if (!onSendCareCheckin || careBusy || !msg) return;
     setCareBusy(true);
     try {
-      await onSendCareCheckin(msg || undefined);
+      await onSendCareCheckin(msg);
       setCareMsg('');
       setCareSentNotice(true);
       setTimeout(() => setCareSentNotice(false), 3000);
@@ -768,34 +770,23 @@ export const CycleFullScreenModal: React.FC<CycleFullScreenModalProps> = ({
                     )}
                   </div>
 
-                  {/* 1-Tap Care Check-in Widget for Partner */}
+                  {/* Personalized Care Check-in Widget for Partner */}
                   {onSendCareCheckin && (
-                    <div className="rounded-2xl bg-[#0A0A0F] border border-white/[0.08] p-3.5 space-y-2.5">
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        void handlePartnerCareSend();
+                      }}
+                      className="rounded-2xl bg-[#0A0A0F] border border-white/[0.08] p-3.5 space-y-2.5"
+                    >
                       <div className="flex items-center justify-between gap-2">
                         <div className="flex items-center gap-1.5">
                           <Heart className="w-3.5 h-3.5 text-[#fb7185]" />
-                          <p className="text-xs font-semibold text-white">Send a Care Check-in</p>
+                          <p className="text-xs font-semibold text-white">Send a Personal Care Note</p>
                         </div>
                         {careSentNotice && (
                           <span className="text-[11px] font-medium text-emerald-400">Sent!</span>
                         )}
-                      </div>
-                      <div className="flex flex-wrap gap-1.5">
-                        {[
-                          'Sending warm tea & a hug',
-                          'Taking care of things today',
-                          'Thinking of you — rest up',
-                        ].map((preset) => (
-                          <button
-                            key={preset}
-                            type="button"
-                            disabled={careBusy}
-                            onClick={() => void handlePartnerCareSend(preset)}
-                            className="px-2.5 py-1.5 rounded-xl bg-white/[0.05] hover:bg-[#fb7185]/20 border border-white/[0.08] hover:border-[#fb7185]/40 text-[11px] text-zinc-200 transition-colors cursor-pointer disabled:opacity-50"
-                          >
-                            {preset}
-                          </button>
-                        ))}
                       </div>
                       <div className="flex items-center gap-2">
                         <input
@@ -803,18 +794,19 @@ export const CycleFullScreenModal: React.FC<CycleFullScreenModalProps> = ({
                           maxLength={240}
                           value={careMsg}
                           onChange={(e) => setCareMsg(e.target.value)}
-                          placeholder="Or write a short note..."
-                          className="flex-1 h-9 rounded-xl bg-black border border-white/10 px-3 text-xs text-white placeholder:text-zinc-600 focus:outline-none focus:border-[#fb7185]/60"
+                          placeholder="Write your own personal note for her..."
+                          className="flex-1 h-10 rounded-xl bg-black border border-white/10 px-3 text-xs text-white placeholder:text-zinc-600 focus:outline-none focus:border-[#fb7185]/60"
                         />
                         <Button
+                          type="submit"
                           size="sm"
                           loading={careBusy}
-                          onClick={() => void handlePartnerCareSend()}
+                          disabled={!careMsg.trim()}
                         >
                           Send
                         </Button>
                       </div>
-                    </div>
+                    </form>
                   )}
 
                   <div className="rounded-2xl bg-[#0A0A0F] border border-white/[0.06] p-3">
@@ -1232,75 +1224,171 @@ export const CycleFullScreenModal: React.FC<CycleFullScreenModalProps> = ({
                 )}
               </div>
 
-              {/* Flow Intensity */}
-              <div className="rounded-3xl bg-[#0A0A0F] border border-white/[0.08] p-4 space-y-2.5">
-                <p className="text-xs font-bold text-white uppercase tracking-wider">Period Flow</p>
-                <div className="grid grid-cols-5 gap-1.5">
-                  {CYCLE_FLOWS.map((f) => {
-                    const active = draftFlow === f;
-                    return (
-                      <button
-                        key={f}
-                        type="button"
-                        onClick={() => {
-                          setSavedNotice(false);
-                          setDraftFlow(f);
-                        }}
-                        className={`h-11 rounded-xl border text-xs font-semibold transition-all cursor-pointer ${
-                          active
-                            ? 'bg-[#fb7185] border-[#fb7185] text-zinc-950 font-bold shadow-sm'
-                            : 'bg-black/70 border-white/[0.08] text-zinc-300 hover:border-white/20'
-                        }`}
-                      >
-                        {FLOW_LABELS[f]}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
+              {/* Phase-Aware Non-Period vs Period Daily Check-in */}
+              {(() => {
+                const activeTrackPhase: CyclePhase = summary.phase ?? 'period';
+                const isPeriodContext = activeTrackPhase === 'period' || periods.length === 0;
+                const phaseMeta: Record<
+                  CyclePhase,
+                  {
+                    focus: string;
+                    order: Array<'discharge' | 'physical' | 'mood' | 'energy'>;
+                    chipClass: string;
+                  }
+                > = {
+                  period: {
+                    focus: 'Flow intensity, cramp relief & low-key energy check-in',
+                    order: ['physical', 'mood', 'energy', 'discharge'],
+                    chipClass: 'border-[#fb7185]/35 bg-[#fb7185]/10 text-[#fda4af]',
+                  },
+                  follicular: {
+                    focus: 'Rising momentum · Track upbeat mood, focus & fluid shifts',
+                    order: ['mood', 'energy', 'discharge', 'physical'],
+                    chipClass: 'border-[#38bdf8]/35 bg-[#38bdf8]/10 text-[#7dd3fc]',
+                  },
+                  ovulation: {
+                    focus: 'Fertile window · Cervical fluid (Clear/Egg-white refines ovulation), mood & mid-cycle twinges',
+                    order: ['discharge', 'mood', 'physical', 'energy'],
+                    chipClass: 'border-[#2dd4bf]/35 bg-[#2dd4bf]/10 text-[#5eead4]',
+                  },
+                  luteal: {
+                    focus: 'Pre-period phase · Mood sensitivity, bloating, cravings & sleep quality',
+                    order: ['mood', 'physical', 'energy', 'discharge'],
+                    chipClass: 'border-[#c084fc]/35 bg-[#c084fc]/10 text-[#d8b4fe]',
+                  },
+                };
+                const cfg = phaseMeta[activeTrackPhase];
+                const orderedCategories = cfg.order
+                  .map((id) => CYCLE_TRACK_CATEGORIES.find((cat) => cat.id === id))
+                  .filter((c): c is NonNullable<typeof c> => Boolean(c));
 
-              {/* Categorized Symptoms, Mood & Energy */}
-              {CYCLE_TRACK_CATEGORIES.map((category) => (
-                <div
-                  key={category.id}
-                  className="rounded-3xl bg-[#0A0A0F] border border-white/[0.08] p-4 space-y-2.5"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <p className="text-xs font-bold text-white uppercase tracking-wider">
-                      {category.title}
-                    </p>
-                    {category.id === 'physical' && (
-                      <span className="text-[11px] font-mono text-zinc-500">
-                        {draftSymptoms.length}/16 selected
-                      </span>
-                    )}
-                  </div>
-                  <div className="flex flex-wrap gap-2">
-                    {category.options.map((opt) => {
-                      const active = draftSymptoms.includes(opt.id);
-                      return (
+                const renderFlowBlock = () => (
+                  <div className="rounded-3xl bg-[#0A0A0F] border border-white/[0.08] p-4 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="text-xs font-bold text-white uppercase tracking-wider">
+                        {isPeriodContext ? 'Period Flow' : 'Spotting / Flow'}
+                      </p>
+                      {!isPeriodContext && showNonPeriodFlow && (
                         <button
-                          key={opt.id}
                           type="button"
-                          onClick={() => toggleSymptom(opt.id)}
-                          className={`min-h-[40px] px-3 rounded-xl border text-xs font-medium inline-flex items-center gap-1.5 transition-all cursor-pointer ${
-                            active
-                              ? category.id === 'mood'
-                                ? 'bg-[#2dd4bf]/20 border-[#2dd4bf]/60 text-[#99f6e4]'
-                                : category.id === 'energy'
-                                  ? 'bg-[#c084fc]/20 border-[#c084fc]/60 text-[#e9d5ff]'
-                                  : 'bg-[#fb7185]/20 border-[#fb7185]/60 text-[#fecdd3]'
-                              : 'bg-black/70 border-white/[0.08] text-zinc-300 hover:border-white/20'
-                          }`}
+                          onClick={() => setShowNonPeriodFlow(false)}
+                          className="text-[11px] text-zinc-400 hover:text-white cursor-pointer"
                         >
-                          {active && <Check className="w-3 h-3" />}
-                          <span>{opt.label}</span>
+                          Hide
                         </button>
+                      )}
+                    </div>
+                    <div className="grid grid-cols-5 gap-1.5">
+                      {CYCLE_FLOWS.map((f) => {
+                        const active = draftFlow === f;
+                        return (
+                          <button
+                            key={f}
+                            type="button"
+                            onClick={() => {
+                              setSavedNotice(false);
+                              setDraftFlow(f);
+                            }}
+                            className={`h-11 rounded-xl border text-xs font-semibold transition-all cursor-pointer ${
+                              active
+                                ? 'bg-[#fb7185] border-[#fb7185] text-zinc-950 font-bold shadow-sm'
+                                : 'bg-black/70 border-white/[0.08] text-zinc-300 hover:border-white/20'
+                            }`}
+                          >
+                            {FLOW_LABELS[f]}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+
+                return (
+                  <>
+                    {/* Phase Context Banner */}
+                    {summary.cycleDay !== null && (
+                      <div className={`rounded-2xl border px-3.5 py-2.5 flex items-center gap-2.5 ${cfg.chipClass}`}>
+                        <CyclePhaseIcon phase={activeTrackPhase} className="w-4 h-4 shrink-0" />
+                        <p className="text-xs font-medium leading-snug">{cfg.focus}</p>
+                      </div>
+                    )}
+
+                    {/* Show Period Flow at top during Period (or before first logged cycle) */}
+                    {isPeriodContext && renderFlowBlock()}
+
+                    {/* Phase-Prioritized Categories */}
+                    {orderedCategories.map((category, idx) => {
+                      const options =
+                        category.id === 'physical' && isPeriodContext
+                          ? category.options.filter(
+                              (opt) => opt.id !== 'ovulation_pain' || draftSymptoms.includes(opt.id)
+                            )
+                          : category.id === 'discharge' && activeTrackPhase === 'ovulation'
+                            ? [...category.options].reverse()
+                            : category.options;
+
+                      return (
+                        <div
+                          key={category.id}
+                          className="rounded-3xl bg-[#0A0A0F] border border-white/[0.08] p-4 space-y-2.5"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <p className="text-xs font-bold text-white uppercase tracking-wider">
+                              {category.title}
+                            </p>
+                            {idx === 0 && (
+                              <span className="text-[11px] font-mono text-zinc-500">
+                                {draftSymptoms.length}/16 selected
+                              </span>
+                            )}
+                          </div>
+                          <div className="flex flex-wrap gap-2">
+                            {options.map((opt) => {
+                              const active = draftSymptoms.includes(opt.id);
+                              return (
+                                <button
+                                  key={opt.id}
+                                  type="button"
+                                  onClick={() => toggleSymptom(opt.id)}
+                                  className={`min-h-[40px] px-3 rounded-xl border text-xs font-medium inline-flex items-center gap-1.5 transition-all cursor-pointer ${
+                                    active
+                                      ? category.id === 'discharge'
+                                        ? 'bg-[#38bdf8]/20 border-[#38bdf8]/60 text-[#bae6fd]'
+                                        : category.id === 'mood'
+                                          ? 'bg-[#2dd4bf]/20 border-[#2dd4bf]/60 text-[#99f6e4]'
+                                          : category.id === 'energy'
+                                            ? 'bg-[#c084fc]/20 border-[#c084fc]/60 text-[#e9d5ff]'
+                                            : 'bg-[#fb7185]/20 border-[#fb7185]/60 text-[#fecdd3]'
+                                      : 'bg-black/70 border-white/[0.08] text-zinc-300 hover:border-white/20'
+                                  }`}
+                                >
+                                  {active && <Check className="w-3 h-3" />}
+                                  <span>{opt.label}</span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
                       );
                     })}
-                  </div>
-                </div>
-              ))}
+
+                    {/* Compact Spotting / Flow drawer on Non-Period Days */}
+                    {!isPeriodContext &&
+                      (showNonPeriodFlow || draftFlow !== 'none' ? (
+                        renderFlowBlock()
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setShowNonPeriodFlow(true)}
+                          className="w-full h-10 rounded-2xl bg-[#0A0A0F] hover:bg-zinc-900 border border-white/[0.08] px-3.5 flex items-center justify-between text-xs text-zinc-400 hover:text-zinc-200 transition-colors cursor-pointer"
+                        >
+                          <span>Spotting or unexpected bleeding?</span>
+                          <span className="text-[#fda4af] font-semibold">Log flow</span>
+                        </button>
+                      ))}
+                  </>
+                );
+              })()}
 
               {/* Daily Note */}
               <div className="rounded-3xl bg-[#0A0A0F] border border-white/[0.08] p-4 space-y-2.5">

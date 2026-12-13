@@ -83,7 +83,7 @@ describe('cycle prediction math (shared/cycle.ts)', () => {
       CYCLE_PHASES_GUIDE.map((p) => p.phase),
       ['period', 'follicular', 'ovulation', 'luteal']
     );
-    assert.equal(CYCLE_TRACK_CATEGORIES.length, 3);
+    assert.equal(CYCLE_TRACK_CATEGORIES.length, 4);
     assert.equal(formatCycleTag('mood_swings'), 'Mood swings');
     assert.equal(formatCycleTag('high_energy'), 'High energy');
     assert.equal(formatCycleTag('backache'), 'Backache');
@@ -166,6 +166,15 @@ describe('cycle prediction math (shared/cycle.ts)', () => {
     assert.equal(periodStat?.avgSleepMinutes, 420);
     assert.equal(periodStat?.waterGoalHitPct, 100);
     assert.equal(folStat?.avgSteps, 8000);
+  });
+
+  it('exposes curated discharge, mood, physical, and energy tags for phase-wise tracking', () => {
+    const ids = CYCLE_TRACK_CATEGORIES.map((c) => c.id);
+    assert.deepEqual(ids, ['discharge', 'mood', 'physical', 'energy']);
+    assert.equal(formatCycleTag('clear_fluid'), 'Egg-white / Clear');
+    assert.equal(formatCycleTag('ovulation_pain'), 'Ovulation twinge');
+    assert.equal(formatCycleTag('confident'), 'Confident');
+    assert.equal(formatCycleTag('focused'), 'Clear mind');
   });
 });
 
