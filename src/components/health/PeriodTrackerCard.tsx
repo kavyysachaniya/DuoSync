@@ -4,6 +4,7 @@ import {
   DEFAULT_CYCLE_SETTINGS,
   computeCycleSummary,
   diffDays,
+  formatCycleTag,
   type CycleBundle,
   type CycleFlow,
   type CycleSettingsData,
@@ -235,11 +236,23 @@ export const PeriodTrackerCard: React.FC<PeriodTrackerCardProps> = ({
               </button>
             </div>
           ) : (
-            <div className="w-full min-h-[48px] rounded-xl bg-black/60 border border-white/[0.06] px-3 py-2 flex items-center">
-              <p className="text-[11px] text-zinc-400 leading-snug line-clamp-2">
-                {summary.partnerHint}
+            <button
+              type="button"
+              onClick={() => cycle && setStudioTab('cycle')}
+              className="w-full min-h-[48px] text-left rounded-xl bg-black/60 hover:bg-black/80 border border-white/[0.06] px-3 py-2 flex items-center cursor-pointer transition-colors"
+            >
+              <p className="text-[11px] text-zinc-300 leading-snug line-clamp-2">
+                {hasDailyDetails
+                  ? [
+                      currentFlow !== 'none' ? `Flow: ${currentFlow}` : null,
+                      ...currentSymptoms.slice(0, 3).map(formatCycleTag),
+                      dayLog?.note ? dayLog.note : null,
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')
+                  : summary.partnerHint}
               </p>
-            </div>
+            </button>
           )}
         </div>
       </div>

@@ -168,11 +168,14 @@ describe('cycle API, PGlite constraints, partner privacy, and 2-day reminders', 
     assert.equal(dailyRes.status, 200);
     assert.deepEqual(dailyRes.body.log.symptoms, ['cramps', 'fatigue']);
 
-    // By default (shareWithPartner: true), Him sees Her cycle data read-only, while His own self is null
+    // By default (shareWithPartner: true), Him sees Her cycle data + daily logs read-only, while His own self is null
     const himSyncOn = await him.get('/api/sync/all');
     assert.equal(himSyncOn.status, 200);
     assert.equal(himSyncOn.body.cycleData.self, null);
     assert.equal(himSyncOn.body.cycleData.partner.periods.length, 1);
+    assert.equal(himSyncOn.body.cycleData.partner.logs.length, 1);
+    assert.deepEqual(himSyncOn.body.cycleData.partner.logs[0].symptoms, ['cramps', 'fatigue']);
+    assert.equal(himSyncOn.body.cycleData.partner.logs[0].note, 'Warm tea helped');
     assert.equal(himSyncOn.body.cycleData.partner.settings.shareWithPartner, true);
     assert.equal(himSyncOn.body.cycleData.partner.settings.reminderEnabled, false);
 

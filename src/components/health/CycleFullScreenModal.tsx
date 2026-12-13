@@ -149,7 +149,14 @@ export const CycleFullScreenModal: React.FC<CycleFullScreenModalProps> = ({
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [historyBusyId, setHistoryBusyId] = useState<string | null>(null);
 
-  useBackLayer(open, onClose, !savingTrack);
+  const handleClose = () => {
+    if (selectedDate > todayDate) {
+      onSelectDate(todayDate);
+    }
+    onClose();
+  };
+
+  useBackLayer(open, handleClose, !savingTrack);
 
   useEffect(() => {
     if (!open) return;
@@ -391,7 +398,7 @@ export const CycleFullScreenModal: React.FC<CycleFullScreenModalProps> = ({
             <div className="flex items-center gap-1 min-w-0">
               <button
                 type="button"
-                onClick={onClose}
+                onClick={handleClose}
                 aria-label="Close Cycle Studio"
                 className="hit-44 w-10 h-10 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] flex items-center justify-center text-zinc-300 hover:text-white transition-colors cursor-pointer"
               >
@@ -536,12 +543,14 @@ export const CycleFullScreenModal: React.FC<CycleFullScreenModalProps> = ({
                 </span>
               </div>
 
-              {/* Circular Cycle Ring */}
+              {/* Interactive Clue-Inspired Cycle Ring */}
               <CycleWheel
                 summary={summary}
                 settings={settings}
+                logs={logs}
                 selectedDate={selectedDate}
                 todayDate={todayDate}
+                onSelectDate={onSelectDate}
                 phaseExpanded={phaseLearnOpen}
                 onTogglePhaseLearn={() => setPhaseLearnOpen((v) => !v)}
               />
@@ -570,11 +579,14 @@ export const CycleFullScreenModal: React.FC<CycleFullScreenModalProps> = ({
                 </div>
               )}
 
-              {/* Clue-style "How do you feel today?" Bar (owner) or Partner Support Check-in */}
+              {/* Clue-style "How do you feel today?" Bar (owner) or Full Shared Daily Log + Support Note (partner) */}
               {!readOnly ? (
                 <button
                   type="button"
-                  onClick={() => setTab('track')}
+                  onClick={() => {
+                    if (selectedDate > todayDate) onSelectDate(todayDate);
+                    setTab('track');
+                  }}
                   className="w-full rounded-full bg-gradient-to-r from-[#2c1512] via-[#26141a] to-[#1f131b] hover:from-[#381b17] hover:to-[#2c1925] border border-[#fb7185]/30 px-4 py-3.5 flex items-center justify-between gap-3 transition-all active:scale-[0.99] cursor-pointer shadow-lg shadow-black/40"
                 >
                   <div className="flex items-center gap-3 min-w-0">
@@ -583,15 +595,18 @@ export const CycleFullScreenModal: React.FC<CycleFullScreenModalProps> = ({
                     </span>
                     <div className="text-left min-w-0">
                       <p className="text-sm font-semibold text-white truncate">
-                        {selectedDate === todayDate
-                          ? 'How do you feel today?'
-                          : `Log symptoms for ${formatShort(selectedDate)}`}
+                        {selectedDate > todayDate
+                          ? 'Forecast day · Log for Today'
+                          : selectedDate === todayDate
+                            ? 'How do you feel today?'
+                            : `Log symptoms for ${formatShort(selectedDate)}`}
                       </p>
-                      {(selectedDayFlow !== 'none' || selectedDayTags.length > 0) && (
+                      {(selectedDayFlow !== 'none' || selectedDayTags.length > 0 || selectedDayLog?.note) && (
                         <p className="text-[11px] text-[#fda4af] truncate">
                           {[
                             selectedDayFlow !== 'none' ? `Flow: ${FLOW_LABELS[selectedDayFlow]}` : null,
                             ...selectedDayTags.slice(0, 3).map(formatCycleTag),
+                            selectedDayLog?.note ? `"${selectedDayLog.note}"` : null,
                           ]
                             .filter(Boolean)
                             .join(' · ')}
@@ -602,9 +617,48 @@ export const CycleFullScreenModal: React.FC<CycleFullScreenModalProps> = ({
                   <ChevronRight className="w-4 h-4 text-[#fda4af] shrink-0" />
                 </button>
               ) : (
-                <div className="rounded-2xl bg-[#0A0A0F] border border-white/[0.08] p-3.5">
-                  <p className="text-xs font-semibold text-white">Partner Support Note</p>
-                  <p className="mt-1 text-xs text-zinc-400 leading-relaxed">{summary.partnerHint}</p>
+                <div className="space-y-2.5">
+                  <div className="rounded-2xl bg-[#0A0A0F] border border-white/[0.08] p-3.5 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="text-xs font-semibold text-white">
+                        Logged for {formatShort(selectedDate)}
+                      </p>
+                      {selectedDayFlow !== 'none' && (
+                        <span className="px-2 py-0.5 rounded-full bg-[#fb7185]/20 border border-[#fb7185]/40 text-[10px] font-semibold text-[#fda4af]">
+                          Flow: {FLOW_LABELS[selectedDayFlow]}
+                        </span>
+                      )}
+                    </div>
+                    {selectedDayTags.length > 0 ? (
+                      <div className="flex flex-wrap gap-1.5">
+                        {selectedDayTags.map((tag) => (
+                          <span
+                            key={tag}
+                            className="px-2.5 py-1 rounded-lg bg-white/[0.06] border border-white/[0.08] text-[11px] font-medium text-zinc-200"
+                          >
+                            {formatCycleTag(tag)}
+                          </span>
+                        ))}
+                      </div>
+                    ) : (
+                      selectedDayFlow === 'none' &&
+                      !selectedDayLog?.note && (
+                        <p className="text-xs text-zinc-500">
+                          No flow or symptoms logged for {formatShort(selectedDate)}.
+                        </p>
+                      )
+                    )}
+                    {selectedDayLog?.note && (
+                      <p className="text-xs text-zinc-300 italic border-l-2 border-[#fb7185]/50 pl-2.5">
+                        {selectedDayLog.note}
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="rounded-2xl bg-[#0A0A0F] border border-white/[0.06] p-3">
+                    <p className="text-[11px] font-semibold text-[#5eead4]">Partner Support Tip</p>
+                    <p className="mt-0.5 text-xs text-zinc-400 leading-relaxed">{summary.partnerHint}</p>
+                  </div>
                 </div>
               )}
 
@@ -613,7 +667,7 @@ export const CycleFullScreenModal: React.FC<CycleFullScreenModalProps> = ({
                 <div className="grid grid-cols-2 gap-2.5">
                   <button
                     type="button"
-                    disabled={periodBusy || Boolean(selectedDayPeriod && !isOngoingActive)}
+                    disabled={periodBusy || selectedDate > todayDate || Boolean(selectedDayPeriod && !isOngoingActive)}
                     onClick={() => void handleQuickStartOrEnd()}
                     className={`h-11 rounded-2xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer disabled:opacity-45 ${
                       isOngoingActive
@@ -625,11 +679,13 @@ export const CycleFullScreenModal: React.FC<CycleFullScreenModalProps> = ({
                     <span>
                       {periodBusy
                         ? 'Saving…'
-                        : isOngoingActive
-                          ? `End Period (${formatShort(selectedDate)})`
-                          : selectedDayPeriod
-                            ? 'Period Logged'
-                            : `Start Period (${formatShort(selectedDate)})`}
+                        : selectedDate > todayDate
+                          ? 'Forecast Day'
+                          : isOngoingActive
+                            ? `End Period (${formatShort(selectedDate)})`
+                            : selectedDayPeriod
+                              ? 'Period Logged'
+                              : `Start Period (${formatShort(selectedDate)})`}
                     </span>
                   </button>
 
@@ -807,7 +863,7 @@ export const CycleFullScreenModal: React.FC<CycleFullScreenModalProps> = ({
                         }`}
                       >
                         <span>{cell.day}</span>
-                        {cell.hasLog && !readOnly && (
+                        {cell.hasLog && (
                           <span
                             className="absolute bottom-1 h-1 w-1 rounded-full bg-amber-300"
                             aria-hidden
@@ -836,12 +892,10 @@ export const CycleFullScreenModal: React.FC<CycleFullScreenModalProps> = ({
                     <span className="h-2.5 w-2.5 rounded-sm bg-[#0d9488]/15 border border-[#2dd4bf]/35" />
                     Fertile
                   </span>
-                  {!readOnly && (
-                    <span className="flex items-center gap-1.5">
-                      <span className="h-1.5 w-1.5 rounded-full bg-amber-300" />
-                      Symptoms
-                    </span>
-                  )}
+                  <span className="flex items-center gap-1.5">
+                    <span className="h-1.5 w-1.5 rounded-full bg-amber-300" />
+                    Symptoms
+                  </span>
                 </div>
               </div>
 
@@ -865,7 +919,7 @@ export const CycleFullScreenModal: React.FC<CycleFullScreenModalProps> = ({
                   )}
                 </div>
 
-                {!readOnly && (selectedDayFlow !== 'none' || selectedDayTags.length > 0 || selectedDayLog?.note) && (
+                {(selectedDayFlow !== 'none' || selectedDayTags.length > 0 || selectedDayLog?.note) && (
                   <div className="rounded-2xl bg-black/70 border border-white/[0.06] p-3 text-xs text-zinc-300 space-y-1">
                     <p>
                       {[
@@ -1126,28 +1180,20 @@ export const CycleFullScreenModal: React.FC<CycleFullScreenModalProps> = ({
                   <p className="text-[10px] text-zinc-500 mt-0.5">Add past cycles anytime</p>
                 </div>
                 <div className="rounded-2xl bg-[#0A0A0F] border border-white/[0.08] p-3.5">
-                  <p className="text-[11px] text-zinc-400">
-                    {readOnly ? 'Ovulation est.' : 'Top symptom'}
-                  </p>
+                  <p className="text-[11px] text-zinc-400">Top symptom</p>
                   <p className="mt-1 text-base font-bold text-[#5eead4] truncate">
-                    {readOnly
-                      ? formatShort(summary.ovulationDate)
-                      : symptomCounts[0]
-                        ? formatCycleTag(symptomCounts[0][0])
-                        : '—'}
+                    {symptomCounts[0] ? formatCycleTag(symptomCounts[0][0]) : '—'}
                   </p>
                   <p className="text-[10px] text-zinc-500 mt-0.5">
-                    {readOnly
-                      ? 'Mid-cycle estimate'
-                      : symptomCounts[0]
-                        ? `${symptomCounts[0][1]} ${symptomCounts[0][1] === 1 ? 'day' : 'days'} logged`
-                        : 'Log daily symptoms'}
+                    {symptomCounts[0]
+                      ? `${symptomCounts[0][1]} ${symptomCounts[0][1] === 1 ? 'day' : 'days'} logged`
+                      : 'No symptoms logged yet'}
                   </p>
                 </div>
               </div>
 
-              {/* Recurring Symptoms Breakdown (owner only) */}
-              {!readOnly && symptomCounts.length > 0 && (
+              {/* Recurring Symptoms Breakdown */}
+              {symptomCounts.length > 0 && (
                 <div className="rounded-3xl bg-[#0A0A0F] border border-white/[0.08] p-4 space-y-3">
                   <div className="flex items-center gap-2">
                     <Activity className="w-4 h-4 text-[#fb7185]" />
