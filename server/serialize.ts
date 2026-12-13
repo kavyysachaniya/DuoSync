@@ -147,13 +147,17 @@ export function toCycleSettings(r: Row | undefined, options?: { maskPrivate?: bo
     return {
       ...DEFAULT_CYCLE_SETTINGS,
       reminderEnabled: options?.maskPrivate ? false : DEFAULT_CYCLE_SETTINGS.reminderEnabled,
+      notifyPartnerOnLog: options?.maskPrivate ? false : DEFAULT_CYCLE_SETTINGS.notifyPartnerOnLog,
     };
   }
   return {
     averageCycleLength: Number(r.average_cycle_length),
     averagePeriodLength: Number(r.average_period_length),
     shareWithPartner: Boolean(r.share_with_partner),
+    shareSymptomsWithPartner:
+      r.share_symptoms_with_partner === undefined ? true : Boolean(r.share_symptoms_with_partner),
     reminderEnabled: options?.maskPrivate ? false : Boolean(r.reminder_enabled),
+    notifyPartnerOnLog: options?.maskPrivate ? false : Boolean(r.notify_partner_on_log),
   };
 }
 

@@ -227,3 +227,46 @@ export function cycleReminderEmail(to: string, displayName: string, predictedSta
     ),
   };
 }
+
+export function partnerCycleReminderEmail(
+  to: string,
+  partnerName: string,
+  predictedStartDate: string
+): OutgoingEmail {
+  const url = `${getAppUrl()}/?open=health`;
+  const who = partnerName.trim() || 'your partner';
+  const body = `Heads up: ${who}’s next period is predicted in 2 days (${predictedStartDate}). A little extra warmth, rest support, and patience can go a long way.`;
+  return {
+    to,
+    subject: `Heads up for ${who} — period expected in 2 days`,
+    text: `${body}\n\nOpen Health Dashboard:\n${url}\n\nYou can manage partner cycle alerts anytime on DuoSync.`,
+    html: layout(
+      'Cycle heads-up',
+      escapeHtml(body),
+      { label: 'Open Health Dashboard', url },
+      'Manage partner cycle alerts anytime in DuoSync → Cycle.'
+    ),
+  };
+}
+
+export function partnerCycleAlertEmail(
+  to: string,
+  partnerName: string,
+  headline: string,
+  detail: string
+): OutgoingEmail {
+  const url = `${getAppUrl()}/?open=health`;
+  const who = partnerName.trim() || 'Your partner';
+  const body = `${who} ${headline}. ${detail}`;
+  return {
+    to,
+    subject: `DuoSync cycle update from ${who}`,
+    text: `${body}\n\nOpen DuoSync:\n${url}`,
+    html: layout(
+      headline,
+      escapeHtml(body),
+      { label: 'Send a Care Check-in', url },
+      'Sent because partner cycle alerts are enabled in DuoSync.'
+    ),
+  };
+}

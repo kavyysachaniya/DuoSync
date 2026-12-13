@@ -6,7 +6,10 @@ import {
   CYCLE_TRACK_CATEGORIES,
   DEFAULT_CYCLE_SETTINGS,
   classifyCycleCalendarDay,
+  computeCrossMetricPhaseContext,
+  computeCycleStripsHistory,
   computeCycleSummary,
+  computePhaseSymptomInsights,
   formatCycleTag,
   validatePeriodRange,
   type CyclePeriodData,
@@ -121,6 +124,48 @@ describe('cycle prediction math (shared/cycle.ts)', () => {
     assert.equal(sum.averages.usedRollingCycleAverage, true);
     assert.equal(sum.averages.effectiveCycleLength, 30);
     assert.equal(sum.averages.cycleVariabilityDays, 5);
+    assert.equal(sum.averages.cycleSpanMin, 26);
+    assert.equal(sum.averages.cycleSpanMax, 31);
+  });
+
+  it('tracks exact 4-day period duration, clear_fluid ovulation shift, phase symptom patterns & cross-metric health stats', () => {
+    const fourDayPeriod: CyclePeriodData[] = [
+      { id: 'p4', startDate: '2026-12-01', endDate: '2026-12-04' },
+    ];
+    const logs = [
+      { id: 'l1', date: '2026-12-01', flow: 'heavy' as const, symptoms: ['cramps'], note: '' },
+      { id: 'l2', date: '2026-12-13', flow: 'none' as const, symptoms: ['clear_fluid'], note: '' },
+    ];
+    const sum = computeCycleSummary(fourDayPeriod, DEFAULT_CYCLE_SETTINGS, '2026-12-02', logs);
+    assert.equal(sum.currentPeriodLength, 4);
+    assert.equal(sum.phaseWindows?.periodEndDay, 4);
+    assert.equal(sum.ovulationMethod, 'logged_signal');
+    assert.equal(sum.ovulationDate, '2026-12-14');
+
+    const insights = computePhaseSymptomInsights(fourDayPeriod, DEFAULT_CYCLE_SETTINGS, logs);
+    assert.equal(insights[0].tag, 'cramps');
+    assert.equal(insights[0].dominantPhase, 'period');
+    assert.equal(insights[0].minDay, 1);
+
+    const strips = computeCycleStripsHistory(fourDayPeriod, DEFAULT_CYCLE_SETTINGS);
+    assert.equal(strips.length, 1);
+    assert.equal(strips[0].periodDays, 4);
+
+    const cross = computeCrossMetricPhaseContext(
+      fourDayPeriod,
+      DEFAULT_CYCLE_SETTINGS,
+      logs,
+      {
+        '2026-12-01': { date: '2026-12-01', sleepMinutes: 420, waterMl: 2500, steps: 5000, weight: 55.2 },
+        '2026-12-08': { date: '2026-12-08', sleepMinutes: 480, waterMl: 2000, steps: 8000, weight: 54.8 },
+      },
+      2500
+    );
+    const periodStat = cross.find((c) => c.phase === 'period');
+    const folStat = cross.find((c) => c.phase === 'follicular');
+    assert.equal(periodStat?.avgSleepMinutes, 420);
+    assert.equal(periodStat?.waterGoalHitPct, 100);
+    assert.equal(folStat?.avgSteps, 8000);
   });
 });
 
@@ -157,6 +202,7 @@ describe('cycle API, PGlite constraints, partner privacy, and 2-day reminders', 
     memoryOutbox.length = 0;
     pushSent = [];
     await srv.pg.query('DELETE FROM rate_limits');
+    await srv.pg.query('DELETE FROM notifications');
     await srv.pg.query('DELETE FROM user_cycle_logs');
     await srv.pg.query('DELETE FROM user_cycle_periods');
     await srv.pg.query('DELETE FROM user_cycle_settings');
@@ -321,5 +367,56 @@ describe('cycle API, PGlite constraints, partner privacy, and 2-day reminders', 
     const snapshot = await her.get('/api/data/cycle');
     assert.equal(snapshot.status, 200);
     assert.equal(snapshot.body.cycleData.self.periods.length, 2);
+  });
+
+  it('supports granular symptom privacy, partner period-log alerts, and 1-tap care check-ins', async () => {
+    // 1. Partner toggles his own partner_cycle_alerts preference on
+    const prefRes = await him.put('/api/data/cycle/partner-alerts', { enabled: true });
+    assert.equal(prefRes.status, 200);
+    assert.equal(prefRes.body.enabled, true);
+
+    const today = new Date().toISOString().slice(0, 10);
+    await her.post('/api/data/cycle/periods', { startDate: today });
+    await her.put('/api/data/cycle/daily', {
+      date: today,
+      flow: 'heavy',
+      symptoms: ['cramps', 'sensitive'],
+      note: 'Rest day',
+    });
+
+    // Partner sees partnerCycleAlerts=true & partner_cycle_alert notifications in his inbox
+    const himInbox = await him.get('/api/notifications');
+    assert.equal(himInbox.status, 200);
+    assert.ok(
+      himInbox.body.notifications.some((n: { type: string }) => n.type === 'partner_cycle_alert')
+    );
+
+    const himCycleOn = await him.get('/api/sync/all');
+    assert.equal(himCycleOn.body.cycleData.partner.partnerCycleAlerts, true);
+    assert.equal(himCycleOn.body.cycleData.partner.logs.length, 1);
+
+    // 2. Partner sends a 1-tap Care Check-in straight to Her notifications
+    const careRes = await him.post('/api/data/cycle/care-checkin', {
+      message: 'Bringing warm tea soon',
+    });
+    assert.equal(careRes.status, 201);
+    const herInbox = await her.get('/api/notifications');
+    assert.equal(herInbox.status, 200);
+    assert.ok(
+      herInbox.body.notifications.some(
+        (n: { type: string; payload?: { message?: string } }) =>
+          n.type === 'cycle_care_checkin' && n.payload?.message === 'Bringing warm tea soon'
+      )
+    );
+
+    // 3. Her turns OFF shareSymptomsWithPartner -> Him still sees period dates/phase, logs=[]
+    const hideSym = await her.put('/api/data/cycle/settings', { shareSymptomsWithPartner: false });
+    assert.equal(hideSym.status, 200);
+    assert.equal(hideSym.body.settings.shareSymptomsWithPartner, false);
+
+    const himSyncMasked = await him.get('/api/sync/all');
+    assert.equal(himSyncMasked.body.cycleData.partner.periods.length, 1);
+    assert.equal(himSyncMasked.body.cycleData.partner.settings.shareSymptomsWithPartner, false);
+    assert.equal(himSyncMasked.body.cycleData.partner.logs.length, 0);
   });
 });

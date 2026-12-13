@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { BarChart3, Calendar, Droplet, Plus, SlidersHorizontal } from 'lucide-react';
+import { BarChart3, Bell, BellOff, Calendar, Droplet, Heart, Plus, SlidersHorizontal } from 'lucide-react';
 import {
   DEFAULT_CYCLE_SETTINGS,
   computeCycleSummary,
@@ -7,10 +7,12 @@ import {
   formatCycleTag,
   type CycleBundle,
   type CycleFlow,
+  type CycleHealthDaySample,
   type CycleSettingsData,
 } from '../../../shared/cycle';
 import { CircularProgressRing } from '../CircularProgressRing';
 import { CycleFullScreenModal, type CycleStudioTab } from './CycleFullScreenModal';
+import { CyclePhaseIcon } from './CyclePhaseIcon';
 import { CycleSettingsSheet } from './CycleSettingsSheet';
 
 interface PeriodTrackerCardProps {
@@ -19,6 +21,9 @@ interface PeriodTrackerCardProps {
   ringProps?: { size: number; strokeWidth: number };
   selectedDate: string;
   todayDate: string;
+  healthLogsByDate?: Record<string, CycleHealthDaySample>;
+  waterGoalMl?: number;
+  weightUnit?: 'kg' | 'lbs';
   onSelectDate: (date: string) => void;
   onStartPeriod: (startDate: string, endDate?: string | null) => Promise<unknown>;
   onEndPeriod: (id: string, endDate: string) => Promise<unknown>;
@@ -29,6 +34,8 @@ interface PeriodTrackerCardProps {
     updates: { flow?: CycleFlow; symptoms?: string[]; note?: string }
   ) => Promise<unknown>;
   onUpdateCycleSettings: (updates: Partial<CycleSettingsData>) => Promise<unknown>;
+  onTogglePartnerAlerts?: (enabled: boolean) => Promise<unknown>;
+  onSendCareCheckin?: (message?: string) => Promise<unknown>;
 }
 
 function shortDate(ymdStr: string | null): string {
@@ -60,6 +67,9 @@ export const PeriodTrackerCard: React.FC<PeriodTrackerCardProps> = ({
   ringProps,
   selectedDate,
   todayDate,
+  healthLogsByDate = {},
+  waterGoalMl = 2500,
+  weightUnit = 'kg',
   onSelectDate,
   onStartPeriod,
   onEndPeriod,
@@ -67,6 +77,8 @@ export const PeriodTrackerCard: React.FC<PeriodTrackerCardProps> = ({
   onDeletePeriod,
   onSaveCycleDaily,
   onUpdateCycleSettings,
+  onTogglePartnerAlerts,
+  onSendCareCheckin,
 }) => {
   const settings = cycle?.settings ?? DEFAULT_CYCLE_SETTINGS;
   const periods = cycle?.periods ?? [];
@@ -80,6 +92,9 @@ export const PeriodTrackerCard: React.FC<PeriodTrackerCardProps> = ({
   const [studioTab, setStudioTab] = useState<CycleStudioTab | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [periodBusy, setPeriodBusy] = useState(false);
+  const [careBusy, setCareBusy] = useState(false);
+  const [careSent, setCareSent] = useState(false);
+  const [alertsBusy, setAlertsBusy] = useState(false);
 
   const dayLog = useMemo(
     () => logs.find((l) => l.date === selectedDate) ?? null,
@@ -134,6 +149,39 @@ export const PeriodTrackerCard: React.FC<PeriodTrackerCardProps> = ({
       ? `Fertile ${shortDate(summary.fertileWindowStart)}`
       : 'Tap to track cycle';
 
+  const ringStrokeHex =
+    summary.phase === 'ovulation'
+      ? '#2dd4bf'
+      : summary.phase === 'follicular'
+        ? '#38bdf8'
+        : summary.phase === 'luteal'
+          ? '#c084fc'
+          : '#fb7185';
+
+  const partnerAlertsEnabled = Boolean(cycle?.partnerCycleAlerts || settings.notifyPartnerOnLog);
+
+  const handleQuickCare = async () => {
+    if (!onSendCareCheckin || careBusy) return;
+    setCareBusy(true);
+    try {
+      await onSendCareCheckin();
+      setCareSent(true);
+      setTimeout(() => setCareSent(false), 3000);
+    } finally {
+      setCareBusy(false);
+    }
+  };
+
+  const handleToggleAlerts = async () => {
+    if (!onTogglePartnerAlerts || alertsBusy) return;
+    setAlertsBusy(true);
+    try {
+      await onTogglePartnerAlerts(!cycle?.partnerCycleAlerts);
+    } finally {
+      setAlertsBusy(false);
+    }
+  };
+
   return (
     <section
       id="card-cycle"
@@ -143,7 +191,7 @@ export const PeriodTrackerCard: React.FC<PeriodTrackerCardProps> = ({
       {/* Header Row matching Body Weight / Daily Steps / Sleep / Hydration */}
       <div className="shrink-0 flex items-center justify-between gap-2 pb-1.5">
         <div className="flex items-center gap-1.5 text-xs text-rose-400 font-semibold min-w-0 truncate">
-          <Droplet className="w-3.5 h-3.5 shrink-0" />
+          <CyclePhaseIcon phase={summary.phase} className="w-3.5 h-3.5 shrink-0" />
           <span>Cycle</span>
           <span className="text-zinc-600 font-normal">·</span>
           <span className="text-zinc-200 font-medium truncate">{summary.phaseLabel}</span>
@@ -153,7 +201,7 @@ export const PeriodTrackerCard: React.FC<PeriodTrackerCardProps> = ({
           <span className="text-[11px] font-mono tabular-nums text-zinc-400">
             {effectiveCycleLength}d cycle
           </span>
-          {!readOnly && (
+          {!readOnly ? (
             <button
               type="button"
               onClick={() => setSettingsOpen(true)}
@@ -162,13 +210,30 @@ export const PeriodTrackerCard: React.FC<PeriodTrackerCardProps> = ({
             >
               <SlidersHorizontal className="w-3.5 h-3.5" />
             </button>
+          ) : (
+            onTogglePartnerAlerts && (
+              <button
+                type="button"
+                disabled={alertsBusy}
+                onClick={() => void handleToggleAlerts()}
+                aria-label="Toggle partner cycle alerts"
+                title={partnerAlertsEnabled ? 'Cycle alerts on' : 'Turn on cycle alerts'}
+                className={`hit-44 w-7 h-7 rounded-lg border flex items-center justify-center transition-colors cursor-pointer ${
+                  cycle?.partnerCycleAlerts
+                    ? 'bg-rose-400/20 border-rose-400/40 text-rose-300'
+                    : 'bg-white/[0.04] hover:bg-white/[0.08] border-white/[0.08] text-zinc-400 hover:text-white'
+                }`}
+              >
+                {cycle?.partnerCycleAlerts ? <Bell className="w-3.5 h-3.5" /> : <BellOff className="w-3.5 h-3.5" />}
+              </button>
+            )
           )}
         </div>
       </div>
 
       {/* Main 2-Column Bento Row matching Body Weight / Steps / Sleep / Hydration */}
       <div className="shrink-0 flex items-center gap-3 w-full py-2 [@media(max-height:740px)]:py-0.5">
-        {/* LEFT 50%: Tappable Circular Progress Ring -> Maximizes smoothly into Cycle */}
+        {/* LEFT 50%: Tappable Circular Progress Ring */}
         <button
           type="button"
           onClick={() => cycle && setStudioTab('cycle')}
@@ -178,7 +243,7 @@ export const PeriodTrackerCard: React.FC<PeriodTrackerCardProps> = ({
           <CircularProgressRing
             percentage={ringPercentage}
             {...cardRing}
-            color="#fb7185"
+            color={ringStrokeHex}
           >
             <span className="text-xl font-bold font-mono tabular-nums text-white leading-none">
               {summary.cycleDay !== null ? summary.cycleDay : '—'}
@@ -192,7 +257,7 @@ export const PeriodTrackerCard: React.FC<PeriodTrackerCardProps> = ({
           </CircularProgressRing>
         </button>
 
-        {/* RIGHT 50%: Status Box + Action Buttons (Symptoms / Start / End / Undo) */}
+        {/* RIGHT 50%: Status Box + Primary Action Row */}
         <div className="w-1/2 flex-1 min-w-0 flex flex-col gap-2 [@media(max-height:600px)]:gap-1">
           <button
             type="button"
@@ -238,24 +303,65 @@ export const PeriodTrackerCard: React.FC<PeriodTrackerCardProps> = ({
           ) : (
             <button
               type="button"
-              onClick={() => cycle && setStudioTab('cycle')}
-              className="w-full min-h-[48px] text-left rounded-xl bg-black/60 hover:bg-black/80 border border-white/[0.06] px-3 py-2 flex items-center cursor-pointer transition-colors"
+              disabled={careBusy || !onSendCareCheckin}
+              onClick={() => void handleQuickCare()}
+              className={`h-11 sm:h-12 min-h-[44px] w-full rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 px-3 transition-all active:scale-95 cursor-pointer disabled:opacity-50 ${
+                careSent
+                  ? 'bg-emerald-500/20 border border-emerald-400/40 text-emerald-300'
+                  : 'bg-rose-400/15 hover:bg-rose-400/25 border border-rose-400/35 text-rose-200'
+              }`}
             >
-              <p className="text-[11px] text-zinc-300 leading-snug line-clamp-2">
-                {hasDailyDetails
-                  ? [
-                      currentFlow !== 'none' ? `Flow: ${currentFlow}` : null,
-                      ...currentSymptoms.slice(0, 3).map(formatCycleTag),
-                      dayLog?.note ? dayLog.note : null,
-                    ]
-                      .filter(Boolean)
-                      .join(' · ')
-                  : summary.partnerHint}
-              </p>
+              <Heart className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">{careSent ? 'Care Sent' : careBusy ? 'Sending…' : 'Send Care'}</span>
             </button>
           )}
         </div>
       </div>
+
+      {/* Partner Full-Width Daily Check-in Panel utilizing space above [Cycle | Calendar | Analysis] */}
+      {readOnly && (
+        <button
+          type="button"
+          onClick={() => cycle && setStudioTab('cycle')}
+          className="w-full text-left rounded-2xl bg-black/65 hover:bg-black/85 border border-white/[0.06] px-3 py-2 flex flex-col gap-1 transition-colors cursor-pointer my-auto"
+        >
+          {settings.shareSymptomsWithPartner === false ? (
+            <p className="text-[11px] text-zinc-400 truncate">
+              {summary.partnerHint}
+            </p>
+          ) : hasDailyDetails ? (
+            <>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {currentFlow !== 'none' && (
+                  <span className="px-2 py-0.5 rounded-full bg-rose-400/20 border border-rose-400/40 text-[10px] font-semibold text-rose-200 capitalize">
+                    {currentFlow} flow
+                  </span>
+                )}
+                {currentSymptoms.slice(0, 4).map((tag) => (
+                  <span
+                    key={tag}
+                    className="px-2 py-0.5 rounded-full bg-white/[0.07] border border-white/[0.08] text-[10px] font-medium text-zinc-200"
+                  >
+                    {formatCycleTag(tag)}
+                  </span>
+                ))}
+                {currentSymptoms.length > 4 && (
+                  <span className="text-[10px] font-mono text-zinc-400">
+                    +{currentSymptoms.length - 4}
+                  </span>
+                )}
+              </div>
+              {dayLog?.note && (
+                <p className="text-[11px] text-zinc-400 italic truncate">&ldquo;{dayLog.note}&rdquo;</p>
+              )}
+            </>
+          ) : (
+            <p className="text-[11px] text-zinc-400 line-clamp-2 leading-snug">
+              {summary.partnerHint}
+            </p>
+          )}
+        </button>
+      )}
 
       {/* Bottom Quick-Maximize Launcher Bar: [ Cycle | Calendar | Track | Analysis ] */}
       {cycle && (
@@ -313,6 +419,9 @@ export const PeriodTrackerCard: React.FC<PeriodTrackerCardProps> = ({
           readOnly={readOnly}
           selectedDate={selectedDate}
           todayDate={todayDate}
+          healthLogsByDate={healthLogsByDate}
+          waterGoalMl={waterGoalMl}
+          weightUnit={weightUnit}
           onSelectDate={onSelectDate}
           onStartPeriod={onStartPeriod}
           onEndPeriod={onEndPeriod}
@@ -320,6 +429,8 @@ export const PeriodTrackerCard: React.FC<PeriodTrackerCardProps> = ({
           onDeletePeriod={onDeletePeriod}
           onSaveCycleDaily={onSaveCycleDaily}
           onUpdateCycleSettings={onUpdateCycleSettings}
+          onTogglePartnerAlerts={onTogglePartnerAlerts}
+          onSendCareCheckin={onSendCareCheckin}
         />
       )}
 

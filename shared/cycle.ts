@@ -158,14 +158,18 @@ export interface CycleSettingsData {
   averageCycleLength: number;
   averagePeriodLength: number;
   shareWithPartner: boolean;
+  shareSymptomsWithPartner: boolean;
   reminderEnabled: boolean;
+  notifyPartnerOnLog: boolean;
 }
 
 export const DEFAULT_CYCLE_SETTINGS: CycleSettingsData = {
   averageCycleLength: 28,
   averagePeriodLength: 5,
   shareWithPartner: true,
+  shareSymptomsWithPartner: true,
   reminderEnabled: false,
+  notifyPartnerOnLog: false,
 };
 
 export interface CyclePeriodData {
@@ -188,6 +192,7 @@ export interface CycleBundle {
   settings: CycleSettingsData;
   periods: CyclePeriodData[];
   logs: CycleDailyLogData[];
+  partnerCycleAlerts?: boolean;
 }
 
 export interface CycleAverages {
@@ -198,6 +203,8 @@ export interface CycleAverages {
   cycleSampleCount: number;
   periodSampleCount: number;
   cycleVariabilityDays: number | null;
+  cycleSpanMin: number | null;
+  cycleSpanMax: number | null;
   predictionConfidence: 'high' | 'medium' | 'baseline';
 }
 
@@ -209,9 +216,22 @@ export interface CycleHistoryEntry {
   cycleLengthDays: number | null;
 }
 
+export interface CyclePhaseWindows {
+  periodStartDay: number;
+  periodEndDay: number;
+  follicularStartDay: number | null;
+  follicularEndDay: number | null;
+  fertileStartDay: number;
+  fertileEndDay: number;
+  ovulationDay: number;
+  lutealStartDay: number;
+  lutealEndDay: number;
+}
+
 export interface CycleSummary {
   activePeriod: CyclePeriodData | null;
   currentCycleStart: string | null;
+  currentPeriodLength: number | null;
   cycleDay: number | null;
   phase: CyclePhase | null;
   phaseLabel: string;
@@ -221,8 +241,10 @@ export interface CycleSummary {
   nextPeriodEnd: string | null;
   daysUntilNextPeriod: number | null;
   ovulationDate: string | null;
+  ovulationMethod: 'logged_signal' | 'cycle_math';
   fertileWindowStart: string | null;
   fertileWindowEnd: string | null;
+  phaseWindows: CyclePhaseWindows | null;
   averages: CycleAverages;
   cycleHistory: CycleHistoryEntry[];
 }
@@ -365,8 +387,10 @@ export function computeCycleAverages(
       ? clamp(Math.round((recentPeriods[0] + baselinePeriod) / 2), MIN_PERIOD_LENGTH, MAX_PERIOD_LENGTH)
       : baselinePeriod;
 
+  const cycleSpanMin = recentCycles.length >= 2 ? Math.min(...recentCycles) : null;
+  const cycleSpanMax = recentCycles.length >= 2 ? Math.max(...recentCycles) : null;
   const cycleVariabilityDays =
-    recentCycles.length >= 2 ? Math.max(...recentCycles) - Math.min(...recentCycles) : null;
+    cycleSpanMin !== null && cycleSpanMax !== null ? cycleSpanMax - cycleSpanMin : null;
 
   const predictionConfidence: CycleAverages['predictionConfidence'] =
     recentCycles.length >= 3 && (cycleVariabilityDays ?? 99) <= 4
@@ -383,6 +407,8 @@ export function computeCycleAverages(
     cycleSampleCount: rawCycleLengths.length,
     periodSampleCount: periodLengths.length,
     cycleVariabilityDays,
+    cycleSpanMin,
+    cycleSpanMax,
     predictionConfidence,
   };
 }
@@ -464,18 +490,20 @@ export function computeCycleSummary(
     }
   }
 
-  let currentCycleStart: string | null = null;
+  let currentCyclePeriod: CyclePeriodData | null = null;
   for (let i = sorted.length - 1; i >= 0; i--) {
     if (sorted[i].startDate <= referenceDate) {
-      currentCycleStart = sorted[i].startDate;
+      currentCyclePeriod = sorted[i];
       break;
     }
   }
+  const currentCycleStart = currentCyclePeriod?.startDate ?? null;
 
-  if (!currentCycleStart) {
+  if (!currentCycleStart || !currentCyclePeriod) {
     return {
       activePeriod: null,
       currentCycleStart: null,
+      currentPeriodLength: null,
       cycleDay: null,
       phase: null,
       phaseLabel: 'Ready to track',
@@ -485,12 +513,19 @@ export function computeCycleSummary(
       nextPeriodEnd: null,
       daysUntilNextPeriod: null,
       ovulationDate: null,
+      ovulationMethod: 'cycle_math',
       fertileWindowStart: null,
       fertileWindowEnd: null,
+      phaseWindows: null,
       averages,
       cycleHistory,
     };
   }
+
+  const currentPeriodLength =
+    currentCyclePeriod.endDate !== null
+      ? Math.max(1, diffDays(currentCyclePeriod.startDate, currentCyclePeriod.endDate) + 1)
+      : averages.effectivePeriodLength;
 
   const cycleDay = diffDays(currentCycleStart, referenceDate) + 1;
   let nextPeriodStart = addDaysUtc(currentCycleStart, averages.effectiveCycleLength);
@@ -500,11 +535,56 @@ export function computeCycleSummary(
     daysUntilNextPeriod = diffDays(referenceDate, nextPeriodStart);
   }
   const nextPeriodEnd = addDaysUtc(nextPeriodStart, averages.effectivePeriodLength - 1);
-  const ovulationDate = addDaysUtc(nextPeriodStart, -14);
-  const minFertileStart = addDaysUtc(currentCycleStart, averages.effectivePeriodLength);
+
+  // Baseline luteal phase (~14 days before next period), refined by mid-cycle fertile fluid cues if logged.
+  let ovulationDate = addDaysUtc(nextPeriodStart, -14);
+  let ovulationMethod: CycleSummary['ovulationMethod'] = 'cycle_math';
+  const minOvDayDate = addDaysUtc(currentCycleStart, currentPeriodLength + 1);
+  const maxOvDayDate = addDaysUtc(nextPeriodStart, -10);
+  if (ovulationDate < minOvDayDate) ovulationDate = minOvDayDate;
+
+  let latestFluidDate: string | null = null;
+  for (const l of logs) {
+    if (
+      l.date >= minOvDayDate &&
+      l.date <= maxOvDayDate &&
+      l.symptoms.includes('clear_fluid') &&
+      (!latestFluidDate || l.date > latestFluidDate)
+    ) {
+      latestFluidDate = l.date;
+    }
+  }
+  if (latestFluidDate) {
+    const signalOv = addDaysUtc(latestFluidDate, 1);
+    if (signalOv >= minOvDayDate && signalOv <= maxOvDayDate) {
+      ovulationDate = signalOv;
+      ovulationMethod = 'logged_signal';
+    }
+  }
+
+  const minFertileStart = addDaysUtc(currentCycleStart, currentPeriodLength);
   const rawFertileStart = addDaysUtc(ovulationDate, -5);
   const fertileWindowStart = rawFertileStart < minFertileStart ? minFertileStart : rawFertileStart;
-  const fertileWindowEnd = addDaysUtc(ovulationDate, 1);
+  const maxFertileEnd = addDaysUtc(nextPeriodStart, -2);
+  const rawFertileEnd = addDaysUtc(ovulationDate, 1);
+  const fertileWindowEnd = rawFertileEnd > maxFertileEnd ? maxFertileEnd : rawFertileEnd;
+
+  const totalCycleDays = Math.max(averages.effectiveCycleLength, diffDays(currentCycleStart, nextPeriodStart));
+  const ovulationDay = Math.max(1, diffDays(currentCycleStart, ovulationDate) + 1);
+  const fertileStartDay = Math.max(currentPeriodLength + 1, diffDays(currentCycleStart, fertileWindowStart) + 1);
+  const fertileEndDay = Math.max(fertileStartDay, diffDays(currentCycleStart, fertileWindowEnd) + 1);
+
+  const phaseWindows: CyclePhaseWindows = {
+    periodStartDay: 1,
+    periodEndDay: currentPeriodLength,
+    follicularStartDay: fertileStartDay > currentPeriodLength + 1 ? currentPeriodLength + 1 : null,
+    follicularEndDay: fertileStartDay > currentPeriodLength + 1 ? fertileStartDay - 1 : null,
+    fertileStartDay,
+    fertileEndDay,
+    ovulationDay,
+    lutealStartDay: fertileEndDay + 1,
+    lutealEndDay: Math.max(fertileEndDay + 1, totalCycleDays),
+  };
 
   let phase: CyclePhase;
   if (activePeriod !== null) {
@@ -522,6 +602,7 @@ export function computeCycleSummary(
   return {
     activePeriod,
     currentCycleStart,
+    currentPeriodLength,
     cycleDay,
     phase,
     phaseLabel: copy.label,
@@ -531,8 +612,10 @@ export function computeCycleSummary(
     nextPeriodEnd,
     daysUntilNextPeriod,
     ovulationDate,
+    ovulationMethod,
     fertileWindowStart,
     fertileWindowEnd,
+    phaseWindows,
     averages,
     cycleHistory,
   };
@@ -575,6 +658,198 @@ export function classifyCycleCalendarDay(
   }
 
   return null;
+}
+
+export interface PhaseSymptomInsight {
+  tag: string;
+  count: number;
+  dominantPhase: CyclePhase | null;
+  minDay: number | null;
+  maxDay: number | null;
+}
+
+/** Classifies symptoms by cycle phase & typical cycle-day range across logged cycles. */
+export function computePhaseSymptomInsights(
+  periods: readonly CyclePeriodData[],
+  settings: CycleSettingsData,
+  logs: readonly CycleDailyLogData[],
+  limit = 6
+): PhaseSymptomInsight[] {
+  const byTag = new Map<
+    string,
+    { count: number; phaseCounts: Record<CyclePhase, number>; days: number[] }
+  >();
+
+  for (const log of logs) {
+    if (!log.symptoms.length) continue;
+    const sum = computeCycleSummary(periods, settings, log.date, logs);
+    for (const tag of log.symptoms) {
+      let bucket = byTag.get(tag);
+      if (!bucket) {
+        bucket = {
+          count: 0,
+          phaseCounts: { period: 0, follicular: 0, ovulation: 0, luteal: 0 },
+          days: [],
+        };
+        byTag.set(tag, bucket);
+      }
+      bucket.count += 1;
+      if (sum.phase) bucket.phaseCounts[sum.phase] += 1;
+      if (sum.cycleDay !== null && sum.cycleDay <= 60) bucket.days.push(sum.cycleDay);
+    }
+  }
+
+  return [...byTag.entries()]
+    .sort((a, b) => b[1].count - a[1].count)
+    .slice(0, limit)
+    .map(([tag, info]) => {
+      let dominantPhase: CyclePhase | null = null;
+      let maxPhaseCount = 0;
+      (['period', 'follicular', 'ovulation', 'luteal'] as CyclePhase[]).forEach((ph) => {
+        if (info.phaseCounts[ph] > maxPhaseCount) {
+          maxPhaseCount = info.phaseCounts[ph];
+          dominantPhase = ph;
+        }
+      });
+      return {
+        tag,
+        count: info.count,
+        dominantPhase,
+        minDay: info.days.length ? Math.min(...info.days) : null,
+        maxDay: info.days.length ? Math.max(...info.days) : null,
+      };
+    });
+}
+
+export interface CycleStripItem {
+  id: string;
+  startDate: string;
+  endDate: string | null;
+  totalDays: number;
+  periodDays: number;
+  fertileStartDay: number;
+  fertileEndDay: number;
+  ovulationDay: number;
+  isOngoing: boolean;
+}
+
+/** Produces stacked visual cycle strips comparing up to `limit` most recent cycles side-by-side. */
+export function computeCycleStripsHistory(
+  periods: readonly CyclePeriodData[],
+  settings: CycleSettingsData,
+  limit = 6
+): CycleStripItem[] {
+  const sorted = sortPeriodsAsc(periods);
+  const avg = computeCycleAverages(sorted, settings);
+  const items: CycleStripItem[] = [];
+
+  for (let i = 0; i < sorted.length; i++) {
+    const p = sorted[i];
+    const next = sorted[i + 1];
+    const cycleDays = next ? diffDays(p.startDate, next.startDate) : avg.effectiveCycleLength;
+    const totalDays = next && cycleDays >= 15 && cycleDays <= 60 ? cycleDays : avg.effectiveCycleLength;
+    const periodDays =
+      p.endDate !== null ? Math.max(1, diffDays(p.startDate, p.endDate) + 1) : avg.effectivePeriodLength;
+    const ovulationDay = Math.max(periodDays + 2, totalDays - 14);
+    const fertileStartDay = Math.max(periodDays + 1, ovulationDay - 5);
+    const fertileEndDay = Math.min(totalDays - 1, ovulationDay + 1);
+
+    items.push({
+      id: p.id,
+      startDate: p.startDate,
+      endDate: p.endDate,
+      totalDays,
+      periodDays,
+      fertileStartDay,
+      fertileEndDay,
+      ovulationDay,
+      isOngoing: p.endDate === null && !next,
+    });
+  }
+
+  return items.slice(-limit).reverse();
+}
+
+export interface CrossMetricPhaseStat {
+  phase: CyclePhase;
+  daysCount: number;
+  avgSleepMinutes: number | null;
+  avgWaterMl: number | null;
+  waterGoalHitPct: number | null;
+  avgSteps: number | null;
+  avgWeight: number | null;
+}
+
+export interface CycleHealthDaySample {
+  date: string;
+  sleepMinutes?: number;
+  waterMl?: number;
+  steps?: number;
+  weight?: number;
+}
+
+/** Correlates Sleep, Hydration, Steps, and Weight averages grouped across the 4 Cycle Phases. */
+export function computeCrossMetricPhaseContext(
+  periods: readonly CyclePeriodData[],
+  settings: CycleSettingsData,
+  cycleLogs: readonly CycleDailyLogData[],
+  healthLogsByDate: Record<string, CycleHealthDaySample>,
+  waterGoalMl: number
+): CrossMetricPhaseStat[] {
+  if (!periods.length) return [];
+
+  const buckets: Record<
+    CyclePhase,
+    { days: number; sleeps: number[]; waters: number[]; steps: number[]; weights: number[] }
+  > = {
+    period: { days: 0, sleeps: [], waters: [], steps: [], weights: [] },
+    follicular: { days: 0, sleeps: [], waters: [], steps: [], weights: [] },
+    ovulation: { days: 0, sleeps: [], waters: [], steps: [], weights: [] },
+    luteal: { days: 0, sleeps: [], waters: [], steps: [], weights: [] },
+  };
+
+  for (const [dateStr, h] of Object.entries(healthLogsByDate)) {
+    const hasAnyMetric =
+      (h.sleepMinutes && h.sleepMinutes > 0) ||
+      (h.waterMl && h.waterMl > 0) ||
+      (h.steps && h.steps > 0) ||
+      (h.weight && h.weight > 0);
+    if (!hasAnyMetric) continue;
+
+    const sum = computeCycleSummary(periods, settings, dateStr, cycleLogs);
+    if (!sum.phase) continue;
+
+    const b = buckets[sum.phase];
+    b.days += 1;
+    if (h.sleepMinutes && h.sleepMinutes > 0) b.sleeps.push(h.sleepMinutes);
+    if (h.waterMl && h.waterMl > 0) b.waters.push(h.waterMl);
+    if (h.steps && h.steps > 0) b.steps.push(h.steps);
+    if (h.weight && h.weight > 0) b.weights.push(h.weight);
+  }
+
+  const mean = (arr: number[]) =>
+    arr.length ? Math.round(arr.reduce((s, v) => s + v, 0) / arr.length) : null;
+
+  return (['period', 'follicular', 'ovulation', 'luteal'] as CyclePhase[])
+    .map((phase) => {
+      const b = buckets[phase];
+      const waterHits =
+        waterGoalMl > 0 && b.waters.length > 0
+          ? Math.round((b.waters.filter((w) => w >= waterGoalMl).length / b.waters.length) * 100)
+          : null;
+      return {
+        phase,
+        daysCount: b.days,
+        avgSleepMinutes: mean(b.sleeps),
+        avgWaterMl: mean(b.waters),
+        waterGoalHitPct: waterHits,
+        avgSteps: mean(b.steps),
+        avgWeight: b.weights.length
+          ? Math.round((b.weights.reduce((s, v) => s + v, 0) / b.weights.length) * 10) / 10
+          : null,
+      };
+    })
+    .filter((stat) => stat.daysCount > 0);
 }
 
 /**

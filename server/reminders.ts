@@ -1,6 +1,13 @@
 // The daily "log your vitals" reminder: who is due now, in their own timezone, and sending it once via push and/or email.
 import { sql } from './db.js';
-import { cycleReminderEmail, emailProviderConfigured, sendEmail, vitalsReminderEmail } from './email.js';
+import {
+  cycleReminderEmail,
+  emailProviderConfigured,
+  partnerCycleAlertEmail,
+  partnerCycleReminderEmail,
+  sendEmail,
+  vitalsReminderEmail,
+} from './email.js';
 import { createDueOutfitReminders, pushOutfitReminders } from './outfitReminders.js';
 import { sendPush, vapidConfig } from './pushDelivery.js';
 import { toCyclePeriod, toCycleSettings, ymd } from './serialize.js';
@@ -108,7 +115,7 @@ export async function sendDueVitalsReminders(now: Date = new Date()): Promise<{ 
   return result;
 }
 
-/** Sends opt-in 2-day pre-period reminders (push and/or email), deduplicated per predicted start date. */
+/** Sends opt-in 2-day pre-period reminders (to her, and to partner if enabled), deduplicated per predicted start date. */
 export async function sendDueCycleReminders(now: Date = new Date()): Promise<{ due: number; sent: number }> {
   const result = { due: 0, sent: 0 };
   const pushReady = Boolean(vapidConfig());
@@ -117,8 +124,9 @@ export async function sendDueCycleReminders(now: Date = new Date()): Promise<{ d
 
   const candidates = await sql`
     SELECT s.user_id, s.average_cycle_length, s.average_period_length,
-           s.share_with_partner, s.reminder_enabled,
+           s.share_with_partner, s.reminder_enabled, s.notify_partner_on_log,
            s.last_reminded_for_start::text AS last_reminded_for_start,
+           s.last_partner_reminded_for_start::text AS last_partner_reminded_for_start,
            u.email, up.display_name,
            coalesce(rp.timezone, 'UTC') AS timezone,
            coalesce(rp.email_enabled, false) AS email_enabled,
@@ -126,12 +134,7 @@ export async function sendDueCycleReminders(now: Date = new Date()): Promise<{ d
     FROM user_cycle_settings s
     JOIN users u ON u.id = s.user_id
     JOIN user_profiles up ON up.user_id = s.user_id AND up.gender = 'female'
-    LEFT JOIN reminder_preferences rp ON rp.user_id = s.user_id
-    WHERE s.reminder_enabled = true
-      AND (
-        (${pushReady} AND EXISTS (SELECT 1 FROM push_subscriptions p WHERE p.user_id = s.user_id AND p.active))
-        OR (${emailReady} AND coalesce(rp.email_enabled, false))
-      )`;
+    LEFT JOIN reminder_preferences rp ON rp.user_id = s.user_id`;
 
   for (const person of candidates) {
     let todayLocal: string;
@@ -147,56 +150,147 @@ export async function sendDueCycleReminders(now: Date = new Date()): Promise<{ d
     const settings = toCycleSettings(person);
     const summary = computeCycleSummary(periods, settings, todayLocal);
 
-    const prevReminded = ymd(person.last_reminded_for_start);
-    if (
-      !summary.nextPeriodStart ||
-      summary.activePeriod !== null ||
-      summary.daysUntilNextPeriod !== 2 ||
-      prevReminded === summary.nextPeriodStart
-    ) {
+    if (!summary.nextPeriodStart || summary.activePeriod !== null || summary.daysUntilNextPeriod !== 2) {
       continue;
     }
 
-    const claimed = await sql`
-      UPDATE user_cycle_settings
-      SET last_reminded_for_start = ${summary.nextPeriodStart}::date, updated_at = now()
-      WHERE user_id = ${person.user_id}
-        AND reminder_enabled = true
-        AND (last_reminded_for_start IS NULL OR last_reminded_for_start <> ${summary.nextPeriodStart}::date)
-      RETURNING user_id`;
-    if (!claimed[0]) continue;
-    result.due++;
+    // 1. Self 2-day reminder
+    const prevReminded = ymd(person.last_reminded_for_start);
+    const selfChannelReady =
+      person.reminder_enabled === true &&
+      ((pushReady && person.has_push) || (emailReady && person.email_enabled && person.email));
 
-    let deliveredAny = false;
-    let attemptedFailed = false;
-
-    if (pushReady && person.has_push) {
-      const delivery = await sendPush(person.user_id, CYCLE_REMINDER_MESSAGE);
-      if (delivery.sent > 0) deliveredAny = true;
-      else if (delivery.failed > 0) attemptedFailed = true;
-    }
-
-    if (emailReady && person.email_enabled && person.email) {
-      const emailRes = await sendEmail(
-        cycleReminderEmail(person.email, person.display_name || '', summary.nextPeriodStart)
-      );
-      if (emailRes.delivered) deliveredAny = true;
-      else attemptedFailed = true;
-    }
-
-    if (deliveredAny) {
-      result.sent++;
-    } else if (attemptedFailed) {
-      await sql`
+    if (selfChannelReady && prevReminded !== summary.nextPeriodStart) {
+      const claimed = await sql`
         UPDATE user_cycle_settings
-        SET last_reminded_for_start = ${prevReminded}::date, updated_at = now()
+        SET last_reminded_for_start = ${summary.nextPeriodStart}::date, updated_at = now()
         WHERE user_id = ${person.user_id}
-          AND last_reminded_for_start = ${summary.nextPeriodStart}::date`;
+          AND reminder_enabled = true
+          AND (last_reminded_for_start IS NULL OR last_reminded_for_start <> ${summary.nextPeriodStart}::date)
+        RETURNING user_id`;
+      if (claimed[0]) {
+        result.due++;
+        let deliveredAny = false;
+        let attemptedFailed = false;
+
+        if (pushReady && person.has_push) {
+          const delivery = await sendPush(person.user_id, CYCLE_REMINDER_MESSAGE);
+          if (delivery.sent > 0) deliveredAny = true;
+          else if (delivery.failed > 0) attemptedFailed = true;
+        }
+
+        if (emailReady && person.email_enabled && person.email) {
+          const emailRes = await sendEmail(
+            cycleReminderEmail(person.email, person.display_name || '', summary.nextPeriodStart)
+          );
+          if (emailRes.delivered) deliveredAny = true;
+          else attemptedFailed = true;
+        }
+
+        if (deliveredAny) {
+          result.sent++;
+        } else if (attemptedFailed) {
+          await sql`
+            UPDATE user_cycle_settings
+            SET last_reminded_for_start = ${prevReminded}::date, updated_at = now()
+            WHERE user_id = ${person.user_id}
+              AND last_reminded_for_start = ${summary.nextPeriodStart}::date`;
+        }
+      }
+    }
+
+    // 2. Partner 2-day pre-period heads-up (when shared and opted in by her or partner)
+    const prevPartnerReminded = ymd(person.last_partner_reminded_for_start);
+    if (person.share_with_partner !== false && prevPartnerReminded !== summary.nextPeriodStart) {
+      const [partnerRow] = await sql`
+        SELECT wm_other.user_id AS partner_id,
+               pu.email AS partner_email,
+               coalesce(prp.email_enabled, false) AS partner_email_enabled,
+               coalesce(prp.partner_cycle_alerts, false) AS partner_opt_in,
+               EXISTS (SELECT 1 FROM push_subscriptions pp WHERE pp.user_id = wm_other.user_id AND pp.active) AS partner_has_push
+        FROM workspace_members wm_self
+        JOIN workspace_members wm_other
+          ON wm_other.workspace_id = wm_self.workspace_id AND wm_other.user_id <> wm_self.user_id
+        JOIN users pu ON pu.id = wm_other.user_id
+        LEFT JOIN reminder_preferences prp ON prp.user_id = wm_other.user_id
+        WHERE wm_self.user_id = ${person.user_id}
+        LIMIT 1`;
+
+      const partnerEnabled = Boolean(person.notify_partner_on_log || partnerRow?.partner_opt_in);
+      const partnerChannelReady =
+        partnerRow &&
+        partnerEnabled &&
+        ((pushReady && partnerRow.partner_has_push) ||
+          (emailReady && partnerRow.partner_email_enabled && partnerRow.partner_email));
+
+      if (partnerRow && partnerChannelReady) {
+        const claimedPartner = await sql`
+          UPDATE user_cycle_settings
+          SET last_partner_reminded_for_start = ${summary.nextPeriodStart}::date, updated_at = now()
+          WHERE user_id = ${person.user_id}
+            AND share_with_partner = true
+            AND (last_partner_reminded_for_start IS NULL OR last_partner_reminded_for_start <> ${summary.nextPeriodStart}::date)
+          RETURNING user_id`;
+
+        if (claimedPartner[0]) {
+          result.due++;
+          const herName = (person.display_name as string) || 'Your partner';
+          let partnerDelivered = false;
+          let partnerFailed = false;
+
+          if (pushReady && partnerRow.partner_has_push) {
+            const pDel = await sendPush(partnerRow.partner_id, {
+              title: 'DuoSync',
+              body: `Heads up: ${herName}’s next period is expected in 2 days.`,
+              url: '/?open=health',
+              tag: `partner-cycle-pre:${summary.nextPeriodStart}`,
+            });
+            if (pDel.sent > 0) partnerDelivered = true;
+            else if (pDel.failed > 0) partnerFailed = true;
+          }
+
+          if (emailReady && partnerRow.partner_email_enabled && partnerRow.partner_email) {
+            const eRes = await sendEmail(
+              partnerCycleReminderEmail(partnerRow.partner_email, herName, summary.nextPeriodStart)
+            );
+            if (eRes.delivered) partnerDelivered = true;
+            else partnerFailed = true;
+          }
+
+          await sql`
+            INSERT INTO notifications (recipient_id, sender_id, type, payload, dedupe_key)
+            VALUES (
+              ${partnerRow.partner_id},
+              ${person.user_id},
+              'partner_cycle_alert',
+              ${JSON.stringify({
+                senderName: herName,
+                headline: 'period expected in 2 days',
+                detail: 'A little extra warmth, rest support, and patience can go a long way.',
+                date: summary.nextPeriodStart,
+              })}::jsonb,
+              ${`partner_cycle_pre:${person.user_id}:${summary.nextPeriodStart}`}
+            )
+            ON CONFLICT (recipient_id, dedupe_key) DO NOTHING`;
+
+          if (partnerDelivered) {
+            result.sent++;
+          } else if (partnerFailed) {
+            await sql`
+              UPDATE user_cycle_settings
+              SET last_partner_reminded_for_start = ${prevPartnerReminded}::date, updated_at = now()
+              WHERE user_id = ${person.user_id}
+                AND last_partner_reminded_for_start = ${summary.nextPeriodStart}::date`;
+          }
+        }
+      }
     }
   }
 
   return result;
 }
+
+export { partnerCycleAlertEmail };
 
 /** Everything the scheduled job does. */
 export async function runScheduledReminders(now: Date = new Date()) {

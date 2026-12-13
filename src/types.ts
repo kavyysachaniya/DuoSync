@@ -352,7 +352,9 @@ export type NotificationType =
   | 'product_expiring'
   | 'routine_update'
   | 'outfit_response'
-  | 'outfit_reminder';
+  | 'outfit_reminder'
+  | 'partner_cycle_alert'
+  | 'cycle_care_checkin';
 
 export type SuggestionResponse = 'love' | 'maybe_later' | 'not_this_one' | 'remind_me';
 

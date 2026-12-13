@@ -71,6 +71,8 @@ interface HealthDashboardProps {
     updates: { flow?: CycleFlow; symptoms?: string[]; note?: string }
   ) => Promise<unknown>;
   onUpdateCycleSettings?: (updates: Partial<CycleSettingsData>) => Promise<unknown>;
+  onTogglePartnerAlerts?: (enabled: boolean) => Promise<unknown>;
+  onSendCareCheckin?: (message?: string) => Promise<unknown>;
 }
 
 function calculateWeightProgress(
@@ -140,6 +142,8 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
   onDeletePeriod = async () => {},
   onSaveCycleDaily = async () => {},
   onUpdateCycleSettings = async () => {},
+  onTogglePartnerAlerts,
+  onSendCareCheckin,
 }) => {
   const currentLog = logsByDate[selectedDate];
 
@@ -1325,6 +1329,9 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
             ringProps={cardRing}
             selectedDate={selectedDate}
             todayDate={todayDate}
+            healthLogsByDate={logsByDate}
+            waterGoalMl={profile.waterGoalMl}
+            weightUnit={profile.weightUnit}
             onSelectDate={onSelectDate}
             onStartPeriod={onStartPeriod}
             onEndPeriod={onEndPeriod}
@@ -1332,6 +1339,8 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
             onDeletePeriod={onDeletePeriod}
             onSaveCycleDaily={onSaveCycleDaily}
             onUpdateCycleSettings={onUpdateCycleSettings}
+            onTogglePartnerAlerts={onTogglePartnerAlerts}
+            onSendCareCheckin={onSendCareCheckin}
           />
         </div>
       )}

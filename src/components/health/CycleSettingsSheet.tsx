@@ -30,7 +30,13 @@ export const CycleSettingsSheet: React.FC<CycleSettingsSheetProps> = ({
   const [cycleLength, setCycleLength] = useState(settings.averageCycleLength);
   const [periodLength, setPeriodLength] = useState(settings.averagePeriodLength);
   const [shareWithPartner, setShareWithPartner] = useState(settings.shareWithPartner);
+  const [shareSymptomsWithPartner, setShareSymptomsWithPartner] = useState(
+    settings.shareSymptomsWithPartner ?? true
+  );
   const [reminderEnabled, setReminderEnabled] = useState(settings.reminderEnabled);
+  const [notifyPartnerOnLog, setNotifyPartnerOnLog] = useState(
+    settings.notifyPartnerOnLog ?? false
+  );
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -39,7 +45,9 @@ export const CycleSettingsSheet: React.FC<CycleSettingsSheetProps> = ({
     setCycleLength(settings.averageCycleLength);
     setPeriodLength(settings.averagePeriodLength);
     setShareWithPartner(settings.shareWithPartner);
+    setShareSymptomsWithPartner(settings.shareSymptomsWithPartner ?? true);
     setReminderEnabled(settings.reminderEnabled);
+    setNotifyPartnerOnLog(settings.notifyPartnerOnLog ?? false);
     setError(null);
   }, [open, settings]);
 
@@ -56,7 +64,9 @@ export const CycleSettingsSheet: React.FC<CycleSettingsSheetProps> = ({
         averageCycleLength: cycleLength,
         averagePeriodLength: periodLength,
         shareWithPartner,
+        shareSymptomsWithPartner,
         reminderEnabled,
+        notifyPartnerOnLog,
       });
       if (updated) onClose();
     } finally {
@@ -83,33 +93,97 @@ export const CycleSettingsSheet: React.FC<CycleSettingsSheetProps> = ({
         </div>
       }
     >
-      {/* Share with partner toggle */}
-      <div className="rounded-2xl border border-white/[0.08] bg-black/70 p-3.5 flex items-center justify-between gap-3">
+      {/* Granular Sharing: 1) Cycle dates & phase */}
+      <div className="rounded-2xl border border-white/[0.08] bg-black/70 p-3.5 space-y-3">
+        <div className="flex items-center justify-between gap-3">
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-medium text-white">Share cycle dates &amp; phase</p>
+            <p className="mt-0.5 text-xs text-zinc-400 leading-relaxed">
+              Lets your partner view period dates, phase, and predictions on Her Health Dashboard.
+            </p>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={shareWithPartner}
+            aria-label="Share cycle dates and phase with partner"
+            onClick={() => setShareWithPartner((v) => !v)}
+            className={`hit-44 h-[31px] w-[51px] shrink-0 rounded-full p-0.5 transition-colors duration-200 ${
+              shareWithPartner ? 'bg-[#fb7185]' : 'bg-white/15'
+            }`}
+          >
+            <span
+              className={`block h-[27px] w-[27px] rounded-full bg-white shadow transition-transform duration-200 ${
+                shareWithPartner ? 'translate-x-5' : 'translate-x-0'
+              }`}
+            />
+          </button>
+        </div>
+
+        {/* 2) Daily symptoms, mood & notes */}
+        <div
+          className={`pt-3 border-t border-white/[0.06] flex items-center justify-between gap-3 transition-opacity ${
+            shareWithPartner ? 'opacity-100' : 'opacity-45 pointer-events-none'
+          }`}
+        >
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-medium text-white">Share daily symptoms &amp; notes</p>
+            <p className="mt-0.5 text-xs text-zinc-400 leading-relaxed">
+              When off, your partner sees dates &amp; phase only, while daily flow, mood, and notes stay private.
+            </p>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            disabled={!shareWithPartner}
+            aria-checked={shareWithPartner && shareSymptomsWithPartner}
+            aria-label="Share daily symptoms and notes with partner"
+            onClick={() => setShareSymptomsWithPartner((v) => !v)}
+            className={`hit-44 h-[31px] w-[51px] shrink-0 rounded-full p-0.5 transition-colors duration-200 ${
+              shareWithPartner && shareSymptomsWithPartner ? 'bg-[#fb7185]' : 'bg-white/15'
+            }`}
+          >
+            <span
+              className={`block h-[27px] w-[27px] rounded-full bg-white shadow transition-transform duration-200 ${
+                shareWithPartner && shareSymptomsWithPartner ? 'translate-x-5' : 'translate-x-0'
+              }`}
+            />
+          </button>
+        </div>
+      </div>
+
+      {/* Partner Alerts when you log periods / heavy symptoms */}
+      <div
+        className={`rounded-2xl border border-white/[0.08] bg-black/70 p-3.5 flex items-center justify-between gap-3 transition-opacity ${
+          shareWithPartner ? 'opacity-100' : 'opacity-45 pointer-events-none'
+        }`}
+      >
         <div className="min-w-0 flex-1">
-          <p className="text-sm font-medium text-white">Share with partner</p>
+          <p className="text-sm font-medium text-white">Notify partner on period days</p>
           <p className="mt-0.5 text-xs text-zinc-400 leading-relaxed">
-            When off, your partner won’t see cycle data or this card on Her Health Dashboard.
+            Sends your partner a gentle heads-up 2 days before predicted period and when you log a period or heavy symptoms.
           </p>
         </div>
         <button
           type="button"
           role="switch"
-          aria-checked={shareWithPartner}
-          aria-label="Share cycle data with partner"
-          onClick={() => setShareWithPartner((v) => !v)}
+          disabled={!shareWithPartner}
+          aria-checked={shareWithPartner && notifyPartnerOnLog}
+          aria-label="Notify partner on period days"
+          onClick={() => setNotifyPartnerOnLog((v) => !v)}
           className={`hit-44 h-[31px] w-[51px] shrink-0 rounded-full p-0.5 transition-colors duration-200 ${
-            shareWithPartner ? 'bg-[#fb7185]' : 'bg-white/15'
+            shareWithPartner && notifyPartnerOnLog ? 'bg-[#fb7185]' : 'bg-white/15'
           }`}
         >
           <span
             className={`block h-[27px] w-[27px] rounded-full bg-white shadow transition-transform duration-200 ${
-              shareWithPartner ? 'translate-x-5' : 'translate-x-0'
+              shareWithPartner && notifyPartnerOnLog ? 'translate-x-5' : 'translate-x-0'
             }`}
           />
         </button>
       </div>
 
-      {/* 2-day pre-period reminder toggle */}
+      {/* 2-day pre-period reminder toggle (self) */}
       <div className="rounded-2xl border border-white/[0.08] bg-black/70 p-3.5 flex items-center justify-between gap-3">
         <div className="min-w-0 flex-1">
           <p className="text-sm font-medium text-white">2-day pre-period reminder</p>

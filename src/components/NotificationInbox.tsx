@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { AlarmClock, AlertTriangle, Bell, HeartHandshake, MessageCircleHeart, PackageMinus, Shirt, UserCheck, UserMinus } from 'lucide-react';
+import { AlarmClock, AlertTriangle, Bell, Droplet, Heart, HeartHandshake, MessageCircleHeart, PackageMinus, Shirt, UserCheck, UserMinus } from 'lucide-react';
 import { api } from '../services/apiClient';
 import { ApiNotification, SuggestionResponse } from '../types';
 import { list as listMotion, tween } from '../design/motion';
@@ -304,6 +304,20 @@ function describe(n: ApiNotification): { icon: React.ReactNode; title: string; b
         title: p.expired ? `${p.productName || 'A product'} has expired` : `${p.productName || 'A product'} expires soon`,
         body: p.expiryOn ? `Expiry date: ${p.expiryOn}` : '',
         tone: p.expired ? 'bg-rose-500/15 text-rose-300' : 'bg-amber-500/15 text-amber-300',
+      };
+    case 'partner_cycle_alert':
+      return {
+        icon: <Droplet className="h-5 w-5" />,
+        title: `${who} ${p.headline || 'updated her cycle'}`,
+        body: p.detail || 'Open Health Dashboard to view her cycle and send care.',
+        tone: 'bg-rose-500/15 text-rose-300',
+      };
+    case 'cycle_care_checkin':
+      return {
+        icon: <Heart className="h-5 w-5" />,
+        title: `${who} sent a care check-in`,
+        body: p.message || 'Thinking of you today.',
+        tone: 'bg-rose-500/15 text-rose-300',
       };
     default:
       return { icon: <HeartHandshake className="h-5 w-5" />, title: 'Update', body: '', tone: 'bg-white/10 text-white' };

@@ -473,6 +473,33 @@ export function useWorkspace(me: Me | null, onMeChange: (me: Me) => void, onErro
     [guard, patchSelfCycle, refresh]
   );
 
+  const setPartnerCycleAlerts = useCallback(
+    async (enabled: boolean) => {
+      const res = await guard(() => api.data.setPartnerCycleAlerts(enabled));
+      if (res) {
+        setSnapshot((s) =>
+          s?.cycleData?.partner
+            ? {
+                ...s,
+                cycleData: {
+                  ...s.cycleData,
+                  partner: { ...s.cycleData.partner, partnerCycleAlerts: enabled },
+                },
+              }
+            : s
+        );
+        void refresh();
+      }
+      return res;
+    },
+    [guard, refresh]
+  );
+
+  const sendCycleCareCheckin = useCallback(
+    async (message?: string) => guard(() => api.data.sendCycleCareCheckin(message)),
+    [guard]
+  );
+
   const cycleData: SyncCycleData = snapshot?.cycleData ?? { self: null, partner: null };
 
   // ── Derived, view-ready collections ──────────────────────────────────────
@@ -524,6 +551,8 @@ export function useWorkspace(me: Me | null, onMeChange: (me: Me) => void, onErro
       deletePeriod,
       saveCycleDaily,
       updateCycleSettings,
+      setPartnerCycleAlerts,
+      sendCycleCareCheckin,
     },
   };
 }

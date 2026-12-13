@@ -2,9 +2,11 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { Sql, sql, tx } from './db.js';
 import { AuthenticatedRequest, auth } from './authn.js';
+import { emailProviderConfigured, partnerCycleAlertEmail, sendEmail } from './email.js';
 import { buildMe } from './me.js';
-import { bumpUser, resolveWorkspaceMember } from './membership.js';
-import { HttpError, handler, parse, zDate, zUuid } from './security.js';
+import { bumpUser, requireMembership, resolveWorkspaceMember } from './membership.js';
+import { sendPush, vapidConfig } from './pushDelivery.js';
+import { HttpError, handler, parse, rateLimit, zDate, zUuid } from './security.js';
 import { toCycleDailyLog, toCyclePeriod, toCycleSettings } from './serialize.js';
 import {
   CYCLE_FLOWS,
@@ -13,6 +15,8 @@ import {
   MAX_PERIOD_LENGTH,
   MIN_CYCLE_LENGTH,
   MIN_PERIOD_LENGTH,
+  addDaysUtc,
+  formatCycleTag,
   isValidYmd,
   validatePeriodRange,
   type CycleBundle,
@@ -67,10 +71,12 @@ async function lockOwnedPeriod(q: Sql, userId: string, periodId: string) {
 export async function loadCycleBundle(
   q: Sql,
   targetUserId: string,
-  opts?: { isPartnerView?: boolean }
+  opts?: { isPartnerView?: boolean; viewerUserId?: string }
 ): Promise<CycleBundle | null> {
   const [settingsRow] = await q`
-    SELECT user_id, average_cycle_length, average_period_length, share_with_partner, reminder_enabled
+    SELECT user_id, average_cycle_length, average_period_length,
+           share_with_partner, share_symptoms_with_partner,
+           reminder_enabled, notify_partner_on_log
     FROM user_cycle_settings
     WHERE user_id = ${targetUserId}`;
 
@@ -78,16 +84,96 @@ export async function loadCycleBundle(
     return null;
   }
 
-  const [periodRows, logRows] = await Promise.all([
+  const shareSymptoms = settingsRow ? settingsRow.share_symptoms_with_partner !== false : true;
+
+  const [periodRows, logRows, viewerPrefRow] = await Promise.all([
     q`SELECT * FROM user_cycle_periods WHERE user_id = ${targetUserId} ORDER BY start_date DESC LIMIT 200`,
-    q`SELECT * FROM user_cycle_logs WHERE user_id = ${targetUserId} AND date >= current_date - 400 ORDER BY date DESC`,
+    opts?.isPartnerView && !shareSymptoms
+      ? Promise.resolve([])
+      : q`SELECT * FROM user_cycle_logs WHERE user_id = ${targetUserId} AND date >= current_date - 400 ORDER BY date DESC`,
+    opts?.isPartnerView && opts.viewerUserId
+      ? q`SELECT partner_cycle_alerts FROM reminder_preferences WHERE user_id = ${opts.viewerUserId}`
+      : Promise.resolve([]),
   ]);
 
-  return {
+  const bundle: CycleBundle = {
     settings: toCycleSettings(settingsRow, { maskPrivate: opts?.isPartnerView }),
     periods: periodRows.map(toCyclePeriod),
     logs: logRows.map(toCycleDailyLog),
   };
+  if (opts?.isPartnerView) {
+    bundle.partnerCycleAlerts = Boolean(viewerPrefRow[0]?.partner_cycle_alerts);
+  }
+  return bundle;
+}
+
+async function notifyPartnerOfCycleEvent(opts: {
+  ownerUserId: string;
+  dateStr: string;
+  headline: string;
+  detail: string;
+  tag: string;
+}): Promise<void> {
+  try {
+    const [row] = await sql`
+      SELECT wm_other.user_id AS partner_id,
+             pu.email AS partner_email,
+             coalesce(prp.email_enabled, false) AS partner_email_enabled,
+             coalesce(prp.partner_cycle_alerts, false) AS partner_opt_in,
+             coalesce(up.display_name, '') AS owner_name,
+             coalesce(cs.share_with_partner, true) AS share_with_partner,
+             coalesce(cs.notify_partner_on_log, false) AS notify_partner_on_log
+      FROM workspace_members wm_self
+      JOIN workspace_members wm_other
+        ON wm_other.workspace_id = wm_self.workspace_id AND wm_other.user_id <> wm_self.user_id
+      JOIN users pu ON pu.id = wm_other.user_id
+      LEFT JOIN user_profiles up ON up.user_id = wm_self.user_id
+      LEFT JOIN user_cycle_settings cs ON cs.user_id = wm_self.user_id
+      LEFT JOIN reminder_preferences prp ON prp.user_id = wm_other.user_id
+      WHERE wm_self.user_id = ${opts.ownerUserId}
+      LIMIT 1`;
+
+    if (!row || row.share_with_partner === false) return;
+    if (!row.notify_partner_on_log && !row.partner_opt_in) return;
+
+    const ownerName = (row.owner_name as string) || 'Your partner';
+    const dedupeKey = `${opts.tag}:${opts.ownerUserId}:${opts.dateStr}`;
+    await sql`
+      INSERT INTO notifications (recipient_id, sender_id, type, payload, dedupe_key)
+      VALUES (
+        ${row.partner_id},
+        ${opts.ownerUserId},
+        'partner_cycle_alert',
+        ${JSON.stringify({
+          senderName: ownerName,
+          headline: opts.headline,
+          detail: opts.detail,
+          date: opts.dateStr,
+        })}::jsonb,
+        ${dedupeKey}
+      )
+      ON CONFLICT (recipient_id, dedupe_key) DO UPDATE SET
+        payload = excluded.payload,
+        read_at = null,
+        created_at = now()`;
+    await bumpUser(sql, row.partner_id as string);
+
+    if (vapidConfig()) {
+      await sendPush(row.partner_id as string, {
+        title: 'DuoSync',
+        body: `${ownerName} ${opts.headline}. ${opts.detail}`,
+        url: '/?open=health',
+        tag: dedupeKey,
+      });
+    }
+    if (emailProviderConfigured() && row.partner_email_enabled && row.partner_email) {
+      await sendEmail(
+        partnerCycleAlertEmail(row.partner_email as string, ownerName, opts.headline, opts.detail)
+      );
+    }
+  } catch (err) {
+    console.warn('[cycle] partner notification failed:', err instanceof Error ? err.message : err);
+  }
 }
 
 // ── Cycle snapshot ─────────────────────────────────────────────────────────
@@ -99,7 +185,7 @@ cycleRouter.get(
     const [self, partner] = await Promise.all([
       me.profile?.gender === 'female' ? loadCycleBundle(sql, userId) : Promise.resolve(null),
       me.partner && me.partner.gender === 'female'
-        ? loadCycleBundle(sql, me.partner.userId, { isPartnerView: true })
+        ? loadCycleBundle(sql, me.partner.userId, { isPartnerView: true, viewerUserId: userId })
         : Promise.resolve(null),
     ]);
     res.json({ cycleData: { self, partner } });
@@ -111,7 +197,9 @@ const settingsSchema = z.object({
   averageCycleLength: z.coerce.number().int().min(MIN_CYCLE_LENGTH).max(MAX_CYCLE_LENGTH).optional(),
   averagePeriodLength: z.coerce.number().int().min(MIN_PERIOD_LENGTH).max(MAX_PERIOD_LENGTH).optional(),
   shareWithPartner: z.boolean().optional(),
+  shareSymptomsWithPartner: z.boolean().optional(),
   reminderEnabled: z.boolean().optional(),
+  notifyPartnerOnLog: z.boolean().optional(),
 });
 
 cycleRouter.put(
@@ -123,20 +211,26 @@ cycleRouter.put(
       await requireFemaleOwner(q, userId);
       const [row] = await q`
         INSERT INTO user_cycle_settings (
-          user_id, average_cycle_length, average_period_length, share_with_partner, reminder_enabled
+          user_id, average_cycle_length, average_period_length,
+          share_with_partner, share_symptoms_with_partner,
+          reminder_enabled, notify_partner_on_log
         )
         VALUES (
           ${userId},
           ${b.averageCycleLength ?? DEFAULT_CYCLE_SETTINGS.averageCycleLength},
           ${b.averagePeriodLength ?? DEFAULT_CYCLE_SETTINGS.averagePeriodLength},
           ${b.shareWithPartner ?? DEFAULT_CYCLE_SETTINGS.shareWithPartner},
-          ${b.reminderEnabled ?? DEFAULT_CYCLE_SETTINGS.reminderEnabled}
+          ${b.shareSymptomsWithPartner ?? DEFAULT_CYCLE_SETTINGS.shareSymptomsWithPartner},
+          ${b.reminderEnabled ?? DEFAULT_CYCLE_SETTINGS.reminderEnabled},
+          ${b.notifyPartnerOnLog ?? DEFAULT_CYCLE_SETTINGS.notifyPartnerOnLog}
         )
         ON CONFLICT (user_id) DO UPDATE SET
           average_cycle_length = coalesce(${b.averageCycleLength ?? null}, user_cycle_settings.average_cycle_length),
           average_period_length = coalesce(${b.averagePeriodLength ?? null}, user_cycle_settings.average_period_length),
           share_with_partner = coalesce(${b.shareWithPartner ?? null}, user_cycle_settings.share_with_partner),
+          share_symptoms_with_partner = coalesce(${b.shareSymptomsWithPartner ?? null}, user_cycle_settings.share_symptoms_with_partner),
           reminder_enabled = coalesce(${b.reminderEnabled ?? null}, user_cycle_settings.reminder_enabled),
+          notify_partner_on_log = coalesce(${b.notifyPartnerOnLog ?? null}, user_cycle_settings.notify_partner_on_log),
           updated_at = now()
         RETURNING *`;
       await bumpUser(q, userId);
@@ -175,6 +269,16 @@ cycleRouter.post(
       await bumpUser(q, userId);
       return toCyclePeriod(row);
     });
+    const recentCutoff = addDaysUtc(new Date().toISOString().slice(0, 10), -3);
+    if (b.startDate >= recentCutoff && endDate === null) {
+      await notifyPartnerOfCycleEvent({
+        ownerUserId: userId,
+        dateStr: b.startDate,
+        headline: 'started her period',
+        detail: 'Extra warmth, hydration, and gentle support go a long way today.',
+        tag: 'partner_cycle_start',
+      });
+    }
     res.status(201).json({ period });
   })
 );
@@ -264,6 +368,110 @@ cycleRouter.put(
       await bumpUser(q, userId);
       return toCycleDailyLog(row);
     });
+
+    // Notify partner gently on period flow or heavy discomfort if alerts are enabled & symptoms shared.
+    const recentCutoff = addDaysUtc(new Date().toISOString().slice(0, 10), -2);
+    const hasHeavyOrBleed = log.flow === 'heavy' || log.flow === 'medium' || log.flow === 'light';
+    const heavySymptoms = log.symptoms.filter((s) =>
+      ['cramps', 'nausea', 'low_energy', 'fatigue', 'mood_swings', 'backache'].includes(s)
+    );
+    if (b.date >= recentCutoff && (hasHeavyOrBleed || heavySymptoms.length > 0)) {
+      const [settingsRow] = await sql`
+        SELECT share_symptoms_with_partner FROM user_cycle_settings WHERE user_id = ${userId}`;
+      const symptomsVisible = settingsRow ? settingsRow.share_symptoms_with_partner !== false : true;
+      const parts: string[] = [];
+      if (symptomsVisible) {
+        if (log.flow !== 'none') parts.push(`${log.flow} flow`);
+        if (heavySymptoms.length > 0) parts.push(heavySymptoms.slice(0, 3).map(formatCycleTag).join(', '));
+      }
+      await notifyPartnerOfCycleEvent({
+        ownerUserId: userId,
+        dateStr: b.date,
+        headline: log.flow === 'heavy' ? 'logged heavy period flow today' : 'logged period & symptom check-in',
+        detail: parts.length
+          ? `Logged: ${parts.join(' · ')}. Send a warm check-in if you can.`
+          : 'A little extra comfort and support today helps.',
+        tag: 'partner_cycle_daily',
+      });
+    }
+
     res.json({ log });
+  })
+);
+
+// ── Partner alerts preference & 1-Tap Care Check-in ────────────────────────
+cycleRouter.put(
+  '/partner-alerts',
+  handler(async (req, res) => {
+    const userId = meId(req);
+    const { enabled } = parse(z.object({ enabled: z.boolean() }), req.body);
+    await tx(async (q) => {
+      await q`
+        INSERT INTO reminder_preferences (user_id, partner_cycle_alerts)
+        VALUES (${userId}, ${enabled})
+        ON CONFLICT (user_id) DO UPDATE SET
+          partner_cycle_alerts = ${enabled},
+          updated_at = now()`;
+      await bumpUser(q, userId);
+    });
+    res.json({ ok: true, enabled });
+  })
+);
+
+const careCheckinSchema = z.object({
+  message: z.string().trim().max(240).optional(),
+});
+
+cycleRouter.post(
+  '/care-checkin',
+  handler(async (req, res) => {
+    const userId = meId(req);
+    await rateLimit(`cycle_care:${userId}`, 10, 3600);
+    const b = parse(careCheckinSchema, req.body);
+
+    const outcome = await tx(async (q) => {
+      const m = await requireMembership(userId, null, q);
+      if (!m.partnerId) throw new HttpError(409, 'Connect with your partner first.', 'no_partner');
+      const recipientId = m.partnerId;
+
+      const [partnerProfile] = await q`
+        SELECT gender FROM user_profiles WHERE user_id = ${recipientId}`;
+      if (partnerProfile?.gender !== 'female') {
+        throw new HttpError(400, 'Care check-ins are sent to Her Health Dashboard.', 'invalid_partner');
+      }
+
+      const [senderProfile] = await q`SELECT display_name FROM user_profiles WHERE user_id = ${userId}`;
+      const senderName = (senderProfile?.display_name as string) || 'Your partner';
+      const message =
+        b.message && b.message.trim().length > 0
+          ? b.message.trim()
+          : 'Thinking of you today — take it easy and let me bring something warm.';
+      const dedupeKey = `care_checkin:${userId}:${Date.now()}`;
+
+      await q`
+        INSERT INTO notifications (recipient_id, sender_id, type, payload, dedupe_key)
+        VALUES (
+          ${recipientId},
+          ${userId},
+          'cycle_care_checkin',
+          ${JSON.stringify({ senderName, message })}::jsonb,
+          ${dedupeKey}
+        )`;
+      await bumpUser(q, recipientId);
+      await bumpUser(q, userId);
+
+      return { recipientId, senderName, message };
+    });
+
+    if (vapidConfig()) {
+      await sendPush(outcome.recipientId, {
+        title: `${outcome.senderName} sent a care check-in`,
+        body: outcome.message,
+        url: '/?open=notifications',
+        tag: `care:${userId}`,
+      }).catch(() => undefined);
+    }
+
+    res.status(201).json({ ok: true, message: outcome.message });
   })
 );

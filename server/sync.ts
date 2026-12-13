@@ -102,7 +102,7 @@ syncRouter.get(
       ]),
       me.profile?.gender === 'female' ? loadCycleBundle(sql, userId) : Promise.resolve(null),
       partnerId && me.partner?.gender === 'female'
-        ? loadCycleBundle(sql, partnerId, { isPartnerView: true })
+        ? loadCycleBundle(sql, partnerId, { isPartnerView: true, viewerUserId: userId })
         : Promise.resolve(null),
     ]);
 

@@ -743,6 +743,8 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
                   onDeletePeriod={actions.deletePeriod}
                   onSaveCycleDaily={actions.saveCycleDaily}
                   onUpdateCycleSettings={actions.updateCycleSettings}
+                  onTogglePartnerAlerts={actions.setPartnerCycleAlerts}
+                  onSendCareCheckin={actions.sendCycleCareCheckin}
                 />
               ) : activeSection === 'skin' ? (
                 <SkinDashboard

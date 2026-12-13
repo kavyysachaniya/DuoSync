@@ -3,6 +3,8 @@ import { AnimatePresence, motion } from 'motion/react';
 import {
   Activity,
   BarChart3,
+  Bell,
+  BellOff,
   Calendar as CalendarIcon,
   CalendarPlus,
   Check,
@@ -10,12 +12,13 @@ import {
   ChevronLeft,
   ChevronRight,
   ChevronUp,
+  Copy,
   Droplet,
+  Heart,
   Pencil,
   Plus,
   SlidersHorizontal,
   Smile,
-  Sparkles,
   Trash2,
   Undo2,
   X,
@@ -27,19 +30,25 @@ import {
   DEFAULT_CYCLE_SETTINGS,
   addDaysUtc,
   classifyCycleCalendarDay,
+  computeCrossMetricPhaseContext,
+  computeCycleStripsHistory,
   computeCycleSummary,
+  computePhaseSymptomInsights,
   formatCycleTag,
   validatePeriodRange,
   type CycleBundle,
   type CycleFlow,
+  type CycleHealthDaySample,
   type CyclePhase,
   type CycleSettingsData,
 } from '../../../shared/cycle';
+import { formatSleepDuration } from '../../types';
 import { useBackLayer } from '../../design/backStack';
 import { spring } from '../../design/motion';
 import { Button, InlineError, TextInput } from '../ui';
 import { DuoDatePicker } from '../ui/DuoDatePicker';
 import { CyclePastPeriodForm } from './CyclePastPeriodForm';
+import { CyclePhaseIcon } from './CyclePhaseIcon';
 import { CycleSettingsSheet } from './CycleSettingsSheet';
 import { CycleWheel } from './CycleWheel';
 
@@ -53,6 +62,9 @@ interface CycleFullScreenModalProps {
   readOnly?: boolean;
   selectedDate: string;
   todayDate: string;
+  healthLogsByDate?: Record<string, CycleHealthDaySample>;
+  waterGoalMl?: number;
+  weightUnit?: 'kg' | 'lbs';
   onSelectDate: (date: string) => void;
   onStartPeriod: (startDate: string, endDate?: string | null) => Promise<unknown>;
   onEndPeriod: (id: string, endDate: string) => Promise<unknown>;
@@ -63,6 +75,8 @@ interface CycleFullScreenModalProps {
     updates: { flow?: CycleFlow; symptoms?: string[]; note?: string }
   ) => Promise<unknown>;
   onUpdateCycleSettings: (updates: Partial<CycleSettingsData>) => Promise<unknown>;
+  onTogglePartnerAlerts?: (enabled: boolean) => Promise<unknown>;
+  onSendCareCheckin?: (message?: string) => Promise<unknown>;
 }
 
 const WEEKDAYS = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'] as const;
@@ -110,6 +124,9 @@ export const CycleFullScreenModal: React.FC<CycleFullScreenModalProps> = ({
   readOnly = false,
   selectedDate,
   todayDate,
+  healthLogsByDate = {},
+  waterGoalMl = 2500,
+  weightUnit = 'kg',
   onSelectDate,
   onStartPeriod,
   onEndPeriod,
@@ -117,6 +134,8 @@ export const CycleFullScreenModal: React.FC<CycleFullScreenModalProps> = ({
   onDeletePeriod,
   onSaveCycleDaily,
   onUpdateCycleSettings,
+  onTogglePartnerAlerts,
+  onSendCareCheckin,
 }) => {
   const settings = cycle?.settings ?? DEFAULT_CYCLE_SETTINGS;
   const periods = cycle?.periods ?? [];
@@ -129,11 +148,23 @@ export const CycleFullScreenModal: React.FC<CycleFullScreenModalProps> = ({
   const [showPastForm, setShowPastForm] = useState(false);
   const [calMonth, setCalMonth] = useState(() => parseMonth(selectedDate || todayDate));
   const [periodBusy, setPeriodBusy] = useState(false);
+  const [careMsg, setCareMsg] = useState('');
+  const [careBusy, setCareBusy] = useState(false);
+  const [careSentNotice, setCareSentNotice] = useState(false);
+  const [alertsBusy, setAlertsBusy] = useState(false);
 
   // Track tab draft state for selectedDate
   const selectedDayLog = useMemo(
     () => logs.find((l) => l.date === selectedDate) ?? null,
     [logs, selectedDate]
+  );
+  const yesterdayStr = useMemo(() => addDaysUtc(selectedDate, -1), [selectedDate]);
+  const yesterdayLog = useMemo(
+    () => logs.find((l) => l.date === yesterdayStr) ?? null,
+    [logs, yesterdayStr]
+  );
+  const canCopyYesterday = Boolean(
+    yesterdayLog && (yesterdayLog.flow !== 'none' || yesterdayLog.symptoms.length > 0)
   );
   const [draftFlow, setDraftFlow] = useState<CycleFlow>('none');
   const [draftSymptoms, setDraftSymptoms] = useState<string[]>([]);
@@ -249,17 +280,51 @@ export const CycleFullScreenModal: React.FC<CycleFullScreenModalProps> = ({
     return { monthLabel: label, cells: items };
   }, [calMonth.year, calMonth.month, periods, summary, logDatesSet]);
 
-  const symptomCounts = useMemo(() => {
-    const counts = new Map<string, number>();
-    for (const l of logs) {
-      for (const s of l.symptoms) {
-        counts.set(s, (counts.get(s) ?? 0) + 1);
-      }
+  const phaseSymptomInsights = useMemo(
+    () => computePhaseSymptomInsights(periods, settings, logs, 6),
+    [periods, settings, logs]
+  );
+
+  const cycleStrips = useMemo(
+    () => computeCycleStripsHistory(periods, settings, 6),
+    [periods, settings]
+  );
+
+  const crossMetricStats = useMemo(
+    () => computeCrossMetricPhaseContext(periods, settings, logs, healthLogsByDate, waterGoalMl),
+    [periods, settings, logs, healthLogsByDate, waterGoalMl]
+  );
+
+  const handleCopyYesterday = () => {
+    if (!yesterdayLog) return;
+    setSavedNotice(false);
+    setDraftFlow(yesterdayLog.flow);
+    setDraftSymptoms([...yesterdayLog.symptoms]);
+  };
+
+  const handlePartnerCareSend = async (customText?: string) => {
+    if (!onSendCareCheckin || careBusy) return;
+    const msg = (customText ?? careMsg).trim();
+    setCareBusy(true);
+    try {
+      await onSendCareCheckin(msg || undefined);
+      setCareMsg('');
+      setCareSentNotice(true);
+      setTimeout(() => setCareSentNotice(false), 3000);
+    } finally {
+      setCareBusy(false);
     }
-    return [...counts.entries()]
-      .sort((a, b) => b[1] - a[1])
-      .slice(0, 6);
-  }, [logs]);
+  };
+
+  const handleToggleAlerts = async () => {
+    if (!onTogglePartnerAlerts || alertsBusy) return;
+    setAlertsBusy(true);
+    try {
+      await onTogglePartnerAlerts(!cycle?.partnerCycleAlerts);
+    } finally {
+      setAlertsBusy(false);
+    }
+  };
 
   const dynamicPhaseRanges = useMemo(() => {
     const cycleLen = summary.averages.effectiveCycleLength || 28;
@@ -442,9 +507,28 @@ export const CycleFullScreenModal: React.FC<CycleFullScreenModalProps> = ({
                   </button>
                 </>
               ) : (
-                <span className="px-2.5 py-1 rounded-full bg-white/[0.06] border border-white/[0.08] text-[10px] font-medium text-zinc-400">
-                  View only
-                </span>
+                <div className="flex items-center gap-1.5">
+                  {onTogglePartnerAlerts && (
+                    <button
+                      type="button"
+                      disabled={alertsBusy}
+                      onClick={() => void handleToggleAlerts()}
+                      className={`hit-44 h-9 px-2.5 rounded-xl border text-[11px] font-semibold flex items-center gap-1.5 transition-colors cursor-pointer ${
+                        cycle?.partnerCycleAlerts
+                          ? 'bg-[#fb7185]/15 border-[#fb7185]/35 text-[#fda4af]'
+                          : 'bg-white/[0.04] hover:bg-white/[0.08] border-white/[0.08] text-zinc-300'
+                      }`}
+                    >
+                      {cycle?.partnerCycleAlerts ? <Bell className="w-3.5 h-3.5" /> : <BellOff className="w-3.5 h-3.5" />}
+                      <span className="hidden sm:inline">
+                        {cycle?.partnerCycleAlerts ? 'Alerts On' : 'Alerts Off'}
+                      </span>
+                    </button>
+                  )}
+                  <span className="px-2.5 py-1 rounded-full bg-white/[0.06] border border-white/[0.08] text-[10px] font-medium text-zinc-400">
+                    View only
+                  </span>
+                </div>
               )}
             </div>
           </header>
@@ -550,7 +634,7 @@ export const CycleFullScreenModal: React.FC<CycleFullScreenModalProps> = ({
                             : 'bg-white/[0.06] border-white/10 text-zinc-300'
                   }`}
                 >
-                  <Sparkles className="w-3.5 h-3.5" />
+                  <CyclePhaseIcon phase={summary.phase} className="w-3.5 h-3.5 shrink-0" />
                   <span>{summary.phase ? activePhaseGuide.name : summary.phaseLabel}</span>
                 </span>
               </div>
@@ -629,19 +713,26 @@ export const CycleFullScreenModal: React.FC<CycleFullScreenModalProps> = ({
                   <ChevronRight className="w-4 h-4 text-[#fda4af] shrink-0" />
                 </button>
               ) : (
-                <div className="space-y-2.5">
+                <div className="space-y-3">
+                  {/* Daily Logs Card (respecting granular symptom sharing toggle) */}
                   <div className="rounded-2xl bg-[#0A0A0F] border border-white/[0.08] p-3.5 space-y-2">
                     <div className="flex items-center justify-between gap-2">
                       <p className="text-xs font-semibold text-white">
-                        Logged for {formatShort(selectedDate)}
+                        {settings.shareSymptomsWithPartner === false
+                          ? `Phase for ${formatShort(selectedDate)}`
+                          : `Logged for ${formatShort(selectedDate)}`}
                       </p>
-                      {selectedDayFlow !== 'none' && (
+                      {settings.shareSymptomsWithPartner !== false && selectedDayFlow !== 'none' && (
                         <span className="px-2 py-0.5 rounded-full bg-[#fb7185]/20 border border-[#fb7185]/40 text-[10px] font-semibold text-[#fda4af]">
                           Flow: {FLOW_LABELS[selectedDayFlow]}
                         </span>
                       )}
                     </div>
-                    {selectedDayTags.length > 0 ? (
+                    {settings.shareSymptomsWithPartner === false ? (
+                      <p className="text-xs text-zinc-500">
+                        Daily symptoms &amp; notes are set to private.
+                      </p>
+                    ) : selectedDayTags.length > 0 ? (
                       <div className="flex flex-wrap gap-1.5">
                         {selectedDayTags.map((tag) => (
                           <span
@@ -660,12 +751,61 @@ export const CycleFullScreenModal: React.FC<CycleFullScreenModalProps> = ({
                         </p>
                       )
                     )}
-                    {selectedDayLog?.note && (
+                    {settings.shareSymptomsWithPartner !== false && selectedDayLog?.note && (
                       <p className="text-xs text-zinc-300 italic border-l-2 border-[#fb7185]/50 pl-2.5">
                         {selectedDayLog.note}
                       </p>
                     )}
                   </div>
+
+                  {/* 1-Tap Care Check-in Widget for Partner */}
+                  {onSendCareCheckin && (
+                    <div className="rounded-2xl bg-[#0A0A0F] border border-white/[0.08] p-3.5 space-y-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-1.5">
+                          <Heart className="w-3.5 h-3.5 text-[#fb7185]" />
+                          <p className="text-xs font-semibold text-white">Send a Care Check-in</p>
+                        </div>
+                        {careSentNotice && (
+                          <span className="text-[11px] font-medium text-emerald-400">Sent!</span>
+                        )}
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {[
+                          'Sending warm tea & a hug',
+                          'Taking care of things today',
+                          'Thinking of you — rest up',
+                        ].map((preset) => (
+                          <button
+                            key={preset}
+                            type="button"
+                            disabled={careBusy}
+                            onClick={() => void handlePartnerCareSend(preset)}
+                            className="px-2.5 py-1.5 rounded-xl bg-white/[0.05] hover:bg-[#fb7185]/20 border border-white/[0.08] hover:border-[#fb7185]/40 text-[11px] text-zinc-200 transition-colors cursor-pointer disabled:opacity-50"
+                          >
+                            {preset}
+                          </button>
+                        ))}
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="text"
+                          maxLength={240}
+                          value={careMsg}
+                          onChange={(e) => setCareMsg(e.target.value)}
+                          placeholder="Or write a short note..."
+                          className="flex-1 h-9 rounded-xl bg-black border border-white/10 px-3 text-xs text-white placeholder:text-zinc-600 focus:outline-none focus:border-[#fb7185]/60"
+                        />
+                        <Button
+                          size="sm"
+                          loading={careBusy}
+                          onClick={() => void handlePartnerCareSend()}
+                        >
+                          Send
+                        </Button>
+                      </div>
+                    </div>
+                  )}
 
                   <div className="rounded-2xl bg-[#0A0A0F] border border-white/[0.06] p-3">
                     <p className="text-[11px] font-semibold text-[#5eead4]">Partner Support Tip</p>
@@ -1059,6 +1199,27 @@ export const CycleFullScreenModal: React.FC<CycleFullScreenModalProps> = ({
                     if (d && d <= todayDate) onSelectDate(d);
                   }}
                 />
+
+                {canCopyYesterday && yesterdayLog && (
+                  <button
+                    type="button"
+                    onClick={handleCopyYesterday}
+                    className="w-full h-10 rounded-2xl bg-[#141416] hover:bg-zinc-900 border border-white/10 px-3 flex items-center justify-between gap-2 text-xs transition-colors cursor-pointer"
+                  >
+                    <span className="flex items-center gap-2 font-semibold text-white shrink-0">
+                      <Copy className="w-3.5 h-3.5 text-[#5eead4]" />
+                      <span>Copy Yesterday</span>
+                    </span>
+                    <span className="text-[11px] text-zinc-400 truncate">
+                      {[
+                        yesterdayLog.flow !== 'none' ? FLOW_LABELS[yesterdayLog.flow] : null,
+                        ...yesterdayLog.symptoms.slice(0, 3).map(formatCycleTag),
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </span>
+                  </button>
+                )}
               </div>
 
               {/* Flow Intensity */}
@@ -1165,9 +1326,27 @@ export const CycleFullScreenModal: React.FC<CycleFullScreenModalProps> = ({
               {/* Metrics Grid */}
               <div className="grid grid-cols-2 gap-2.5">
                 <div className="rounded-2xl bg-[#0A0A0F] border border-white/[0.08] p-3.5">
-                  <p className="text-[11px] text-zinc-400">Average cycle</p>
+                  <div className="flex items-center justify-between gap-1">
+                    <p className="text-[11px] text-zinc-400">Average cycle</p>
+                    <span
+                      className={`px-1.5 py-0.5 rounded-full text-[9px] font-semibold uppercase ${
+                        summary.averages.predictionConfidence === 'high'
+                          ? 'bg-emerald-500/15 text-emerald-300'
+                          : summary.averages.predictionConfidence === 'medium'
+                            ? 'bg-sky-500/15 text-sky-300'
+                            : 'bg-white/[0.06] text-zinc-400'
+                      }`}
+                    >
+                      {summary.averages.predictionConfidence}
+                    </span>
+                  </div>
                   <p className="mt-1 text-xl font-bold font-mono text-white">
                     {summary.averages.effectiveCycleLength}d
+                    {summary.averages.cycleSpanMin !== null && summary.averages.cycleSpanMax !== null && (
+                      <span className="ml-1.5 text-xs font-normal text-zinc-400">
+                        ({summary.averages.cycleSpanMin}–{summary.averages.cycleSpanMax}d)
+                      </span>
+                    )}
                   </p>
                   <p className="text-[10px] text-zinc-500 mt-0.5">
                     {summary.averages.usedRollingCycleAverage
@@ -1200,32 +1379,116 @@ export const CycleFullScreenModal: React.FC<CycleFullScreenModalProps> = ({
                 <div className="rounded-2xl bg-[#0A0A0F] border border-white/[0.08] p-3.5">
                   <p className="text-[11px] text-zinc-400">Top symptom</p>
                   <p className="mt-1 text-base font-bold text-[#5eead4] truncate">
-                    {symptomCounts[0] ? formatCycleTag(symptomCounts[0][0]) : '—'}
+                    {phaseSymptomInsights[0] ? formatCycleTag(phaseSymptomInsights[0].tag) : '—'}
                   </p>
-                  <p className="text-[10px] text-zinc-500 mt-0.5">
-                    {symptomCounts[0]
-                      ? `${symptomCounts[0][1]} ${symptomCounts[0][1] === 1 ? 'day' : 'days'} logged`
-                      : 'No symptoms logged yet'}
+                  <p className="text-[10px] text-zinc-500 mt-0.5 truncate">
+                    {phaseSymptomInsights[0]
+                      ? `${phaseSymptomInsights[0].count}d${
+                          phaseSymptomInsights[0].dominantPhase
+                            ? ` · ${phaseSymptomInsights[0].dominantPhase}`
+                            : ''
+                        }`
+                      : 'No symptoms logged'}
                   </p>
                 </div>
               </div>
 
-              {/* Recurring Symptoms Breakdown */}
-              {symptomCounts.length > 0 && (
+              {/* Stacked Visual Cycle Strips Comparison */}
+              {cycleStrips.length > 0 && (
+                <div className="rounded-3xl bg-[#0A0A0F] border border-white/[0.08] p-4 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <h4 className="text-sm font-bold font-display text-white">Cycle Comparison</h4>
+                    <span className="text-[10px] font-mono text-zinc-500">
+                      Last {cycleStrips.length} {cycleStrips.length === 1 ? 'cycle' : 'cycles'}
+                    </span>
+                  </div>
+                  <div className="space-y-2.5">
+                    {cycleStrips.map((strip) => {
+                      const periodPct = Math.round((strip.periodDays / strip.totalDays) * 100);
+                      const folPct = Math.max(
+                        0,
+                        Math.round(((strip.fertileStartDay - 1 - strip.periodDays) / strip.totalDays) * 100)
+                      );
+                      const fertPct = Math.max(
+                        4,
+                        Math.round(((strip.fertileEndDay - strip.fertileStartDay + 1) / strip.totalDays) * 100)
+                      );
+                      const lutealPct = Math.max(0, 100 - periodPct - folPct - fertPct);
+                      return (
+                        <div key={strip.id} className="space-y-1">
+                          <div className="flex items-center justify-between text-[11px]">
+                            <span className="font-medium text-zinc-200">
+                              {formatShort(strip.startDate)}
+                              {strip.isOngoing ? ' (Current)' : ''}
+                            </span>
+                            <span className="font-mono text-zinc-400">
+                              {strip.periodDays}d period · {strip.totalDays}d cycle
+                            </span>
+                          </div>
+                          <div className="h-2.5 w-full rounded-full bg-white/[0.05] overflow-hidden flex gap-[1px]">
+                            <div
+                              className="h-full bg-[#fb7185] rounded-l-full"
+                              style={{ width: `${periodPct}%` }}
+                              title={`${strip.periodDays}d period`}
+                            />
+                            {folPct > 0 && (
+                              <div
+                                className="h-full bg-[#38bdf8]/55"
+                                style={{ width: `${folPct}%` }}
+                                title="Follicular"
+                              />
+                            )}
+                            <div
+                              className="h-full bg-[#2dd4bf]"
+                              style={{ width: `${fertPct}%` }}
+                              title={`Fertile (Ov ~Day ${strip.ovulationDay})`}
+                            />
+                            {lutealPct > 0 && (
+                              <div
+                                className="h-full bg-[#c084fc]/45 rounded-r-full"
+                                style={{ width: `${lutealPct}%` }}
+                                title="Luteal"
+                              />
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {/* Phase-Aligned Symptom Patterns */}
+              {phaseSymptomInsights.length > 0 && (
                 <div className="rounded-3xl bg-[#0A0A0F] border border-white/[0.08] p-4 space-y-3">
                   <div className="flex items-center gap-2">
                     <Activity className="w-4 h-4 text-[#fb7185]" />
-                    <h4 className="text-sm font-bold font-display text-white">Symptom Patterns</h4>
+                    <h4 className="text-sm font-bold font-display text-white">Phase-Aligned Symptoms</h4>
                   </div>
-                  <div className="space-y-2">
-                    {symptomCounts.map(([tag, count]) => {
-                      const pct = Math.max(15, Math.round((count / symptomCounts[0][1]) * 100));
+                  <div className="space-y-2.5">
+                    {phaseSymptomInsights.map((item) => {
+                      const pct = Math.max(15, Math.round((item.count / phaseSymptomInsights[0].count) * 100));
+                      const daySpan =
+                        item.minDay !== null && item.maxDay !== null
+                          ? item.minDay === item.maxDay
+                            ? `Day ${item.minDay}`
+                            : `Days ${item.minDay}–${item.maxDay}`
+                          : null;
                       return (
-                        <div key={tag} className="space-y-1">
-                          <div className="flex items-center justify-between text-xs">
-                            <span className="text-zinc-200 font-medium">{formatCycleTag(tag)}</span>
-                            <span className="font-mono text-zinc-400">
-                              {count} {count === 1 ? 'day' : 'days'}
+                        <div key={item.tag} className="space-y-1">
+                          <div className="flex items-center justify-between gap-2 text-xs">
+                            <div className="flex items-center gap-2 min-w-0">
+                              <span className="text-zinc-200 font-medium truncate">
+                                {formatCycleTag(item.tag)}
+                              </span>
+                              {(daySpan || item.dominantPhase) && (
+                                <span className="px-2 py-0.5 rounded-full bg-white/[0.05] text-[10px] text-zinc-400 truncate">
+                                  {[daySpan, item.dominantPhase].filter(Boolean).join(' · ')}
+                                </span>
+                              )}
+                            </div>
+                            <span className="font-mono text-zinc-400 shrink-0">
+                              {item.count} {item.count === 1 ? 'day' : 'days'}
                             </span>
                           </div>
                           <div className="h-1.5 rounded-full bg-white/[0.06] overflow-hidden">
@@ -1233,6 +1496,68 @@ export const CycleFullScreenModal: React.FC<CycleFullScreenModalProps> = ({
                               className="h-full rounded-full bg-[#fb7185]"
                               style={{ width: `${pct}%` }}
                             />
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {/* Cross-Metric Health Context per Cycle Phase */}
+              {crossMetricStats.length > 0 && (
+                <div className="rounded-3xl bg-[#0A0A0F] border border-white/[0.08] p-4 space-y-3">
+                  <div>
+                    <h4 className="text-sm font-bold font-display text-white">Health Across Your Cycle</h4>
+                    <p className="text-[11px] text-zinc-400">
+                      Average sleep, water goal hits &amp; activity logged per cycle phase.
+                    </p>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {crossMetricStats.map((st) => {
+                      const guide = CYCLE_PHASES_GUIDE.find((g) => g.phase === st.phase);
+                      return (
+                        <div
+                          key={st.phase}
+                          className="rounded-2xl bg-black/70 border border-white/[0.06] p-3 space-y-1.5"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span
+                              className="flex items-center gap-1.5 text-xs font-semibold"
+                              style={{ color: guide?.accentHex ?? '#fda4af' }}
+                            >
+                              <CyclePhaseIcon phase={st.phase} className="w-3.5 h-3.5" />
+                              <span>{guide?.shortName ?? st.phase}</span>
+                            </span>
+                            <span className="text-[10px] font-mono text-zinc-500">
+                              {st.daysCount} {st.daysCount === 1 ? 'day' : 'days'}
+                            </span>
+                          </div>
+                          <div className="grid grid-cols-2 gap-x-3 gap-y-1 text-[11px] font-mono">
+                            <span className="text-zinc-300">
+                              Sleep:{' '}
+                              <strong className="text-white">
+                                {st.avgSleepMinutes !== null ? formatSleepDuration(st.avgSleepMinutes) : '—'}
+                              </strong>
+                            </span>
+                            <span className="text-zinc-300">
+                              Water:{' '}
+                              <strong className="text-white">
+                                {st.waterGoalHitPct !== null ? `${st.waterGoalHitPct}% goal` : '—'}
+                              </strong>
+                            </span>
+                            <span className="text-zinc-300">
+                              Steps:{' '}
+                              <strong className="text-white">
+                                {st.avgSteps !== null ? st.avgSteps.toLocaleString() : '—'}
+                              </strong>
+                            </span>
+                            <span className="text-zinc-300">
+                              Weight:{' '}
+                              <strong className="text-white">
+                                {st.avgWeight !== null ? `${st.avgWeight}${weightUnit}` : '—'}
+                              </strong>
+                            </span>
                           </div>
                         </div>
                       );

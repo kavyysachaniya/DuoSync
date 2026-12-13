@@ -353,6 +353,12 @@ export const api = {
       request<{ log: CycleDailyLogData }>('PUT', '/api/data/cycle/daily', d).then((r) => r.log),
     updateCycleSettings: (d: Partial<CycleSettingsData>) =>
       request<{ settings: CycleSettingsData }>('PUT', '/api/data/cycle/settings', d).then((r) => r.settings),
+    setPartnerCycleAlerts: (enabled: boolean) =>
+      request<{ ok: true; enabled: boolean }>('PUT', '/api/data/cycle/partner-alerts', { enabled }),
+    sendCycleCareCheckin: (message?: string) =>
+      request<{ ok: true; message: string }>('POST', '/api/data/cycle/care-checkin', {
+        ...(message ? { message } : {}),
+      }),
   },
 
   notifications: {

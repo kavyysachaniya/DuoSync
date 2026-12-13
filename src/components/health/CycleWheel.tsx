@@ -120,25 +120,16 @@ function computeCenterCopy(
     const expectedTotal =
       summary.activePeriod.endDate !== null
         ? diffDays(summary.activePeriod.startDate, summary.activePeriod.endDate) + 1
-        : summary.averages.effectivePeriodLength;
+        : summary.currentPeriodLength ?? summary.averages.effectivePeriodLength;
     const remaining = expectedTotal - dayOfPeriod;
-    if (remaining > 0) {
-      return {
-        headline: `${remaining} more ${remaining === 1 ? 'day' : 'days'} of period`,
-        subline: null,
-        learnLabel: 'About your period',
-      };
-    }
-    if (remaining === 0) {
-      return {
-        headline: 'Last day of period',
-        subline: null,
-        learnLabel: 'About your period',
-      };
-    }
     return {
-      headline: `Period · Day ${dayOfPeriod}`,
-      subline: null,
+      headline: `Period · Day ${dayOfPeriod} of ${expectedTotal}`,
+      subline:
+        remaining > 0
+          ? `${remaining} more ${remaining === 1 ? 'day' : 'days'} left`
+          : remaining === 0
+            ? 'Expected last day'
+            : null,
       learnLabel: 'About your period',
     };
   }
@@ -159,7 +150,10 @@ function computeCenterCopy(
   if (summary.ovulationDate === selectedDate) {
     return {
       headline: 'Ovulation day',
-      subline: 'Peak fertility window',
+      subline:
+        summary.ovulationMethod === 'logged_signal'
+          ? 'Refined by your fluid log'
+          : 'Peak fertility window',
       learnLabel: 'About ovulation',
     };
   }
@@ -172,7 +166,9 @@ function computeCenterCopy(
       subline:
         daysToPeak !== null && daysToPeak > 0
           ? `Ovulation in ${daysToPeak} ${daysToPeak === 1 ? 'day' : 'days'}`
-          : 'High fertility chance',
+          : summary.ovulationMethod === 'logged_signal'
+            ? 'Refined by fluid log'
+            : 'High fertility chance',
       learnLabel: 'About ovulation',
     };
   }
@@ -235,7 +231,8 @@ export const CycleWheel: React.FC<CycleWheelProps> = ({
 
   const avgCycle = summary.averages.effectiveCycleLength || settings.averageCycleLength || 28;
   const totalRingDays = Math.max(avgCycle, summary.cycleDay ?? avgCycle);
-  const effectivePeriodLen = summary.averages.effectivePeriodLength || settings.averagePeriodLength || 5;
+  const effectivePeriodLen =
+    summary.currentPeriodLength ?? summary.averages.effectivePeriodLength ?? settings.averagePeriodLength ?? 5;
 
   const logsByDate = useMemo(() => {
     const map = new Map<string, CycleDailyLogData>();
@@ -245,23 +242,18 @@ export const CycleWheel: React.FC<CycleWheelProps> = ({
 
   const selectedLog = logsByDate.get(selectedDate) ?? null;
 
-  // Period span in current cycle (1 .. periodArcEndDay)
-  const periodArcEndDay = Math.min(totalRingDays, Math.max(2, effectivePeriodLen));
+  // Period span in current cycle (1 .. periodArcEndDay, exact logged duration when closed)
+  const periodArcEndDay = Math.min(totalRingDays, Math.max(1, effectivePeriodLen));
 
-  // Ovulation & fertile day offsets within current cycle
+  // Ovulation & fertile day offsets within current cycle using exact phaseWindows
   let fertileStartDay: number | null = null;
   let fertileEndDay: number | null = null;
   let ovulationDayNum: number | null = null;
 
-  if (summary.currentCycleStart && summary.ovulationDate && summary.fertileWindowStart && summary.fertileWindowEnd) {
-    const oDay = diffDays(summary.currentCycleStart, summary.ovulationDate) + 1;
-    const fStart = diffDays(summary.currentCycleStart, summary.fertileWindowStart) + 1;
-    const fEnd = diffDays(summary.currentCycleStart, summary.fertileWindowEnd) + 1;
-    if (oDay > periodArcEndDay && oDay <= totalRingDays) {
-      ovulationDayNum = oDay;
-      fertileStartDay = Math.max(periodArcEndDay + 1, fStart);
-      fertileEndDay = Math.min(totalRingDays, fEnd);
-    }
+  if (summary.phaseWindows) {
+    ovulationDayNum = summary.phaseWindows.ovulationDay;
+    fertileStartDay = summary.phaseWindows.fertileStartDay;
+    fertileEndDay = summary.phaseWindows.fertileEndDay;
   } else {
     const baseOv = Math.max(periodArcEndDay + 3, totalRingDays - 14);
     ovulationDayNum = baseOv;
@@ -366,14 +358,14 @@ export const CycleWheel: React.FC<CycleWheelProps> = ({
             />
           )}
 
-          {/* Period arc (coral-rose) */}
+          {/* Period arc (coral-rose covering exact logged period days 1..periodArcEndDay cleanly) */}
           <path
             d={describeArc(
               cx,
               cy,
               rTrack,
-              dayToDeg(1, totalRingDays),
-              dayToDeg(periodArcEndDay, totalRingDays)
+              dayToDeg(1 - 0.12, totalRingDays),
+              dayToDeg(periodArcEndDay + 0.22, totalRingDays)
             )}
             fill="none"
             stroke={hasCycle ? '#fb7185' : 'rgba(251,113,133,0.4)'}
