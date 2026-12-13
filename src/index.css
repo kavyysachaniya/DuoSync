@@ -188,6 +188,17 @@ button:not(:disabled):active {
   }
 }
 
+@keyframes sectionEnter {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
 /* Keeps a compact visual size while guaranteeing a 44x44px touch target. */
 .hit-44 {
   position: relative;

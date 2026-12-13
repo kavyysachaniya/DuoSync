@@ -1,5 +1,5 @@
-import React, { Suspense, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
-import { AnimatePresence, motion, MotionConfig } from 'motion/react';
+import React, { Suspense, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { motion, MotionConfig } from 'motion/react';
 import { Activity, AlertCircle, Bell, RotateCcw } from 'lucide-react';
 import { AppErrorBoundary } from './components/AppErrorBoundary';
 import { lazyWithRetry } from './utils/lazyWithRetry';
@@ -22,7 +22,7 @@ import {
 import { api, onSessionEnded } from './services/apiClient';
 import { categoryError, normalizeCategory } from '../shared/careProduct';
 import { useWorkspace } from './state/useWorkspace';
-import { screen, spring } from './design/motion';
+import { spring } from './design/motion';
 import { setJoinIntent } from './utils/joinIntent';
 import { UserAvatar } from './components/UserAvatar';
 import { InstallPrompt } from './components/InstallPrompt';
@@ -43,14 +43,39 @@ const ResetPasswordScreen = lazyWithRetry(() => import('./components/EmailLinkSc
 const NotificationInbox = lazyWithRetry(() => import('./components/NotificationInbox').then((m) => ({ default: m.NotificationInbox })));
 const SuggestOutfitSheet = lazyWithRetry(() => import('./components/SuggestOutfitSheet').then((m) => ({ default: m.SuggestOutfitSheet })));
 
-const DashboardFallback = () => (
-  <div className="min-h-[55dvh] space-y-4 animate-pulse" aria-busy="true" aria-label="Loading view">
-    <div className="h-12 w-56 rounded-2xl bg-white/[0.04]" />
-    <div className="h-28 rounded-3xl bg-white/[0.03] border border-white/[0.06]" />
-    <div className="grid grid-cols-2 gap-3">
-      <div className="h-44 rounded-3xl bg-white/[0.03] border border-white/[0.06]" />
-      <div className="h-44 rounded-3xl bg-white/[0.03] border border-white/[0.06]" />
+const DashboardFallback: React.FC<{ section?: TopNavSection }> = ({ section = 'health' }) => (
+  <div className="min-h-[65dvh] space-y-4 animate-pulse" aria-busy="true" aria-label="Loading view">
+    <div className="flex items-center justify-between gap-3">
+      <div className="h-9 w-40 rounded-2xl bg-white/[0.05]" />
+      <div className="h-9 w-28 rounded-full bg-white/[0.04]" />
     </div>
+    {section === 'health' ? (
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+        {[0, 1, 2, 3].map((k) => (
+          <div key={k} className="h-44 rounded-3xl bg-[#0A0A0F] border border-white/[0.06]" />
+        ))}
+      </div>
+    ) : (
+      <>
+        <div className="h-14 rounded-2xl bg-[#0A0A0F] border border-white/[0.06]" />
+        <div className="flex gap-2 overflow-hidden">
+          {[0, 1, 2, 3].map((k) => (
+            <div key={k} className="h-8 w-20 rounded-full bg-white/[0.04] shrink-0" />
+          ))}
+        </div>
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
+          {[0, 1, 2, 3].map((k) => (
+            <div key={k} className="rounded-[22px] bg-[#0A0A0F] border border-white/[0.06] p-2 space-y-2.5">
+              <div className="aspect-[3/4] rounded-[16px] bg-white/[0.04]" />
+              <div className="px-1 space-y-1.5 pb-1">
+                <div className="h-3 w-16 rounded bg-white/[0.05]" />
+                <div className="h-4 w-28 rounded bg-white/[0.06]" />
+              </div>
+            </div>
+          ))}
+        </div>
+      </>
+    )}
   </div>
 );
 
@@ -381,20 +406,84 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
     if (!me.partner && activeSlot === 'partner') setActiveSlot('self');
   }, [me.partner, activeSlot]);
 
-  // Track and restore scroll position so the app starts where you left it
-  const isInitialMountRef = useRef(true);
-  const previousSectionRef = useRef<TopNavSection>(activeSection);
+  // Track per-section scroll positions synchronously and keep visited sections warm in DOM
+  const scrollBySectionRef = useRef<Record<TopNavSection, number>>({
+    health: (() => {
+      try {
+        return Number(sessionStorage.getItem('duosync_scroll_health')) || 0;
+      } catch {
+        return 0;
+      }
+    })(),
+    skin: (() => {
+      try {
+        return Number(sessionStorage.getItem('duosync_scroll_skin')) || 0;
+      } catch {
+        return 0;
+      }
+    })(),
+    wardrobe: (() => {
+      try {
+        return Number(sessionStorage.getItem('duosync_scroll_wardrobe')) || 0;
+      } catch {
+        return 0;
+      }
+    })(),
+  });
+  const [visitedSections, setVisitedSections] = useState<Record<TopNavSection, boolean>>(() => ({
+    health: activeSection === 'health',
+    skin: activeSection === 'skin',
+    wardrobe: activeSection === 'wardrobe',
+  }));
+
+  const selectSection = useCallback(
+    (next: TopNavSection) => {
+      if (next === activeSection) return;
+      const currentY = window.scrollY;
+      scrollBySectionRef.current[activeSection] = currentY;
+      try {
+        sessionStorage.setItem(`duosync_scroll_${activeSection}`, String(currentY));
+      } catch {
+        /* ignore */
+      }
+      setVisitedSections((prev) => (prev[next] ? prev : { ...prev, [next]: true }));
+      setActiveSection(next);
+    },
+    [activeSection]
+  );
+
+  // Warm lazy chunks shortly after mount so switching Health -> Skin -> Fits never waits on JS fetch
+  useEffect(() => {
+    const preload = () => {
+      void import('./components/HealthDashboard');
+      void import('./components/SkinDashboard');
+      void import('./components/WardrobeDashboard');
+    };
+    const w = window as unknown as {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+    if (typeof w.requestIdleCallback === 'function') {
+      const id = w.requestIdleCallback(preload, { timeout: 1200 });
+      return () => w.cancelIdleCallback?.(id);
+    }
+    const timer = window.setTimeout(preload, 700);
+    return () => window.clearTimeout(timer);
+  }, []);
+
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout>;
     const handleScroll = () => {
+      const y = window.scrollY;
+      scrollBySectionRef.current[activeSection] = y;
       clearTimeout(timer);
       timer = setTimeout(() => {
         try {
-          sessionStorage.setItem(`duosync_scroll_${activeSection}`, String(window.scrollY));
+          sessionStorage.setItem(`duosync_scroll_${activeSection}`, String(y));
         } catch {
           /* ignore */
         }
-      }, 120);
+      }, 100);
     };
     window.addEventListener('scroll', handleScroll, { passive: true });
     return () => {
@@ -402,20 +491,10 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
       window.removeEventListener('scroll', handleScroll);
     };
   }, [activeSection]);
-  useEffect(() => {
-    if (isInitialMountRef.current) {
-      isInitialMountRef.current = false;
-      const savedY = sessionStorage.getItem(`duosync_scroll_${activeSection}`);
-      if (savedY && parseFloat(savedY) > 0) {
-        requestAnimationFrame(() => requestAnimationFrame(() => window.scrollTo({ top: parseFloat(savedY), left: 0, behavior: 'instant' as ScrollBehavior })));
-      }
-      return;
-    }
-    if (previousSectionRef.current !== activeSection) {
-      previousSectionRef.current = activeSection;
-      const savedY = sessionStorage.getItem(`duosync_scroll_${activeSection}`);
-      requestAnimationFrame(() => window.scrollTo({ top: savedY ? parseFloat(savedY) : 0, left: 0, behavior: 'instant' as ScrollBehavior }));
-    }
+
+  useLayoutEffect(() => {
+    const targetY = scrollBySectionRef.current[activeSection] ?? 0;
+    window.scrollTo({ top: targetY, left: 0, behavior: 'instant' as ScrollBehavior });
   }, [activeSection]);
 
   const deferredSlot = useDeferredValue(activeSlot);
@@ -436,6 +515,7 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
         setInboxOpen(false);
       }
       if (target === 'health') {
+        setVisitedSections((prev) => (prev.health ? prev : { ...prev, health: true }));
         setActiveSection('health');
         setActiveSlot('self');
       }
@@ -621,7 +701,7 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
 
           <button
             type="button"
-            onClick={() => setActiveSection('health')}
+            onClick={() => selectSection('health')}
             className={`relative min-h-[34px] sm:min-h-[36px] px-3.5 sm:px-5 py-1 rounded-full text-xs font-semibold transition-colors whitespace-nowrap flex items-center justify-center gap-1.5 z-10 ${
               activeSection === 'health' ? 'text-zinc-950 font-bold' : 'text-white/60 hover:text-white'
             }`}
@@ -632,7 +712,7 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
 
           <button
             type="button"
-            onClick={() => setActiveSection('skin')}
+            onClick={() => selectSection('skin')}
             className={`relative min-h-[34px] sm:min-h-[36px] px-3.5 sm:px-5 py-1 rounded-full text-xs font-semibold transition-colors whitespace-nowrap flex items-center justify-center gap-1.5 z-10 ${
               activeSection === 'skin' ? 'text-zinc-950 font-bold' : 'text-white/60 hover:text-white'
             }`}
@@ -643,7 +723,7 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
 
           <button
             type="button"
-            onClick={() => setActiveSection('wardrobe')}
+            onClick={() => selectSection('wardrobe')}
             className={`relative min-h-[34px] sm:min-h-[36px] px-3.5 sm:px-5 py-1 rounded-full text-xs font-semibold transition-colors whitespace-nowrap flex items-center justify-center gap-1.5 z-10 ${
               activeSection === 'wardrobe' ? 'text-zinc-950 font-bold' : 'text-white/60 hover:text-white'
             }`}
@@ -735,20 +815,20 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
         </div>
       </header>
 
-      {/* Main Content Area (kept mounted across partner switches to eliminate remount jitter) */}
+      {/* Main Content Area: keep visited sections mounted so images & exact scroll offsets stay preserved */}
       <main className="max-w-6xl w-full mx-auto flex-1 px-3 sm:px-6 pt-3 sm:pt-5 pb-[calc(5.5rem+env(safe-area-inset-bottom,0px))] sm:pb-12 min-w-0 min-h-[calc(100dvh-9.5rem)]">
-        <AnimatePresence mode="wait" initial={false}>
-        <motion.div
-          key={`${activeSection}-${fitsVisit}`}
-          variants={screen}
-          initial="hidden"
-          animate="show"
-          exit="exit"
-          className={`transition-opacity duration-300 ${isSlotTransitioning ? 'opacity-80' : 'opacity-100'}`}
-        >
-          <AppErrorBoundary compact key={`boundary-${activeSection}`}>
-            <Suspense fallback={<DashboardFallback />}>
-              {activeSection === 'health' ? (
+        {visitedSections.health && (
+          <div
+            hidden={activeSection !== 'health'}
+            style={
+              activeSection === 'health'
+                ? { animation: 'sectionEnter 460ms var(--ease-ios) both' }
+                : undefined
+            }
+            className={`transition-opacity duration-300 ${isSlotTransitioning ? 'opacity-80' : 'opacity-100'}`}
+          >
+            <AppErrorBoundary compact key="boundary-health">
+              <Suspense fallback={<DashboardFallback section="health" />}>
                 <HealthDashboard
                   profile={displayProfile}
                   readOnly={displayReadOnly}
@@ -768,7 +848,23 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
                   onTogglePartnerAlerts={actions.setPartnerCycleAlerts}
                   onSendCareCheckin={actions.sendCycleCareCheckin}
                 />
-              ) : activeSection === 'skin' ? (
+              </Suspense>
+            </AppErrorBoundary>
+          </div>
+        )}
+
+        {visitedSections.skin && (
+          <div
+            hidden={activeSection !== 'skin'}
+            style={
+              activeSection === 'skin'
+                ? { animation: 'sectionEnter 460ms var(--ease-ios) both' }
+                : undefined
+            }
+            className={`transition-opacity duration-300 ${isSlotTransitioning ? 'opacity-80' : 'opacity-100'}`}
+          >
+            <AppErrorBoundary compact key="boundary-skin">
+              <Suspense fallback={<DashboardFallback section="skin" />}>
                 <SkinDashboard
                   profile={displayProfile}
                   partnerProfile={displayOtherProfile}
@@ -786,8 +882,25 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
                   onRemoveSubCategory={handleRemoveSubCategory}
                   onReorderProducts={(ids) => actions.reorderItems('care_products', ids)}
                 />
-              ) : (
+              </Suspense>
+            </AppErrorBoundary>
+          </div>
+        )}
+
+        {visitedSections.wardrobe && (
+          <div
+            hidden={activeSection !== 'wardrobe'}
+            style={
+              activeSection === 'wardrobe'
+                ? { animation: 'sectionEnter 460ms var(--ease-ios) both' }
+                : undefined
+            }
+            className={`transition-opacity duration-300 ${isSlotTransitioning ? 'opacity-80' : 'opacity-100'}`}
+          >
+            <AppErrorBoundary compact key={`boundary-wardrobe-${fitsVisit}`}>
+              <Suspense fallback={<DashboardFallback section="wardrobe" />}>
                 <WardrobeDashboard
+                  key={fitsVisit}
                   selfName={selfProfile.name}
                   profile={displayProfile}
                   partnerProfile={displayOtherProfile}
@@ -815,11 +928,10 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
                     setSuggestOpen(true);
                   }}
                 />
-              )}
-            </Suspense>
-          </AppErrorBoundary>
-        </motion.div>
-        </AnimatePresence>
+              </Suspense>
+            </AppErrorBoundary>
+          </div>
+        )}
       </main>
 
       {/* Top & bottom gradient scrims without stacked backdrop-filter + mask-image (prevents Android PWA resume blackouts) */}
@@ -845,7 +957,7 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
 
           <button
             type="button"
-            onClick={() => setActiveSection('health')}
+            onClick={() => selectSection('health')}
             className={`relative min-h-[46px] rounded-full text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors z-10 ${
               activeSection === 'health' ? 'text-zinc-950 font-bold' : 'text-white/60 hover:text-white'
             }`}
@@ -856,7 +968,7 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
 
           <button
             type="button"
-            onClick={() => setActiveSection('skin')}
+            onClick={() => selectSection('skin')}
             className={`relative min-h-[46px] rounded-full text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors z-10 ${
               activeSection === 'skin' ? 'text-zinc-950 font-bold' : 'text-white/60 hover:text-white'
             }`}
@@ -867,7 +979,7 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
 
           <button
             type="button"
-            onClick={() => setActiveSection('wardrobe')}
+            onClick={() => selectSection('wardrobe')}
             className={`relative min-h-[46px] rounded-full text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors z-10 ${
               activeSection === 'wardrobe' ? 'text-zinc-950 font-bold' : 'text-white/60 hover:text-white'
             }`}
@@ -907,7 +1019,7 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
                 /* ignore */
               }
               setFitsVisit((n) => n + 1);
-              setActiveSection('wardrobe');
+              selectSection('wardrobe');
               setActiveSlot(whose === 'partner' && partnerProfile ? 'partner' : 'self');
             }}
           />

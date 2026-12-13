@@ -1,7 +1,45 @@
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { motion } from 'motion/react';
 import { resolveColourHex } from '../../../shared/colour';
 import { SeamlessCarousel } from './SeamlessCarousel';
+
+interface SmoothCardImageProps {
+  src: string;
+  alt: string;
+  className?: string;
+}
+
+const SmoothCardImage: React.FC<SmoothCardImageProps> = ({ src, alt, className = '' }) => {
+  const imgRef = useRef<HTMLImageElement | null>(null);
+  const [loaded, setLoaded] = useState(false);
+
+  useEffect(() => {
+    setLoaded(Boolean(imgRef.current?.complete && imgRef.current.naturalWidth > 0));
+  }, [src]);
+
+  return (
+    <div className="relative h-full w-full bg-zinc-900/80">
+      {!loaded && (
+        <div
+          aria-hidden="true"
+          className="absolute inset-0 bg-gradient-to-br from-white/[0.05] via-white/[0.02] to-transparent animate-pulse"
+        />
+      )}
+      <img
+        ref={imgRef}
+        src={src}
+        alt={alt}
+        loading="lazy"
+        decoding="async"
+        onLoad={() => setLoaded(true)}
+        onError={() => setLoaded(true)}
+        className={`h-full w-full object-cover transition-opacity duration-500 ease-[cubic-bezier(0.32,0.72,0,1)] ${
+          loaded ? 'opacity-100' : 'opacity-0'
+        } ${className}`}
+      />
+    </div>
+  );
+};
 
 export interface ItemCardProps {
   id: string;
@@ -75,12 +113,9 @@ export const ItemCard: React.FC<ItemCardProps> = ({
                 key={`${src}-${photoIdx}`}
                 className="h-full w-full shrink-0 snap-center select-none"
               >
-                <img
+                <SmoothCardImage
                   src={src}
                   alt={photoIdx === 0 ? name : `${name} (${photoIdx + 1})`}
-                  loading="lazy"
-                  decoding="async"
-                  className="h-full w-full object-cover"
                 />
               </div>
             ))}
@@ -88,12 +123,10 @@ export const ItemCard: React.FC<ItemCardProps> = ({
         ) : (
           <div className="aspect-[3/4] w-full rounded-[16px] overflow-hidden relative bg-zinc-900/60">
             {gallery[0] ? (
-              <img
+              <SmoothCardImage
                 src={gallery[0]}
                 alt={name}
-                loading="lazy"
-                decoding="async"
-                className="w-full h-full object-cover transition-transform duration-300 hover:scale-105"
+                className="transition-transform duration-300 hover:scale-105"
               />
             ) : (
               /* Soft gradient tile with faint palette tint - NO ICON on placeholder */
