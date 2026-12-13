@@ -5,7 +5,7 @@
 @theme {
   --ease-ios: cubic-bezier(0.32, 0.72, 0, 1);
   --default-transition-timing-function: cubic-bezier(0.32, 0.72, 0, 1);
-  --default-transition-duration: 250ms;
+  --default-transition-duration: 340ms;
 
   /* Accent: soft pink unless a male dashboard is on screen (see src/design/accent.ts). */
   --color-accent-200: #fcdbe8;

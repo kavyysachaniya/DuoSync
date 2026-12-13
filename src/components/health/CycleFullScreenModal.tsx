@@ -44,7 +44,7 @@ import {
 } from '../../../shared/cycle';
 import { formatSleepDuration } from '../../types';
 import { useBackLayer } from '../../design/backStack';
-import { spring } from '../../design/motion';
+import { spring, tween } from '../../design/motion';
 import { Button, InlineError, TextInput } from '../ui';
 import { DuoDatePicker } from '../ui/DuoDatePicker';
 import { CyclePastPeriodForm } from './CyclePastPeriodForm';
@@ -200,6 +200,15 @@ export const CycleFullScreenModal: React.FC<CycleFullScreenModalProps> = ({
     setEditError(null);
     setConfirmDeleteId(null);
   }, [open, initialTab, readOnly]);
+
+  useEffect(() => {
+    if (!open) return;
+    if (tab === 'track' && selectedDate > todayDate) {
+      onSelectDate(todayDate);
+    } else if (tab === 'calendar') {
+      setCalMonth(parseMonth(selectedDate || todayDate));
+    }
+  }, [open, tab]);
 
   useEffect(() => {
     if (!open) return;
@@ -453,10 +462,10 @@ export const CycleFullScreenModal: React.FC<CycleFullScreenModalProps> = ({
           role="dialog"
           aria-modal="true"
           aria-label="Cycle & Period Studio"
-          initial={{ opacity: 0, scale: 0.96, y: 18 }}
-          animate={{ opacity: 1, scale: 1, y: 0 }}
-          exit={{ opacity: 0, scale: 0.96, y: 18 }}
-          transition={spring.sheet}
+          initial={{ opacity: 0, y: 36, scale: 0.96 }}
+          animate={{ opacity: 1, y: 0, scale: 1 }}
+          exit={{ opacity: 0, y: 28, scale: 0.97 }}
+          transition={spring.modal}
           className="fixed inset-0 z-50 bg-black text-zinc-100 flex flex-col overflow-hidden"
           style={{ paddingTop: 'var(--sat)', paddingBottom: 'var(--sab)' }}
         >
@@ -625,12 +634,20 @@ export const CycleFullScreenModal: React.FC<CycleFullScreenModalProps> = ({
             })()}
           </nav>
 
-          {/* Main Scrollable Content */}
+          {/* Main Scrollable Content with Smooth Tab Transitions */}
           <main className="flex-1 overflow-y-auto px-4 pt-4 pb-10">
-        <div className="mx-auto max-w-xl space-y-5">
+        <div className="mx-auto max-w-xl">
+          <AnimatePresence mode="wait" initial={false}>
           {/* ─────────────────── TAB 1: CYCLE ─────────────────── */}
           {tab === 'cycle' && (
-            <>
+            <motion.div
+              key="cycle"
+              initial={{ opacity: 0, y: 12 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -6 }}
+              transition={tween.base}
+              className="space-y-5"
+            >
               {/* Dynamic Active Phase Badge matching the 4 Cycle Phases */}
               <div className="flex items-center justify-center gap-2">
                 <span
@@ -664,28 +681,36 @@ export const CycleFullScreenModal: React.FC<CycleFullScreenModalProps> = ({
               />
 
               {/* Expandable Current Phase Explanation */}
-              {phaseLearnOpen && (
-                <div className="rounded-3xl bg-[#0A0A0F] border border-white/[0.08] p-4 space-y-3">
-                  <div className="flex items-center justify-between gap-2">
-                    <div>
-                      <p className="text-sm font-bold text-white">{activePhaseGuide.name}</p>
-                      <p className="text-xs text-zinc-400">{activePhaseGuide.tagline}</p>
+              <AnimatePresence initial={false}>
+                {phaseLearnOpen && (
+                  <motion.div
+                    initial={{ opacity: 0, y: 8 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -4 }}
+                    transition={tween.fast}
+                    className="rounded-3xl bg-[#0A0A0F] border border-white/[0.08] p-4 space-y-3"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div>
+                        <p className="text-sm font-bold text-white">{activePhaseGuide.name}</p>
+                        <p className="text-xs text-zinc-400">{activePhaseGuide.tagline}</p>
+                      </div>
+                      <span className="text-[11px] font-mono px-2.5 py-1 rounded-full bg-white/[0.06] text-zinc-300">
+                        {dynamicPhaseRanges[activePhaseGuide.phase]}
+                      </span>
                     </div>
-                    <span className="text-[11px] font-mono px-2.5 py-1 rounded-full bg-white/[0.06] text-zinc-300">
-                      {dynamicPhaseRanges[activePhaseGuide.phase]}
-                    </span>
-                  </div>
-                  <p className="text-xs text-zinc-300 leading-relaxed">{activePhaseGuide.whatHappens}</p>
-                  <div className="rounded-2xl bg-black/70 border border-white/[0.06] p-3">
-                    <p className="text-[11px] font-semibold text-zinc-200 mb-0.5">
-                      {readOnly ? 'How you can support' : 'Self-care focus'}
-                    </p>
-                    <p className="text-xs text-zinc-400 leading-relaxed">
-                      {readOnly ? activePhaseGuide.partnerTip : activePhaseGuide.selfCareTip}
-                    </p>
-                  </div>
-                </div>
-              )}
+                    <p className="text-xs text-zinc-300 leading-relaxed">{activePhaseGuide.whatHappens}</p>
+                    <div className="rounded-2xl bg-black/70 border border-white/[0.06] p-3">
+                      <p className="text-[11px] font-semibold text-zinc-200 mb-0.5">
+                        {readOnly ? 'How you can support' : 'Self-care focus'}
+                      </p>
+                      <p className="text-xs text-zinc-400 leading-relaxed">
+                        {readOnly ? activePhaseGuide.partnerTip : activePhaseGuide.selfCareTip}
+                      </p>
+                    </div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
 
               {/* Clue-style "How do you feel today?" Bar (owner) or Full Shared Daily Log + Support Note (partner) */}
               {!readOnly ? (
@@ -912,40 +937,55 @@ export const CycleFullScreenModal: React.FC<CycleFullScreenModalProps> = ({
                           )}
                         </button>
 
-                        {isOpen && (
-                          <div className="px-3.5 pb-3.5 pt-0 space-y-2 border-t border-white/[0.06] mt-0.5 pt-2.5">
-                            <p className="text-xs text-zinc-300 leading-relaxed">{item.whatHappens}</p>
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                              <div className="rounded-xl bg-black/70 border border-white/[0.06] p-2.5">
-                                <p className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
-                                  Self-care
-                                </p>
-                                <p className="mt-1 text-[11px] text-zinc-300 leading-relaxed">
-                                  {item.selfCareTip}
-                                </p>
+                        <AnimatePresence initial={false}>
+                          {isOpen && (
+                            <motion.div
+                              initial={{ opacity: 0, y: 6 }}
+                              animate={{ opacity: 1, y: 0 }}
+                              exit={{ opacity: 0, y: -4 }}
+                              transition={tween.fast}
+                              className="px-3.5 pb-3.5 space-y-2 border-t border-white/[0.06] mt-0.5 pt-2.5"
+                            >
+                              <p className="text-xs text-zinc-300 leading-relaxed">{item.whatHappens}</p>
+                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                <div className="rounded-xl bg-black/70 border border-white/[0.06] p-2.5">
+                                  <p className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
+                                    Self-care
+                                  </p>
+                                  <p className="mt-1 text-[11px] text-zinc-300 leading-relaxed">
+                                    {item.selfCareTip}
+                                  </p>
+                                </div>
+                                <div className="rounded-xl bg-black/70 border border-white/[0.06] p-2.5">
+                                  <p className="text-[10px] font-semibold uppercase tracking-wider text-[#5eead4]">
+                                    Partner support
+                                  </p>
+                                  <p className="mt-1 text-[11px] text-zinc-300 leading-relaxed">
+                                    {item.partnerTip}
+                                  </p>
+                                </div>
                               </div>
-                              <div className="rounded-xl bg-black/70 border border-white/[0.06] p-2.5">
-                                <p className="text-[10px] font-semibold uppercase tracking-wider text-[#5eead4]">
-                                  Partner support
-                                </p>
-                                <p className="mt-1 text-[11px] text-zinc-300 leading-relaxed">
-                                  {item.partnerTip}
-                                </p>
-                              </div>
-                            </div>
-                          </div>
-                        )}
+                            </motion.div>
+                          )}
+                        </AnimatePresence>
                       </div>
                     );
                   })}
                 </div>
               </section>
-            </>
+            </motion.div>
           )}
 
           {/* ─────────────────── TAB 2: CALENDAR ─────────────────── */}
           {tab === 'calendar' && (
-            <>
+            <motion.div
+              key="calendar"
+              initial={{ opacity: 0, y: 12 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -6 }}
+              transition={tween.base}
+              className="space-y-5"
+            >
               <div className="rounded-3xl bg-[#0A0A0F] border border-white/[0.08] p-4 space-y-3.5">
                 <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-white/[0.08]">
                   <span className="text-base font-bold font-display text-white">{monthLabel}</span>
@@ -1158,12 +1198,19 @@ export const CycleFullScreenModal: React.FC<CycleFullScreenModalProps> = ({
                   </div>
                 )}
               </div>
-            </>
+            </motion.div>
           )}
 
           {/* ─────────────────── TAB 3: TRACK (+) ─────────────────── */}
           {tab === 'track' && !readOnly && (
-            <>
+            <motion.div
+              key="track"
+              initial={{ opacity: 0, y: 12 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -6 }}
+              transition={tween.base}
+              className="space-y-5"
+            >
               {/* Any-Date Switcher (supports old dates!) */}
               <div className="rounded-3xl bg-[#0A0A0F] border border-white/[0.08] p-3.5 space-y-2.5">
                 <div className="flex items-center justify-between gap-2">
@@ -1415,12 +1462,19 @@ export const CycleFullScreenModal: React.FC<CycleFullScreenModalProps> = ({
                   Save Entry for {formatShort(selectedDate)}
                 </Button>
               </div>
-            </>
+            </motion.div>
           )}
 
           {/* ─────────────────── TAB 4: ANALYSIS ─────────────────── */}
           {tab === 'analysis' && (
-            <>
+            <motion.div
+              key="analysis"
+              initial={{ opacity: 0, y: 12 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -6 }}
+              transition={tween.base}
+              className="space-y-5"
+            >
               {/* Metrics Grid */}
               <div className="grid grid-cols-2 gap-2.5">
                 <div className="rounded-2xl bg-[#0A0A0F] border border-white/[0.08] p-3.5">
@@ -1799,8 +1853,9 @@ export const CycleFullScreenModal: React.FC<CycleFullScreenModalProps> = ({
                   </div>
                 )}
               </div>
-            </>
+            </motion.div>
           )}
+          </AnimatePresence>
         </div>
       </main>
 

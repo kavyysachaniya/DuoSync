@@ -1,4 +1,5 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { motion } from 'motion/react';
 import { BarChart3, Bell, BellOff, Calendar, Droplet, Heart, Plus, SlidersHorizontal } from 'lucide-react';
 import {
   DEFAULT_CYCLE_SETTINGS,
@@ -10,6 +11,7 @@ import {
   type CycleHealthDaySample,
   type CycleSettingsData,
 } from '../../../shared/cycle';
+import { spring } from '../../design/motion';
 import { CircularProgressRing } from '../CircularProgressRing';
 import { Button, InlineError, Sheet, TextInput } from '../ui';
 import { CycleFullScreenModal, type CycleStudioTab } from './CycleFullScreenModal';
@@ -99,6 +101,13 @@ export const PeriodTrackerCard: React.FC<PeriodTrackerCardProps> = ({
   const [careBusy, setCareBusy] = useState(false);
   const [careSent, setCareSent] = useState(false);
   const [alertsBusy, setAlertsBusy] = useState(false);
+
+  // Close transient sheets cleanly if switching between His and Her dashboards
+  useEffect(() => {
+    setStudioTab(null);
+    setSettingsOpen(false);
+    setCareSheetOpen(false);
+  }, [readOnly]);
 
   const dayLog = useMemo(
     () => logs.find((l) => l.date === selectedDate) ?? null,
@@ -245,11 +254,13 @@ export const PeriodTrackerCard: React.FC<PeriodTrackerCardProps> = ({
       {/* Main 2-Column Bento Row matching Body Weight / Steps / Sleep / Hydration */}
       <div className="shrink-0 flex items-center gap-3 w-full py-2 [@media(max-height:740px)]:py-0.5">
         {/* LEFT 50%: Tappable Circular Progress Ring */}
-        <button
+        <motion.button
           type="button"
+          whileTap={{ scale: 0.96 }}
+          transition={spring.snappy}
           onClick={() => cycle && setStudioTab('cycle')}
           aria-label="Open full-screen cycle wheel"
-          className="w-1/2 shrink-0 flex items-center justify-center cursor-pointer transition-transform active:scale-95"
+          className="w-1/2 shrink-0 flex items-center justify-center cursor-pointer"
         >
           <CircularProgressRing
             percentage={ringPercentage}
@@ -266,12 +277,14 @@ export const PeriodTrackerCard: React.FC<PeriodTrackerCardProps> = ({
               {effectiveCycleLength}d avg
             </span>
           </CircularProgressRing>
-        </button>
+        </motion.button>
 
         {/* RIGHT 50%: Status Box + Primary Action Row */}
         <div className="w-1/2 flex-1 min-w-0 flex flex-col gap-2 [@media(max-height:600px)]:gap-1">
-          <button
+          <motion.button
             type="button"
+            whileTap={{ scale: 0.97 }}
+            transition={spring.snappy}
             onClick={() => cycle && setStudioTab('cycle')}
             className="w-full min-h-[48px] text-left rounded-xl bg-black border border-white/10 hover:border-white/20 px-3 py-1.5 flex flex-col justify-center transition-colors cursor-pointer"
           >
@@ -279,24 +292,28 @@ export const PeriodTrackerCard: React.FC<PeriodTrackerCardProps> = ({
             <p className="text-[11px] font-mono tabular-nums text-zinc-400 truncate mt-0.5">
               {statusSubtitle}
             </p>
-          </button>
+          </motion.button>
 
           {!readOnly ? (
             <div className="grid grid-cols-2 gap-1.5 w-full">
-              <button
+              <motion.button
                 type="button"
+                whileTap={{ scale: 0.96 }}
+                transition={spring.snappy}
                 onClick={() => setStudioTab('track')}
-                className="h-11 sm:h-12 min-h-[44px] rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-white/10 text-xs font-semibold text-zinc-200 flex items-center justify-center px-2 transition-colors active:scale-95 cursor-pointer truncate"
+                className="h-11 sm:h-12 min-h-[44px] rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-white/10 text-xs font-semibold text-zinc-200 flex items-center justify-center px-2 transition-colors cursor-pointer truncate"
               >
                 {hasDailyDetails
                   ? `Log (${currentSymptoms.length + (currentFlow !== 'none' ? 1 : 0)})`
                   : 'Symptoms'}
-              </button>
-              <button
+              </motion.button>
+              <motion.button
                 type="button"
+                whileTap={{ scale: 0.96 }}
+                transition={spring.snappy}
                 disabled={periodBusy || Boolean(activePeriod && !isOngoingActive)}
                 onClick={() => void togglePeriod()}
-                className={`h-11 sm:h-12 min-h-[44px] rounded-xl text-xs font-bold flex items-center justify-center px-2 transition-all active:scale-95 cursor-pointer disabled:opacity-45 truncate ${
+                className={`h-11 sm:h-12 min-h-[44px] rounded-xl text-xs font-bold flex items-center justify-center px-2 transition-colors cursor-pointer disabled:opacity-45 truncate ${
                   isOngoingActive
                     ? 'bg-white hover:bg-zinc-200 text-zinc-950'
                     : 'bg-rose-400 hover:bg-rose-300 text-zinc-950 shadow-md shadow-rose-400/20'
@@ -309,14 +326,16 @@ export const PeriodTrackerCard: React.FC<PeriodTrackerCardProps> = ({
                     : activePeriod
                       ? 'Logged'
                       : 'Start'}
-              </button>
+              </motion.button>
             </div>
           ) : (
-            <button
+            <motion.button
               type="button"
+              whileTap={{ scale: 0.96 }}
+              transition={spring.snappy}
               disabled={!onSendCareCheckin}
               onClick={openCareComposer}
-              className={`h-11 sm:h-12 min-h-[44px] w-full rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 px-3 transition-all active:scale-95 cursor-pointer disabled:opacity-50 ${
+              className={`h-11 sm:h-12 min-h-[44px] w-full rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 px-3 transition-colors cursor-pointer disabled:opacity-50 ${
                 careSent
                   ? 'bg-emerald-500/20 border border-emerald-400/40 text-emerald-300'
                   : 'bg-rose-400/15 hover:bg-rose-400/25 border border-rose-400/35 text-rose-200'
@@ -324,7 +343,7 @@ export const PeriodTrackerCard: React.FC<PeriodTrackerCardProps> = ({
             >
               <Heart className="w-3.5 h-3.5 shrink-0" />
               <span className="truncate">{careSent ? 'Care Sent' : 'Send Care'}</span>
-            </button>
+            </motion.button>
           )}
         </div>
       </div>
@@ -381,43 +400,51 @@ export const PeriodTrackerCard: React.FC<PeriodTrackerCardProps> = ({
             readOnly ? 'grid-cols-3' : 'grid-cols-4'
           } gap-1.5`}
         >
-          <button
+          <motion.button
             type="button"
+            whileTap={{ scale: 0.95 }}
+            transition={spring.snappy}
             onClick={() => setStudioTab('cycle')}
-            className="h-11 rounded-xl bg-black/75 hover:bg-white/[0.07] border border-white/[0.08] flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 text-[10px] sm:text-[11px] font-medium text-zinc-300 hover:text-white active:scale-95 transition-all cursor-pointer"
+            className="h-11 rounded-xl bg-black/75 hover:bg-white/[0.07] border border-white/[0.08] flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 text-[10px] sm:text-[11px] font-medium text-zinc-300 hover:text-white transition-colors cursor-pointer"
           >
             <Droplet className="w-3.5 h-3.5 text-rose-400 shrink-0" />
             <span>Cycle</span>
-          </button>
+          </motion.button>
 
-          <button
+          <motion.button
             type="button"
+            whileTap={{ scale: 0.95 }}
+            transition={spring.snappy}
             onClick={() => setStudioTab('calendar')}
-            className="h-11 rounded-xl bg-black/75 hover:bg-white/[0.07] border border-white/[0.08] flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 text-[10px] sm:text-[11px] font-medium text-zinc-300 hover:text-white active:scale-95 transition-all cursor-pointer"
+            className="h-11 rounded-xl bg-black/75 hover:bg-white/[0.07] border border-white/[0.08] flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 text-[10px] sm:text-[11px] font-medium text-zinc-300 hover:text-white transition-colors cursor-pointer"
           >
             <Calendar className="w-3.5 h-3.5 text-teal-300 shrink-0" />
             <span>Calendar</span>
-          </button>
+          </motion.button>
 
           {!readOnly && (
-            <button
+            <motion.button
               type="button"
+              whileTap={{ scale: 0.95 }}
+              transition={spring.snappy}
               onClick={() => setStudioTab('track')}
-              className="h-11 rounded-xl bg-black/75 hover:bg-white/[0.07] border border-white/[0.08] flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 text-[10px] sm:text-[11px] font-medium text-zinc-300 hover:text-white active:scale-95 transition-all cursor-pointer"
+              className="h-11 rounded-xl bg-black/75 hover:bg-white/[0.07] border border-white/[0.08] flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 text-[10px] sm:text-[11px] font-medium text-zinc-300 hover:text-white transition-colors cursor-pointer"
             >
               <Plus className="w-3.5 h-3.5 text-rose-300 shrink-0" />
               <span>Track</span>
-            </button>
+            </motion.button>
           )}
 
-          <button
+          <motion.button
             type="button"
+            whileTap={{ scale: 0.95 }}
+            transition={spring.snappy}
             onClick={() => setStudioTab('analysis')}
-            className="h-11 rounded-xl bg-black/75 hover:bg-white/[0.07] border border-white/[0.08] flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 text-[10px] sm:text-[11px] font-medium text-zinc-300 hover:text-white active:scale-95 transition-all cursor-pointer"
+            className="h-11 rounded-xl bg-black/75 hover:bg-white/[0.07] border border-white/[0.08] flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 text-[10px] sm:text-[11px] font-medium text-zinc-300 hover:text-white transition-colors cursor-pointer"
           >
             <BarChart3 className="w-3.5 h-3.5 text-purple-300 shrink-0" />
             <span>Analysis</span>
-          </button>
+          </motion.button>
         </div>
       )}
 

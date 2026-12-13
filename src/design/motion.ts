@@ -3,10 +3,11 @@
 import type { Transition, Variants } from 'motion/react';
 
 export const duration = {
-  instant: 0.12,
-  fast: 0.18,
-  base: 0.28,
-  slow: 0.42,
+  instant: 0.16,
+  fast: 0.24,
+  base: 0.36,
+  slow: 0.56,
+  modal: 0.66,
 } as const;
 
 /** Decelerating "settle" curve used for entrances; matches the feel of native view presentation. */
@@ -18,18 +19,20 @@ export const ease = {
 };
 
 export const spring = {
-  /** Sheets and large surfaces. No overshoot. */
-  sheet: { type: 'spring', duration: 0.5, bounce: 0 } as Transition,
-  /** Selection pills sliding between segments, with the slight give of an iOS segmented control. */
-  pill: { type: 'spring', duration: 0.45, bounce: 0.16 } as Transition,
+  /** Sheets and large surfaces. Smooth, unhurried settle with zero harsh bounce. */
+  sheet: { type: 'spring', duration: 0.64, bounce: 0 } as Transition,
+  /** Full-screen modal open/close glide. */
+  modal: { duration: duration.modal, ease: ease.ios } as Transition,
+  /** Selection pills sliding between segments, with a soft iOS glide. */
+  pill: { type: 'spring', duration: 0.54, bounce: 0.12 } as Transition,
   /** Small controls (press, switch thumbs, menus). */
-  snappy: { type: 'spring', duration: 0.32, bounce: 0.12 } as Transition,
+  snappy: { type: 'spring', duration: 0.42, bounce: 0.08 } as Transition,
 };
 
 export const tween = {
-  fast: { duration: duration.fast, ease: ease.out } as Transition,
-  base: { duration: duration.base, ease: ease.out } as Transition,
-  slow: { duration: duration.slow, ease: ease.out } as Transition,
+  fast: { duration: duration.fast, ease: ease.ios } as Transition,
+  base: { duration: duration.base, ease: ease.ios } as Transition,
+  slow: { duration: duration.slow, ease: ease.ios } as Transition,
 };
 
 /** Variants take `reduced` as custom so reduced-motion users get opacity-only changes. */
@@ -74,11 +77,11 @@ export const list = {
   } as Variants,
 };
 
-/** Switching screens: the old one leaves quickly so the new one can settle without a pause. */
+/** Switching screens: smooth crossfade + gentle rise so transitions never feel abrupt. */
 export const screen: Variants = {
-  hidden: { opacity: 0, y: 8 },
+  hidden: { opacity: 0, y: 12 },
   show: { opacity: 1, y: 0, transition: { duration: duration.slow, ease: ease.ios } },
-  exit: { opacity: 0, transition: { duration: duration.instant, ease: 'linear' } },
+  exit: { opacity: 0, y: -6, transition: { duration: duration.fast, ease: ease.ios } },
 };
 
 /** Press feedback shared by every tappable surface. */
