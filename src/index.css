@@ -188,14 +188,13 @@ button:not(:disabled):active {
   }
 }
 
+/* Opacity-only reveal so ancestor wrappers never create a `transform` containing block for `position: fixed` overlays. */
 @keyframes sectionEnter {
   from {
     opacity: 0;
-    transform: translate3d(0, 10px, 0);
   }
   to {
     opacity: 1;
-    transform: translate3d(0, 0, 0);
   }
 }
 

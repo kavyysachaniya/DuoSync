@@ -1,6 +1,6 @@
 # DuoSync
 
-A mobile-first PWA for two people (`v3.5.0`): each partner has their own account and dashboard for daily health, cycle tracking, a personal care shelf with per-bottle inventory, and a closet where you can share outfits and daily check-ins.
+A mobile-first PWA for two people (`v3.5.1`): each partner has their own account and dashboard for daily health, cycle tracking, a personal care shelf with per-bottle inventory, and a closet where you can share outfits and daily check-ins.
 
 ## What it does
 

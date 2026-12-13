@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   Activity,
@@ -44,6 +45,7 @@ import {
 } from '../../../shared/cycle';
 import { formatSleepDuration } from '../../types';
 import { useBackLayer } from '../../design/backStack';
+import { useScrollLock } from '../../design/hooks';
 import { spring, tween } from '../../design/motion';
 import { Button, InlineError, TextInput } from '../ui';
 import { DuoDatePicker } from '../ui/DuoDatePicker';
@@ -219,15 +221,8 @@ export const CycleFullScreenModal: React.FC<CycleFullScreenModalProps> = ({
     setSavedNotice(false);
   }, [open, selectedDate, selectedDayLog]);
 
-  // Body scroll lock while full-screen modal is open
-  useEffect(() => {
-    if (!open) return;
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    return () => {
-      document.body.style.overflow = prev;
-    };
-  }, [open]);
+  // Shared scroll lock while full-screen modal is open (safe across stacked nested sheets)
+  useScrollLock(open);
 
   const summary = useMemo(
     () => computeCycleSummary(periods, settings, selectedDate, logs),
@@ -454,7 +449,9 @@ export const CycleFullScreenModal: React.FC<CycleFullScreenModalProps> = ({
   const selectedDayTags = selectedDayLog?.symptoms ?? [];
   const selectedDayFlow = selectedDayLog?.flow ?? 'none';
 
-  return (
+  if (typeof document === 'undefined') return null;
+
+  return createPortal(
     <AnimatePresence>
       {open && (
         <motion.div
@@ -1871,6 +1868,7 @@ export const CycleFullScreenModal: React.FC<CycleFullScreenModalProps> = ({
       )}
         </motion.div>
       )}
-    </AnimatePresence>
+    </AnimatePresence>,
+    document.body
   );
 };
