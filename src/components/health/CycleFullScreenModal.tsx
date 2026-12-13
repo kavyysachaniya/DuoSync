@@ -533,84 +533,94 @@ export const CycleFullScreenModal: React.FC<CycleFullScreenModalProps> = ({
             </div>
           </header>
 
-          {/* Top Sliding Segmented Control Synced with Card Launcher */}
+          {/* Top Sliding Segmented Icon Control (evenly spaced SVGs) */}
           <nav
             aria-label="Cycle navigation"
             className="shrink-0 px-3 sm:px-5 py-2.5 border-b border-white/[0.08] bg-black/95"
           >
-            <div
-              className={`relative mx-auto max-w-md bg-[#0A0A0F] border border-white/10 rounded-full p-1 grid ${
-                readOnly ? 'grid-cols-3' : 'grid-cols-4'
-              } items-center overflow-hidden`}
-            >
-              <motion.div
-                initial={false}
-                className="absolute top-1 bottom-1 rounded-full bg-white shadow-sm pointer-events-none"
-                style={{
-                  width: readOnly ? 'calc((100% - 8px) / 3)' : 'calc((100% - 8px) / 4)',
-                  left: '4px',
-                }}
-                animate={{
-                  x:
-                    tab === 'cycle'
-                      ? '0%'
-                      : tab === 'calendar'
-                        ? '100%'
-                        : !readOnly && tab === 'track'
-                          ? '200%'
-                          : readOnly
-                            ? '200%'
-                            : '300%',
-                }}
-                transition={spring.pill}
-              />
-
-              <button
-                type="button"
-                onClick={() => setTab('cycle')}
-                className={`relative min-h-[38px] rounded-full text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors z-10 cursor-pointer ${
-                  tab === 'cycle' ? 'text-zinc-950 font-bold' : 'text-zinc-400 hover:text-white'
-                }`}
-              >
-                <Droplet className="w-3.5 h-3.5 shrink-0" />
-                <span>Cycle</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setTab('calendar')}
-                className={`relative min-h-[38px] rounded-full text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors z-10 cursor-pointer ${
-                  tab === 'calendar' ? 'text-zinc-950 font-bold' : 'text-zinc-400 hover:text-white'
-                }`}
-              >
-                <CalendarIcon className="w-3.5 h-3.5 shrink-0" />
-                <span>Calendar</span>
-              </button>
-
-              {!readOnly && (
-                <button
-                  type="button"
-                  onClick={() => setTab('track')}
-                  className={`relative min-h-[38px] rounded-full text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors z-10 cursor-pointer ${
-                    tab === 'track' ? 'text-zinc-950 font-bold' : 'text-zinc-400 hover:text-white'
-                  }`}
+            {(() => {
+              const navTabs: Array<{
+                id: CycleStudioTab;
+                label: string;
+                icon: React.ReactNode;
+              }> = [
+                {
+                  id: 'cycle',
+                  label: 'Cycle',
+                  icon: (
+                    <svg viewBox="0 0 24 24" fill="none" className="w-[22px] h-[22px]" aria-hidden="true">
+                      <path
+                        d="M14 2.8C10.8 6.4 6 10.9 6 15.2a6 6 0 0 0 12 0c0-3.7-4.4-7.3-4-12.4Z"
+                        stroke="currentColor"
+                        strokeWidth="2.1"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      />
+                      <path
+                        d="M9.6 15.5a2.4 2.4 0 0 0 2.4 2.3"
+                        stroke="currentColor"
+                        strokeWidth="2"
+                        strokeLinecap="round"
+                      />
+                    </svg>
+                  ),
+                },
+                {
+                  id: 'calendar',
+                  label: 'Calendar',
+                  icon: <CalendarIcon className="w-[22px] h-[22px]" strokeWidth={2.1} aria-hidden="true" />,
+                },
+                ...(!readOnly
+                  ? [
+                      {
+                        id: 'track' as const,
+                        label: 'Track',
+                        icon: <Plus className="w-[24px] h-[24px]" strokeWidth={2.3} aria-hidden="true" />,
+                      },
+                    ]
+                  : []),
+                {
+                  id: 'analysis',
+                  label: 'Analysis',
+                  icon: <BarChart3 className="w-[22px] h-[22px]" strokeWidth={2.1} aria-hidden="true" />,
+                },
+              ];
+              const activeTabIdx = Math.max(0, navTabs.findIndex((item) => item.id === tab));
+              return (
+                <div
+                  className={`relative mx-auto max-w-md bg-[#0A0A0F] border border-white/10 rounded-full p-1 grid ${
+                    readOnly ? 'grid-cols-3' : 'grid-cols-4'
+                  } items-center overflow-hidden`}
                 >
-                  <Plus className="w-3.5 h-3.5 shrink-0" />
-                  <span>Track</span>
-                </button>
-              )}
+                  <motion.div
+                    initial={false}
+                    className="absolute top-1 bottom-1 rounded-full bg-white shadow-sm pointer-events-none"
+                    style={{
+                      width: `calc((100% - 8px) / ${navTabs.length})`,
+                      left: '4px',
+                    }}
+                    animate={{ x: `${activeTabIdx * 100}%` }}
+                    transition={spring.pill}
+                  />
 
-              <button
-                type="button"
-                onClick={() => setTab('analysis')}
-                className={`relative min-h-[38px] rounded-full text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors z-10 cursor-pointer ${
-                  tab === 'analysis' ? 'text-zinc-950 font-bold' : 'text-zinc-400 hover:text-white'
-                }`}
-              >
-                <BarChart3 className="w-3.5 h-3.5 shrink-0" />
-                <span>Analysis</span>
-              </button>
-            </div>
+                  {navTabs.map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => setTab(item.id)}
+                      aria-label={item.label}
+                      aria-current={tab === item.id ? 'page' : undefined}
+                      title={item.label}
+                      className={`relative h-11 rounded-full flex items-center justify-center transition-colors z-10 cursor-pointer ${
+                        tab === item.id ? 'text-zinc-950' : 'text-zinc-400 hover:text-white'
+                      }`}
+                    >
+                      {item.icon}
+                    </button>
+                  ))}
+                </div>
+              );
+            })()}
           </nav>
 
           {/* Main Scrollable Content */}
