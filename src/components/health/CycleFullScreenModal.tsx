@@ -188,8 +188,8 @@ export const CycleFullScreenModal: React.FC<CycleFullScreenModalProps> = ({
   }, [open]);
 
   const summary = useMemo(
-    () => computeCycleSummary(periods, settings, selectedDate),
-    [periods, settings, selectedDate]
+    () => computeCycleSummary(periods, settings, selectedDate, logs),
+    [periods, settings, selectedDate, logs]
   );
 
   useEffect(() => {
@@ -535,11 +535,23 @@ export const CycleFullScreenModal: React.FC<CycleFullScreenModalProps> = ({
           {/* ─────────────────── TAB 1: CYCLE ─────────────────── */}
           {tab === 'cycle' && (
             <>
-              {/* Phase Mode Pill matching reference top pill */}
+              {/* Dynamic Active Phase Badge matching the 4 Cycle Phases */}
               <div className="flex items-center justify-center gap-2">
-                <span className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#0d9488]/15 border border-[#2dd4bf]/30 text-xs font-medium text-[#5eead4]">
+                <span
+                  className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full border text-xs font-semibold ${
+                    summary.phase === 'period'
+                      ? 'bg-[#fb7185]/15 border-[#fb7185]/35 text-[#fda4af]'
+                      : summary.phase === 'follicular'
+                        ? 'bg-[#38bdf8]/15 border-[#38bdf8]/35 text-[#7dd3fc]'
+                        : summary.phase === 'ovulation'
+                          ? 'bg-[#2dd4bf]/15 border-[#2dd4bf]/35 text-[#5eead4]'
+                          : summary.phase === 'luteal'
+                            ? 'bg-[#c084fc]/15 border-[#c084fc]/35 text-[#d8b4fe]'
+                            : 'bg-white/[0.06] border-white/10 text-zinc-300'
+                  }`}
+                >
                   <Sparkles className="w-3.5 h-3.5" />
-                  <span>Phase: {summary.phaseLabel}</span>
+                  <span>{summary.phase ? activePhaseGuide.name : summary.phaseLabel}</span>
                 </span>
               </div>
 
@@ -1159,8 +1171,14 @@ export const CycleFullScreenModal: React.FC<CycleFullScreenModalProps> = ({
                   </p>
                   <p className="text-[10px] text-zinc-500 mt-0.5">
                     {summary.averages.usedRollingCycleAverage
-                      ? `From ${summary.averages.cycleSampleCount} logged cycles`
-                      : 'Baseline setting'}
+                      ? `Weighted (${summary.averages.cycleSampleCount} cycles${
+                          summary.averages.cycleVariabilityDays !== null
+                            ? `, ±${summary.averages.cycleVariabilityDays}d var`
+                            : ''
+                        })`
+                      : summary.averages.cycleSampleCount === 1
+                        ? 'Blended from 1 cycle + baseline'
+                        : 'Baseline setting'}
                   </p>
                 </div>
                 <div className="rounded-2xl bg-[#0A0A0F] border border-white/[0.08] p-3.5">

@@ -73,8 +73,8 @@ export const PeriodTrackerCard: React.FC<PeriodTrackerCardProps> = ({
   const logs = cycle?.logs ?? [];
 
   const summary = useMemo(
-    () => computeCycleSummary(periods, settings, selectedDate),
-    [periods, settings, selectedDate]
+    () => computeCycleSummary(periods, settings, selectedDate, logs),
+    [periods, settings, selectedDate, logs]
   );
 
   const [studioTab, setStudioTab] = useState<CycleStudioTab | null>(null);

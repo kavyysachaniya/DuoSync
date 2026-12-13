@@ -85,6 +85,43 @@ describe('cycle prediction math (shared/cycle.ts)', () => {
     assert.equal(formatCycleTag('high_energy'), 'High energy');
     assert.equal(formatCycleTag('backache'), 'Backache');
   });
+
+  it('transitions an unclosed period through follicular, ovulation, and luteal instead of sticking in period', () => {
+    const openPeriod: CyclePeriodData[] = [
+      { id: 'p-open', startDate: '2026-12-12', endDate: null },
+    ];
+    // Day 1..5 = period
+    assert.equal(computeCycleSummary(openPeriod, DEFAULT_CYCLE_SETTINGS, '2026-12-13').phase, 'period');
+    assert.equal(computeCycleSummary(openPeriod, DEFAULT_CYCLE_SETTINGS, '2026-12-16').phase, 'period');
+    // Day 6 = follicular
+    assert.equal(computeCycleSummary(openPeriod, DEFAULT_CYCLE_SETTINGS, '2026-12-17').phase, 'follicular');
+    // Day 13 (Dec 24) = ovulation window (NOT Period Day 13)
+    const day13 = computeCycleSummary(openPeriod, DEFAULT_CYCLE_SETTINGS, '2026-12-24');
+    assert.equal(day13.cycleDay, 13);
+    assert.equal(day13.phase, 'ovulation');
+    // Day 20 = luteal
+    assert.equal(computeCycleSummary(openPeriod, DEFAULT_CYCLE_SETTINGS, '2026-12-31').phase, 'luteal');
+    // Explicit heavy/medium flow log on Day 6 extends period phase cleanly
+    const withFlow = computeCycleSummary(openPeriod, DEFAULT_CYCLE_SETTINGS, '2026-12-17', [
+      { id: 'l1', date: '2026-12-17', flow: 'medium', symptoms: [], note: '' },
+    ]);
+    assert.equal(withFlow.phase, 'period');
+  });
+
+  it('uses recency-weighted outlier-damped averages and computes confidence', () => {
+    // Cycle lengths: 26 (oldest), 30, 30, 31 (newest) -> weighted mean leans toward 30/31
+    const periods: CyclePeriodData[] = [
+      { id: 'c1', startDate: '2026-06-01', endDate: '2026-06-05' },
+      { id: 'c2', startDate: '2026-06-27', endDate: '2026-07-01' }, // +26
+      { id: 'c3', startDate: '2026-07-27', endDate: '2026-07-31' }, // +30
+      { id: 'c4', startDate: '2026-08-26', endDate: '2026-08-30' }, // +30
+      { id: 'c5', startDate: '2026-09-26', endDate: '2026-09-30' }, // +31
+    ];
+    const sum = computeCycleSummary(periods, DEFAULT_CYCLE_SETTINGS, '2026-09-27');
+    assert.equal(sum.averages.usedRollingCycleAverage, true);
+    assert.equal(sum.averages.effectiveCycleLength, 30);
+    assert.equal(sum.averages.cycleVariabilityDays, 5);
+  });
 });
 
 describe('cycle API, PGlite constraints, partner privacy, and 2-day reminders', () => {

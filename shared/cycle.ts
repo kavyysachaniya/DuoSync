@@ -108,7 +108,7 @@ export const CYCLE_PHASES_GUIDE: CyclePhaseGuideItem[] = [
     name: 'Follicular Phase',
     shortName: 'Follicular',
     typicalDays: 'Days 6–12',
-    accentHex: '#fda4af',
+    accentHex: '#38bdf8',
     tagline: 'Rising estrogen & fresh momentum',
     whatHappens:
       'Estrogen climbs steadily while follicles mature. Mental clarity, stamina, and upbeat mood often bounce back noticeably.',
@@ -197,6 +197,8 @@ export interface CycleAverages {
   usedRollingPeriodAverage: boolean;
   cycleSampleCount: number;
   periodSampleCount: number;
+  cycleVariabilityDays: number | null;
+  predictionConfidence: 'high' | 'medium' | 'baseline';
 }
 
 export interface CycleHistoryEntry {
@@ -289,9 +291,30 @@ function sortPeriodsAsc(periods: readonly CyclePeriodData[]): CyclePeriodData[] 
   return [...periods].sort((a, b) => a.startDate.localeCompare(b.startDate));
 }
 
+function weightedMean(values: readonly number[]): number {
+  let weightedSum = 0;
+  let weightTotal = 0;
+  for (let i = 0; i < values.length; i++) {
+    // Most recent samples carry linearly higher weight (1..n).
+    const w = i + 1;
+    weightedSum += values[i] * w;
+    weightTotal += w;
+  }
+  return weightTotal > 0 ? weightedSum / weightTotal : 0;
+}
+
+function trimOutliersIfEnoughSamples(values: readonly number[]): number[] {
+  if (values.length < 4) return [...values];
+  const sorted = [...values].sort((a, b) => a - b);
+  const median = sorted[Math.floor(sorted.length / 2)];
+  const filtered = values.filter((v) => Math.abs(v - median) <= 7);
+  return filtered.length >= 2 ? filtered : [...values];
+}
+
 /**
- * Computes effective cycle and period lengths using rolling averages once >=2 valid samples exist,
- * falling back cleanly to the saved default settings otherwise.
+ * Computes effective cycle and period lengths using outlier-trimmed, recency-weighted
+ * recent cycles once >=2 valid cycles exist (blending a single completed cycle gently
+ * with baseline settings), falling back cleanly to saved settings otherwise.
  */
 export function computeCycleAverages(
   periods: readonly CyclePeriodData[],
@@ -299,13 +322,15 @@ export function computeCycleAverages(
 ): CycleAverages {
   const sorted = sortPeriodsAsc(periods);
 
-  const cycleLengths: number[] = [];
+  const rawCycleLengths: number[] = [];
   for (let i = 1; i < sorted.length; i++) {
     const len = diffDays(sorted[i - 1].startDate, sorted[i].startDate);
     if (len >= 15 && len <= 60) {
-      cycleLengths.push(len);
+      rawCycleLengths.push(len);
     }
   }
+  const recentCycles = rawCycleLengths.slice(-6);
+  const dampedCycles = trimOutliersIfEnoughSamples(recentCycles);
 
   const periodLengths: number[] = [];
   for (const p of sorted) {
@@ -316,33 +341,49 @@ export function computeCycleAverages(
       }
     }
   }
+  const recentPeriods = periodLengths.slice(-6);
 
-  const usedRollingCycleAverage = cycleLengths.length >= 2;
-  const usedRollingPeriodAverage = periodLengths.length >= 2;
+  const usedRollingCycleAverage = recentCycles.length >= 2;
+  const usedRollingPeriodAverage = recentPeriods.length >= 2;
+  const baselineCycle = clamp(Math.round(settings.averageCycleLength), MIN_CYCLE_LENGTH, MAX_CYCLE_LENGTH);
+  const baselinePeriod = clamp(Math.round(settings.averagePeriodLength), MIN_PERIOD_LENGTH, MAX_PERIOD_LENGTH);
 
-  const effectiveCycleLength = usedRollingCycleAverage
-    ? clamp(
-        Math.round(cycleLengths.reduce((sum, n) => sum + n, 0) / cycleLengths.length),
-        MIN_CYCLE_LENGTH,
-        MAX_CYCLE_LENGTH
-      )
-    : clamp(Math.round(settings.averageCycleLength), MIN_CYCLE_LENGTH, MAX_CYCLE_LENGTH);
+  let effectiveCycleLength = baselineCycle;
+  if (usedRollingCycleAverage) {
+    effectiveCycleLength = clamp(Math.round(weightedMean(dampedCycles)), MIN_CYCLE_LENGTH, MAX_CYCLE_LENGTH);
+  } else if (recentCycles.length === 1) {
+    effectiveCycleLength = clamp(
+      Math.round((recentCycles[0] + baselineCycle) / 2),
+      MIN_CYCLE_LENGTH,
+      MAX_CYCLE_LENGTH
+    );
+  }
 
   const effectivePeriodLength = usedRollingPeriodAverage
-    ? clamp(
-        Math.round(periodLengths.reduce((sum, n) => sum + n, 0) / periodLengths.length),
-        MIN_PERIOD_LENGTH,
-        MAX_PERIOD_LENGTH
-      )
-    : clamp(Math.round(settings.averagePeriodLength), MIN_PERIOD_LENGTH, MAX_PERIOD_LENGTH);
+    ? clamp(Math.round(weightedMean(recentPeriods)), MIN_PERIOD_LENGTH, MAX_PERIOD_LENGTH)
+    : recentPeriods.length === 1
+      ? clamp(Math.round((recentPeriods[0] + baselinePeriod) / 2), MIN_PERIOD_LENGTH, MAX_PERIOD_LENGTH)
+      : baselinePeriod;
+
+  const cycleVariabilityDays =
+    recentCycles.length >= 2 ? Math.max(...recentCycles) - Math.min(...recentCycles) : null;
+
+  const predictionConfidence: CycleAverages['predictionConfidence'] =
+    recentCycles.length >= 3 && (cycleVariabilityDays ?? 99) <= 4
+      ? 'high'
+      : recentCycles.length >= 1
+        ? 'medium'
+        : 'baseline';
 
   return {
     effectiveCycleLength,
     effectivePeriodLength,
     usedRollingCycleAverage,
     usedRollingPeriodAverage,
-    cycleSampleCount: cycleLengths.length,
+    cycleSampleCount: rawCycleLengths.length,
     periodSampleCount: periodLengths.length,
+    cycleVariabilityDays,
+    predictionConfidence,
   };
 }
 
@@ -372,10 +413,16 @@ const PHASE_COPY: Record<CyclePhase, { label: string; hint: string; partnerHint:
 export function computeCycleSummary(
   periods: readonly CyclePeriodData[],
   settings: CycleSettingsData,
-  referenceDate: string
+  referenceDate: string,
+  logs: readonly CycleDailyLogData[] = []
 ): CycleSummary {
   const sorted = sortPeriodsAsc(periods);
   const averages = computeCycleAverages(sorted, settings);
+
+  const flowByDate = new Map<string, CycleFlow>();
+  for (const l of logs) {
+    flowByDate.set(l.date, l.flow);
+  }
 
   const cycleHistory: CycleHistoryEntry[] = sorted
     .map((p, i) => {
@@ -399,10 +446,18 @@ export function computeCycleSummary(
   for (let i = sorted.length - 1; i >= 0; i--) {
     const p = sorted[i];
     if (p.startDate > referenceDate) continue;
-    const isActive =
-      p.endDate !== null
-        ? referenceDate <= p.endDate
-        : diffDays(p.startDate, referenceDate) <= 14;
+    let isActive = false;
+    if (p.endDate !== null) {
+      isActive = referenceDate <= p.endDate;
+    } else {
+      const daysSinceStart = diffDays(p.startDate, referenceDate);
+      const refFlow = flowByDate.get(referenceDate);
+      const hasActiveFlowLog =
+        refFlow === 'light' || refFlow === 'medium' || refFlow === 'heavy';
+      isActive =
+        daysSinceStart < averages.effectivePeriodLength ||
+        (daysSinceStart < MAX_PERIOD_LENGTH && hasActiveFlowLog);
+    }
     if (isActive) {
       activePeriod = p;
       break;
@@ -446,7 +501,9 @@ export function computeCycleSummary(
   }
   const nextPeriodEnd = addDaysUtc(nextPeriodStart, averages.effectivePeriodLength - 1);
   const ovulationDate = addDaysUtc(nextPeriodStart, -14);
-  const fertileWindowStart = addDaysUtc(ovulationDate, -5);
+  const minFertileStart = addDaysUtc(currentCycleStart, averages.effectivePeriodLength);
+  const rawFertileStart = addDaysUtc(ovulationDate, -5);
+  const fertileWindowStart = rawFertileStart < minFertileStart ? minFertileStart : rawFertileStart;
   const fertileWindowEnd = addDaysUtc(ovulationDate, 1);
 
   let phase: CyclePhase;
@@ -490,23 +547,14 @@ export function classifyCycleCalendarDay(
   periods: readonly CyclePeriodData[],
   summary: CycleSummary
 ): CycleCalendarDayKind | null {
-  const activeReferenceDate =
-    summary.activePeriod && summary.cycleDay !== null
-      ? addDaysUtc(summary.activePeriod.startDate, summary.cycleDay - 1)
-      : null;
-
   for (const p of periods) {
     if (p.endDate !== null) {
       if (dateStr >= p.startDate && dateStr <= p.endDate) return 'logged_period';
-    } else if (
-      summary.activePeriod?.id === p.id &&
-      activeReferenceDate !== null &&
-      dateStr >= p.startDate &&
-      dateStr <= activeReferenceDate
-    ) {
-      return 'logged_period';
-    } else if (dateStr === p.startDate) {
-      return 'logged_period';
+    } else {
+      const assumedEnd = addDaysUtc(p.startDate, Math.max(0, summary.averages.effectivePeriodLength - 1));
+      if (dateStr >= p.startDate && dateStr <= assumedEnd) {
+        return 'logged_period';
+      }
     }
   }
 

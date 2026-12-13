@@ -30,6 +30,40 @@ const FLOW_LABELS: Record<CycleFlow, string> = {
   heavy: 'Heavy',
 };
 
+const PHASE_META: Record<
+  CyclePhase,
+  { name: string; ring: string; bg: string; text: string; pillClass: string }
+> = {
+  period: {
+    name: 'Period',
+    ring: '#fb7185',
+    bg: '#2c1118',
+    text: '#fda4af',
+    pillClass: 'bg-[#fb7185]/15 border-[#fb7185]/35 text-[#fda4af]',
+  },
+  follicular: {
+    name: 'Follicular',
+    ring: '#38bdf8',
+    bg: '#0c2233',
+    text: '#7dd3fc',
+    pillClass: 'bg-[#38bdf8]/15 border-[#38bdf8]/35 text-[#7dd3fc]',
+  },
+  ovulation: {
+    name: 'Ovulation',
+    ring: '#2dd4bf',
+    bg: '#0c2725',
+    text: '#5eead4',
+    pillClass: 'bg-[#2dd4bf]/15 border-[#2dd4bf]/35 text-[#5eead4]',
+  },
+  luteal: {
+    name: 'Luteal',
+    ring: '#c084fc',
+    bg: '#1e132b',
+    text: '#d8b4fe',
+    pillClass: 'bg-[#c084fc]/15 border-[#c084fc]/35 text-[#d8b4fe]',
+  },
+};
+
 function degToRad(deg: number): number {
   return (deg * Math.PI) / 180;
 }
@@ -69,21 +103,15 @@ function formatWheelDate(dateStr: string, todayStr: string): string {
   return dateStr === todayStr ? `Today, ${formatted}` : formatted;
 }
 
-const PHASE_BADGE_COLORS: Record<CyclePhase, { ring: string; bg: string; text: string }> = {
-  period: { ring: '#fb7185', bg: '#2c1118', text: '#fda4af' },
-  follicular: { ring: '#fda4af', bg: '#26141a', text: '#fecdd3' },
-  ovulation: { ring: '#2dd4bf', bg: '#0c2725', text: '#5eead4' },
-  luteal: { ring: '#c084fc', bg: '#1e132b', text: '#d8b4fe' },
-};
-
-function computeCenterHeadline(
+function computeCenterCopy(
   summary: CycleSummary,
   selectedDate: string
-): { headline: string; learnLabel: string } {
+): { headline: string; subline: string | null; learnLabel: string } {
   if (!summary.currentCycleStart || summary.cycleDay === null) {
     return {
-      headline: 'Log your period to start predictions',
-      learnLabel: 'Explore cycle phases',
+      headline: 'Log your period',
+      subline: 'to unlock cycle insights',
+      learnLabel: 'Explore phases',
     };
   }
 
@@ -96,33 +124,56 @@ function computeCenterHeadline(
     const remaining = expectedTotal - dayOfPeriod;
     if (remaining > 0) {
       return {
-        headline: `${remaining} more ${remaining === 1 ? 'day' : 'days'} of your period`,
-        learnLabel: 'Learn about your period',
+        headline: `${remaining} more ${remaining === 1 ? 'day' : 'days'} of period`,
+        subline: null,
+        learnLabel: 'About your period',
       };
     }
     if (remaining === 0) {
       return {
-        headline: 'Last day of this period',
-        learnLabel: 'Learn about your period',
+        headline: 'Last day of period',
+        subline: null,
+        learnLabel: 'About your period',
       };
     }
     return {
       headline: `Period · Day ${dayOfPeriod}`,
-      learnLabel: 'Learn about your period',
+      subline: null,
+      learnLabel: 'About your period',
+    };
+  }
+
+  if (summary.phase === 'follicular') {
+    const daysToFertile =
+      summary.fertileWindowStart !== null ? diffDays(selectedDate, summary.fertileWindowStart) : null;
+    return {
+      headline: 'Follicular phase',
+      subline:
+        daysToFertile !== null && daysToFertile > 0
+          ? `Fertile window in ${daysToFertile}d`
+          : 'Rising energy & clarity',
+      learnLabel: 'About follicular',
     };
   }
 
   if (summary.ovulationDate === selectedDate) {
     return {
-      headline: 'Estimated ovulation day',
-      learnLabel: 'Learn about ovulation',
+      headline: 'Ovulation day',
+      subline: 'Peak fertility window',
+      learnLabel: 'About ovulation',
     };
   }
 
   if (summary.phase === 'ovulation') {
+    const daysToPeak =
+      summary.ovulationDate !== null ? diffDays(selectedDate, summary.ovulationDate) : null;
     return {
-      headline: 'High fertility window',
-      learnLabel: 'Learn about ovulation',
+      headline: 'Fertile window',
+      subline:
+        daysToPeak !== null && daysToPeak > 0
+          ? `Ovulation in ${daysToPeak} ${daysToPeak === 1 ? 'day' : 'days'}`
+          : 'High fertility chance',
+      learnLabel: 'About ovulation',
     };
   }
 
@@ -130,35 +181,37 @@ function computeCenterHeadline(
   if (daysUntil !== null) {
     if (daysUntil === 0) {
       return {
-        headline: 'Predicted period starts',
-        learnLabel: 'Learn about your period',
+        headline: 'Period due today',
+        subline: null,
+        learnLabel: 'About your period',
       };
     }
     if (daysUntil === 1) {
       return {
         headline: 'Period starts tomorrow',
-        learnLabel: 'Learn about your luteal phase',
+        subline: 'Late luteal phase',
+        learnLabel: 'About luteal',
       };
     }
     if (daysUntil > 1) {
       return {
-        headline: `Next period in ${daysUntil} days`,
-        learnLabel:
-          summary.phase === 'follicular'
-            ? 'Learn about follicular phase'
-            : 'Learn about luteal phase',
+        headline: 'Luteal phase',
+        subline: `Next period in ${daysUntil} days`,
+        learnLabel: 'About luteal',
       };
     }
     const lateDays = Math.abs(daysUntil);
     return {
-      headline: `Period ${lateDays} ${lateDays === 1 ? 'day' : 'days'} late`,
-      learnLabel: 'Learn about cycle phases',
+      headline: `${lateDays} ${lateDays === 1 ? 'day' : 'days'} late`,
+      subline: 'Luteal phase',
+      learnLabel: 'About luteal',
     };
   }
 
   return {
-    headline: `${summary.phaseLabel}`,
-    learnLabel: 'Learn about your phase',
+    headline: summary.phaseLabel,
+    subline: null,
+    learnLabel: 'About phase',
   };
 }
 
@@ -174,8 +227,8 @@ export const CycleWheel: React.FC<CycleWheelProps> = ({
 }) => {
   const cx = 170;
   const cy = 170;
-  const rTrack = 122;
-  const rDots = 99;
+  const rTrack = 130;
+  const rDots = 107;
 
   const svgRef = useRef<SVGSVGElement | null>(null);
   const draggingRef = useRef(false);
@@ -186,15 +239,13 @@ export const CycleWheel: React.FC<CycleWheelProps> = ({
 
   const logsByDate = useMemo(() => {
     const map = new Map<string, CycleDailyLogData>();
-    for (const l of logs) {
-      map.set(l.date, l);
-    }
+    for (const l of logs) map.set(l.date, l);
     return map;
   }, [logs]);
 
   const selectedLog = logsByDate.get(selectedDate) ?? null;
 
-  // Period span in current cycle (1 .. periodEndDay)
+  // Period span in current cycle (1 .. periodArcEndDay)
   const periodArcEndDay = Math.min(totalRingDays, Math.max(2, effectivePeriodLen));
 
   // Ovulation & fertile day offsets within current cycle
@@ -218,28 +269,28 @@ export const CycleWheel: React.FC<CycleWheelProps> = ({
     fertileEndDay = Math.min(totalRingDays - 2, baseOv + 1);
   }
 
-  const lutealStartDay = fertileEndDay !== null ? Math.min(totalRingDays, fertileEndDay + 1) : periodArcEndDay + 1;
+  const follicularStartDay = periodArcEndDay + 1;
+  const follicularEndDay = fertileStartDay !== null ? fertileStartDay - 1 : totalRingDays;
+  const lutealStartDay = fertileEndDay !== null ? fertileEndDay + 1 : periodArcEndDay + 1;
   const lutealEndDay = totalRingDays;
 
-  const activePhaseColors = summary.phase
-    ? PHASE_BADGE_COLORS[summary.phase]
-    : { ring: '#fb7185', bg: '#18181b', text: '#fda4af' };
+  const activePhaseColors = summary.phase ? PHASE_META[summary.phase] : PHASE_META.period;
 
   const currentDayPos =
     summary.cycleDay !== null
       ? polar(cx, cy, rTrack, dayToDeg(summary.cycleDay, totalRingDays))
       : null;
 
-  const dropletPos = polar(cx, cy, rTrack, dayToDeg(1, totalRingDays) - 16);
+  const dropletPos = polar(cx, cy, rTrack, dayToDeg(1, totalRingDays) - 14);
   const ovulationPos =
     ovulationDayNum !== null ? polar(cx, cy, rTrack, dayToDeg(ovulationDayNum, totalRingDays)) : null;
 
-  const arrowEndDeg = dayToDeg(totalRingDays, totalRingDays) - 4;
+  const arrowEndDeg = dayToDeg(totalRingDays, totalRingDays) - 3;
   const arrowTip = polar(cx, cy, rTrack, arrowEndDeg);
-  const arrowLeft = polar(cx, cy, rTrack - 6, arrowEndDeg - 6);
-  const arrowRight = polar(cx, cy, rTrack + 6, arrowEndDeg - 6);
+  const arrowLeft = polar(cx, cy, rTrack - 5, arrowEndDeg - 5);
+  const arrowRight = polar(cx, cy, rTrack + 5, arrowEndDeg - 5);
 
-  const { headline, learnLabel } = computeCenterHeadline(summary, selectedDate);
+  const { headline, subline, learnLabel } = computeCenterCopy(summary, selectedDate);
   const hasCycle = summary.cycleDay !== null;
 
   const selectCycleDayFromClientPoint = (clientX: number, clientY: number) => {
@@ -267,8 +318,9 @@ export const CycleWheel: React.FC<CycleWheelProps> = ({
   }
 
   return (
-    <div className="space-y-2.5">
-      <div className="relative mx-auto w-full max-w-[332px] aspect-square select-none">
+    <div className="space-y-3">
+      {/* Spacious Interactive Cycle Ring */}
+      <div className="relative mx-auto w-full max-w-[316px] aspect-square select-none">
         <svg ref={svgRef} viewBox="0 0 340 340" className="w-full h-full overflow-visible">
           {/* Base circular track */}
           <circle
@@ -276,40 +328,40 @@ export const CycleWheel: React.FC<CycleWheelProps> = ({
             cy={cy}
             r={rTrack}
             fill="none"
-            stroke="rgba(255,255,255,0.08)"
-            strokeWidth={22}
+            stroke="rgba(255,255,255,0.07)"
+            strokeWidth={17}
           />
 
-          {/* Subtle follicular arc */}
-          {fertileStartDay !== null && fertileStartDay > periodArcEndDay + 1 && (
+          {/* Follicular phase arc (sky-blue) */}
+          {follicularEndDay >= follicularStartDay && (
             <path
               d={describeArc(
                 cx,
                 cy,
                 rTrack,
-                dayToDeg(periodArcEndDay + 0.6, totalRingDays),
-                dayToDeg(fertileStartDay - 0.6, totalRingDays)
+                dayToDeg(follicularStartDay - 0.15, totalRingDays),
+                dayToDeg(follicularEndDay + 0.15, totalRingDays)
               )}
               fill="none"
-              stroke="rgba(253,164,175,0.18)"
-              strokeWidth={22}
+              stroke={hasCycle ? 'rgba(56,189,248,0.45)' : 'rgba(56,189,248,0.2)'}
+              strokeWidth={17}
               strokeLinecap="round"
             />
           )}
 
-          {/* Luteal arc */}
+          {/* Luteal phase arc (purple) */}
           {lutealEndDay > lutealStartDay && (
             <path
               d={describeArc(
                 cx,
                 cy,
                 rTrack,
-                dayToDeg(lutealStartDay, totalRingDays),
-                dayToDeg(lutealEndDay - 0.4, totalRingDays)
+                dayToDeg(lutealStartDay - 0.1, totalRingDays),
+                dayToDeg(lutealEndDay - 0.35, totalRingDays)
               )}
               fill="none"
-              stroke="rgba(192,132,252,0.18)"
-              strokeWidth={22}
+              stroke={hasCycle ? 'rgba(192,132,252,0.42)' : 'rgba(192,132,252,0.2)'}
+              strokeWidth={17}
               strokeLinecap="round"
             />
           )}
@@ -325,7 +377,7 @@ export const CycleWheel: React.FC<CycleWheelProps> = ({
             )}
             fill="none"
             stroke={hasCycle ? '#fb7185' : 'rgba(251,113,133,0.4)'}
-            strokeWidth={22}
+            strokeWidth={17}
             strokeLinecap="round"
           />
 
@@ -341,7 +393,7 @@ export const CycleWheel: React.FC<CycleWheelProps> = ({
               )}
               fill="none"
               stroke={hasCycle ? '#0d9488' : 'rgba(13,148,136,0.35)'}
-              strokeWidth={22}
+              strokeWidth={17}
               strokeLinecap="round"
             />
           )}
@@ -352,29 +404,29 @@ export const CycleWheel: React.FC<CycleWheelProps> = ({
               1
             )} L ${arrowRight.x.toFixed(1)} ${arrowRight.y.toFixed(1)}`}
             fill="none"
-            stroke="rgba(255,255,255,0.3)"
-            strokeWidth={2}
+            stroke="rgba(255,255,255,0.35)"
+            strokeWidth={1.8}
             strokeLinecap="round"
             strokeLinejoin="round"
           />
 
-          {/* Red period droplet glyph just left of Day 1 */}
+          {/* Period droplet glyph left of Day 1 */}
           <g transform={`translate(${dropletPos.x.toFixed(1)}, ${dropletPos.y.toFixed(1)})`}>
             <path
-              d="M0 -8 C3 -3 5.5 0.5 5.5 3.5 A5.5 5.5 0 1 1 -5.5 3.5 C-5.5 0.5 -3 -3 0 -8 Z"
+              d="M0 -7 C2.6 -2.6 4.8 0.5 4.8 3 A4.8 4.8 0 1 1 -4.8 3 C-4.8 0.5 -2.6 -2.6 0 -7 Z"
               fill="#f43f5e"
             />
           </g>
 
-          {/* Ovulation day marker dot on fertile arc */}
+          {/* Ovulation peak marker */}
           {ovulationPos && (
             <g transform={`translate(${ovulationPos.x.toFixed(1)}, ${ovulationPos.y.toFixed(1)})`}>
-              <circle r={7} fill={hasCycle ? '#5eead4' : 'rgba(94,234,212,0.45)'} />
-              <circle cx={-1.8} cy={-1.8} r={2} fill="#042f2e" opacity={0.55} />
+              <circle r={6} fill={hasCycle ? '#5eead4' : 'rgba(94,234,212,0.45)'} />
+              <circle cx={-1.5} cy={-1.5} r={1.8} fill="#042f2e" opacity={0.55} />
             </g>
           )}
 
-          {/* Per-day tick dots around inner perimeter (showing logged days!) */}
+          {/* Per-day tick dots around inner perimeter */}
           {Array.from({ length: totalRingDays }, (_, idx) => {
             const day = idx + 1;
             const pos = polar(cx, cy, rDots, dayToDeg(day, totalRingDays));
@@ -387,6 +439,7 @@ export const CycleWheel: React.FC<CycleWheelProps> = ({
             const isPeriod = day <= periodArcEndDay;
             const isFertile =
               fertileStartDay !== null && fertileEndDay !== null && day >= fertileStartDay && day <= fertileEndDay;
+            const isFollicular = day > periodArcEndDay && (fertileStartDay === null || day < fertileStartDay);
 
             return (
               <g
@@ -394,33 +447,31 @@ export const CycleWheel: React.FC<CycleWheelProps> = ({
                 className={summary.currentCycleStart ? 'cursor-pointer' : undefined}
                 onClick={() => dayDate && onSelectDate(dayDate)}
               >
-                {summary.currentCycleStart && (
-                  <circle cx={pos.x} cy={pos.y} r={9} fill="transparent" />
-                )}
-                {hasLog && (
-                  <circle cx={pos.x} cy={pos.y} r={4.6} fill="rgba(251, 191, 36, 0.25)" />
-                )}
+                {summary.currentCycleStart && <circle cx={pos.x} cy={pos.y} r={9} fill="transparent" />}
+                {hasLog && <circle cx={pos.x} cy={pos.y} r={4.5} fill="rgba(251, 191, 36, 0.28)" />}
                 <circle
                   cx={pos.x}
                   cy={pos.y}
-                  r={isCurrent ? 3.5 : hasLog ? 2.6 : 1.7}
+                  r={isCurrent ? 3.4 : hasLog ? 2.6 : 1.7}
                   fill={
                     isCurrent
                       ? '#ffffff'
                       : hasLog
                         ? '#fbbf24'
                         : isPeriod
-                          ? 'rgba(251,113,133,0.65)'
+                          ? 'rgba(251,113,133,0.75)'
                           : isFertile
-                            ? 'rgba(45,212,191,0.65)'
-                            : 'rgba(255,255,255,0.22)'
+                            ? 'rgba(45,212,191,0.75)'
+                            : isFollicular
+                              ? 'rgba(56,189,248,0.65)'
+                              : 'rgba(192,132,252,0.55)'
                   }
                 />
               </g>
             );
           })}
 
-          {/* Interactive Scrub Ring Hit Track (touch-action: none ONLY on the circular band) */}
+          {/* Interactive Scrub Ring Track (touch-action: none ONLY on the ring band) */}
           {summary.currentCycleStart && (
             <circle
               cx={cx}
@@ -428,7 +479,7 @@ export const CycleWheel: React.FC<CycleWheelProps> = ({
               r={rTrack}
               fill="none"
               stroke="transparent"
-              strokeWidth={46}
+              strokeWidth={44}
               style={{ touchAction: 'none' }}
               className="cursor-grab active:cursor-grabbing"
               onPointerDown={(e) => {
@@ -459,22 +510,22 @@ export const CycleWheel: React.FC<CycleWheelProps> = ({
               transform={`translate(${currentDayPos.x.toFixed(1)}, ${currentDayPos.y.toFixed(1)})`}
               className="pointer-events-none"
             >
-              <circle r={21} fill={activePhaseColors.bg} stroke={activePhaseColors.ring} strokeWidth={2.5} />
+              <circle r={19} fill={activePhaseColors.bg} stroke={activePhaseColors.ring} strokeWidth={2.5} />
               <text
-                y={-5}
+                y={-4.5}
                 textAnchor="middle"
                 fill={activePhaseColors.text}
-                fontSize="8.5"
+                fontSize="8"
                 fontWeight="600"
                 style={{ fontFamily: 'var(--font-sans)' }}
               >
                 Day
               </text>
               <text
-                y={10}
+                y={9.5}
                 textAnchor="middle"
                 fill="#ffffff"
-                fontSize="14.5"
+                fontSize="13.5"
                 fontWeight="800"
                 style={{ fontFamily: 'var(--font-mono)' }}
               >
@@ -484,95 +535,108 @@ export const CycleWheel: React.FC<CycleWheelProps> = ({
           )}
         </svg>
 
-        {/* Center Interactive Overlay inside the wheel */}
-        <div className="absolute inset-0 flex flex-col items-center justify-center px-14 text-center pointer-events-none">
-          <div className="pointer-events-auto flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => onSelectDate(addDaysUtc(selectedDate, -1))}
-              aria-label="Previous day"
-              className="w-7 h-7 rounded-full bg-white/[0.06] hover:bg-white/[0.12] flex items-center justify-center text-zinc-300 hover:text-white transition-colors cursor-pointer"
-            >
-              <ChevronLeft className="w-3.5 h-3.5" />
-            </button>
-            <span className="text-xs font-semibold text-zinc-300 min-w-[82px]">
-              {formatWheelDate(selectedDate, todayDate)}
-            </span>
-            <button
-              type="button"
-              onClick={() => onSelectDate(addDaysUtc(selectedDate, 1))}
-              aria-label="Next day"
-              className="w-7 h-7 rounded-full bg-white/[0.06] hover:bg-white/[0.12] flex items-center justify-center text-zinc-300 hover:text-white transition-colors cursor-pointer"
-            >
-              <ChevronRight className="w-3.5 h-3.5" />
-            </button>
-          </div>
-
-          <h3 className="mt-1.5 text-[17px] sm:text-[19px] font-bold font-display text-white leading-snug">
+        {/* Clean Un-Cramped 3-Line Center Copy */}
+        <div className="absolute inset-0 flex flex-col items-center justify-center px-16 text-center pointer-events-none">
+          <span className="text-xs font-medium text-zinc-400">
+            {formatWheelDate(selectedDate, todayDate)}
+          </span>
+          <h3 className="mt-1.5 text-[18px] sm:text-[20px] font-bold font-display text-white leading-snug max-w-[168px]">
             {headline}
           </h3>
-
-          {selectedChips.length > 0 ? (
-            <div className="mt-1.5 flex flex-wrap items-center justify-center gap-1 max-w-[180px]">
-              {selectedChips.slice(0, 2).map((chip) => (
-                <span
-                  key={chip}
-                  className="px-2 py-0.5 rounded-full bg-amber-300/15 border border-amber-300/35 text-[10px] font-medium text-amber-200 truncate max-w-[100px]"
-                >
-                  {chip}
-                </span>
-              ))}
-              {selectedChips.length > 2 && (
-                <span className="text-[10px] font-mono text-amber-300">
-                  +{selectedChips.length - 2}
-                </span>
-              )}
-            </div>
-          ) : (
-            summary.currentCycleStart && (
-              <span className="mt-1 text-[10px] text-zinc-500">
-                Drag ring or tap day dots
-              </span>
-            )
+          {subline && (
+            <p className="mt-0.5 text-xs text-zinc-400">{subline}</p>
           )}
-
-          <div className="pointer-events-auto mt-2 flex items-center gap-2">
-            {selectedDate !== todayDate && (
-              <button
-                type="button"
-                onClick={() => onSelectDate(todayDate)}
-                className="px-2 py-0.5 rounded-full bg-white/10 hover:bg-white/20 text-[10px] font-semibold text-white cursor-pointer"
-              >
-                Today
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={onTogglePhaseLearn}
-              className="inline-flex items-center gap-0.5 text-xs font-medium text-[#5eead4] hover:text-[#99f6e4] transition-colors cursor-pointer"
-            >
-              <span>{learnLabel}</span>
-              {phaseExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={onTogglePhaseLearn}
+            className="pointer-events-auto mt-2 inline-flex items-center gap-0.5 text-xs font-medium text-[#5eead4] hover:text-[#99f6e4] transition-colors cursor-pointer"
+          >
+            <span>{learnLabel}</span>
+            {phaseExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+          </button>
         </div>
       </div>
 
-      {/* Ring Dot Legend */}
-      <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-[10px] text-zinc-400">
+      {/* Spacious Day-Scrubber Bar & Today Shortcut Outside the Ring */}
+      <div className="rounded-2xl bg-[#0A0A0F] border border-white/[0.08] px-2.5 py-2 flex items-center justify-between gap-2">
+        <button
+          type="button"
+          onClick={() => onSelectDate(addDaysUtc(selectedDate, -1))}
+          aria-label="Previous day"
+          className="w-9 h-9 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.06] flex items-center justify-center text-zinc-300 hover:text-white transition-colors cursor-pointer shrink-0"
+        >
+          <ChevronLeft className="w-4 h-4" />
+        </button>
+
+        <div className="flex flex-wrap items-center justify-center gap-1.5 min-w-0">
+          <span className="text-xs font-mono font-semibold text-white">
+            {summary.cycleDay !== null ? `Day ${summary.cycleDay}` : formatWheelDate(selectedDate, todayDate)}
+          </span>
+          {summary.phase && (
+            <span
+              className={`px-2 py-0.5 rounded-full border text-[10px] font-semibold ${activePhaseColors.pillClass}`}
+            >
+              {activePhaseColors.name}
+            </span>
+          )}
+          {selectedDate !== todayDate && (
+            <button
+              type="button"
+              onClick={() => onSelectDate(todayDate)}
+              className="px-2 py-0.5 rounded-full bg-white text-zinc-950 hover:bg-zinc-200 text-[10px] font-bold transition-colors cursor-pointer"
+            >
+              Today
+            </button>
+          )}
+        </div>
+
+        <button
+          type="button"
+          onClick={() => onSelectDate(addDaysUtc(selectedDate, 1))}
+          aria-label="Next day"
+          className="w-9 h-9 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.06] flex items-center justify-center text-zinc-300 hover:text-white transition-colors cursor-pointer shrink-0"
+        >
+          <ChevronRight className="w-4 h-4" />
+        </button>
+      </div>
+
+      {/* Compact 4-Phase + Logged Dot Legend */}
+      <div className="flex flex-wrap items-center justify-center gap-x-3.5 gap-y-1 text-[10px] text-zinc-400">
         <span className="flex items-center gap-1">
           <span className="w-2 h-2 rounded-full bg-[#fb7185]" />
           Period
         </span>
         <span className="flex items-center gap-1">
-          <span className="w-2 h-2 rounded-full bg-[#5eead4]" />
-          Fertile & Ovulation
+          <span className="w-2 h-2 rounded-full bg-[#38bdf8]" />
+          Follicular
+        </span>
+        <span className="flex items-center gap-1">
+          <span className="w-2 h-2 rounded-full bg-[#2dd4bf]" />
+          Ovulation
+        </span>
+        <span className="flex items-center gap-1">
+          <span className="w-2 h-2 rounded-full bg-[#c084fc]" />
+          Luteal
         </span>
         <span className="flex items-center gap-1">
           <span className="w-2 h-2 rounded-full bg-amber-400" />
-          Logged day
+          Logged
         </span>
       </div>
+
+      {/* Logged Chips Preview for Scrubbed Day */}
+      {selectedChips.length > 0 && (
+        <div className="flex flex-wrap items-center justify-center gap-1.5 pt-0.5">
+          {selectedChips.map((chip) => (
+            <span
+              key={chip}
+              className="px-2.5 py-0.5 rounded-full bg-amber-300/12 border border-amber-300/30 text-[11px] font-medium text-amber-200"
+            >
+              {chip}
+            </span>
+          ))}
+        </div>
+      )}
     </div>
   );
 };
