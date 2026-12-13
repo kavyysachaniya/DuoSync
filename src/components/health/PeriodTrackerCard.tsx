@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { motion } from 'motion/react';
-import { BarChart3, Bell, BellOff, Calendar, Droplet, Heart, Plus, SlidersHorizontal } from 'lucide-react';
+import { BarChart3, Bell, BellOff, Calendar, Heart, Plus, SlidersHorizontal } from 'lucide-react';
 import {
   DEFAULT_CYCLE_SETTINGS,
   computeCycleSummary,
@@ -40,6 +40,14 @@ interface PeriodTrackerCardProps {
   onTogglePartnerAlerts?: (enabled: boolean) => Promise<unknown>;
   onSendCareCheckin?: (message?: string) => Promise<unknown>;
 }
+
+const FLOW_DISPLAY: Record<CycleFlow, string> = {
+  none: 'None',
+  spotting: 'Spotting',
+  light: 'Light',
+  medium: 'Medium',
+  heavy: 'Heavy',
+};
 
 function shortDate(ymdStr: string | null): string {
   if (!ymdStr) return '—';
@@ -348,50 +356,48 @@ export const PeriodTrackerCard: React.FC<PeriodTrackerCardProps> = ({
         </div>
       </div>
 
-      {/* Partner Full-Width Daily Check-in Panel utilizing space above [Cycle | Calendar | Analysis] */}
-      {readOnly && (
-        <button
-          type="button"
-          onClick={() => cycle && setStudioTab('cycle')}
-          className="w-full text-left rounded-2xl bg-black/65 hover:bg-black/85 border border-white/[0.06] px-3 py-2 flex flex-col gap-1 transition-colors cursor-pointer my-auto"
-        >
-          {settings.shareSymptomsWithPartner === false ? (
-            <p className="text-[11px] text-zinc-400 truncate">
-              {summary.partnerHint}
-            </p>
-          ) : hasDailyDetails ? (
-            <>
-              <div className="flex flex-wrap items-center gap-1.5">
-                {currentFlow !== 'none' && (
-                  <span className="px-2 py-0.5 rounded-full bg-rose-400/20 border border-rose-400/40 text-[10px] font-semibold text-rose-200 capitalize">
-                    {currentFlow} flow
-                  </span>
-                )}
-                {currentSymptoms.slice(0, 4).map((tag) => (
-                  <span
-                    key={tag}
-                    className="px-2 py-0.5 rounded-full bg-white/[0.07] border border-white/[0.08] text-[10px] font-medium text-zinc-200"
-                  >
-                    {formatCycleTag(tag)}
-                  </span>
-                ))}
-                {currentSymptoms.length > 4 && (
-                  <span className="text-[10px] font-mono text-zinc-400">
-                    +{currentSymptoms.length - 4}
-                  </span>
-                )}
-              </div>
-              {dayLog?.note && (
-                <p className="text-[11px] text-zinc-400 italic truncate">&ldquo;{dayLog.note}&rdquo;</p>
+      {/* Full-Width Daily Check-in & Hint Strip filling the space above [Cycle | Calendar | Track | Analysis] */}
+      <button
+        type="button"
+        onClick={() => cycle && setStudioTab(readOnly ? 'cycle' : 'track')}
+        className="w-full text-left rounded-2xl bg-black/65 hover:bg-black/85 border border-white/[0.06] px-3 py-2 flex flex-col gap-1 transition-colors cursor-pointer my-auto"
+      >
+        {readOnly && settings.shareSymptomsWithPartner === false ? (
+          <p className="text-[11px] text-zinc-400 truncate">
+            {summary.partnerHint}
+          </p>
+        ) : hasDailyDetails ? (
+          <>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {currentFlow !== 'none' && (
+                <span className="px-2 py-0.5 rounded-full bg-rose-400/20 border border-rose-400/40 text-[10px] font-semibold text-rose-200">
+                  {FLOW_DISPLAY[currentFlow]} flow
+                </span>
               )}
-            </>
-          ) : (
-            <p className="text-[11px] text-zinc-400 line-clamp-2 leading-snug">
-              {summary.partnerHint}
-            </p>
-          )}
-        </button>
-      )}
+              {currentSymptoms.slice(0, 4).map((tag) => (
+                <span
+                  key={tag}
+                  className="px-2 py-0.5 rounded-full bg-white/[0.07] border border-white/[0.08] text-[10px] font-medium text-zinc-200"
+                >
+                  {formatCycleTag(tag)}
+                </span>
+              ))}
+              {currentSymptoms.length > 4 && (
+                <span className="text-[10px] font-mono text-zinc-400">
+                  +{currentSymptoms.length - 4}
+                </span>
+              )}
+            </div>
+            {dayLog?.note && (
+              <p className="text-[11px] text-zinc-400 italic truncate">&ldquo;{dayLog.note}&rdquo;</p>
+            )}
+          </>
+        ) : (
+          <p className="text-[11px] text-zinc-400 line-clamp-2 leading-snug">
+            {readOnly ? summary.partnerHint : summary.supportiveHint}
+          </p>
+        )}
+      </button>
 
       {/* Bottom Quick-Maximize Launcher Bar: [ Cycle | Calendar | Track | Analysis ] */}
       {cycle && (
@@ -407,7 +413,21 @@ export const PeriodTrackerCard: React.FC<PeriodTrackerCardProps> = ({
             onClick={() => setStudioTab('cycle')}
             className="h-11 rounded-xl bg-black/75 hover:bg-white/[0.07] border border-white/[0.08] flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 text-[10px] sm:text-[11px] font-medium text-zinc-300 hover:text-white transition-colors cursor-pointer"
           >
-            <Droplet className="w-3.5 h-3.5 text-rose-400 shrink-0" />
+            <svg viewBox="0 0 24 24" fill="none" className="w-3.5 h-3.5 shrink-0" aria-hidden="true">
+              <path
+                d="M14 2.8C10.8 6.4 6 10.9 6 15.2a6 6 0 0 0 12 0c0-3.7-4.4-7.3-4-12.4Z"
+                stroke="currentColor"
+                strokeWidth="2.1"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+              <path
+                d="M9.6 15.5a2.4 2.4 0 0 0 2.4 2.3"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+              />
+            </svg>
             <span>Cycle</span>
           </motion.button>
 
@@ -418,7 +438,7 @@ export const PeriodTrackerCard: React.FC<PeriodTrackerCardProps> = ({
             onClick={() => setStudioTab('calendar')}
             className="h-11 rounded-xl bg-black/75 hover:bg-white/[0.07] border border-white/[0.08] flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 text-[10px] sm:text-[11px] font-medium text-zinc-300 hover:text-white transition-colors cursor-pointer"
           >
-            <Calendar className="w-3.5 h-3.5 text-teal-300 shrink-0" />
+            <Calendar className="w-3.5 h-3.5 shrink-0" strokeWidth={2.1} />
             <span>Calendar</span>
           </motion.button>
 
@@ -430,7 +450,7 @@ export const PeriodTrackerCard: React.FC<PeriodTrackerCardProps> = ({
               onClick={() => setStudioTab('track')}
               className="h-11 rounded-xl bg-black/75 hover:bg-white/[0.07] border border-white/[0.08] flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 text-[10px] sm:text-[11px] font-medium text-zinc-300 hover:text-white transition-colors cursor-pointer"
             >
-              <Plus className="w-3.5 h-3.5 text-rose-300 shrink-0" />
+              <Plus className="w-3.5 h-3.5 shrink-0" strokeWidth={2.3} />
               <span>Track</span>
             </motion.button>
           )}
@@ -442,7 +462,7 @@ export const PeriodTrackerCard: React.FC<PeriodTrackerCardProps> = ({
             onClick={() => setStudioTab('analysis')}
             className="h-11 rounded-xl bg-black/75 hover:bg-white/[0.07] border border-white/[0.08] flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 text-[10px] sm:text-[11px] font-medium text-zinc-300 hover:text-white transition-colors cursor-pointer"
           >
-            <BarChart3 className="w-3.5 h-3.5 text-purple-300 shrink-0" />
+            <BarChart3 className="w-3.5 h-3.5 shrink-0" strokeWidth={2.1} />
             <span>Analysis</span>
           </motion.button>
         </div>
@@ -494,7 +514,7 @@ export const PeriodTrackerCard: React.FC<PeriodTrackerCardProps> = ({
           description={
             hasDailyDetails && settings.shareSymptomsWithPartner !== false
               ? [
-                  currentFlow !== 'none' ? `${currentFlow} flow` : null,
+                  currentFlow !== 'none' ? `${FLOW_DISPLAY[currentFlow]} flow` : null,
                   ...currentSymptoms.slice(0, 3).map(formatCycleTag),
                 ]
                   .filter(Boolean)
