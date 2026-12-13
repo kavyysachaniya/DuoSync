@@ -98,7 +98,7 @@ export const CycleSettingsSheet: React.FC<CycleSettingsSheetProps> = ({
           aria-label="Share cycle data with partner"
           onClick={() => setShareWithPartner((v) => !v)}
           className={`hit-44 h-[31px] w-[51px] shrink-0 rounded-full p-0.5 transition-colors duration-200 ${
-            shareWithPartner ? 'bg-[#f4a0c1]' : 'bg-white/15'
+            shareWithPartner ? 'bg-[#fb7185]' : 'bg-white/15'
           }`}
         >
           <span
@@ -124,7 +124,7 @@ export const CycleSettingsSheet: React.FC<CycleSettingsSheetProps> = ({
           aria-label="2-day pre-period reminder"
           onClick={() => setReminderEnabled((v) => !v)}
           className={`hit-44 h-[31px] w-[51px] shrink-0 rounded-full p-0.5 transition-colors duration-200 ${
-            reminderEnabled ? 'bg-[#f4a0c1]' : 'bg-white/15'
+            reminderEnabled ? 'bg-[#fb7185]' : 'bg-white/15'
           }`}
         >
           <span
@@ -170,7 +170,7 @@ export const CycleSettingsSheet: React.FC<CycleSettingsSheetProps> = ({
           </div>
         </div>
         {summary.averages.usedRollingCycleAverage && (
-          <p className="text-[11px] text-[#f4a0c1]">
+          <p className="text-[11px] text-[#fda4af]">
             Currently using rolling average of {summary.averages.effectiveCycleLength} days from your logged cycles; this serves as your baseline fallback.
           </p>
         )}

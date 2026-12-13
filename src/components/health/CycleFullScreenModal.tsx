@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { motion } from 'motion/react';
+import { AnimatePresence, motion } from 'motion/react';
 import {
   Activity,
   BarChart3,
@@ -17,6 +17,7 @@ import {
   Smile,
   Sparkles,
   Trash2,
+  Undo2,
   X,
 } from 'lucide-react';
 import {
@@ -267,8 +268,6 @@ export const CycleFullScreenModal: React.FC<CycleFullScreenModalProps> = ({
     } satisfies Record<CyclePhase, string>;
   }, [summary.averages]);
 
-  if (!open) return null;
-
   const activePhaseGuide =
     CYCLE_PHASES_GUIDE.find((p) => p.phase === (summary.phase ?? 'follicular')) ?? CYCLE_PHASES_GUIDE[1];
 
@@ -317,6 +316,26 @@ export const CycleFullScreenModal: React.FC<CycleFullScreenModalProps> = ({
     }
   };
 
+  const handleQuickUndo = async () => {
+    const target = isOngoingActive && activePeriod ? activePeriod : selectedDayPeriod;
+    if (readOnly || periodBusy || !target) return;
+    if (!isOngoingActive && target.endDate !== selectedDate && confirmDeleteId !== target.id) {
+      setConfirmDeleteId(target.id);
+      return;
+    }
+    setPeriodBusy(true);
+    try {
+      if (!isOngoingActive && target.endDate === selectedDate) {
+        await onUpdatePeriod(target.id, { endDate: null });
+      } else {
+        await onDeletePeriod(target.id);
+      }
+      setConfirmDeleteId(null);
+    } finally {
+      setPeriodBusy(false);
+    }
+  };
+
   const saveHistoryEdit = async (periodId: string) => {
     const cleanStart = editStart.trim();
     const cleanEnd = editEnd.trim() ? editEnd.trim() : null;
@@ -353,71 +372,158 @@ export const CycleFullScreenModal: React.FC<CycleFullScreenModalProps> = ({
   const selectedDayFlow = selectedDayLog?.flow ?? 'none';
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label="Cycle & Period Studio"
-      className="fixed inset-0 z-50 bg-black text-zinc-100 flex flex-col overflow-hidden"
-      style={{ paddingTop: 'var(--sat)' }}
-    >
-      {/* Top Bar */}
-      <header className="shrink-0 h-14 px-3 sm:px-5 border-b border-white/[0.08] bg-black/95 backdrop-blur-md flex items-center justify-between gap-2">
-        <div className="flex items-center gap-1 min-w-0">
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close Cycle Studio"
-            className="hit-44 w-10 h-10 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] flex items-center justify-center text-zinc-300 hover:text-white transition-colors cursor-pointer"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-
-        <div className="flex flex-col items-center min-w-0">
-          <span className="text-sm font-bold font-display text-white tracking-tight truncate">
-            {readOnly ? 'Partner Cycle' : 'Current Cycle'}
-          </span>
-          <span className="text-[11px] font-mono text-zinc-400 truncate">
-            {summary.cycleDay !== null
-              ? `Day ${summary.cycleDay} · ${summary.phaseLabel}`
-              : 'Ready to track'}
-          </span>
-        </div>
-
-        <div className="flex items-center gap-1.5 shrink-0">
-          {!readOnly ? (
-            <>
+    <AnimatePresence>
+      {open && (
+        <motion.div
+          key="cycle-fullscreen-studio"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Cycle & Period Studio"
+          initial={{ opacity: 0, scale: 0.96, y: 18 }}
+          animate={{ opacity: 1, scale: 1, y: 0 }}
+          exit={{ opacity: 0, scale: 0.96, y: 18 }}
+          transition={spring.sheet}
+          className="fixed inset-0 z-50 bg-black text-zinc-100 flex flex-col overflow-hidden"
+          style={{ paddingTop: 'var(--sat)', paddingBottom: 'var(--sab)' }}
+        >
+          {/* Top Bar */}
+          <header className="shrink-0 h-14 px-3 sm:px-5 border-b border-white/[0.06] bg-black/95 backdrop-blur-md flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1 min-w-0">
               <button
                 type="button"
-                onClick={() => {
-                  setTab('analysis');
-                  setShowPastForm(true);
-                }}
-                aria-label="Add old period dates"
-                className="hit-44 h-9 px-2.5 rounded-xl bg-[#fb7185]/15 hover:bg-[#fb7185]/25 border border-[#fb7185]/35 text-[11px] font-semibold text-[#fda4af] flex items-center gap-1.5 transition-colors cursor-pointer"
-              >
-                <CalendarPlus className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Past Dates</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setSettingsOpen(true)}
-                aria-label="Cycle Settings"
+                onClick={onClose}
+                aria-label="Close Cycle Studio"
                 className="hit-44 w-10 h-10 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] flex items-center justify-center text-zinc-300 hover:text-white transition-colors cursor-pointer"
               >
-                <SlidersHorizontal className="w-4 h-4" />
+                <X className="w-4 h-4" />
               </button>
-            </>
-          ) : (
-            <span className="px-2.5 py-1 rounded-full bg-white/[0.06] border border-white/[0.08] text-[10px] font-medium text-zinc-400">
-              View only
-            </span>
-          )}
-        </div>
-      </header>
+            </div>
 
-      {/* Main Scrollable Content */}
-      <main className="flex-1 overflow-y-auto px-4 pt-4 pb-28">
+            <div className="flex flex-col items-center min-w-0">
+              <span className="text-sm font-bold font-display text-white tracking-tight truncate">
+                {readOnly ? 'Partner Cycle' : 'Current Cycle'}
+              </span>
+              <span className="text-[11px] font-mono text-zinc-400 truncate">
+                {summary.cycleDay !== null
+                  ? `Day ${summary.cycleDay} · ${summary.phaseLabel}`
+                  : 'Ready to track'}
+              </span>
+            </div>
+
+            <div className="flex items-center gap-1.5 shrink-0">
+              {!readOnly ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTab('analysis');
+                      setShowPastForm(true);
+                    }}
+                    aria-label="Add old period dates"
+                    className="hit-44 h-9 px-2.5 rounded-xl bg-[#fb7185]/15 hover:bg-[#fb7185]/25 border border-[#fb7185]/35 text-[11px] font-semibold text-[#fda4af] flex items-center gap-1.5 transition-colors cursor-pointer"
+                  >
+                    <CalendarPlus className="w-3.5 h-3.5" />
+                    <span className="hidden sm:inline">Past Dates</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSettingsOpen(true)}
+                    aria-label="Cycle Settings"
+                    className="hit-44 w-10 h-10 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] flex items-center justify-center text-zinc-300 hover:text-white transition-colors cursor-pointer"
+                  >
+                    <SlidersHorizontal className="w-4 h-4" />
+                  </button>
+                </>
+              ) : (
+                <span className="px-2.5 py-1 rounded-full bg-white/[0.06] border border-white/[0.08] text-[10px] font-medium text-zinc-400">
+                  View only
+                </span>
+              )}
+            </div>
+          </header>
+
+          {/* Top Sliding Segmented Control Synced with Card Launcher */}
+          <nav
+            aria-label="Cycle navigation"
+            className="shrink-0 px-3 sm:px-5 py-2.5 border-b border-white/[0.08] bg-black/95"
+          >
+            <div
+              className={`relative mx-auto max-w-md bg-[#0A0A0F] border border-white/10 rounded-full p-1 grid ${
+                readOnly ? 'grid-cols-3' : 'grid-cols-4'
+              } items-center overflow-hidden`}
+            >
+              <motion.div
+                initial={false}
+                className="absolute top-1 bottom-1 rounded-full bg-white shadow-sm pointer-events-none"
+                style={{
+                  width: readOnly ? 'calc((100% - 8px) / 3)' : 'calc((100% - 8px) / 4)',
+                  left: '4px',
+                }}
+                animate={{
+                  x:
+                    tab === 'cycle'
+                      ? '0%'
+                      : tab === 'calendar'
+                        ? '100%'
+                        : !readOnly && tab === 'track'
+                          ? '200%'
+                          : readOnly
+                            ? '200%'
+                            : '300%',
+                }}
+                transition={spring.pill}
+              />
+
+              <button
+                type="button"
+                onClick={() => setTab('cycle')}
+                className={`relative min-h-[38px] rounded-full text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors z-10 cursor-pointer ${
+                  tab === 'cycle' ? 'text-zinc-950 font-bold' : 'text-zinc-400 hover:text-white'
+                }`}
+              >
+                <Droplet className="w-3.5 h-3.5 shrink-0" />
+                <span>Cycle</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setTab('calendar')}
+                className={`relative min-h-[38px] rounded-full text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors z-10 cursor-pointer ${
+                  tab === 'calendar' ? 'text-zinc-950 font-bold' : 'text-zinc-400 hover:text-white'
+                }`}
+              >
+                <CalendarIcon className="w-3.5 h-3.5 shrink-0" />
+                <span>Calendar</span>
+              </button>
+
+              {!readOnly && (
+                <button
+                  type="button"
+                  onClick={() => setTab('track')}
+                  className={`relative min-h-[38px] rounded-full text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors z-10 cursor-pointer ${
+                    tab === 'track' ? 'text-zinc-950 font-bold' : 'text-zinc-400 hover:text-white'
+                  }`}
+                >
+                  <Plus className="w-3.5 h-3.5 shrink-0" />
+                  <span>Track</span>
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={() => setTab('analysis')}
+                className={`relative min-h-[38px] rounded-full text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors z-10 cursor-pointer ${
+                  tab === 'analysis' ? 'text-zinc-950 font-bold' : 'text-zinc-400 hover:text-white'
+                }`}
+              >
+                <BarChart3 className="w-3.5 h-3.5 shrink-0" />
+                <span>Analysis</span>
+              </button>
+            </div>
+          </nav>
+
+          {/* Main Scrollable Content */}
+          <main className="flex-1 overflow-y-auto px-4 pt-4 pb-10">
         <div className="mx-auto max-w-xl space-y-5">
           {/* ─────────────────── TAB 1: CYCLE ─────────────────── */}
           {tab === 'cycle' && (
@@ -502,30 +608,64 @@ export const CycleFullScreenModal: React.FC<CycleFullScreenModalProps> = ({
                 </div>
               )}
 
-              {/* Quick Start / End Period & Past Dates Bar */}
+              {/* Quick Start / End / Undo Period & Past Dates Bar */}
               {!readOnly && (
                 <div className="grid grid-cols-2 gap-2.5">
-                  <button
-                    type="button"
-                    disabled={periodBusy || Boolean(selectedDayPeriod && !isOngoingActive)}
-                    onClick={() => void handleQuickStartOrEnd()}
-                    className={`h-11 rounded-2xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer disabled:opacity-45 ${
-                      isOngoingActive
-                        ? 'bg-white text-zinc-950 hover:bg-zinc-200'
-                        : 'bg-[#fb7185] text-zinc-950 hover:bg-[#f43f5e] shadow-md shadow-[#fb7185]/15'
-                    }`}
-                  >
-                    <Droplet className="w-3.5 h-3.5" />
-                    <span>
-                      {periodBusy
-                        ? 'Saving…'
-                        : isOngoingActive
-                          ? `End Period (${formatShort(selectedDate)})`
-                          : selectedDayPeriod
-                            ? 'Period Logged'
-                            : `Start Period (${formatShort(selectedDate)})`}
-                    </span>
-                  </button>
+                  {isOngoingActive && activePeriod ? (
+                    <div className="grid grid-cols-3 gap-1.5">
+                      <button
+                        type="button"
+                        disabled={periodBusy}
+                        onClick={() => void handleQuickUndo()}
+                        aria-label="Undo period start"
+                        className="col-span-1 h-11 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-white/10 text-xs font-semibold text-zinc-300 flex items-center justify-center cursor-pointer disabled:opacity-45"
+                      >
+                        <Undo2 className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        disabled={periodBusy}
+                        onClick={() => void handleQuickStartOrEnd()}
+                        className="col-span-2 h-11 rounded-2xl bg-white hover:bg-zinc-200 text-zinc-950 text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer disabled:opacity-45"
+                      >
+                        <Droplet className="w-3.5 h-3.5" />
+                        <span>{periodBusy ? 'Saving…' : `End (${formatShort(selectedDate)})`}</span>
+                      </button>
+                    </div>
+                  ) : selectedDayPeriod ? (
+                    <button
+                      type="button"
+                      disabled={periodBusy}
+                      onClick={() => void handleQuickUndo()}
+                      className={`h-11 rounded-2xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer disabled:opacity-45 ${
+                        confirmDeleteId === selectedDayPeriod.id
+                          ? 'bg-rose-600 hover:bg-rose-500 text-white'
+                          : 'bg-zinc-900 hover:bg-zinc-800 border border-rose-400/35 text-rose-300'
+                      }`}
+                    >
+                      <Undo2 className="w-3.5 h-3.5" />
+                      <span>
+                        {periodBusy
+                          ? 'Saving…'
+                          : confirmDeleteId === selectedDayPeriod.id
+                            ? 'Confirm Undo'
+                            : selectedDayPeriod.endDate === selectedDate
+                              ? 'Undo Period End'
+                              : 'Undo Period Log'}
+                      </span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={periodBusy}
+                      onClick={() => void handleQuickStartOrEnd()}
+                      className="h-11 rounded-2xl bg-[#fb7185] text-zinc-950 hover:bg-[#f43f5e] shadow-md shadow-[#fb7185]/15 text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer disabled:opacity-45"
+                    >
+                      <Droplet className="w-3.5 h-3.5" />
+                      <span>{periodBusy ? 'Saving…' : `Start Period (${formatShort(selectedDate)})`}</span>
+                    </button>
+                  )}
+
                   <button
                     type="button"
                     onClick={() => {
@@ -1164,90 +1304,6 @@ export const CycleFullScreenModal: React.FC<CycleFullScreenModalProps> = ({
         </div>
       </main>
 
-      {/* Subtle bottom gradient scrim + DuoSync Floating Pill Navigation Bar */}
-      <div
-        className="pointer-events-none fixed bottom-0 inset-x-0 h-24 bg-gradient-to-t from-black via-black/90 to-transparent z-10"
-        aria-hidden="true"
-      />
-      <nav
-        aria-label="Cycle navigation"
-        className="fixed bottom-[max(0.75rem,var(--sab))] inset-x-0 mx-auto w-[min(94%,410px)] z-20"
-      >
-        <div
-          className={`relative bg-[#0A0A0F]/95 backdrop-blur-2xl border border-white/12 shadow-2xl shadow-black rounded-full p-1.5 grid ${
-            readOnly ? 'grid-cols-3' : 'grid-cols-4'
-          } items-center overflow-hidden`}
-        >
-          <motion.div
-            initial={false}
-            className="absolute top-1.5 bottom-1.5 rounded-full bg-white shadow-md pointer-events-none"
-            style={{
-              width: readOnly ? 'calc((100% - 12px) / 3)' : 'calc((100% - 12px) / 4)',
-              left: '6px',
-            }}
-            animate={{
-              x:
-                tab === 'cycle'
-                  ? '0%'
-                  : tab === 'calendar'
-                    ? '100%'
-                    : !readOnly && tab === 'track'
-                      ? '200%'
-                      : readOnly
-                        ? '200%'
-                        : '300%',
-            }}
-            transition={spring.pill}
-          />
-
-          <button
-            type="button"
-            onClick={() => setTab('cycle')}
-            className={`relative min-h-[44px] rounded-full text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors z-10 cursor-pointer ${
-              tab === 'cycle' ? 'text-zinc-950 font-bold' : 'text-white/60 hover:text-white'
-            }`}
-          >
-            <Droplet className="w-3.5 h-3.5 shrink-0" strokeWidth={2} />
-            <span>Cycle</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setTab('calendar')}
-            className={`relative min-h-[44px] rounded-full text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors z-10 cursor-pointer ${
-              tab === 'calendar' ? 'text-zinc-950 font-bold' : 'text-white/60 hover:text-white'
-            }`}
-          >
-            <CalendarIcon className="w-3.5 h-3.5 shrink-0" strokeWidth={2} />
-            <span>Calendar</span>
-          </button>
-
-          {!readOnly && (
-            <button
-              type="button"
-              onClick={() => setTab('track')}
-              className={`relative min-h-[44px] rounded-full text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors z-10 cursor-pointer ${
-                tab === 'track' ? 'text-zinc-950 font-bold' : 'text-white/60 hover:text-white'
-              }`}
-            >
-              <Plus className="w-4 h-4 shrink-0" strokeWidth={2.25} />
-              <span>Track</span>
-            </button>
-          )}
-
-          <button
-            type="button"
-            onClick={() => setTab('analysis')}
-            className={`relative min-h-[44px] rounded-full text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors z-10 cursor-pointer ${
-              tab === 'analysis' ? 'text-zinc-950 font-bold' : 'text-white/60 hover:text-white'
-            }`}
-          >
-            <BarChart3 className="w-3.5 h-3.5 shrink-0" strokeWidth={2} />
-            <span>Analysis</span>
-          </button>
-        </div>
-      </nav>
-
       {/* Nested Cycle Settings Sheet (owner only) */}
       {!readOnly && (
         <CycleSettingsSheet
@@ -1258,6 +1314,8 @@ export const CycleFullScreenModal: React.FC<CycleFullScreenModalProps> = ({
           onSave={onUpdateCycleSettings}
         />
       )}
-    </div>
+        </motion.div>
+      )}
+    </AnimatePresence>
   );
 };

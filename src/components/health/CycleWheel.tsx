@@ -57,7 +57,7 @@ function formatWheelDate(dateStr: string, todayStr: string): string {
 
 const PHASE_BADGE_COLORS: Record<CyclePhase, { ring: string; bg: string; text: string }> = {
   period: { ring: '#fb7185', bg: '#2c1118', text: '#fda4af' },
-  follicular: { ring: '#f4a0c1', bg: '#26141d', text: '#f9c6da' },
+  follicular: { ring: '#fda4af', bg: '#26141a', text: '#fecdd3' },
   ovulation: { ring: '#2dd4bf', bg: '#0c2725', text: '#5eead4' },
   luteal: { ring: '#c084fc', bg: '#1e132b', text: '#d8b4fe' },
 };
@@ -196,7 +196,7 @@ export const CycleWheel: React.FC<CycleWheelProps> = ({
 
   const activePhaseColors = summary.phase
     ? PHASE_BADGE_COLORS[summary.phase]
-    : { ring: '#f4a0c1', bg: '#18181b', text: '#f4a0c1' };
+    : { ring: '#fb7185', bg: '#18181b', text: '#fda4af' };
 
   const currentDayPos =
     summary.cycleDay !== null
@@ -239,7 +239,7 @@ export const CycleWheel: React.FC<CycleWheelProps> = ({
               dayToDeg(fertileStartDay - 0.6, totalRingDays)
             )}
             fill="none"
-            stroke="rgba(244,160,193,0.16)"
+            stroke="rgba(253,164,175,0.18)"
             strokeWidth={22}
             strokeLinecap="round"
           />

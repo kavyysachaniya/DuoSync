@@ -108,7 +108,7 @@ export const CYCLE_PHASES_GUIDE: CyclePhaseGuideItem[] = [
     name: 'Follicular Phase',
     shortName: 'Follicular',
     typicalDays: 'Days 6–12',
-    accentHex: '#f4a0c1',
+    accentHex: '#fda4af',
     tagline: 'Rising estrogen & fresh momentum',
     whatHappens:
       'Estrogen climbs steadily while follicles mature. Mental clarity, stamina, and upbeat mood often bounce back noticeably.',
