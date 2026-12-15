@@ -4,6 +4,7 @@ import { AnimatePresence, motion } from 'motion/react';
 
 interface TodayRowProps {
   title: string;
+  leftAction?: React.ReactNode;
   statusText?: string;
   showSearchFilter?: boolean;
   isSearchOpen?: boolean;
@@ -19,6 +20,7 @@ interface TodayRowProps {
 
 export const TodayRow: React.FC<TodayRowProps> = ({
   title,
+  leftAction,
   statusText,
   showSearchFilter = false,
   isSearchOpen = false,
@@ -82,10 +84,13 @@ export const TodayRow: React.FC<TodayRowProps> = ({
               exit={{ opacity: 0 }}
               className="w-full flex items-center justify-between gap-3"
             >
-              {/* Text only on left, no icons */}
-              <span className="text-[13px] font-medium text-white tracking-tight">
-                {title}
-              </span>
+              {leftAction ? (
+                <div className="min-w-0 flex items-center">{leftAction}</div>
+              ) : (
+                <span className="text-[13px] font-medium text-white tracking-tight">
+                  {title}
+                </span>
+              )}
 
               {/* Right side: dim status + optional round search/filter buttons */}
               <div className="flex items-center gap-2 shrink-0">

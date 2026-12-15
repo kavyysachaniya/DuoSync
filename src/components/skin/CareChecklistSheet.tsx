@@ -651,17 +651,28 @@ export const CareChecklistSheet: React.FC<CareChecklistSheetProps> = ({
                   </p>
                 </div>
                 {draft.remindEnabled && (
-                  <button
-                    type="button"
-                    onClick={() => toggleDayActive(settingsDay)}
-                    className={`px-2.5 py-1.5 rounded-xl border text-[11px] font-semibold shrink-0 transition-colors cursor-pointer ${
-                      draft.daysOfWeek.includes(settingsDay)
-                        ? 'bg-accent-500/20 border-accent-400/50 text-accent-200'
-                        : 'bg-white/[0.04] border-white/10 text-zinc-400 hover:text-white'
-                    }`}
-                  >
-                    {draft.daysOfWeek.includes(settingsDay) ? 'Notify ON' : 'Notify OFF'}
-                  </button>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span className="inline-flex items-center gap-1 text-[11px] font-medium text-zinc-300">
+                      <Bell className="w-3.5 h-3.5 text-accent-300" />
+                      <span>Remind</span>
+                    </span>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={draft.daysOfWeek.includes(settingsDay)}
+                      aria-label={`Notify on ${settingsDayMeta.full}`}
+                      onClick={() => toggleDayActive(settingsDay)}
+                      className={`h-[26px] w-[44px] rounded-full p-0.5 transition-colors cursor-pointer ${
+                        draft.daysOfWeek.includes(settingsDay) ? 'bg-accent-500' : 'bg-white/15'
+                      }`}
+                    >
+                      <span
+                        className={`block h-[22px] w-[22px] rounded-full bg-white shadow transition-transform ${
+                          draft.daysOfWeek.includes(settingsDay) ? 'translate-x-[18px]' : 'translate-x-0'
+                        }`}
+                      />
+                    </button>
+                  </div>
                 )}
               </div>
             </div>

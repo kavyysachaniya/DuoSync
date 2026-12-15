@@ -40,9 +40,23 @@ export function Segmented<T extends string>({
   onChange: (v: T) => void;
   className?: string;
 }) {
-  const layout = useId();
+  const activeIdx = Math.max(
+    0,
+    options.findIndex((o) => o.id === value)
+  );
   return (
-    <div role="radiogroup" aria-label={label} className={`flex rounded-2xl border border-white/10 bg-black p-1 ${className}`}>
+    <div role="radiogroup" aria-label={label} className={`relative flex rounded-2xl border border-white/10 bg-black p-1 ${className}`}>
+      <motion.div
+        aria-hidden="true"
+        initial={false}
+        className="pointer-events-none absolute top-1 bottom-1 rounded-xl bg-white"
+        style={{
+          left: '4px',
+          width: `calc((100% - 8px) / ${Math.max(1, options.length)})`,
+        }}
+        animate={{ x: `${activeIdx * 100}%` }}
+        transition={spring.pill}
+      />
       {options.map((o) => {
         const on = o.id === value;
         return (
@@ -52,9 +66,8 @@ export function Segmented<T extends string>({
             role="radio"
             aria-checked={on}
             onClick={() => onChange(o.id)}
-            className={`hit-44 relative min-h-[40px] flex-1 rounded-xl px-2 text-xs font-semibold transition-colors ${on ? 'text-zinc-950' : 'text-zinc-400 hover:text-white'}`}
+            className={`hit-44 relative z-10 min-h-[40px] flex-1 rounded-xl px-2 text-xs font-semibold transition-colors ${on ? 'text-zinc-950 font-bold' : 'text-zinc-400 hover:text-white'}`}
           >
-            {on && <motion.span layoutId={layout} transition={spring.pill} className="absolute inset-0 rounded-xl bg-white" />}
             <span className="relative z-10 whitespace-nowrap">{o.label}</span>
           </button>
         );

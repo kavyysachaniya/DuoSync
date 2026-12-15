@@ -537,11 +537,15 @@ export const NotificationInbox: React.FC<Props> = ({
           initial={{ opacity: 0, x: reduced ? 0 : '100%' }}
           animate={{ opacity: 1, x: swipeDx }}
           exit={{ opacity: 0, x: reduced ? 0 : '100%' }}
-          transition={swipeDx > 0 ? { duration: 0 } : spring.sheet}
+          transition={
+            swipeDx > 0
+              ? { duration: 0 }
+              : { duration: reduced ? 0.12 : 0.28, ease: [0.22, 1, 0.36, 1] }
+          }
           onTouchStart={onTouchStart}
           onTouchMove={onTouchMove}
           onTouchEnd={onTouchEnd}
-          className="fixed inset-x-0 z-50 bg-black text-zinc-100 flex flex-col overflow-hidden"
+          className="fixed inset-x-0 z-50 bg-black text-zinc-100 flex flex-col overflow-hidden will-change-transform"
           style={{
             top: viewportMetrics.top,
             height: viewportMetrics.height,
@@ -550,7 +554,7 @@ export const NotificationInbox: React.FC<Props> = ({
           }}
         >
           {/* Fixed Top Header — always pinned above scrolling messages & keyboard */}
-          <header className="shrink-0 h-14 px-3 sm:px-6 border-b border-white/[0.08] bg-black/95 backdrop-blur-md flex items-center justify-between gap-2">
+          <header className="shrink-0 h-14 px-3 sm:px-6 border-b border-white/[0.08] bg-black flex items-center justify-between gap-2">
             <div className="flex items-center gap-2.5 min-w-0">
               <button
                 type="button"
@@ -660,9 +664,26 @@ export const NotificationInbox: React.FC<Props> = ({
                     className="flex-1 min-h-full flex flex-col justify-end gap-2.5 pb-1"
                   >
                     {threadLoading ? (
-                      <div className="space-y-2.5 my-auto">
-                        <Skeleton className="h-14 w-3/4 rounded-2xl" />
-                        <Skeleton className="h-14 w-2/3 ml-auto rounded-2xl" />
+                      <div className="space-y-3 py-2" aria-busy="true" aria-label="Loading conversation">
+                        <div className="flex justify-start">
+                          <div className="max-w-[74%] w-56 rounded-2xl rounded-tl-md bg-[#111118] border border-white/[0.06] px-3.5 py-3 space-y-2">
+                            <Skeleton className="h-3.5 w-40 rounded-full" />
+                            <Skeleton className="h-3.5 w-28 rounded-full" />
+                            <Skeleton className="h-2.5 w-14 ml-auto rounded-full" />
+                          </div>
+                        </div>
+                        <div className="flex justify-end">
+                          <div className="max-w-[70%] w-48 rounded-2xl rounded-tr-md bg-rose-500/10 border border-rose-400/20 px-3.5 py-3 space-y-2">
+                            <Skeleton className="h-3.5 w-36 rounded-full" />
+                            <Skeleton className="h-2.5 w-14 ml-auto rounded-full" />
+                          </div>
+                        </div>
+                        <div className="flex justify-start">
+                          <div className="max-w-[65%] w-44 rounded-2xl rounded-tl-md bg-[#111118] border border-white/[0.06] px-3.5 py-3 space-y-2">
+                            <Skeleton className="h-3.5 w-32 rounded-full" />
+                            <Skeleton className="h-2.5 w-12 ml-auto rounded-full" />
+                          </div>
+                        </div>
                       </div>
                     ) : threadMessages.length === 0 ? (
                       <p className="py-12 text-center text-xs text-zinc-500">
@@ -915,40 +936,57 @@ export const NotificationInbox: React.FC<Props> = ({
                     transition={tween.fast}
                     className="space-y-2"
                   >
-                    <ul className="divide-y divide-white/[0.06]">
-                      {(threads ?? []).map((t) => (
-                        <li key={t.id}>
-                          <button
-                            type="button"
-                            onClick={() => openChatThread(t)}
-                            className="flex w-full min-h-[72px] items-center gap-3 rounded-2xl px-2 py-3 text-left transition-colors hover:bg-white/[0.04] active:bg-white/[0.07] cursor-pointer"
-                          >
-                            <UserAvatar
-                              name={t.partnerName || defaultPartnerName || 'Partner'}
-                              photoUrl={t.partnerPhotoUrl ?? defaultPartnerPhotoUrl}
-                              size="lg"
-                            />
-                            <span className="min-w-0 flex-1">
-                              <span className="flex items-baseline justify-between gap-2">
-                                <span className="text-sm font-semibold text-white truncate">
-                                  {t.title} · {t.partnerName}
+                    {threads === null ? (
+                      <div className="divide-y divide-white/[0.06]" aria-busy="true" aria-label="Loading conversations">
+                        {[0, 1, 2].map((i) => (
+                          <div key={i} className="flex min-h-[72px] items-center gap-3 px-2 py-3">
+                            <Skeleton className="h-12 w-12 rounded-full shrink-0" />
+                            <div className="min-w-0 flex-1 space-y-2">
+                              <div className="flex items-center justify-between gap-3">
+                                <Skeleton className="h-3.5 w-36 rounded-full" />
+                                <Skeleton className="h-3 w-8 rounded-full shrink-0" />
+                              </div>
+                              <Skeleton className="h-3 w-48 rounded-full" />
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <ul className="divide-y divide-white/[0.06]">
+                        {threads.map((t) => (
+                          <li key={t.id}>
+                            <button
+                              type="button"
+                              onClick={() => openChatThread(t)}
+                              className="flex w-full min-h-[72px] items-center gap-3 rounded-2xl px-2 py-3 text-left transition-colors hover:bg-white/[0.04] active:bg-white/[0.07] cursor-pointer"
+                            >
+                              <UserAvatar
+                                name={t.partnerName || defaultPartnerName || 'Partner'}
+                                photoUrl={t.partnerPhotoUrl ?? defaultPartnerPhotoUrl}
+                                size="lg"
+                              />
+                              <span className="min-w-0 flex-1">
+                                <span className="flex items-baseline justify-between gap-2">
+                                  <span className="text-sm font-semibold text-white truncate">
+                                    {t.title} · {t.partnerName}
+                                  </span>
+                                  <span className="shrink-0 text-xs text-zinc-500">{timeAgo(t.lastMessageAt)}</span>
                                 </span>
-                                <span className="shrink-0 text-xs text-zinc-500">{timeAgo(t.lastMessageAt)}</span>
+                                <span className="mt-0.5 block text-xs text-zinc-400 truncate">
+                                  {t.lastSenderId === currentUserId ? 'You: ' : ''}
+                                  {t.lastMessage || 'Open conversation'}
+                                </span>
                               </span>
-                              <span className="mt-0.5 block text-xs text-zinc-400 truncate">
-                                {t.lastSenderId === currentUserId ? 'You: ' : ''}
-                                {t.lastMessage || 'Open conversation'}
-                              </span>
-                            </span>
-                            {t.unreadCount > 0 ? (
-                              <span className="h-2.5 w-2.5 rounded-full bg-rose-500 shrink-0" />
-                            ) : (
-                              <ChevronRight className="w-4 h-4 text-zinc-600 shrink-0" />
-                            )}
-                          </button>
-                        </li>
-                      ))}
-                    </ul>
+                              {t.unreadCount > 0 ? (
+                                <span className="h-2.5 w-2.5 rounded-full bg-rose-500 shrink-0" />
+                              ) : (
+                                <ChevronRight className="w-4 h-4 text-zinc-600 shrink-0" />
+                              )}
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
                   </motion.div>
                 ) : (
                   <motion.div
@@ -959,9 +997,27 @@ export const NotificationInbox: React.FC<Props> = ({
                     transition={tween.fast}
                   >
                     {items === null && !loadError && (
-                      <div className="space-y-3" aria-busy>
-                        {[0, 1, 2, 3].map((i) => (
-                          <Skeleton key={i} className="h-20" />
+                      <div className="divide-y divide-white/[0.06]" aria-busy="true" aria-label="Loading notifications">
+                        {[0, 1, 2, 3, 4].map((i) => (
+                          <div key={i} className="flex min-h-[72px] items-start gap-3 px-2 py-3">
+                            <Skeleton className="h-12 w-12 rounded-full shrink-0 mt-0.5" />
+                            <div className="min-w-0 flex-1 space-y-2">
+                              <div className="flex items-center justify-between gap-3">
+                                <Skeleton className="h-4 w-44 rounded-full" />
+                                <Skeleton className="h-3 w-8 rounded-full shrink-0" />
+                              </div>
+                              <Skeleton className="h-3.5 w-56 rounded-full" />
+                              {i % 2 === 0 && (
+                                <div className="flex items-center justify-between pt-1">
+                                  <Skeleton className="h-5 w-16 rounded-full" />
+                                  <div className="flex -space-x-2">
+                                    <Skeleton className="h-9 w-9 rounded-lg border-2 border-black" />
+                                    <Skeleton className="h-9 w-9 rounded-lg border-2 border-black" />
+                                  </div>
+                                </div>
+                              )}
+                            </div>
+                          </div>
                         ))}
                       </div>
                     )}

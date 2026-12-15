@@ -1021,7 +1021,34 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
       )}
 
       {(inboxMounted || inboxOpen) && (
-        <Suspense fallback={null}>
+        <Suspense
+          fallback={
+            inboxOpen ? (
+              <div
+                aria-busy="true"
+                aria-label="Loading notifications"
+                className="fixed inset-0 z-50 bg-black text-zinc-100 flex flex-col"
+                style={{ paddingTop: 'var(--sat)', paddingBottom: 'var(--sab)' }}
+              >
+                <div className="h-14 px-4 border-b border-white/[0.08] flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-xl bg-white/[0.05] animate-pulse" />
+                  <div className="h-4 w-28 rounded-full bg-white/[0.07] animate-pulse" />
+                </div>
+                <div className="p-4 space-y-3 max-w-xl w-full mx-auto">
+                  {[0, 1, 2, 3].map((i) => (
+                    <div key={i} className="flex items-start gap-3 py-2">
+                      <div className="h-12 w-12 rounded-full bg-white/[0.07] animate-pulse shrink-0" />
+                      <div className="flex-1 space-y-2">
+                        <div className="h-4 w-44 rounded-full bg-white/[0.07] animate-pulse" />
+                        <div className="h-3.5 w-56 rounded-full bg-white/[0.05] animate-pulse" />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ) : null
+          }
+        >
           <NotificationInbox
             open={inboxOpen}
             currentUserId={me.user.id}

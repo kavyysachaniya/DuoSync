@@ -27,7 +27,6 @@ import {
   CareRoutineSchedule,
   CareRoutineSlot,
   CareSegment,
-  getWeekdayFromDate,
   PartnerProfileView,
 } from '../types';
 
@@ -190,7 +189,6 @@ export const SkinDashboard: React.FC<SkinDashboardProps> = ({
     [skincareCategories, haircareCategories, bodycareCategories]
   );
   const activeCategories = categoriesBySegment[activeSegment] || [];
-  const todayWeekday = useMemo(() => getWeekdayFromDate(todayDate), [todayDate]);
 
   // Only the viewed person's products and explicitly shared ones.
   const ownSegment = useMemo(
@@ -257,21 +255,7 @@ export const SkinDashboard: React.FC<SkinDashboardProps> = ({
     setReordering((v) => !v);
   };
 
-  // 2. Today's Weekly Routine Checklist. The routine follows the product, so it stays listed between bottles.
-  const todayScheduledProducts = useMemo(() => {
-    return segmentProducts.filter((p) => {
-      const isWeekly =
-        p.scheduleType === 'weekly' || (p.routineTime === 'weekly' && p.scheduleType !== 'daily');
-      return isWeekly && p.scheduledDays.includes(todayWeekday);
-    });
-  }, [segmentProducts, todayWeekday]);
-
-  const isDoneToday = (id: string) => Boolean(routineCompletionsMap[`${profile.slot}_${id}_${todayDate}`]?.completed);
-  // Sort checklist: pending items first, completed items moved to the end
-  const sortedChecklist = [...todayScheduledProducts].sort((a, b) => Number(isDoneToday(a.id)) - Number(isDoneToday(b.id)));
-  const checklistDoneCount = todayScheduledProducts.filter((p) => isDoneToday(p.id)).length;
-
-  // All-category daily checklist completeness across Skincare, Haircare & Bodycare (for top button dot + blink)
+  // All-category daily checklist completeness across Skincare, Haircare & Bodycare (for blinking dot)
   const dailyChecklistStatus = useMemo(() => {
     const jsDay = new Date(`${todayDate}T12:00:00Z`).getUTCDay();
     const visibleShelf = products.filter(
@@ -322,36 +306,11 @@ export const SkinDashboard: React.FC<SkinDashboardProps> = ({
 
   return (
     <div className="space-y-4 pb-32 sm:pb-16 min-w-0">
-      {/* 1. PERSONAL HEADER with Top Checklist Button across Skincare / Haircare / Bodycare */}
+      {/* 1. PERSONAL HEADER */}
       <ScreenHeader
         eyebrow="PERSONAL CARE STUDIO"
         title={`${profile.name}’s Personal Care Routine`}
         subtitle="Your skincare, haircare and bodycare, in one shelf."
-        badge={
-          <button
-            type="button"
-            onClick={() => setChecklistOpen(true)}
-            aria-label="Open Day & Night Routine Checklist"
-            className="hit-44 relative inline-flex items-center gap-1.5 h-9 px-3 rounded-full bg-[#0A0A0F] hover:bg-white/[0.08] border border-white/12 text-xs font-semibold text-white transition-colors cursor-pointer"
-          >
-            <span className="relative inline-flex items-center justify-center">
-              <ListChecks className="w-4 h-4 text-accent-300" />
-              {dailyChecklistStatus.incomplete > 0 && (
-                <span
-                  aria-hidden="true"
-                  style={blinkChecklist ? { animation: 'checklistHalo 1.2s ease-in-out 4' } : undefined}
-                  className="absolute -right-1 -top-1 h-2.5 w-2.5 rounded-full bg-rose-500 border border-black"
-                />
-              )}
-            </span>
-            <span>Checklist</span>
-            {dailyChecklistStatus.total > 0 && (
-              <span className="text-[10px] font-mono text-zinc-400">
-                {dailyChecklistStatus.done}/{dailyChecklistStatus.total}
-              </span>
-            )}
-          </button>
-        }
       />
 
       {/* 2. SEGMENTED CONTROL (Skincare / Haircare / Bodycare) + Round White "+" Button */}
@@ -397,13 +356,28 @@ export const SkinDashboard: React.FC<SkinDashboardProps> = ({
         </button>}
       </div>
 
-      {/* 3. TODAY'S CARE ROUTINE ROW (1px hairline above and below, no box, no fill) */}
+      {/* 3. CHECKLIST & SEARCH/FILTER TOOLBAR ROW (replaces old Today's Care Routine row) */}
       <TodayRow
-        title="Today’s Care Routine"
-        statusText={
-          todayScheduledProducts.length === 0
-            ? 'No routine today'
-            : `${checklistDoneCount}/${todayScheduledProducts.length} completed`
+        title="Checklist"
+        leftAction={
+          <button
+            type="button"
+            onClick={() => setChecklistOpen(true)}
+            aria-label="Open Day & Night Routine Checklist"
+            className="hit-44 relative inline-flex items-center gap-2 h-9 px-3.5 rounded-full bg-[#0A0A0F] hover:bg-white/[0.08] border border-white/12 text-xs font-semibold text-white transition-colors active:scale-95 cursor-pointer"
+          >
+            <span className="relative inline-flex items-center justify-center">
+              <ListChecks className="w-4 h-4 text-accent-300" />
+              {dailyChecklistStatus.incomplete > 0 && (
+                <span
+                  aria-hidden="true"
+                  style={blinkChecklist ? { animation: 'checklistHalo 1.2s ease-in-out 4' } : undefined}
+                  className="absolute -right-1 -top-1 h-2.5 w-2.5 rounded-full bg-rose-500 border border-black"
+                />
+              )}
+            </span>
+            <span>Checklist</span>
+          </button>
         }
         showSearchFilter={true}
         isSearchOpen={isSearchOpen}
@@ -413,37 +387,7 @@ export const SkinDashboard: React.FC<SkinDashboardProps> = ({
         onSearchChange={setSearchQuery}
         onOpenFilter={() => setIsFilterSheetOpen(true)}
         hasActiveFilters={hasActiveSkinFilters}
-      >
-        {todayScheduledProducts.length > 0 && (
-          <div className="flex items-center gap-2 overflow-x-auto no-scrollbar py-1.5">
-            {sortedChecklist.map((prod) => {
-              const isDone = Boolean(
-                routineCompletionsMap[`${profile.slot}_${prod.id}_${todayDate}`]?.completed
-              );
-              return (
-                <button
-                  key={prod.id}
-                  type="button"
-                  onClick={() => !readOnly && onToggleRoutineCompletion(prod.id, todayDate, !isDone)}
-                  disabled={readOnly}
-                  className={`hit-44 min-h-[34px] px-3.5 py-1 rounded-full border text-xs font-medium whitespace-nowrap transition-all active:scale-95 shrink-0 flex items-center gap-1.5 ${
-                    isDone
-                      ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300 line-through opacity-75'
-                      : 'bg-white/[0.04] border-white/10 text-white hover:border-white/20'
-                  }`}
-                >
-                  <span className={`w-1.5 h-1.5 rounded-full ${isDone ? 'bg-emerald-400' : 'bg-white/40'}`} />
-                  <span>{prod.name}</span>
-                  <span className="text-[10px] text-white/40 font-mono">({prod.subCategory})</span>
-                  {prod.units.length > 0 && !prod.units.some((u) => u.status === 'in_use') && (
-                    <span className="text-[10px] font-medium text-amber-300">no open bottle</span>
-                  )}
-                </button>
-              );
-            })}
-          </div>
-        )}
-      </TodayRow>
+      />
 
       {/* 4. CATEGORY CHIP BAR + SORT / REORDER */}
       <div className="space-y-2.5">

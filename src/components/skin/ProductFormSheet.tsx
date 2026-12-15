@@ -1,6 +1,7 @@
 // Add / edit a catalogue product. Physical bottles are only entered when the product is first added;
 // afterwards they are managed one by one from the product screen.
 import React, { useEffect, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
 import { ProductInput } from '../../services/apiClient';
 import { CareProduct, CareSegment, WEEKDAY_OPTIONS, WeekDay } from '../../types';
 import { PhotoField, usePhotoUpload } from '../forms/photo';
@@ -56,6 +57,7 @@ export const ProductFormSheet: React.FC<Props> = ({
   const [shared, setShared] = useState(false);
   const [weekly, setWeekly] = useState<'daily' | 'weekly'>('daily');
   const [time, setTime] = useState<'am' | 'pm' | 'both'>('both');
+  const [timeTouched, setTimeTouched] = useState(false);
   const [days, setDays] = useState<WeekDay[]>(['wednesday', 'sunday']);
   const [bottles, setBottles] = useState(1);
   const [openOne, setOpenOne] = useState(true);
@@ -76,8 +78,10 @@ export const ProductFormSheet: React.FC<Props> = ({
     setSize(product?.size ?? '');
     setNotes(product?.notes ?? '');
     setShared(product?.shared ?? false);
-    setWeekly(product && (product.scheduleType === 'weekly' || product.routineTime === 'weekly') ? 'weekly' : 'daily');
-    setTime(product && product.routineTime !== 'weekly' ? product.routineTime : 'both');
+    const isWeekly = Boolean(product && (product.scheduleType === 'weekly' || product.routineTime === 'weekly'));
+    setWeekly(isWeekly ? 'weekly' : 'daily');
+    setTime(product ? (product.routineTime === 'weekly' ? 'pm' : product.routineTime) : 'both');
+    setTimeTouched(Boolean(product));
     setDays(product?.scheduledDays.length ? product.scheduledDays : ['wednesday', 'sunday']);
     setBottles(1);
     setOpenOne(true);
@@ -114,7 +118,7 @@ export const ProductFormSheet: React.FC<Props> = ({
       notes: notes.trim(),
       scheduleType: weekly,
       scheduledDays: weekly === 'weekly' ? days : [],
-      routineTime: weekly === 'weekly' ? 'weekly' : time,
+      routineTime: time,
       ...(upload.mediaId !== undefined ? { imageMediaId: upload.mediaId } : {}),
       ...(canShare && shared !== (product?.shared ?? false) ? { shared } : {}),
       ...(!editing ? { units: [toUnitInput(purchase, bottles, openOne)], requestId: requestId.current } : {}),
@@ -183,25 +187,53 @@ export const ProductFormSheet: React.FC<Props> = ({
 
         <section className="space-y-2.5">
           <SectionLabel>Routine</SectionLabel>
-          <Segmented<'daily' | 'weekly'> label="How often" value={weekly} onChange={setWeekly} options={[{ id: 'daily', label: 'Every day' }, { id: 'weekly', label: 'Certain days' }]} />
-          {weekly === 'daily' ? (
-            <Segmented<'am' | 'pm' | 'both'> label="Time of day" value={time} onChange={setTime} options={[{ id: 'am', label: 'Morning' }, { id: 'pm', label: 'Night' }, { id: 'both', label: 'Both' }]} />
-          ) : (
-            <div className="grid grid-cols-4 gap-1 min-[372px]:grid-cols-7" role="group" aria-label="Days of the week">
-              {WEEKDAY_OPTIONS.map((d) => (
-                <button
-                  key={d.id}
-                  type="button"
-                  aria-pressed={days.includes(d.id)}
-                  aria-label={d.label}
-                  onClick={() => toggleDay(d.id)}
-                  className={`min-h-[44px] rounded-xl font-mono text-xs font-bold transition-colors active:scale-95 ${days.includes(d.id) ? 'bg-accent-500 text-zinc-950' : 'border border-white/10 bg-black text-zinc-500'}`}
-                >
-                  {d.shortLabel.slice(0, 2)}
-                </button>
-              ))}
-            </div>
-          )}
+          <Segmented<'daily' | 'weekly'>
+            label="How often"
+            value={weekly}
+            onChange={(next) => {
+              setWeekly(next);
+              if (!timeTouched) {
+                setTime(next === 'weekly' ? 'pm' : 'both');
+              }
+            }}
+            options={[{ id: 'daily', label: 'Every day' }, { id: 'weekly', label: 'Certain days' }]}
+          />
+          <Segmented<'am' | 'pm' | 'both'>
+            label="Time of day"
+            value={time}
+            onChange={(next) => {
+              setTimeTouched(true);
+              setTime(next);
+            }}
+            options={[{ id: 'am', label: 'Morning' }, { id: 'pm', label: 'Night' }, { id: 'both', label: 'Both' }]}
+          />
+          <AnimatePresence initial={false}>
+            {weekly === 'weekly' && (
+              <motion.div
+                key="weekly-days"
+                initial={{ opacity: 0, height: 0, x: 20 }}
+                animate={{ opacity: 1, height: 'auto', x: 0 }}
+                exit={{ opacity: 0, height: 0, x: -20 }}
+                transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+                className="overflow-hidden"
+              >
+                <div className="grid grid-cols-4 gap-1 pt-0.5 min-[372px]:grid-cols-7" role="group" aria-label="Days of the week">
+                  {WEEKDAY_OPTIONS.map((d) => (
+                    <button
+                      key={d.id}
+                      type="button"
+                      aria-pressed={days.includes(d.id)}
+                      aria-label={d.label}
+                      onClick={() => toggleDay(d.id)}
+                      className={`min-h-[44px] rounded-xl font-mono text-xs font-bold transition-colors active:scale-95 ${days.includes(d.id) ? 'bg-accent-500 text-zinc-950' : 'border border-white/10 bg-black text-zinc-500'}`}
+                    >
+                      {d.shortLabel.slice(0, 2)}
+                    </button>
+                  ))}
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
         </section>
 
         {!editing && (
