@@ -404,19 +404,55 @@ describe('cycle API, PGlite constraints, partner privacy, and 2-day reminders', 
     assert.equal(himCycleOn.body.cycleData.partner.partnerCycleAlerts, true);
     assert.equal(himCycleOn.body.cycleData.partner.logs.length, 1);
 
-    // 2. Partner sends a 1-tap Care Check-in straight to Her notifications
+    // 2. Partner sends a Care Check-in straight to Her notifications (spawns chat thread)
     const careRes = await him.post('/api/data/cycle/care-checkin', {
       message: 'Bringing warm tea soon',
     });
     assert.equal(careRes.status, 201);
+    assert.ok(careRes.body.threadId);
     const herInbox = await her.get('/api/notifications');
     assert.equal(herInbox.status, 200);
+    const careNotif = herInbox.body.notifications.find(
+      (n: { type: string; payload?: { message?: string }; threadId?: string | null }) =>
+        n.type === 'cycle_care_checkin' && n.payload?.message === 'Bringing warm tea soon'
+    );
+    assert.ok(careNotif);
+    assert.equal(careNotif.threadId, careRes.body.threadId);
+
+    // 2b. She replies inside the thread -> Him receives thread_message notification and reads thread
+    const replyRes = await her.post(`/api/notifications/threads/${careRes.body.threadId}/messages`, {
+      body: 'Thank you, resting right now!',
+    });
+    assert.equal(replyRes.status, 201);
+    assert.equal(replyRes.body.message.body, 'Thank you, resting right now!');
+
+    const himInbox2 = await him.get('/api/notifications');
     assert.ok(
-      herInbox.body.notifications.some(
-        (n: { type: string; payload?: { message?: string } }) =>
-          n.type === 'cycle_care_checkin' && n.payload?.message === 'Bringing warm tea soon'
+      himInbox2.body.notifications.some(
+        (n: { type: string; threadId?: string | null; payload?: { message?: string } }) =>
+          n.type === 'thread_message' &&
+          n.threadId === careRes.body.threadId &&
+          n.payload?.message === 'Thank you, resting right now!'
       )
     );
+
+    const himThread = await him.get(`/api/notifications/threads/${careRes.body.threadId}`);
+    assert.equal(himThread.status, 200);
+    assert.equal(himThread.body.messages.length, 2);
+
+    const himThreadsList = await him.get('/api/notifications/threads');
+    assert.equal(himThreadsList.status, 200);
+    assert.equal(himThreadsList.body.threads.length, 1);
+
+    // 2c. Partner email alerts default to false; explicit opt-in sends rich partner cycle alert email
+    assert.equal(himCycleOn.body.cycleData.partner.partnerCycleEmailAlerts, false);
+    assert.equal(memoryOutbox.length, 0);
+    const optEmail = await him.put('/api/data/cycle/partner-alerts', { emailEnabled: true });
+    assert.equal(optEmail.status, 200);
+    assert.equal(optEmail.body.emailEnabled, true);
+    await her.put('/api/data/cycle/daily', { date: today, flow: 'heavy', symptoms: ['cramps'] });
+    assert.equal(memoryOutbox.length, 1);
+    assert.ok(memoryOutbox[0].text.includes('Cramps') || memoryOutbox[0].text.includes('heavy flow'));
 
     // 3. Her turns OFF shareSymptomsWithPartner -> Him still sees period dates/phase, logs=[]
     const hideSym = await her.put('/api/data/cycle/settings', { shareSymptomsWithPartner: false });

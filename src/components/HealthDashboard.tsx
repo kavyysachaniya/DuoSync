@@ -71,7 +71,7 @@ interface HealthDashboardProps {
     updates: { flow?: CycleFlow; symptoms?: string[]; note?: string }
   ) => Promise<unknown>;
   onUpdateCycleSettings?: (updates: Partial<CycleSettingsData>) => Promise<unknown>;
-  onTogglePartnerAlerts?: (enabled: boolean) => Promise<unknown>;
+  onTogglePartnerAlerts?: (opts: boolean | { enabled?: boolean; emailEnabled?: boolean }) => Promise<unknown>;
   onSendCareCheckin?: (message?: string) => Promise<unknown>;
 }
 

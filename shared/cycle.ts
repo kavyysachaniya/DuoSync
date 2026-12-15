@@ -206,6 +206,7 @@ export interface CycleBundle {
   periods: CyclePeriodData[];
   logs: CycleDailyLogData[];
   partnerCycleAlerts?: boolean;
+  partnerCycleEmailAlerts?: boolean;
 }
 
 export interface CycleAverages {

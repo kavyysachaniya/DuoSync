@@ -474,8 +474,8 @@ export function useWorkspace(me: Me | null, onMeChange: (me: Me) => void, onErro
   );
 
   const setPartnerCycleAlerts = useCallback(
-    async (enabled: boolean) => {
-      const res = await guard(() => api.data.setPartnerCycleAlerts(enabled));
+    async (opts: boolean | { enabled?: boolean; emailEnabled?: boolean }) => {
+      const res = await guard(() => api.data.setPartnerCycleAlerts(opts));
       if (res) {
         setSnapshot((s) =>
           s?.cycleData?.partner
@@ -483,7 +483,11 @@ export function useWorkspace(me: Me | null, onMeChange: (me: Me) => void, onErro
                 ...s,
                 cycleData: {
                   ...s.cycleData,
-                  partner: { ...s.cycleData.partner, partnerCycleAlerts: enabled },
+                  partner: {
+                    ...s.cycleData.partner,
+                    partnerCycleAlerts: res.enabled,
+                    partnerCycleEmailAlerts: res.emailEnabled,
+                  },
                 },
               }
             : s

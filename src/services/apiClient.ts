@@ -4,6 +4,8 @@
 
 import type {
   ApiNotification,
+  ChatMessageDoc,
+  ChatThreadSummary,
   SuggestionIntent,
   SuggestionResponse,
   ReminderPreferences,
@@ -353,10 +355,14 @@ export const api = {
       request<{ log: CycleDailyLogData }>('PUT', '/api/data/cycle/daily', d).then((r) => r.log),
     updateCycleSettings: (d: Partial<CycleSettingsData>) =>
       request<{ settings: CycleSettingsData }>('PUT', '/api/data/cycle/settings', d).then((r) => r.settings),
-    setPartnerCycleAlerts: (enabled: boolean) =>
-      request<{ ok: true; enabled: boolean }>('PUT', '/api/data/cycle/partner-alerts', { enabled }),
+    setPartnerCycleAlerts: (opts: boolean | { enabled?: boolean; emailEnabled?: boolean }) =>
+      request<{ ok: true; enabled: boolean; emailEnabled: boolean }>(
+        'PUT',
+        '/api/data/cycle/partner-alerts',
+        typeof opts === 'boolean' ? { enabled: opts } : opts
+      ),
     sendCycleCareCheckin: (message?: string) =>
-      request<{ ok: true; message: string }>('POST', '/api/data/cycle/care-checkin', {
+      request<{ ok: true; message: string; threadId?: string }>('POST', '/api/data/cycle/care-checkin', {
         ...(message ? { message } : {}),
       }),
   },
@@ -379,6 +385,23 @@ export const api = {
       }),
     saveSuggestion: (suggestionId: string) =>
       request<{ savedOutfitId: string; already: boolean }>('POST', `/api/notifications/outfit-suggestions/${suggestionId}/save`, {}),
+    listThreads: () => request<{ threads: ChatThreadSummary[] }>('GET', '/api/notifications/threads'),
+    createThread: (d: {
+      topicType?: 'care_checkin' | 'general';
+      title?: string;
+      contextRef?: string;
+      seedMessage?: string;
+      seedSenderId?: string;
+      initialMessage: string;
+      sourceNotificationId?: string;
+    }) => request<{ threadId: string; message: ChatMessageDoc }>('POST', '/api/notifications/threads', d),
+    getThread: (threadId: string) =>
+      request<{
+        thread: { id: string; topicType: 'care_checkin' | 'general'; title: string; contextRef: string; lastMessageAt: string };
+        messages: ChatMessageDoc[];
+      }>('GET', `/api/notifications/threads/${threadId}`),
+    sendThreadMessage: (threadId: string, body: string) =>
+      request<{ ok: true; message: ChatMessageDoc }>('POST', `/api/notifications/threads/${threadId}/messages`, { body }),
   },
 
   push: {

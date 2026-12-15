@@ -257,16 +257,19 @@ export function partnerCycleAlertEmail(
 ): OutgoingEmail {
   const url = `${getAppUrl()}/?open=health`;
   const who = partnerName.trim() || 'Your partner';
-  const body = `${who} ${headline}. ${detail}`;
+  const cleanHeadline = headline.trim() || 'shared a cycle update';
+  const cleanDetail = detail.trim() || 'Open DuoSync to check in and send support.';
+  const textBody = `${who} ${cleanHeadline}.\n\n${cleanDetail}\n\nOpen Health Dashboard:\n${url}`;
+  const htmlBody = `<p style="margin:0 0 12px">${escapeHtml(`${who} ${cleanHeadline}.`)}</p><p style="margin:0;color:#d4d4d8">${escapeHtml(cleanDetail)}</p>`;
   return {
     to,
-    subject: `DuoSync cycle update from ${who}`,
-    text: `${body}\n\nOpen DuoSync:\n${url}`,
+    subject: `${who} ${cleanHeadline} — DuoSync`,
+    text: textBody,
     html: layout(
-      headline,
-      escapeHtml(body),
+      `${who} · Cycle Update`,
+      htmlBody,
       { label: 'Send a Care Check-in', url },
-      'Sent because partner cycle alerts are enabled in DuoSync.'
+      'Sent because partner cycle email alerts are enabled in DuoSync.'
     ),
   };
 }

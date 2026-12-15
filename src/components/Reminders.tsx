@@ -274,8 +274,10 @@ export const ReminderSetting: React.FC<{ userId: string; email?: string; active:
         </span>
         <span className="min-w-0 flex-1">
           <span className="block text-sm font-medium text-zinc-100">Email Reminders</span>
-          <span className="mt-0.5 block text-xs leading-relaxed text-zinc-500 truncate">
-            {email ? `Send daily check-in & fit reminders to ${email}` : 'Daily check-in & fit reminders by email'}
+          <span className="mt-0.5 block text-xs leading-relaxed text-zinc-500">
+            {email
+              ? `Off by default — account recovery emails always deliver to ${email}.`
+              : 'Off by default — only account recovery uses email unless turned on.'}
           </span>
         </span>
         <button

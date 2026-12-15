@@ -16,6 +16,7 @@ import {
   Copy,
   Droplet,
   Heart,
+  Mail,
   Pencil,
   Plus,
   SlidersHorizontal,
@@ -77,7 +78,7 @@ interface CycleFullScreenModalProps {
     updates: { flow?: CycleFlow; symptoms?: string[]; note?: string }
   ) => Promise<unknown>;
   onUpdateCycleSettings: (updates: Partial<CycleSettingsData>) => Promise<unknown>;
-  onTogglePartnerAlerts?: (enabled: boolean) => Promise<unknown>;
+  onTogglePartnerAlerts?: (opts: boolean | { enabled?: boolean; emailEnabled?: boolean }) => Promise<unknown>;
   onSendCareCheckin?: (message?: string) => Promise<unknown>;
 }
 
@@ -322,11 +323,11 @@ export const CycleFullScreenModal: React.FC<CycleFullScreenModalProps> = ({
     }
   };
 
-  const handleToggleAlerts = async () => {
+  const handleToggleAlerts = async (opts?: { enabled?: boolean; emailEnabled?: boolean }) => {
     if (!onTogglePartnerAlerts || alertsBusy) return;
     setAlertsBusy(true);
     try {
-      await onTogglePartnerAlerts(!cycle?.partnerCycleAlerts);
+      await onTogglePartnerAlerts(opts ?? { enabled: !cycle?.partnerCycleAlerts });
     } finally {
       setAlertsBusy(false);
     }
@@ -829,6 +830,46 @@ export const CycleFullScreenModal: React.FC<CycleFullScreenModalProps> = ({
                         </Button>
                       </div>
                     </form>
+                  )}
+
+                  {/* Partner Notification Channel Choices (Push/In-app vs Email, independent opt-ins) */}
+                  {onTogglePartnerAlerts && (
+                    <div className="rounded-2xl bg-[#0A0A0F] border border-white/[0.08] p-3.5 space-y-2.5">
+                      <div>
+                        <p className="text-xs font-semibold text-white">Your Cycle Alerts</p>
+                        <p className="text-[11px] text-zinc-400">
+                          Choose how you want to be notified when she shares cycle updates or her period approaches.
+                        </p>
+                      </div>
+                      <div className="grid grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          disabled={alertsBusy}
+                          onClick={() => void handleToggleAlerts({ enabled: !cycle?.partnerCycleAlerts })}
+                          className={`min-h-[42px] px-3 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 ${
+                            cycle?.partnerCycleAlerts
+                              ? 'bg-[#fb7185]/18 border-[#fb7185]/45 text-[#fda4af]'
+                              : 'bg-black/70 border-white/[0.08] text-zinc-300 hover:border-white/20'
+                          }`}
+                        >
+                          {cycle?.partnerCycleAlerts ? <Bell className="w-3.5 h-3.5 shrink-0" /> : <BellOff className="w-3.5 h-3.5 shrink-0" />}
+                          <span>{cycle?.partnerCycleAlerts ? 'Reminders On' : 'Reminders Off'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={alertsBusy}
+                          onClick={() => void handleToggleAlerts({ emailEnabled: !cycle?.partnerCycleEmailAlerts })}
+                          className={`min-h-[42px] px-3 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 ${
+                            cycle?.partnerCycleEmailAlerts
+                              ? 'bg-[#38bdf8]/18 border-[#38bdf8]/45 text-[#7dd3fc]'
+                              : 'bg-black/70 border-white/[0.08] text-zinc-300 hover:border-white/20'
+                          }`}
+                        >
+                          <Mail className="w-3.5 h-3.5 shrink-0" />
+                          <span>{cycle?.partnerCycleEmailAlerts ? 'Emails On' : 'Emails Off'}</span>
+                        </button>
+                      </div>
+                    </div>
                   )}
 
                   <div className="rounded-2xl bg-[#0A0A0F] border border-white/[0.06] p-3">

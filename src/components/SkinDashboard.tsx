@@ -45,6 +45,8 @@ interface SkinDashboardProps {
   onAddSubCategory: (segment: CareSegment, categoryName: string) => Promise<boolean>;
   onRemoveSubCategory: (segment: CareSegment, categoryName: string) => Promise<void>;
   onReorderProducts?: (orderedIds: string[]) => Promise<void>;
+  focusProductId?: string | null;
+  onClearFocusProduct?: () => void;
 }
 
 const CARE_SORT_OPTIONS: ReadonlyArray<SortOption<CareSortKey>> = [
@@ -75,6 +77,8 @@ export const SkinDashboard: React.FC<SkinDashboardProps> = ({
   onToggleRoutineCompletion,
   onAddSubCategory,
   onReorderProducts,
+  focusProductId,
+  onClearFocusProduct,
 }) => {
   // 1. Top segment toggle - starts from where user left it
   const [activeSegment, setActiveSegment] = useState<CareSegment>(() => {
@@ -136,6 +140,18 @@ export const SkinDashboard: React.FC<SkinDashboardProps> = ({
   useEffect(() => {
     if (readOnly || showArchived) setReordering(false);
   }, [readOnly, showArchived, activeSegment, profile.slot]);
+
+  useEffect(() => {
+    if (!focusProductId) return;
+    const match = products.find((p) => p.id === focusProductId);
+    if (match) {
+      setActiveSegment(match.segment);
+      setSelectedSubCategory('all');
+      setShowArchived(Boolean(match.archivedAt));
+      setDetailId(match.id);
+    }
+    onClearFocusProduct?.();
+  }, [focusProductId, products, onClearFocusProduct]);
 
   const categoriesBySegment: Record<CareSegment, string[]> = useMemo(
     () => ({

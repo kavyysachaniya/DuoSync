@@ -205,7 +205,7 @@ export async function sendDueCycleReminders(now: Date = new Date()): Promise<{ d
       const [partnerRow] = await sql`
         SELECT wm_other.user_id AS partner_id,
                pu.email AS partner_email,
-               coalesce(prp.email_enabled, false) AS partner_email_enabled,
+               coalesce(prp.partner_cycle_email_alerts, false) AS partner_email_enabled,
                coalesce(prp.partner_cycle_alerts, false) AS partner_opt_in,
                EXISTS (SELECT 1 FROM push_subscriptions pp WHERE pp.user_id = wm_other.user_id AND pp.active) AS partner_has_push
         FROM workspace_members wm_self
@@ -216,12 +216,9 @@ export async function sendDueCycleReminders(now: Date = new Date()): Promise<{ d
         WHERE wm_self.user_id = ${person.user_id}
         LIMIT 1`;
 
-      const partnerEnabled = Boolean(person.notify_partner_on_log || partnerRow?.partner_opt_in);
-      const partnerChannelReady =
-        partnerRow &&
-        partnerEnabled &&
-        ((pushReady && partnerRow.partner_has_push) ||
-          (emailReady && partnerRow.partner_email_enabled && partnerRow.partner_email));
+      const pushAllowed = Boolean((person.notify_partner_on_log || partnerRow?.partner_opt_in) && pushReady && partnerRow?.partner_has_push);
+      const emailAllowed = Boolean(partnerRow?.partner_email_enabled && emailReady && partnerRow?.partner_email);
+      const partnerChannelReady = Boolean(partnerRow && (pushAllowed || emailAllowed));
 
       if (partnerRow && partnerChannelReady) {
         const claimedPartner = await sql`
@@ -238,7 +235,7 @@ export async function sendDueCycleReminders(now: Date = new Date()): Promise<{ d
           let partnerDelivered = false;
           let partnerFailed = false;
 
-          if (pushReady && partnerRow.partner_has_push) {
+          if (pushAllowed) {
             const pDel = await sendPush(partnerRow.partner_id, {
               title: 'DuoSync',
               body: `Heads up: ${herName}’s next period is expected in 2 days.`,
@@ -249,7 +246,7 @@ export async function sendDueCycleReminders(now: Date = new Date()): Promise<{ d
             else if (pDel.failed > 0) partnerFailed = true;
           }
 
-          if (emailReady && partnerRow.partner_email_enabled && partnerRow.partner_email) {
+          if (emailAllowed) {
             const eRes = await sendEmail(
               partnerCycleReminderEmail(partnerRow.partner_email, herName, summary.nextPeriodStart)
             );

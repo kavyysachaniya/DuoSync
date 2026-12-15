@@ -1,6 +1,6 @@
 # DuoSync
 
-A mobile-first PWA for two people (`v3.5.1`): each partner has their own account and dashboard for daily health, cycle tracking, a personal care shelf with per-bottle inventory, and a closet where you can share outfits and daily check-ins.
+A mobile-first PWA for two people (`v3.5.2`): each partner has their own account and dashboard for daily health, cycle tracking, a personal care shelf with per-bottle inventory, and a closet where you can share outfits and two-way check-ins.
 
 ## What it does
 
@@ -12,7 +12,8 @@ A mobile-first PWA for two people (`v3.5.1`): each partner has their own account
   - **Calendar:** Month grid for logged/predicted periods and fertile windows, historical period entry, date editing, and undo.
   - **Phase-Wise Track:** Essential Flo/Clue-style daily check-in (`Discharge & Cervical Fluid`, `Mood & Feelings`, `Physical Signs`, `Energy & Rest`, optional non-period `Spotting / Flow`, notes, and 1-tap `Copy Yesterday`).
   - **Analysis:** Weighted rolling cycle/period averages, min–max regularity span, stacked past-cycle comparison strips, phase-aligned symptom patterns, and cross-metric averages (Sleep, Hydration, Steps, Weight per phase).
-  - **Partner Care & Privacy:** Separate switches for sharing cycle dates vs daily symptoms/notes, 2-day pre-period & daily-log push/email alerts, and personalized `Send Care` notes straight to her notifications.
+  - **Partner Care & Privacy:** Separate switches for sharing cycle dates vs daily symptoms/notes, independent partner push & email cycle alert choices (emails off by default), 2-day pre-period alerts, and personalized `Send Care` notes that start two-way reply threads.
+- **Full-Screen Notification Centre & Chats.** Swipeable Instagram-style `Activity` & `Chats` screen where every notification is actionable — reply back and forth in Care threads, respond to outfit suggestions, or jump directly to expiring/low-stock products. Non-recovery emails stay off by default (account verification and password reset always stay active).
 - **Care inventory (Skin).** Each product tracks every physical bottle: sealed backups, the one in use, finished, and discarded bottles. Records purchase history, lifecycle timelines, low-stock and expiry reminders, real usage durations, AM/PM & weekly routines, plus search, filters, sorting, and drag-to-reorder.
 - **Fits (Closet & Outfits).** Multi-photo seamless carousels, custom workspace colour palettes, search/occasion/colour filtering, drag-to-reorder, and *suggest an outfit to your partner* with reactions and a persistent notification inbox.
 - **Security.** Email verification, scrypt passwords (12+ characters), HttpOnly rotating refresh tokens with theft detection, logout-all, password reset, re-authentication before account deletion, database-backed rate limiting, and membership checks on every private endpoint.

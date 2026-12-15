@@ -354,7 +354,8 @@ export type NotificationType =
   | 'outfit_response'
   | 'outfit_reminder'
   | 'partner_cycle_alert'
-  | 'cycle_care_checkin';
+  | 'cycle_care_checkin'
+  | 'thread_message';
 
 export type SuggestionResponse = 'love' | 'maybe_later' | 'not_this_one' | 'remind_me';
 
@@ -380,6 +381,7 @@ export interface ApiNotification {
   type: NotificationType;
   read: boolean;
   createdAt: string;
+  threadId?: string | null;
   sender: { userId: string; displayName: string; gender: Gender | null } | null;
   payload: Record<string, any>;
   suggestion: {
@@ -399,6 +401,28 @@ export interface ApiNotification {
     savedOutfitId: string | null;
     outfit: { id: string; name: string; coverUrl?: string; items: { id: string; name: string; thumbnailUrl: string; category: string }[] } | null;
   } | null;
+}
+
+export interface ChatThreadSummary {
+  id: string;
+  topicType: 'care_checkin' | 'general';
+  title: string;
+  contextRef: string;
+  lastMessageAt: string;
+  lastMessage: string | null;
+  lastSenderId: string | null;
+  partnerName: string;
+  partnerGender: Gender | null;
+  unreadCount: number;
+}
+
+export interface ChatMessageDoc {
+  id: string;
+  threadId: string;
+  senderId: string;
+  senderName: string;
+  body: string;
+  createdAt: string;
 }
 
 export interface SyncCycleData {

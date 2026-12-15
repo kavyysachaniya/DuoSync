@@ -92,7 +92,7 @@ export async function loadCycleBundle(
       ? Promise.resolve([])
       : q`SELECT * FROM user_cycle_logs WHERE user_id = ${targetUserId} AND date >= current_date - 400 ORDER BY date DESC`,
     opts?.isPartnerView && opts.viewerUserId
-      ? q`SELECT partner_cycle_alerts FROM reminder_preferences WHERE user_id = ${opts.viewerUserId}`
+      ? q`SELECT partner_cycle_alerts, partner_cycle_email_alerts FROM reminder_preferences WHERE user_id = ${opts.viewerUserId}`
       : Promise.resolve([]),
   ]);
 
@@ -103,6 +103,7 @@ export async function loadCycleBundle(
   };
   if (opts?.isPartnerView) {
     bundle.partnerCycleAlerts = Boolean(viewerPrefRow[0]?.partner_cycle_alerts);
+    bundle.partnerCycleEmailAlerts = Boolean(viewerPrefRow[0]?.partner_cycle_email_alerts);
   }
   return bundle;
 }
@@ -118,7 +119,7 @@ async function notifyPartnerOfCycleEvent(opts: {
     const [row] = await sql`
       SELECT wm_other.user_id AS partner_id,
              pu.email AS partner_email,
-             coalesce(prp.email_enabled, false) AS partner_email_enabled,
+             coalesce(prp.partner_cycle_email_alerts, false) AS partner_cycle_email_opt_in,
              coalesce(prp.partner_cycle_alerts, false) AS partner_opt_in,
              coalesce(up.display_name, '') AS owner_name,
              coalesce(cs.share_with_partner, true) AS share_with_partner,
@@ -134,7 +135,7 @@ async function notifyPartnerOfCycleEvent(opts: {
       LIMIT 1`;
 
     if (!row || row.share_with_partner === false) return;
-    if (!row.notify_partner_on_log && !row.partner_opt_in) return;
+    if (!row.notify_partner_on_log && !row.partner_opt_in && !row.partner_cycle_email_opt_in) return;
 
     const ownerName = (row.owner_name as string) || 'Your partner';
     const dedupeKey = `${opts.tag}:${opts.ownerUserId}:${opts.dateStr}`;
@@ -158,15 +159,15 @@ async function notifyPartnerOfCycleEvent(opts: {
         created_at = now()`;
     await bumpUser(sql, row.partner_id as string);
 
-    if (vapidConfig()) {
+    if (vapidConfig() && (row.notify_partner_on_log || row.partner_opt_in)) {
       await sendPush(row.partner_id as string, {
-        title: 'DuoSync',
-        body: `${ownerName} ${opts.headline}. ${opts.detail}`,
+        title: `${ownerName} ${opts.headline}`,
+        body: opts.detail,
         url: '/?open=health',
         tag: dedupeKey,
       });
     }
-    if (emailProviderConfigured() && row.partner_email_enabled && row.partner_email) {
+    if (emailProviderConfigured() && row.partner_cycle_email_opt_in && row.partner_email) {
       await sendEmail(
         partnerCycleAlertEmail(row.partner_email as string, ownerName, opts.headline, opts.detail)
       );
@@ -399,22 +400,37 @@ cycleRouter.put(
   })
 );
 
+const partnerAlertsSchema = z
+  .object({
+    enabled: z.boolean().optional(),
+    emailEnabled: z.boolean().optional(),
+  })
+  .refine((b) => b.enabled !== undefined || b.emailEnabled !== undefined, {
+    message: 'Specify at least one partner alert preference.',
+  });
+
 // ── Partner alerts preference & 1-Tap Care Check-in ────────────────────────
 cycleRouter.put(
   '/partner-alerts',
   handler(async (req, res) => {
     const userId = meId(req);
-    const { enabled } = parse(z.object({ enabled: z.boolean() }), req.body);
-    await tx(async (q) => {
-      await q`
-        INSERT INTO reminder_preferences (user_id, partner_cycle_alerts)
-        VALUES (${userId}, ${enabled})
+    const b = parse(partnerAlertsSchema, req.body);
+    const saved = await tx(async (q) => {
+      const [row] = await q`
+        INSERT INTO reminder_preferences (user_id, partner_cycle_alerts, partner_cycle_email_alerts)
+        VALUES (${userId}, ${b.enabled ?? false}, ${b.emailEnabled ?? false})
         ON CONFLICT (user_id) DO UPDATE SET
-          partner_cycle_alerts = ${enabled},
-          updated_at = now()`;
+          partner_cycle_alerts = coalesce(${b.enabled ?? null}, reminder_preferences.partner_cycle_alerts),
+          partner_cycle_email_alerts = coalesce(${b.emailEnabled ?? null}, reminder_preferences.partner_cycle_email_alerts),
+          updated_at = now()
+        RETURNING partner_cycle_alerts, partner_cycle_email_alerts`;
       await bumpUser(q, userId);
+      return {
+        enabled: Boolean(row.partner_cycle_alerts),
+        emailEnabled: Boolean(row.partner_cycle_email_alerts),
+      };
     });
-    res.json({ ok: true, enabled });
+    res.json({ ok: true, ...saved });
   })
 );
 
@@ -446,32 +462,42 @@ cycleRouter.post(
         b.message && b.message.trim().length > 0
           ? b.message.trim()
           : 'Thinking of you today — take it easy and let me bring something warm.';
-      const dedupeKey = `care_checkin:${userId}:${Date.now()}`;
+      const todayYmd = new Date().toISOString().slice(0, 10);
 
+      const [thread] = await q`
+        INSERT INTO chat_threads (workspace_id, topic_type, title, context_ref, created_by)
+        VALUES (${m.workspaceId}, 'care_checkin', ${'Period Care Note'}, ${todayYmd}, ${userId})
+        RETURNING id`;
       await q`
-        INSERT INTO notifications (recipient_id, sender_id, type, payload, dedupe_key)
+        INSERT INTO chat_messages (thread_id, sender_id, body)
+        VALUES (${thread.id}, ${userId}, ${message})`;
+
+      const dedupeKey = `care_checkin:${userId}:${Date.now()}`;
+      await q`
+        INSERT INTO notifications (recipient_id, sender_id, type, thread_id, payload, dedupe_key)
         VALUES (
           ${recipientId},
           ${userId},
           'cycle_care_checkin',
-          ${JSON.stringify({ senderName, message })}::jsonb,
+          ${thread.id},
+          ${JSON.stringify({ senderName, message, threadId: thread.id, date: todayYmd })}::jsonb,
           ${dedupeKey}
         )`;
       await bumpUser(q, recipientId);
       await bumpUser(q, userId);
 
-      return { recipientId, senderName, message };
+      return { recipientId, senderName, message, threadId: thread.id as string };
     });
 
     if (vapidConfig()) {
       await sendPush(outcome.recipientId, {
-        title: `${outcome.senderName} sent a care check-in`,
-        body: outcome.message,
+        title: `${outcome.senderName}: ${outcome.message}`,
+        body: 'Tap to reply in DuoSync.',
         url: '/?open=notifications',
         tag: `care:${userId}`,
       }).catch(() => undefined);
     }
 
-    res.status(201).json({ ok: true, message: outcome.message });
+    res.status(201).json({ ok: true, message: outcome.message, threadId: outcome.threadId });
   })
 );

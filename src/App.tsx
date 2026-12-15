@@ -376,6 +376,7 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
   const [suggestIntent, setSuggestIntent] = useState<SuggestionIntent>('suggest');
   /** Bumped to reopen the current screen: for "Open Fits", and to close its sheets when a notification is tapped. */
   const [fitsVisit, setFitsVisit] = useState(0);
+  const [skinFocusProductId, setSkinFocusProductId] = useState<string | null>(null);
   const [selectedDate, setSelectedDate] = useState<string>(todayDate);
   // Someone looking at "today" keeps looking at today when the date changes; a chosen past day stays.
   const lastToday = useRef(todayDate);
@@ -881,6 +882,8 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
                   onAddSubCategory={handleAddSubCategory}
                   onRemoveSubCategory={handleRemoveSubCategory}
                   onReorderProducts={(ids) => actions.reorderItems('care_products', ids)}
+                  focusProductId={skinFocusProductId}
+                  onClearFocusProduct={() => setSkinFocusProductId(null)}
                 />
               </Suspense>
             </AppErrorBoundary>
@@ -1008,6 +1011,7 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
         <Suspense fallback={null}>
           <NotificationInbox
             open={inboxOpen}
+            currentUserId={me.user.id}
             onClose={() => setInboxOpen(false)}
             syncVersion={snapshot.version}
             onUnreadChange={handleUnreadChange}
@@ -1021,6 +1025,15 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
               setFitsVisit((n) => n + 1);
               selectSection('wardrobe');
               setActiveSlot(whose === 'partner' && partnerProfile ? 'partner' : 'self');
+            }}
+            onOpenHealth={(whose) => {
+              selectSection('health');
+              if (whose) setActiveSlot(whose === 'partner' && partnerProfile ? 'partner' : 'self');
+            }}
+            onOpenSkinProduct={(productId) => {
+              selectSection('skin');
+              setActiveSlot('self');
+              if (productId) setSkinFocusProductId(productId);
             }}
           />
         </Suspense>

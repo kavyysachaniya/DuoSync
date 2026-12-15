@@ -285,7 +285,7 @@ notificationsRouter.get(
     const limit = Math.min(Number(req.query.limit) || 50, 100);
     const m = await resolveWorkspaceMember(userId);
     const rows = await sql`
-      SELECT n.id, n.type, n.payload, n.read_at, n.created_at, n.sender_id,
+      SELECT n.id, n.type, n.payload, n.thread_id, n.read_at, n.created_at, n.sender_id,
              sp.display_name AS sender_name, sp.gender AS sender_gender,
              s.id AS suggestion_id, s.outfit_id, s.occasion, s.message, s.reaction, s.saved_outfit_id,
              s.recipient_id AS suggestion_recipient, s.created_at AS suggestion_created_at,
@@ -332,6 +332,7 @@ notificationsRouter.get(
           type: r.type,
           read: Boolean(r.read_at),
           createdAt: iso(r.created_at),
+          threadId: (r.thread_id as string | null) ?? (r.payload?.threadId as string | null) ?? null,
           sender: r.sender_id ? { userId: r.sender_id, displayName: r.sender_name || '', gender: r.sender_gender ?? null } : null,
           payload: r.payload,
           suggestion: r.suggestion_id
@@ -561,5 +562,271 @@ notificationsRouter.post(
       return { id: copy.id as string, already: false };
     });
     res.json({ ok: true, savedOutfitId: saved.id, already: saved.already });
+  })
+);
+
+// ── Partner Chat Threads (Care Check-ins & multi-chat foundation) ──────────
+notificationsRouter.get(
+  '/threads',
+  handler(async (req, res) => {
+    const userId = me(req);
+    const m = await resolveWorkspaceMember(userId);
+    if (!m) {
+      res.json({ threads: [] });
+      return;
+    }
+
+    const [partnerProfile] = m.partnerId
+      ? await sql`SELECT display_name, gender FROM user_profiles WHERE user_id = ${m.partnerId}`
+      : [];
+    const partnerName = (partnerProfile?.display_name as string) || 'Your partner';
+    const partnerGender = (partnerProfile?.gender as 'male' | 'female' | null) ?? null;
+
+    const rows = await sql`
+      SELECT t.id, t.topic_type, t.title, t.context_ref, t.last_message_at,
+             lm.body AS last_message, lm.sender_id AS last_sender_id,
+             (SELECT count(*)::int FROM notifications n
+              WHERE n.recipient_id = ${userId} AND n.thread_id = t.id
+                AND n.read_at IS NULL AND n.deleted_at IS NULL) AS unread_count
+      FROM chat_threads t
+      LEFT JOIN LATERAL (
+        SELECT body, sender_id FROM chat_messages
+        WHERE thread_id = t.id
+        ORDER BY created_at DESC LIMIT 1
+      ) lm ON true
+      WHERE t.workspace_id = ${m.workspaceId}
+      ORDER BY t.last_message_at DESC
+      LIMIT 40`;
+
+    res.json({
+      threads: rows.map((r) => ({
+        id: r.id,
+        topicType: r.topic_type,
+        title: r.title || 'Chat',
+        contextRef: r.context_ref || '',
+        lastMessageAt: iso(r.last_message_at),
+        lastMessage: (r.last_message as string | null) ?? null,
+        lastSenderId: (r.last_sender_id as string | null) ?? null,
+        partnerName,
+        partnerGender,
+        unreadCount: Number(r.unread_count ?? 0),
+      })),
+    });
+  })
+);
+
+const createThreadSchema = z.object({
+  topicType: z.enum(['care_checkin', 'general']).default('general'),
+  title: z.string().trim().max(120).optional(),
+  contextRef: z.string().trim().max(80).optional(),
+  seedMessage: z.string().trim().max(500).optional(),
+  seedSenderId: zUuid.optional(),
+  initialMessage: z.string().trim().min(1).max(500),
+  sourceNotificationId: zUuid.optional(),
+});
+
+notificationsRouter.post(
+  '/threads',
+  handler(async (req, res) => {
+    const userId = me(req);
+    await rateLimit(`chat_thread:${userId}`, 30, 3600);
+    const b = parse(createThreadSchema, req.body);
+
+    const outcome = await tx(async (q) => {
+      const m = await requireMembership(userId, null, q);
+      if (!m.partnerId) throw new HttpError(409, 'Connect with your partner first.', 'no_partner');
+      const [senderProfile] = await q`SELECT display_name FROM user_profiles WHERE user_id = ${userId}`;
+      const senderName = (senderProfile?.display_name as string) || 'Your partner';
+      const title = b.title?.trim() || (b.topicType === 'care_checkin' ? 'Period Care Note' : 'Chat');
+
+      const [thread] = await q`
+        INSERT INTO chat_threads (workspace_id, topic_type, title, context_ref, created_by)
+        VALUES (${m.workspaceId}, ${b.topicType}, ${title}, ${b.contextRef ?? ''}, ${userId})
+        RETURNING id, topic_type, title, context_ref, last_message_at`;
+
+      if (b.seedMessage && b.seedMessage.trim()) {
+        const seedAuthor = b.seedSenderId === m.partnerId ? m.partnerId : userId;
+        await q`
+          INSERT INTO chat_messages (thread_id, sender_id, body)
+          VALUES (${thread.id}, ${seedAuthor}, ${b.seedMessage.trim()})`;
+      }
+
+      if (b.sourceNotificationId) {
+        await q`
+          UPDATE notifications SET thread_id = ${thread.id}, read_at = coalesce(read_at, now())
+          WHERE id = ${b.sourceNotificationId} AND recipient_id = ${userId}`;
+      }
+
+      const [msg] = await q`
+        INSERT INTO chat_messages (thread_id, sender_id, body)
+        VALUES (${thread.id}, ${userId}, ${b.initialMessage})
+        RETURNING id, thread_id, sender_id, body, created_at`;
+
+      const dedupeKey = `thread_msg:${msg.id}`;
+      await q`
+        INSERT INTO notifications (recipient_id, sender_id, type, thread_id, payload, dedupe_key)
+        VALUES (
+          ${m.partnerId},
+          ${userId},
+          'thread_message',
+          ${thread.id},
+          ${JSON.stringify({
+            senderName,
+            message: b.initialMessage,
+            threadTitle: title,
+            threadId: thread.id,
+          })}::jsonb,
+          ${dedupeKey}
+        )`;
+      await bumpUser(q, m.partnerId);
+      await bumpUser(q, userId);
+
+      return {
+        threadId: thread.id as string,
+        partnerId: m.partnerId,
+        senderName,
+        title,
+        message: {
+          id: msg.id as string,
+          threadId: thread.id as string,
+          senderId: userId,
+          senderName,
+          body: msg.body as string,
+          createdAt: iso(msg.created_at) as string,
+        },
+      };
+    });
+
+    await sendPush(outcome.partnerId, {
+      title: `${outcome.senderName}: ${b.initialMessage}`,
+      body: `${outcome.title} · Tap to reply`,
+      url: '/?open=notifications',
+      tag: `thread:${outcome.threadId}`,
+    }).catch(() => undefined);
+
+    res.status(201).json({ threadId: outcome.threadId, message: outcome.message });
+  })
+);
+
+notificationsRouter.get(
+  '/threads/:id',
+  handler(async (req, res) => {
+    const userId = me(req);
+    const id = parse(zUuid, req.params.id);
+    const m = await requireMembership(userId);
+
+    const [thread] = await sql`
+      SELECT id, workspace_id, topic_type, title, context_ref, last_message_at
+      FROM chat_threads WHERE id = ${id}`;
+    if (!thread || thread.workspace_id !== m.workspaceId) {
+      throw new HttpError(404, 'Conversation not found.', 'not_found');
+    }
+
+    const msgRows = await sql`
+      SELECT m.id, m.thread_id, m.sender_id, m.body, m.created_at,
+             coalesce(up.display_name, 'DuoSync') AS sender_name
+      FROM chat_messages m
+      LEFT JOIN user_profiles up ON up.user_id = m.sender_id
+      WHERE m.thread_id = ${id}
+      ORDER BY m.created_at ASC
+      LIMIT 150`;
+
+    // Clear unread badge for notifications pointing to this thread
+    const cleared = await sql`
+      UPDATE notifications SET read_at = now()
+      WHERE recipient_id = ${userId} AND thread_id = ${id} AND read_at IS NULL
+      RETURNING id`;
+    if (cleared.length > 0) await bumpUser(sql, userId);
+
+    res.json({
+      thread: {
+        id: thread.id,
+        topicType: thread.topic_type,
+        title: thread.title || 'Chat',
+        contextRef: thread.context_ref || '',
+        lastMessageAt: iso(thread.last_message_at),
+      },
+      messages: msgRows.map((r) => ({
+        id: r.id,
+        threadId: r.thread_id,
+        senderId: r.sender_id,
+        senderName: r.sender_name,
+        body: r.body,
+        createdAt: iso(r.created_at),
+      })),
+    });
+  })
+);
+
+notificationsRouter.post(
+  '/threads/:id/messages',
+  handler(async (req, res) => {
+    const userId = me(req);
+    const threadId = parse(zUuid, req.params.id);
+    await rateLimit(`chat_msg:${userId}`, 60, 3600);
+    const { body } = parse(z.object({ body: z.string().trim().min(1).max(500) }), req.body);
+
+    const outcome = await tx(async (q) => {
+      const m = await requireMembership(userId, null, q);
+      const [thread] = await q`
+        SELECT id, workspace_id, title FROM chat_threads WHERE id = ${threadId} FOR UPDATE`;
+      if (!thread || thread.workspace_id !== m.workspaceId) {
+        throw new HttpError(404, 'Conversation not found.', 'not_found');
+      }
+
+      const [senderProfile] = await q`SELECT display_name FROM user_profiles WHERE user_id = ${userId}`;
+      const senderName = (senderProfile?.display_name as string) || 'Your partner';
+      const [msg] = await q`
+        INSERT INTO chat_messages (thread_id, sender_id, body)
+        VALUES (${threadId}, ${userId}, ${body})
+        RETURNING id, thread_id, sender_id, body, created_at`;
+      await q`UPDATE chat_threads SET last_message_at = now() WHERE id = ${threadId}`;
+
+      if (m.partnerId) {
+        const title = (thread.title as string) || 'Chat';
+        await q`
+          INSERT INTO notifications (recipient_id, sender_id, type, thread_id, payload, dedupe_key)
+          VALUES (
+            ${m.partnerId},
+            ${userId},
+            'thread_message',
+            ${threadId},
+            ${JSON.stringify({
+              senderName,
+              message: body,
+              threadTitle: title,
+              threadId,
+            })}::jsonb,
+            ${`thread_msg:${msg.id}`}
+          )`;
+        await bumpUser(q, m.partnerId);
+      }
+      await bumpUser(q, userId);
+
+      return {
+        partnerId: m.partnerId,
+        senderName,
+        threadTitle: (thread.title as string) || 'Chat',
+        message: {
+          id: msg.id as string,
+          threadId: msg.thread_id as string,
+          senderId: userId,
+          senderName,
+          body: msg.body as string,
+          createdAt: iso(msg.created_at) as string,
+        },
+      };
+    });
+
+    if (outcome.partnerId) {
+      await sendPush(outcome.partnerId, {
+        title: `${outcome.senderName}: ${body}`,
+        body: `${outcome.threadTitle} · Tap to reply`,
+        url: '/?open=notifications',
+        tag: `thread:${threadId}`,
+      }).catch(() => undefined);
+    }
+
+    res.status(201).json({ ok: true, message: outcome.message });
   })
 );
