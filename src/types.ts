@@ -437,6 +437,7 @@ export interface ChatThreadSummary {
   lastSenderId: string | null;
   partnerName: string;
   partnerGender: Gender | null;
+  partnerPhotoUrl?: string | null;
   unreadCount: number;
 }
 

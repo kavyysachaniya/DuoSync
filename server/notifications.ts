@@ -577,10 +577,15 @@ notificationsRouter.get(
     }
 
     const [partnerProfile] = m.partnerId
-      ? await sql`SELECT display_name, gender FROM user_profiles WHERE user_id = ${m.partnerId}`
+      ? await sql`SELECT display_name, gender, avatar_media_id FROM user_profiles WHERE user_id = ${m.partnerId}`
       : [];
     const partnerName = (partnerProfile?.display_name as string) || 'Your partner';
     const partnerGender = (partnerProfile?.gender as 'male' | 'female' | null) ?? null;
+    const avatarMap = partnerProfile?.avatar_media_id
+      ? await signMedia([partnerProfile.avatar_media_id as string])
+      : new Map<string, string>();
+    const partnerPhotoUrl =
+      (partnerProfile?.avatar_media_id && avatarMap.get(partnerProfile.avatar_media_id as string)) || null;
 
     const rows = await sql`
       SELECT t.id, t.topic_type, t.title, t.context_ref, t.last_message_at,
@@ -609,9 +614,84 @@ notificationsRouter.get(
         lastSenderId: (r.last_sender_id as string | null) ?? null,
         partnerName,
         partnerGender,
+        partnerPhotoUrl,
         unreadCount: Number(r.unread_count ?? 0),
       })),
     });
+  })
+);
+
+const careReplySchema = z.object({
+  sourceNotificationId: zUuid,
+  message: z.string().trim().min(1).max(500),
+});
+
+/** Turn 2: Partner replies normally to a care note — stays a normal notification without opening a chat yet. */
+notificationsRouter.post(
+  '/care-reply',
+  handler(async (req, res) => {
+    const userId = me(req);
+    await rateLimit(`care_reply:${userId}`, 30, 3600);
+    const b = parse(careReplySchema, req.body);
+
+    const outcome = await tx(async (q) => {
+      const m = await requireMembership(userId, null, q);
+      if (!m.partnerId) throw new HttpError(409, 'Connect with your partner first.', 'no_partner');
+      const [src] = await q`
+        SELECT id, sender_id, payload
+        FROM notifications
+        WHERE id = ${b.sourceNotificationId} AND recipient_id = ${userId} AND deleted_at IS NULL`;
+      if (!src) throw new HttpError(404, 'Notification not found.', 'not_found');
+
+      const [senderProfile] = await q`SELECT display_name FROM user_profiles WHERE user_id = ${userId}`;
+      const senderName = (senderProfile?.display_name as string) || 'Your partner';
+      const srcPayload = (src.payload as Record<string, unknown>) || {};
+      const originalMessage = typeof srcPayload.message === 'string' ? srcPayload.message : '';
+      const originalSenderId =
+        typeof srcPayload.senderId === 'string'
+          ? srcPayload.senderId
+          : (src.sender_id as string | null) || m.partnerId;
+
+      await q`
+        UPDATE notifications
+        SET read_at = coalesce(read_at, now()),
+            payload = payload || ${JSON.stringify({ replied: true })}::jsonb
+        WHERE id = ${src.id} AND recipient_id = ${userId}`;
+
+      const dedupeKey = `care_reply:${src.id}:${Date.now()}`;
+      const nextPayload = {
+        stage: 'replied',
+        senderId: userId,
+        senderName,
+        message: b.message,
+        originalMessage,
+        originalSenderId,
+        date: typeof srcPayload.date === 'string' ? srcPayload.date : new Date().toISOString().slice(0, 10),
+      };
+
+      await q`
+        INSERT INTO notifications (recipient_id, sender_id, type, payload, dedupe_key)
+        VALUES (
+          ${m.partnerId},
+          ${userId},
+          'cycle_care_checkin',
+          ${JSON.stringify(nextPayload)}::jsonb,
+          ${dedupeKey}
+        )`;
+      await bumpUser(q, m.partnerId);
+      await bumpUser(q, userId);
+
+      return { partnerId: m.partnerId, senderName };
+    });
+
+    await sendPush(outcome.partnerId, {
+      title: `${outcome.senderName}: ${b.message}`,
+      body: 'Tap to view reply or continue in chat.',
+      url: '/?open=notifications',
+      tag: `care-reply:${userId}`,
+    }).catch(() => undefined);
+
+    res.status(201).json({ ok: true });
   })
 );
 
@@ -621,6 +701,15 @@ const createThreadSchema = z.object({
   contextRef: z.string().trim().max(80).optional(),
   seedMessage: z.string().trim().max(500).optional(),
   seedSenderId: zUuid.optional(),
+  seedMessages: z
+    .array(
+      z.object({
+        senderId: zUuid.optional(),
+        body: z.string().trim().min(1).max(500),
+      })
+    )
+    .max(10)
+    .optional(),
   initialMessage: z.string().trim().min(1).max(500),
   sourceNotificationId: zUuid.optional(),
 });
@@ -644,11 +733,21 @@ notificationsRouter.post(
         VALUES (${m.workspaceId}, ${b.topicType}, ${title}, ${b.contextRef ?? ''}, ${userId})
         RETURNING id, topic_type, title, context_ref, last_message_at`;
 
-      if (b.seedMessage && b.seedMessage.trim()) {
-        const seedAuthor = b.seedSenderId === m.partnerId ? m.partnerId : userId;
+      const seeds =
+        b.seedMessages && b.seedMessages.length > 0
+          ? b.seedMessages
+          : b.seedMessage && b.seedMessage.trim()
+            ? [{ senderId: b.seedSenderId, body: b.seedMessage.trim() }]
+            : [];
+
+      const baseMs = Date.now() - seeds.length * 10;
+      for (let idx = 0; idx < seeds.length; idx++) {
+        const s = seeds[idx];
+        const seedAuthor = s.senderId === m.partnerId ? m.partnerId : userId;
+        const ts = new Date(baseMs + idx * 10).toISOString();
         await q`
-          INSERT INTO chat_messages (thread_id, sender_id, body)
-          VALUES (${thread.id}, ${seedAuthor}, ${b.seedMessage.trim()})`;
+          INSERT INTO chat_messages (thread_id, sender_id, body, created_at)
+          VALUES (${thread.id}, ${seedAuthor}, ${s.body}, ${ts}::timestamptz)`;
       }
 
       if (b.sourceNotificationId) {
@@ -657,9 +756,10 @@ notificationsRouter.post(
           WHERE id = ${b.sourceNotificationId} AND recipient_id = ${userId}`;
       }
 
+      const msgTs = new Date(baseMs + seeds.length * 10 + 5).toISOString();
       const [msg] = await q`
-        INSERT INTO chat_messages (thread_id, sender_id, body)
-        VALUES (${thread.id}, ${userId}, ${b.initialMessage})
+        INSERT INTO chat_messages (thread_id, sender_id, body, created_at)
+        VALUES (${thread.id}, ${userId}, ${b.initialMessage}, ${msgTs}::timestamptz)
         RETURNING id, thread_id, sender_id, body, created_at`;
 
       const dedupeKey = `thread_msg:${msg.id}`;

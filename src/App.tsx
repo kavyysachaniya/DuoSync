@@ -1025,6 +1025,8 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
           <NotificationInbox
             open={inboxOpen}
             currentUserId={me.user.id}
+            partnerName={partnerProfile?.name ?? me.partner?.displayName}
+            partnerPhotoUrl={me.partner?.avatarUrl ?? null}
             onClose={() => setInboxOpen(false)}
             syncVersion={snapshot.version}
             onUnreadChange={handleUnreadChange}

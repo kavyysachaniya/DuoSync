@@ -399,6 +399,8 @@ export const api = {
       }),
     saveSuggestion: (suggestionId: string) =>
       request<{ savedOutfitId: string; already: boolean }>('POST', `/api/notifications/outfit-suggestions/${suggestionId}/save`, {}),
+    replyToCareNote: (d: { sourceNotificationId: string; message: string }) =>
+      request<{ ok: true }>('POST', '/api/notifications/care-reply', d),
     listThreads: () => request<{ threads: ChatThreadSummary[] }>('GET', '/api/notifications/threads'),
     createThread: (d: {
       topicType?: 'care_checkin' | 'general';
@@ -406,6 +408,7 @@ export const api = {
       contextRef?: string;
       seedMessage?: string;
       seedSenderId?: string;
+      seedMessages?: { senderId?: string; body: string }[];
       initialMessage: string;
       sourceNotificationId?: string;
     }) => request<{ threadId: string; message: ChatMessageDoc }>('POST', '/api/notifications/threads', d),

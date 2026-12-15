@@ -464,29 +464,26 @@ cycleRouter.post(
           : 'Thinking of you today — take it easy and let me bring something warm.';
       const todayYmd = new Date().toISOString().slice(0, 10);
 
-      const [thread] = await q`
-        INSERT INTO chat_threads (workspace_id, topic_type, title, context_ref, created_by)
-        VALUES (${m.workspaceId}, 'care_checkin', ${'Period Care Note'}, ${todayYmd}, ${userId})
-        RETURNING id`;
-      await q`
-        INSERT INTO chat_messages (thread_id, sender_id, body)
-        VALUES (${thread.id}, ${userId}, ${message})`;
-
       const dedupeKey = `care_checkin:${userId}:${Date.now()}`;
       await q`
-        INSERT INTO notifications (recipient_id, sender_id, type, thread_id, payload, dedupe_key)
+        INSERT INTO notifications (recipient_id, sender_id, type, payload, dedupe_key)
         VALUES (
           ${recipientId},
           ${userId},
           'cycle_care_checkin',
-          ${thread.id},
-          ${JSON.stringify({ senderName, message, threadId: thread.id, date: todayYmd })}::jsonb,
+          ${JSON.stringify({
+            stage: 'initial',
+            senderId: userId,
+            senderName,
+            message,
+            date: todayYmd,
+          })}::jsonb,
           ${dedupeKey}
         )`;
       await bumpUser(q, recipientId);
       await bumpUser(q, userId);
 
-      return { recipientId, senderName, message, threadId: thread.id as string };
+      return { recipientId, senderName, message };
     });
 
     if (vapidConfig()) {
@@ -498,6 +495,6 @@ cycleRouter.post(
       }).catch(() => undefined);
     }
 
-    res.status(201).json({ ok: true, message: outcome.message, threadId: outcome.threadId });
+    res.status(201).json({ ok: true, message: outcome.message });
   })
 );

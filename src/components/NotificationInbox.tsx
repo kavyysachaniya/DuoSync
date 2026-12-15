@@ -41,6 +41,8 @@ function timeAgo(iso: string): string {
 interface Props {
   open: boolean;
   currentUserId: string;
+  partnerName?: string;
+  partnerPhotoUrl?: string | null;
   onClose: () => void;
   /** Changes whenever server data changes; refetches the inbox while open. */
   syncVersion: number;
@@ -55,17 +57,17 @@ interface Props {
 type InboxTab = 'activity' | 'chats';
 
 interface ActiveThreadState {
-  id: string | null; // null only when replying to a legacy unthreaded care notification
+  id: string;
   title: string;
   partnerName: string;
-  seedMessage?: string;
-  seedSenderId?: string;
-  sourceNotificationId?: string;
+  partnerPhotoUrl: string | null;
 }
 
 export const NotificationInbox: React.FC<Props> = ({
   open,
   currentUserId,
+  partnerName: defaultPartnerName,
+  partnerPhotoUrl: defaultPartnerPhotoUrl = null,
   onClose,
   syncVersion,
   onUnreadChange,
@@ -85,9 +87,13 @@ export const NotificationInbox: React.FC<Props> = ({
   // Active subviews inside the full-screen Notification Centre
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [cycleAlertNotif, setCycleAlertNotif] = useState<ApiNotification | null>(null);
+  const [careNoteNotif, setCareNoteNotif] = useState<ApiNotification | null>(null);
   const [activeThread, setActiveThread] = useState<ActiveThreadState | null>(null);
   const [threadMessages, setThreadMessages] = useState<ChatMessageDoc[]>([]);
   const [threadLoading, setThreadLoading] = useState(false);
+
+  // Expandable partner avatar viewer
+  const [avatarExpanded, setAvatarExpanded] = useState(false);
 
   // Reply / composer state
   const [replyDraft, setReplyDraft] = useState('');
@@ -96,12 +102,48 @@ export const NotificationInbox: React.FC<Props> = ({
   const [sending, setSending] = useState(false);
   const [revealedId, setRevealedId] = useState<string | null>(null);
 
+  // Visual viewport tracking so software keyboard keeps header fixed at top and latest message visible above keyboard
+  const [viewportMetrics, setViewportMetrics] = useState<{
+    height: string;
+    top: string;
+    keyboardOpen: boolean;
+  }>({ height: '100dvh', top: '0px', keyboardOpen: false });
+
   // Swipe-right gesture state for smooth horizontal back / dismiss
   const [swipeDx, setSwipeDx] = useState(0);
   const swipeStartRef = useRef<{ x: number; y: number; active: boolean } | null>(null);
   const chatEndRef = useRef<HTMLDivElement | null>(null);
 
   useScrollLock(open);
+
+  useEffect(() => {
+    if (!open || typeof window === 'undefined') return;
+    const vv = window.visualViewport;
+    const syncViewport = () => {
+      if (!vv) {
+        setViewportMetrics({ height: '100dvh', top: '0px', keyboardOpen: false });
+        return;
+      }
+      const kbOpen = window.innerHeight - vv.height > 120;
+      setViewportMetrics({
+        height: `${Math.round(vv.height)}px`,
+        top: `${Math.round(vv.offsetTop)}px`,
+        keyboardOpen: kbOpen,
+      });
+      if (kbOpen) {
+        window.requestAnimationFrame(() => {
+          chatEndRef.current?.scrollIntoView({ block: 'end' });
+        });
+      }
+    };
+    syncViewport();
+    vv?.addEventListener('resize', syncViewport);
+    vv?.addEventListener('scroll', syncViewport);
+    return () => {
+      vv?.removeEventListener('resize', syncViewport);
+      vv?.removeEventListener('scroll', syncViewport);
+    };
+  }, [open]);
 
   const load = useCallback(async () => {
     try {
@@ -145,8 +187,10 @@ export const NotificationInbox: React.FC<Props> = ({
     } else {
       setSelectedId(null);
       setCycleAlertNotif(null);
+      setCareNoteNotif(null);
       setActiveThread(null);
       setThreadMessages([]);
+      setAvatarExpanded(false);
       setReplyDraft('');
       setRevealedId(null);
       setSwipeDx(0);
@@ -156,27 +200,34 @@ export const NotificationInbox: React.FC<Props> = ({
 
   useEffect(() => {
     if (activeThread && threadMessages.length > 0) {
-      chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+      const id = window.requestAnimationFrame(() => {
+        chatEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+      });
+      return () => window.cancelAnimationFrame(id);
     }
-  }, [activeThread, threadMessages.length]);
+  }, [activeThread, threadMessages.length, viewportMetrics.height]);
 
   const unread = useMemo(() => items?.filter((n) => !n.read).length ?? 0, [items]);
   const chatUnread = useMemo(() => (threads ?? []).reduce((s, t) => s + t.unreadCount, 0), [threads]);
+  const hasChats = Boolean((threads && threads.length > 0) || activeThread);
   const selected = items?.find((n) => n.id === selectedId) ?? null;
 
-  const isInDetail = Boolean(selected || activeThread || cycleAlertNotif);
+  const isInDetail = Boolean(selected || activeThread || cycleAlertNotif || careNoteNotif);
 
   const leaveDetail = useCallback(() => {
     setSelectedId(null);
     setCycleAlertNotif(null);
+    setCareNoteNotif(null);
     setActiveThread(null);
     setThreadMessages([]);
+    setAvatarExpanded(false);
     setReplyDraft('');
   }, []);
 
-  // Back button closes current detail view first, then full-screen inbox.
-  useBackLayer(open && !isInDetail, onClose);
-  useBackLayer(open && isInDetail, leaveDetail);
+  // Back button closes lightbox first, then detail view, then full-screen inbox.
+  useBackLayer(open && avatarExpanded, () => setAvatarExpanded(false));
+  useBackLayer(open && !isInDetail && !avatarExpanded, onClose);
+  useBackLayer(open && isInDetail && !avatarExpanded, leaveDetail);
 
   const markRead = async (n: ApiNotification) => {
     if (n.read) return;
@@ -204,10 +255,13 @@ export const NotificationInbox: React.FC<Props> = ({
 
   const openChatThread = (t: ChatThreadSummary) => {
     setReplyDraft('');
+    setCareNoteNotif(null);
+    setCycleAlertNotif(null);
     setActiveThread({
       id: t.id,
       title: t.title || 'Chat',
-      partnerName: t.partnerName,
+      partnerName: t.partnerName || defaultPartnerName || 'Your partner',
+      partnerPhotoUrl: t.partnerPhotoUrl ?? defaultPartnerPhotoUrl,
     });
     void loadThread(t.id);
   };
@@ -223,26 +277,20 @@ export const NotificationInbox: React.FC<Props> = ({
 
     if (n.type === 'cycle_care_checkin' || n.type === 'thread_message') {
       const p = n.payload || {};
-      const who = n.sender?.displayName || p.senderName || 'Your partner';
+      const who = n.sender?.displayName || p.senderName || defaultPartnerName || 'Your partner';
       const resolvedThreadId = n.threadId || p.threadId || null;
       setReplyDraft('');
+      // Only open inside Chat once a thread exists; Turn 1 (initial care note) & Turn 2 (partner's reply) stay normal notification cards.
       if (resolvedThreadId) {
         setActiveThread({
           id: resolvedThreadId,
           title: p.threadTitle || 'Period Care Note',
           partnerName: who,
+          partnerPhotoUrl: threads?.[0]?.partnerPhotoUrl ?? defaultPartnerPhotoUrl,
         });
         void loadThread(resolvedThreadId);
       } else {
-        setActiveThread({
-          id: null,
-          title: 'Period Care Note',
-          partnerName: who,
-          seedMessage: p.message || 'Thinking of you today.',
-          seedSenderId: n.sender?.userId,
-          sourceNotificationId: n.id,
-        });
-        setThreadMessages([]);
+        setCareNoteNotif(n);
       }
       return;
     }
@@ -320,8 +368,68 @@ export const NotificationInbox: React.FC<Props> = ({
     }
   };
 
-  const handleSendThreadReply = async (e: React.FormEvent) => {
-    e.preventDefault();
+  // Turn 2: Partner replies normally to Turn 1 Care Note -> stays a normal notification, does NOT open chat yet.
+  // Turn 3: Original sender replies to Turn 2's reply -> promotes full back-and-forth into a Chat Thread with all messages visible.
+  const submitCareNoteReply = async () => {
+    if (!careNoteNotif || replySending) return;
+    const text = replyDraft.trim();
+    if (!text) return;
+    setReplySending(true);
+    const p = careNoteNotif.payload || {};
+    const who = careNoteNotif.sender?.displayName || p.senderName || defaultPartnerName || 'Your partner';
+    const isReplyingToReply = p.stage === 'replied';
+
+    try {
+      if (!isReplyingToReply) {
+        await api.notifications.replyToCareNote({
+          sourceNotificationId: careNoteNotif.id,
+          message: text,
+        });
+        setReplyDraft('');
+        setCareNoteNotif(null);
+        toast(`Reply sent to ${who}`);
+        await load();
+      } else {
+        const seeds: { senderId?: string; body: string }[] = [];
+        if (typeof p.originalMessage === 'string' && p.originalMessage.trim()) {
+          seeds.push({
+            senderId: typeof p.originalSenderId === 'string' ? p.originalSenderId : currentUserId,
+            body: p.originalMessage.trim(),
+          });
+        }
+        if (typeof p.message === 'string' && p.message.trim()) {
+          seeds.push({
+            senderId: careNoteNotif.sender?.userId || (typeof p.senderId === 'string' ? p.senderId : undefined),
+            body: p.message.trim(),
+          });
+        }
+        const created = await api.notifications.createThread({
+          topicType: 'care_checkin',
+          title: 'Period Care Note',
+          contextRef: typeof p.date === 'string' ? p.date : '',
+          seedMessages: seeds,
+          initialMessage: text,
+          sourceNotificationId: careNoteNotif.id,
+        });
+        setReplyDraft('');
+        setCareNoteNotif(null);
+        setActiveThread({
+          id: created.threadId,
+          title: 'Period Care Note',
+          partnerName: who,
+          partnerPhotoUrl: threads?.[0]?.partnerPhotoUrl ?? defaultPartnerPhotoUrl,
+        });
+        await loadThread(created.threadId);
+        void load();
+      }
+    } catch (err) {
+      toast(err instanceof Error ? err.message : 'Could not send reply.', 'error');
+    } finally {
+      setReplySending(false);
+    }
+  };
+
+  const submitThreadReply = async () => {
     const text = replyDraft.trim();
     if (!text || replySending) return;
     setReplySending(true);
@@ -329,20 +437,9 @@ export const NotificationInbox: React.FC<Props> = ({
       if (activeThread?.id) {
         const res = await api.notifications.sendThreadMessage(activeThread.id, text);
         setThreadMessages((prev) => [...prev, res.message]);
-      } else if (activeThread) {
-        const created = await api.notifications.createThread({
-          topicType: 'care_checkin',
-          title: activeThread.title,
-          seedMessage: activeThread.seedMessage,
-          seedSenderId: activeThread.seedSenderId,
-          initialMessage: text,
-          sourceNotificationId: activeThread.sourceNotificationId,
-        });
-        setActiveThread((prev) => (prev ? { ...prev, id: created.threadId } : prev));
-        await loadThread(created.threadId);
       } else if (cycleAlertNotif) {
         const p = cycleAlertNotif.payload || {};
-        const who = cycleAlertNotif.sender?.displayName || p.senderName || 'Your partner';
+        const who = cycleAlertNotif.sender?.displayName || p.senderName || defaultPartnerName || 'Your partner';
         const created = await api.notifications.createThread({
           topicType: 'care_checkin',
           title: 'Cycle Care Chat',
@@ -350,7 +447,12 @@ export const NotificationInbox: React.FC<Props> = ({
           initialMessage: text,
         });
         setCycleAlertNotif(null);
-        setActiveThread({ id: created.threadId, title: 'Cycle Care Chat', partnerName: who });
+        setActiveThread({
+          id: created.threadId,
+          title: 'Cycle Care Chat',
+          partnerName: who,
+          partnerPhotoUrl: threads?.[0]?.partnerPhotoUrl ?? defaultPartnerPhotoUrl,
+        });
         await loadThread(created.threadId);
       }
       setReplyDraft('');
@@ -362,37 +464,10 @@ export const NotificationInbox: React.FC<Props> = ({
     }
   };
 
-  const handleStartNewChat = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const text = replyDraft.trim();
-    if (!text || replySending) return;
-    setReplySending(true);
-    try {
-      const created = await api.notifications.createThread({
-        topicType: 'general',
-        title: 'Partner Chat',
-        initialMessage: text,
-      });
-      setReplyDraft('');
-      setActiveThread({
-        id: created.threadId,
-        title: 'Partner Chat',
-        partnerName: threads?.[0]?.partnerName || 'Partner',
-      });
-      await loadThread(created.threadId);
-      void load();
-    } catch (err) {
-      toast(err instanceof Error ? err.message : 'Could not start conversation.', 'error');
-    } finally {
-      setReplySending(false);
-    }
-  };
-
   // Edge / gentle right-swipe handler (safe alongside vertical scroll & left-swipe row delete)
   const onTouchStart = (e: React.TouchEvent) => {
-    if (revealedId || e.touches.length !== 1) return;
+    if (revealedId || avatarExpanded || e.touches.length !== 1) return;
     const t = e.touches[0];
-    // Start tracking from left edge OR inside detail views cleanly
     if (t.clientX <= 48 || isInDetail) {
       swipeStartRef.current = { x: t.clientX, y: t.clientY, active: true };
     } else {
@@ -426,19 +501,30 @@ export const NotificationInbox: React.FC<Props> = ({
 
   if (typeof document === 'undefined') return null;
 
+  const resolvedPartnerName =
+    activeThread?.partnerName ||
+    careNoteNotif?.sender?.displayName ||
+    careNoteNotif?.payload?.senderName ||
+    defaultPartnerName ||
+    'Your partner';
+  const resolvedPartnerPhoto =
+    activeThread?.partnerPhotoUrl ?? threads?.[0]?.partnerPhotoUrl ?? defaultPartnerPhotoUrl;
+
   const headerTitle = activeThread
     ? activeThread.partnerName
-    : cycleAlertNotif
-      ? 'Cycle Update'
-      : selected
-        ? selected.type === 'outfit_response'
-          ? 'Response'
-          : selected.type === 'outfit_reminder'
-            ? 'Reminder'
-            : selected.suggestion?.intent === 'wearing'
-              ? 'Today’s fit'
-              : 'Outfit suggestion'
-        : 'Notifications';
+    : careNoteNotif
+      ? 'Care Note'
+      : cycleAlertNotif
+        ? 'Cycle Update'
+        : selected
+          ? selected.type === 'outfit_response'
+            ? 'Response'
+            : selected.type === 'outfit_reminder'
+              ? 'Reminder'
+              : selected.suggestion?.intent === 'wearing'
+                ? 'Today’s fit'
+                : 'Outfit suggestion'
+          : 'Notifications';
 
   return createPortal(
     <AnimatePresence>
@@ -455,12 +541,17 @@ export const NotificationInbox: React.FC<Props> = ({
           onTouchStart={onTouchStart}
           onTouchMove={onTouchMove}
           onTouchEnd={onTouchEnd}
-          className="fixed inset-0 z-50 bg-black text-zinc-100 flex flex-col overflow-hidden"
-          style={{ paddingTop: 'var(--sat)', paddingBottom: 'var(--sab)' }}
+          className="fixed inset-x-0 z-50 bg-black text-zinc-100 flex flex-col overflow-hidden"
+          style={{
+            top: viewportMetrics.top,
+            height: viewportMetrics.height,
+            paddingTop: 'var(--sat)',
+            paddingBottom: viewportMetrics.keyboardOpen ? '0px' : 'var(--sab)',
+          }}
         >
-          {/* Top Bar */}
+          {/* Fixed Top Header — always pinned above scrolling messages & keyboard */}
           <header className="shrink-0 h-14 px-3 sm:px-6 border-b border-white/[0.08] bg-black/95 backdrop-blur-md flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2 min-w-0">
+            <div className="flex items-center gap-2.5 min-w-0">
               <button
                 type="button"
                 onClick={isInDetail ? leaveDetail : onClose}
@@ -469,6 +560,18 @@ export const NotificationInbox: React.FC<Props> = ({
               >
                 {isInDetail ? <ArrowLeft className="w-4 h-4" /> : <X className="w-4 h-4" />}
               </button>
+
+              {(activeThread || careNoteNotif) && (
+                <button
+                  type="button"
+                  onClick={() => setAvatarExpanded(true)}
+                  aria-label={`Expand ${resolvedPartnerName}’s photo`}
+                  className="shrink-0 rounded-full ring-1 ring-white/15 hover:ring-rose-400/60 transition-all active:scale-95 cursor-pointer"
+                >
+                  <UserAvatar name={resolvedPartnerName} photoUrl={resolvedPartnerPhoto} size="md" />
+                </button>
+              )}
+
               <div className="min-w-0">
                 <h2 className="text-base font-bold font-display text-white tracking-tight truncate">
                   {headerTitle}
@@ -490,8 +593,8 @@ export const NotificationInbox: React.FC<Props> = ({
             )}
           </header>
 
-          {/* Segmented Switch: Activity | Chats (visible on root list) */}
-          {!isInDetail && (
+          {/* Segmented Switch: Activity | Chats (only surfaced once a conversation reaches Chat) */}
+          {!isInDetail && hasChats && (
             <div className="shrink-0 px-4 py-2.5 border-b border-white/[0.06] bg-black">
               <div className="mx-auto max-w-xl relative grid grid-cols-2 items-center p-1 rounded-full bg-[#0A0A0F] border border-white/10">
                 <motion.div
@@ -543,59 +646,162 @@ export const NotificationInbox: React.FC<Props> = ({
             </div>
           )}
 
-          {/* Main Content Body */}
-          <main className="flex-1 overflow-y-auto px-4 py-4">
-            <div className="mx-auto max-w-xl h-full">
+          {/* Main Scrollable Content Area */}
+          <main className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 py-3">
+            <div className="mx-auto max-w-xl min-h-full flex flex-col">
               <AnimatePresence mode="wait" initial={false}>
                 {activeThread ? (
                   <motion.div
-                    key={`thread-${activeThread.id ?? 'legacy'}`}
+                    key={`thread-${activeThread.id}`}
                     initial={{ opacity: 0, x: reduced ? 0 : 20 }}
                     animate={{ opacity: 1, x: 0 }}
                     exit={{ opacity: 0, x: reduced ? 0 : -12 }}
                     transition={tween.base}
-                    className="flex flex-col min-h-full justify-between gap-4"
+                    className="flex-1 min-h-full flex flex-col justify-end gap-2.5 pb-1"
                   >
-                    <div className="space-y-3 pb-2">
-                      {threadLoading ? (
-                        <div className="space-y-2.5">
-                          <Skeleton className="h-14 w-3/4 rounded-2xl" />
-                          <Skeleton className="h-14 w-2/3 ml-auto rounded-2xl" />
-                        </div>
-                      ) : activeThread.id === null && activeThread.seedMessage ? (
-                        <div className="flex justify-start">
-                          <div className="max-w-[82%] rounded-2xl rounded-tl-md bg-[#12121a] border border-white/[0.08] px-3.5 py-2.5 space-y-1">
-                            <p className="text-[11px] font-semibold text-rose-300">{activeThread.partnerName}</p>
-                            <p className="text-sm text-white leading-relaxed">{activeThread.seedMessage}</p>
-                          </div>
-                        </div>
-                      ) : threadMessages.length === 0 ? (
-                        <p className="py-12 text-center text-xs text-zinc-500">
-                          No messages yet — write your reply below.
-                        </p>
-                      ) : (
-                        threadMessages.map((m) => {
-                          const mine = m.senderId === currentUserId;
-                          return (
-                            <div key={m.id} className={`flex ${mine ? 'justify-end' : 'justify-start'}`}>
-                              <div
-                                className={`max-w-[82%] rounded-2xl px-3.5 py-2.5 space-y-1 ${
-                                  mine
-                                    ? 'rounded-tr-md bg-rose-500/20 border border-rose-400/35 text-white'
-                                    : 'rounded-tl-md bg-[#111118] border border-white/[0.08] text-zinc-100'
-                                }`}
-                              >
-                                <p className="text-sm leading-relaxed break-words">{m.body}</p>
-                                <p className="text-[10px] font-mono text-zinc-400 text-right">
-                                  {mine ? 'You' : m.senderName} · {timeAgo(m.createdAt)}
-                                </p>
-                              </div>
+                    {threadLoading ? (
+                      <div className="space-y-2.5 my-auto">
+                        <Skeleton className="h-14 w-3/4 rounded-2xl" />
+                        <Skeleton className="h-14 w-2/3 ml-auto rounded-2xl" />
+                      </div>
+                    ) : threadMessages.length === 0 ? (
+                      <p className="py-12 text-center text-xs text-zinc-500">
+                        No messages yet — write your reply below.
+                      </p>
+                    ) : (
+                      threadMessages.map((m) => {
+                        const mine = m.senderId === currentUserId;
+                        return (
+                          <div key={m.id} className={`flex ${mine ? 'justify-end' : 'justify-start'}`}>
+                            <div
+                              className={`max-w-[82%] rounded-2xl px-3.5 py-2.5 space-y-1 ${
+                                mine
+                                  ? 'rounded-tr-md bg-rose-500/20 border border-rose-400/35 text-white'
+                                  : 'rounded-tl-md bg-[#111118] border border-white/[0.08] text-zinc-100'
+                              }`}
+                            >
+                              <p className="text-sm leading-relaxed break-words whitespace-pre-wrap">{m.body}</p>
+                              <p className="text-[10px] font-mono text-zinc-400 text-right">
+                                {mine ? 'You' : m.senderName} · {timeAgo(m.createdAt)}
+                              </p>
                             </div>
-                          );
-                        })
+                          </div>
+                        );
+                      })
+                    )}
+                    <div ref={chatEndRef} />
+                  </motion.div>
+                ) : careNoteNotif ? (
+                  <motion.div
+                    key={`care-note-${careNoteNotif.id}`}
+                    initial={{ opacity: 0, x: reduced ? 0 : 20 }}
+                    animate={{ opacity: 1, x: 0 }}
+                    exit={{ opacity: 0, x: reduced ? 0 : -12 }}
+                    transition={tween.base}
+                    className="space-y-4 py-1"
+                  >
+                    {/* Original Care Note + Partner Reply Context */}
+                    <div className="rounded-3xl bg-[#0A0A0F] border border-white/[0.08] p-5 space-y-3">
+                      <div className="flex items-center gap-3">
+                        <button
+                          type="button"
+                          onClick={() => setAvatarExpanded(true)}
+                          className="shrink-0 rounded-full ring-1 ring-white/15 cursor-pointer"
+                          aria-label={`View ${resolvedPartnerName}’s photo`}
+                        >
+                          <UserAvatar name={resolvedPartnerName} photoUrl={resolvedPartnerPhoto} size="lg" />
+                        </button>
+                        <div className="min-w-0">
+                          <p className="text-sm font-bold text-white truncate">
+                            {careNoteNotif.payload?.stage === 'replied'
+                              ? `${resolvedPartnerName} replied`
+                              : `Care note from ${resolvedPartnerName}`}
+                          </p>
+                          <p className="text-xs text-zinc-400">{timeAgo(careNoteNotif.createdAt)}</p>
+                        </div>
+                      </div>
+
+                      {careNoteNotif.payload?.originalMessage && (
+                        <div className="rounded-2xl bg-white/[0.04] border border-white/[0.06] px-3.5 py-2.5 space-y-1">
+                          <p className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
+                            Your care note
+                          </p>
+                          <p className="text-xs text-zinc-300 leading-relaxed">
+                            {careNoteNotif.payload.originalMessage}
+                          </p>
+                        </div>
                       )}
-                      <div ref={chatEndRef} />
+
+                      <div className="rounded-2xl bg-rose-500/12 border border-rose-400/25 px-3.5 py-3 space-y-1">
+                        <p className="text-[10px] font-semibold uppercase tracking-wider text-rose-300">
+                          {resolvedPartnerName}
+                        </p>
+                        <p className="text-sm text-white leading-relaxed">
+                          {careNoteNotif.payload?.message || 'Thinking of you today.'}
+                        </p>
+                      </div>
                     </div>
+
+                    {/* Normal Reply (Turn 2) or Open-in-Chat Reply (Turn 3) */}
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        void submitCareNoteReply();
+                      }}
+                      className="rounded-3xl bg-[#0A0A0F] border border-white/[0.08] p-4 space-y-3"
+                    >
+                      <p className="text-xs font-semibold text-white flex items-center gap-1.5">
+                        {careNoteNotif.payload?.stage === 'replied' ? (
+                          <>
+                            <MessageCircle className="w-3.5 h-3.5 text-rose-400" />
+                            <span>Reply back &amp; continue in Chat</span>
+                          </>
+                        ) : (
+                          <>
+                            <Heart className="w-3.5 h-3.5 text-rose-400" />
+                            <span>Send a reply</span>
+                          </>
+                        )}
+                      </p>
+                      <div className="flex items-end gap-2">
+                        <textarea
+                          rows={1}
+                          name="care_note_reply"
+                          inputMode="text"
+                          enterKeyHint="send"
+                          autoComplete="off"
+                          autoCorrect="on"
+                          autoCapitalize="sentences"
+                          spellCheck={true}
+                          data-lpignore="true"
+                          data-1p-ignore="true"
+                          data-form-type="other"
+                          maxLength={500}
+                          value={replyDraft}
+                          onChange={(e) => setReplyDraft(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' && !e.shiftKey) {
+                              e.preventDefault();
+                              void submitCareNoteReply();
+                            }
+                          }}
+                          placeholder={
+                            careNoteNotif.payload?.stage === 'replied'
+                              ? `Reply to ${resolvedPartnerName} to open chat...`
+                              : `Write a quick reply to ${resolvedPartnerName}...`
+                          }
+                          className="flex-1 min-h-[44px] max-h-28 resize-none rounded-2xl bg-black border border-white/12 px-3.5 py-2.5 text-sm text-white placeholder:text-zinc-500 focus:outline-none focus:border-rose-400/60"
+                        />
+                        <button
+                          type="submit"
+                          disabled={replySending || !replyDraft.trim()}
+                          aria-label="Send reply"
+                          className="hit-44 w-11 h-11 rounded-full bg-rose-500 hover:bg-rose-400 disabled:opacity-40 text-white flex items-center justify-center transition-colors cursor-pointer shrink-0"
+                        >
+                          <Send className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </form>
                   </motion.div>
                 ) : cycleAlertNotif ? (
                   <motion.div
@@ -637,21 +843,40 @@ export const NotificationInbox: React.FC<Props> = ({
                     </div>
 
                     <form
-                      onSubmit={(e) => void handleSendThreadReply(e)}
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        void submitThreadReply();
+                      }}
                       className="rounded-3xl bg-[#0A0A0F] border border-white/[0.08] p-4 space-y-3"
                     >
                       <p className="text-xs font-semibold text-white flex items-center gap-1.5">
                         <Heart className="w-3.5 h-3.5 text-rose-400" />
-                        <span>Reply with a Personal Care Note</span>
+                        <span>Send a Personal Care Note</span>
                       </p>
-                      <div className="flex items-center gap-2">
-                        <input
-                          type="text"
+                      <div className="flex items-end gap-2">
+                        <textarea
+                          rows={1}
+                          name="cycle_care_reply"
+                          inputMode="text"
+                          enterKeyHint="send"
+                          autoComplete="off"
+                          autoCorrect="on"
+                          autoCapitalize="sentences"
+                          spellCheck={true}
+                          data-lpignore="true"
+                          data-1p-ignore="true"
+                          data-form-type="other"
                           maxLength={500}
                           value={replyDraft}
                           onChange={(e) => setReplyDraft(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' && !e.shiftKey) {
+                              e.preventDefault();
+                              void submitThreadReply();
+                            }
+                          }}
                           placeholder="Write something caring..."
-                          className="flex-1 h-11 rounded-xl bg-black border border-white/10 px-3 text-sm text-white placeholder:text-zinc-600 focus:outline-none focus:border-rose-400/60"
+                          className="flex-1 min-h-[44px] max-h-28 resize-none rounded-2xl bg-black border border-white/10 px-3.5 py-2.5 text-sm text-white placeholder:text-zinc-600 focus:outline-none focus:border-rose-400/60"
                         />
                         <Button type="submit" loading={replySending} disabled={!replyDraft.trim()}>
                           Send
@@ -681,74 +906,49 @@ export const NotificationInbox: React.FC<Props> = ({
                       }}
                     />
                   </motion.div>
-                ) : tab === 'chats' ? (
+                ) : tab === 'chats' && hasChats ? (
                   <motion.div
                     key="chats-list"
                     initial={{ opacity: 0 }}
                     animate={{ opacity: 1 }}
                     exit={{ opacity: 0 }}
                     transition={tween.fast}
-                    className="space-y-4"
+                    className="space-y-2"
                   >
-                    <form
-                      onSubmit={(e) => void handleStartNewChat(e)}
-                      className="rounded-2xl bg-[#0A0A0F] border border-white/[0.08] p-3 flex items-center gap-2"
-                    >
-                      <input
-                        type="text"
-                        maxLength={500}
-                        value={replyDraft}
-                        onChange={(e) => setReplyDraft(e.target.value)}
-                        placeholder="Start a new chat with your partner..."
-                        className="flex-1 h-10 rounded-xl bg-black border border-white/10 px-3 text-sm text-white placeholder:text-zinc-600 focus:outline-none focus:border-white/30"
-                      />
-                      <Button type="submit" size="sm" loading={replySending} disabled={!replyDraft.trim()}>
-                        Send
-                      </Button>
-                    </form>
-
-                    {!threads || threads.length === 0 ? (
-                      <div className="flex flex-col items-center gap-3 py-16 text-center">
-                        <span className="flex h-14 w-14 items-center justify-center rounded-full bg-white/[0.05]">
-                          <MessageCircle className="h-6 w-6 text-zinc-500" />
-                        </span>
-                        <p className="text-base font-semibold text-white">No conversations yet</p>
-                        <p className="max-w-[18rem] text-sm leading-relaxed text-zinc-500">
-                          Care check-in replies and partner chats will appear here.
-                        </p>
-                      </div>
-                    ) : (
-                      <ul className="divide-y divide-white/[0.06]">
-                        {threads.map((t) => (
-                          <li key={t.id}>
-                            <button
-                              type="button"
-                              onClick={() => openChatThread(t)}
-                              className="flex w-full min-h-[72px] items-center gap-3 rounded-2xl px-2 py-3 text-left transition-colors hover:bg-white/[0.04] active:bg-white/[0.07] cursor-pointer"
-                            >
-                              <UserAvatar name={t.partnerName} size="lg" />
-                              <span className="min-w-0 flex-1">
-                                <span className="flex items-baseline justify-between gap-2">
-                                  <span className="text-sm font-semibold text-white truncate">
-                                    {t.title} · {t.partnerName}
-                                  </span>
-                                  <span className="shrink-0 text-xs text-zinc-500">{timeAgo(t.lastMessageAt)}</span>
+                    <ul className="divide-y divide-white/[0.06]">
+                      {(threads ?? []).map((t) => (
+                        <li key={t.id}>
+                          <button
+                            type="button"
+                            onClick={() => openChatThread(t)}
+                            className="flex w-full min-h-[72px] items-center gap-3 rounded-2xl px-2 py-3 text-left transition-colors hover:bg-white/[0.04] active:bg-white/[0.07] cursor-pointer"
+                          >
+                            <UserAvatar
+                              name={t.partnerName || defaultPartnerName || 'Partner'}
+                              photoUrl={t.partnerPhotoUrl ?? defaultPartnerPhotoUrl}
+                              size="lg"
+                            />
+                            <span className="min-w-0 flex-1">
+                              <span className="flex items-baseline justify-between gap-2">
+                                <span className="text-sm font-semibold text-white truncate">
+                                  {t.title} · {t.partnerName}
                                 </span>
-                                <span className="mt-0.5 block text-xs text-zinc-400 truncate">
-                                  {t.lastSenderId === currentUserId ? 'You: ' : ''}
-                                  {t.lastMessage || 'Open conversation'}
-                                </span>
+                                <span className="shrink-0 text-xs text-zinc-500">{timeAgo(t.lastMessageAt)}</span>
                               </span>
-                              {t.unreadCount > 0 ? (
-                                <span className="h-2.5 w-2.5 rounded-full bg-rose-500 shrink-0" />
-                              ) : (
-                                <ChevronRight className="w-4 h-4 text-zinc-600 shrink-0" />
-                              )}
-                            </button>
-                          </li>
-                        ))}
-                      </ul>
-                    )}
+                              <span className="mt-0.5 block text-xs text-zinc-400 truncate">
+                                {t.lastSenderId === currentUserId ? 'You: ' : ''}
+                                {t.lastMessage || 'Open conversation'}
+                              </span>
+                            </span>
+                            {t.unreadCount > 0 ? (
+                              <span className="h-2.5 w-2.5 rounded-full bg-rose-500 shrink-0" />
+                            ) : (
+                              <ChevronRight className="w-4 h-4 text-zinc-600 shrink-0" />
+                            )}
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
                   </motion.div>
                 ) : (
                   <motion.div
@@ -797,7 +997,11 @@ export const NotificationInbox: React.FC<Props> = ({
                                 onRevealChange={(v) => setRevealedId(v ? n.id : null)}
                                 onDelete={() => void remove(n)}
                               >
-                                <Row n={n} onClick={() => openRow(n)} />
+                                <Row
+                                  n={n}
+                                  partnerPhotoUrl={defaultPartnerPhotoUrl}
+                                  onClick={() => openRow(n)}
+                                />
                               </SwipeToDelete>
                             </motion.li>
                           ))}
@@ -810,25 +1014,49 @@ export const NotificationInbox: React.FC<Props> = ({
             </div>
           </main>
 
-          {/* Sticky Chat Reply Input when inside an active Thread */}
+          {/* Sticky Chat Composer pinned above software keyboard */}
           {activeThread && (
             <form
-              onSubmit={(e) => void handleSendThreadReply(e)}
+              onSubmit={(e) => {
+                e.preventDefault();
+                void submitThreadReply();
+              }}
               className="shrink-0 border-t border-white/[0.08] bg-black/95 px-3 sm:px-6 py-2.5"
             >
-              <div className="mx-auto max-w-xl flex items-center gap-2">
-                <input
-                  type="text"
+              <div className="mx-auto max-w-xl flex items-end gap-2">
+                <textarea
+                  rows={1}
+                  name="chat_message_body"
+                  inputMode="text"
+                  enterKeyHint="send"
+                  autoComplete="off"
+                  autoCorrect="on"
+                  autoCapitalize="sentences"
+                  spellCheck={true}
+                  data-lpignore="true"
+                  data-1p-ignore="true"
+                  data-form-type="other"
                   maxLength={500}
                   value={replyDraft}
                   onChange={(e) => setReplyDraft(e.target.value)}
-                  placeholder={`Reply to ${activeThread.partnerName}...`}
-                  className="flex-1 h-11 rounded-full bg-[#0A0A0F] border border-white/12 px-4 text-sm text-white placeholder:text-zinc-500 focus:outline-none focus:border-rose-400/60"
+                  onFocus={() => {
+                    window.setTimeout(() => {
+                      chatEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+                    }, 120);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && !e.shiftKey) {
+                      e.preventDefault();
+                      void submitThreadReply();
+                    }
+                  }}
+                  placeholder={`Message ${activeThread.partnerName}...`}
+                  className="flex-1 min-h-[44px] max-h-28 resize-none rounded-2xl bg-[#0A0A0F] border border-white/12 px-4 py-2.5 text-sm text-white placeholder:text-zinc-500 focus:outline-none focus:border-rose-400/60"
                 />
                 <button
                   type="submit"
                   disabled={replySending || !replyDraft.trim()}
-                  aria-label="Send reply"
+                  aria-label="Send message"
                   className="hit-44 w-11 h-11 rounded-full bg-rose-500 hover:bg-rose-400 disabled:opacity-40 text-white flex items-center justify-center transition-colors cursor-pointer shrink-0"
                 >
                   <Send className="w-4 h-4" />
@@ -836,6 +1064,51 @@ export const NotificationInbox: React.FC<Props> = ({
               </div>
             </form>
           )}
+
+          {/* Expandable Partner Photo Viewer */}
+          <AnimatePresence>
+            {avatarExpanded && (
+              <motion.div
+                key="avatar-lightbox"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={tween.fast}
+                onClick={() => setAvatarExpanded(false)}
+                className="fixed inset-0 z-60 bg-black/90 backdrop-blur-md flex flex-col items-center justify-center p-6"
+              >
+                <button
+                  type="button"
+                  onClick={() => setAvatarExpanded(false)}
+                  aria-label="Close photo preview"
+                  className="absolute top-[max(1rem,var(--sat))] right-4 w-11 h-11 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center cursor-pointer"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+                <motion.div
+                  initial={{ scale: 0.9, opacity: 0 }}
+                  animate={{ scale: 1, opacity: 1 }}
+                  exit={{ scale: 0.9, opacity: 0 }}
+                  transition={spring.sheet}
+                  onClick={(e) => e.stopPropagation()}
+                  className="flex flex-col items-center gap-4 max-w-sm w-full"
+                >
+                  {resolvedPartnerPhoto ? (
+                    <img
+                      src={resolvedPartnerPhoto}
+                      alt={resolvedPartnerName}
+                      className="w-64 h-64 sm:w-80 sm:h-80 rounded-3xl object-cover border border-white/15 shadow-2xl"
+                    />
+                  ) : (
+                    <div className="w-44 h-44 rounded-full bg-zinc-800 border border-white/15 flex items-center justify-center text-6xl font-bold text-white shadow-2xl">
+                      {(resolvedPartnerName || 'P').trim().charAt(0).toUpperCase()}
+                    </div>
+                  )}
+                  <p className="text-base font-bold text-white">{resolvedPartnerName}</p>
+                </motion.div>
+              </motion.div>
+            )}
+          </AnimatePresence>
         </motion.div>
       )}
     </AnimatePresence>,
@@ -843,7 +1116,11 @@ export const NotificationInbox: React.FC<Props> = ({
   );
 };
 
-const Row: React.FC<{ n: ApiNotification; onClick: () => void }> = ({ n, onClick }) => {
+const Row: React.FC<{ n: ApiNotification; partnerPhotoUrl?: string | null; onClick: () => void }> = ({
+  n,
+  partnerPhotoUrl,
+  onClick,
+}) => {
   const { icon, title, body, actionHint, tone } = describe(n);
   const thumbs = n.suggestion?.outfit?.items ?? [];
   return (
@@ -854,7 +1131,7 @@ const Row: React.FC<{ n: ApiNotification; onClick: () => void }> = ({ n, onClick
     >
       <span className="relative mt-0.5 shrink-0">
         {n.sender && (n.type.startsWith('outfit_') || n.type === 'cycle_care_checkin' || n.type === 'thread_message') ? (
-          <UserAvatar name={n.sender.displayName} size="lg" />
+          <UserAvatar name={n.sender.displayName} photoUrl={partnerPhotoUrl} size="lg" />
         ) : (
           <span className={`flex h-12 w-12 items-center justify-center rounded-full ${tone}`}>{icon}</span>
         )}
@@ -964,9 +1241,9 @@ function describe(n: ApiNotification): {
     case 'cycle_care_checkin':
       return {
         icon: <Heart className="h-5 w-5" />,
-        title: `${who} sent a care note`,
+        title: p.stage === 'replied' ? `${who} replied to your care note` : `${who} sent a care note`,
         body: p.message || 'Thinking of you today.',
-        actionHint: 'Tap to reply',
+        actionHint: p.stage === 'replied' ? 'Tap to reply in chat' : 'Tap to reply',
         tone: 'bg-rose-500/15 text-rose-300',
       };
     case 'thread_message':

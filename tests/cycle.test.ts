@@ -404,41 +404,72 @@ describe('cycle API, PGlite constraints, partner privacy, and 2-day reminders', 
     assert.equal(himCycleOn.body.cycleData.partner.partnerCycleAlerts, true);
     assert.equal(himCycleOn.body.cycleData.partner.logs.length, 1);
 
-    // 2. Partner sends a Care Check-in straight to Her notifications (spawns chat thread)
+    // 2. Turn 1: Partner sends a Care Check-in straight to Her notifications (no chat thread yet!)
     const careRes = await him.post('/api/data/cycle/care-checkin', {
       message: 'Bringing warm tea soon',
     });
     assert.equal(careRes.status, 201);
-    assert.ok(careRes.body.threadId);
+    assert.equal(careRes.body.threadId, undefined);
     const herInbox = await her.get('/api/notifications');
     assert.equal(herInbox.status, 200);
     const careNotif = herInbox.body.notifications.find(
-      (n: { type: string; payload?: { message?: string }; threadId?: string | null }) =>
+      (n: { type: string; payload?: { message?: string; stage?: string }; threadId?: string | null }) =>
         n.type === 'cycle_care_checkin' && n.payload?.message === 'Bringing warm tea soon'
     );
     assert.ok(careNotif);
-    assert.equal(careNotif.threadId, careRes.body.threadId);
+    assert.equal(careNotif.threadId, null);
+    assert.equal(careNotif.payload?.stage, 'initial');
+    assert.equal((await her.get('/api/notifications/threads')).body.threads.length, 0);
 
-    // 2b. She replies inside the thread -> Him receives thread_message notification and reads thread
-    const replyRes = await her.post(`/api/notifications/threads/${careRes.body.threadId}/messages`, {
-      body: 'Thank you, resting right now!',
+    // 2b. Turn 2: She replies normally -> Him gets a normal notification, still NO chat opened yet
+    const careReplyRes = await her.post('/api/notifications/care-reply', {
+      sourceNotificationId: careNotif.id,
+      message: 'Thank you, resting right now!',
     });
-    assert.equal(replyRes.status, 201);
-    assert.equal(replyRes.body.message.body, 'Thank you, resting right now!');
+    assert.equal(careReplyRes.status, 201);
+    assert.equal((await him.get('/api/notifications/threads')).body.threads.length, 0);
 
     const himInbox2 = await him.get('/api/notifications');
-    assert.ok(
-      himInbox2.body.notifications.some(
-        (n: { type: string; threadId?: string | null; payload?: { message?: string } }) =>
-          n.type === 'thread_message' &&
-          n.threadId === careRes.body.threadId &&
-          n.payload?.message === 'Thank you, resting right now!'
-      )
+    const replyNotif = himInbox2.body.notifications.find(
+      (n: { type: string; threadId?: string | null; payload?: { message?: string; stage?: string; originalMessage?: string } }) =>
+        n.type === 'cycle_care_checkin' &&
+        n.payload?.stage === 'replied' &&
+        n.payload?.message === 'Thank you, resting right now!'
+    );
+    assert.ok(replyNotif);
+    assert.equal(replyNotif.threadId, null);
+    assert.equal(replyNotif.payload?.originalMessage, 'Bringing warm tea soon');
+
+    // 2c. Turn 3: Him wants to reply to her reply -> NOW promotes all turns into a Chat Thread
+    const chatStart = await him.post('/api/notifications/threads', {
+      topicType: 'care_checkin',
+      title: 'Period Care Note',
+      seedMessages: [
+        { senderId: replyNotif.payload.originalSenderId, body: replyNotif.payload.originalMessage },
+        { senderId: replyNotif.payload.senderId, body: replyNotif.payload.message },
+      ],
+      initialMessage: 'Omw with ginger tea!',
+      sourceNotificationId: replyNotif.id,
+    });
+    assert.equal(chatStart.status, 201);
+    assert.ok(chatStart.body.threadId);
+
+    const himThread = await him.get(`/api/notifications/threads/${chatStart.body.threadId}`);
+    assert.equal(himThread.status, 200);
+    assert.deepEqual(
+      himThread.body.messages.map((m: { body: string }) => m.body),
+      ['Bringing warm tea soon', 'Thank you, resting right now!', 'Omw with ginger tea!']
     );
 
-    const himThread = await him.get(`/api/notifications/threads/${careRes.body.threadId}`);
-    assert.equal(himThread.status, 200);
-    assert.equal(himThread.body.messages.length, 2);
+    const herInbox2 = await her.get('/api/notifications');
+    assert.ok(
+      herInbox2.body.notifications.some(
+        (n: { type: string; threadId?: string | null; payload?: { message?: string } }) =>
+          n.type === 'thread_message' &&
+          n.threadId === chatStart.body.threadId &&
+          n.payload?.message === 'Omw with ginger tea!'
+      )
+    );
 
     const himThreadsList = await him.get('/api/notifications/threads');
     assert.equal(himThreadsList.status, 200);
