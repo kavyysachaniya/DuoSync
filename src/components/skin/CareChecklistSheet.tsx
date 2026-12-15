@@ -1,7 +1,19 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Bell, Check, Moon, Star, Sun } from 'lucide-react';
+import { ArrowLeft, Bell, Check, Moon, RotateCcw, Settings2, Star, Sun } from 'lucide-react';
 import { motion } from 'motion/react';
-import type { CareProduct, CareRoutineSchedule, CareRoutineSlot, CareSegment, ProfileSlot } from '../../types';
+import {
+  CARE_WEEKDAY_NAMES,
+  getDefaultProductIdsForDay,
+  resolveCareDayPlan,
+} from '../../../shared/careRoutines';
+import type {
+  CareProduct,
+  CareRoutineDayPlan,
+  CareRoutineSchedule,
+  CareRoutineSlot,
+  CareSegment,
+  ProfileSlot,
+} from '../../types';
 import { spring } from '../../design/motion';
 import { deviceSubscribed, enablePush, PROBLEM_HELP } from '../../services/push';
 import { TimePicker } from '../forms/TimePicker';
@@ -15,6 +27,7 @@ interface CareChecklistSheetProps {
   profileSlot: ProfileSlot;
   readOnly?: boolean;
   todayDate: string;
+  defaultSlot?: CareRoutineSlot;
   products: CareProduct[];
   schedules: CareRoutineSchedule[];
   completionsMap: Record<string, { completed: boolean }>;
@@ -27,17 +40,18 @@ interface CareChecklistSheetProps {
     daysOfWeek?: number[];
     selectedProductIds?: string[];
     highlightedProductId?: string | null;
+    dayPlans?: Record<string, CareRoutineDayPlan>;
   }) => Promise<unknown>;
 }
 
 const WEEKDAY_CHIPS = [
-  { day: 0, label: 'S', full: 'Sun' },
-  { day: 1, label: 'M', full: 'Mon' },
-  { day: 2, label: 'T', full: 'Tue' },
-  { day: 3, label: 'W', full: 'Wed' },
-  { day: 4, label: 'T', full: 'Thu' },
-  { day: 5, label: 'F', full: 'Fri' },
-  { day: 6, label: 'S', full: 'Sat' },
+  { day: 0, label: 'S', short: 'Sun', full: 'Sunday' },
+  { day: 1, label: 'M', short: 'Mon', full: 'Monday' },
+  { day: 2, label: 'T', short: 'Tue', full: 'Tuesday' },
+  { day: 3, label: 'W', short: 'Wed', full: 'Wednesday' },
+  { day: 4, label: 'T', short: 'Thu', full: 'Thursday' },
+  { day: 5, label: 'F', short: 'Fri', full: 'Friday' },
+  { day: 6, label: 'S', short: 'Sat', full: 'Saturday' },
 ];
 
 const SEGMENT_LIST: { id: CareSegment; title: string }[] = [
@@ -55,7 +69,28 @@ function fallbackSchedule(slot: CareRoutineSlot): CareRoutineSchedule {
     daysOfWeek: [0, 1, 2, 3, 4, 5, 6],
     selectedProductIds: [],
     highlightedProductId: null,
+    dayPlans: {},
   };
+}
+
+function smartDefaultSlot(): CareRoutineSlot {
+  const hour = new Date().getHours();
+  return hour >= 17 || hour < 5 ? 'night' : 'day';
+}
+
+function formatFrequencyTag(p: CareProduct): string {
+  const isWeekly = p.scheduleType === 'weekly' || (p.routineTime === 'weekly' && p.scheduleType !== 'daily');
+  if (isWeekly) {
+    if (p.scheduledDays.length === 0) return 'Weekly';
+    const shorts = p.scheduledDays.map((d) => {
+      const idx = CARE_WEEKDAY_NAMES.indexOf(d as (typeof CARE_WEEKDAY_NAMES)[number]);
+      return idx >= 0 ? WEEKDAY_CHIPS[idx].short : d.slice(0, 3);
+    });
+    return shorts.join(' · ');
+  }
+  if (p.routineTime === 'both') return 'Everyday AM & PM';
+  if (p.routineTime === 'am') return 'Everyday AM';
+  return 'Everyday PM';
 }
 
 export const CareChecklistSheet: React.FC<CareChecklistSheetProps> = ({
@@ -66,6 +101,7 @@ export const CareChecklistSheet: React.FC<CareChecklistSheetProps> = ({
   profileSlot,
   readOnly = false,
   todayDate,
+  defaultSlot,
   products,
   schedules,
   completionsMap,
@@ -73,7 +109,13 @@ export const CareChecklistSheet: React.FC<CareChecklistSheetProps> = ({
   onSaveSchedule,
 }) => {
   const toast = useToast();
-  const [slot, setSlot] = useState<CareRoutineSlot>('night');
+  const todayJsDay = useMemo(() => new Date(`${todayDate}T12:00:00Z`).getUTCDay(), [todayDate]);
+
+  const [view, setView] = useState<'checklist' | 'settings'>('checklist');
+  const [slot, setSlot] = useState<CareRoutineSlot>(() => defaultSlot ?? smartDefaultSlot());
+  const [settingsDay, setSettingsDay] = useState<number>(todayJsDay);
+  const [showOtherShelf, setShowOtherShelf] = useState(false);
+
   const [draft, setDraft] = useState<CareRoutineSchedule>(() => fallbackSchedule('night'));
   const [saving, setSaving] = useState(false);
   const [pushSubscribed, setPushSubscribed] = useState(true);
@@ -84,9 +126,21 @@ export const CareChecklistSheet: React.FC<CareChecklistSheetProps> = ({
     [schedules, slot]
   );
 
+  // Reset to clean Checklist landing screen whenever opened
   useEffect(() => {
     if (!open) return;
-    setDraft(serverSchedule);
+    setView('checklist');
+    setShowOtherShelf(false);
+    setSlot(defaultSlot ?? smartDefaultSlot());
+    setSettingsDay(todayJsDay);
+  }, [open, defaultSlot, todayJsDay]);
+
+  useEffect(() => {
+    if (!open) return;
+    setDraft({
+      ...serverSchedule,
+      dayPlans: { ...(serverSchedule.dayPlans ?? {}) },
+    });
     if (!readOnly) {
       void deviceSubscribed(userId).then(setPushSubscribed).catch(() => setPushSubscribed(true));
     }
@@ -97,51 +151,100 @@ export const CareChecklistSheet: React.FC<CareChecklistSheetProps> = ({
     [products, profileSlot]
   );
 
+  // Today's resolved checklist plan (used in Checklist view)
+  const todayResolved = useMemo(
+    () => resolveCareDayPlan(serverSchedule, activeProducts, todayJsDay, slot),
+    [serverSchedule, activeProducts, todayJsDay, slot]
+  );
+
+  const todayProductSet = useMemo(() => new Set(todayResolved.selectedProductIds), [todayResolved]);
+  const todayScheduledProducts = useMemo(
+    () => activeProducts.filter((p) => todayProductSet.has(p.id)),
+    [activeProducts, todayProductSet]
+  );
+  const otherShelfProducts = useMemo(
+    () => activeProducts.filter((p) => !todayProductSet.has(p.id)),
+    [activeProducts, todayProductSet]
+  );
+
+  // Settings view: resolved plan for the currently selected weekday tab (`settingsDay`)
+  const settingsDayResolved = useMemo(
+    () => resolveCareDayPlan(draft, activeProducts, settingsDay, slot),
+    [draft, activeProducts, settingsDay, slot]
+  );
+
   const isDone = (productId: string) =>
     Boolean(completionsMap[`${profileSlot}_${productId}_${todayDate}_${slot}`]?.completed);
 
-  const totalProductsDone = activeProducts.filter((p) => isDone(p.id)).length;
-  const highlightedProduct = activeProducts.find((p) => p.id === draft.highlightedProductId) ?? null;
+  const todayDoneCount = todayScheduledProducts.filter((p) => isDone(p.id)).length;
+  const todayHighlight =
+    todayScheduledProducts.find((p) => p.id === todayResolved.highlightedProductId) ?? null;
 
   const isDirty = useMemo(() => {
     return (
       draft.remindEnabled !== serverSchedule.remindEnabled ||
       draft.timeHhmm !== serverSchedule.timeHhmm ||
       JSON.stringify([...draft.daysOfWeek].sort()) !== JSON.stringify([...serverSchedule.daysOfWeek].sort()) ||
-      JSON.stringify([...draft.selectedProductIds].sort()) !==
-        JSON.stringify([...serverSchedule.selectedProductIds].sort()) ||
-      draft.highlightedProductId !== serverSchedule.highlightedProductId
+      JSON.stringify(draft.dayPlans ?? {}) !== JSON.stringify(serverSchedule.dayPlans ?? {})
     );
   }, [draft, serverSchedule]);
 
-  const toggleDay = (day: number) => {
+  const updateDayPlan = (day: number, updater: (current: CareRoutineDayPlan) => CareRoutineDayPlan) => {
+    setDraft((d) => {
+      const resolved = resolveCareDayPlan(d, activeProducts, day, slot);
+      const nextPlan = updater({
+        selectedProductIds: [...resolved.selectedProductIds],
+        highlightedProductId: resolved.highlightedProductId,
+      });
+      return {
+        ...d,
+        dayPlans: {
+          ...(d.dayPlans ?? {}),
+          [String(day)]: nextPlan,
+        },
+      };
+    });
+  };
+
+  const toggleProductOnSettingsDay = (productId: string) => {
+    if (readOnly) return;
+    updateDayPlan(settingsDay, (cur) => {
+      const exists = cur.selectedProductIds.includes(productId);
+      const nextIds = exists
+        ? cur.selectedProductIds.filter((id) => id !== productId)
+        : [...cur.selectedProductIds, productId];
+      const nextHighlight = exists && cur.highlightedProductId === productId ? null : cur.highlightedProductId;
+      return { selectedProductIds: nextIds, highlightedProductId: nextHighlight };
+    });
+  };
+
+  const toggleHighlightOnSettingsDay = (productId: string) => {
+    if (readOnly) return;
+    updateDayPlan(settingsDay, (cur) => {
+      const nextHighlight = cur.highlightedProductId === productId ? null : productId;
+      const nextIds =
+        nextHighlight && !cur.selectedProductIds.includes(productId)
+          ? [...cur.selectedProductIds, productId]
+          : cur.selectedProductIds;
+      return { selectedProductIds: nextIds, highlightedProductId: nextHighlight };
+    });
+  };
+
+  const resetSettingsDayToDefaults = () => {
+    if (readOnly) return;
+    setDraft((d) => {
+      const nextPlans = { ...(d.dayPlans ?? {}) };
+      delete nextPlans[String(settingsDay)];
+      return { ...d, dayPlans: nextPlans };
+    });
+  };
+
+  const toggleDayActive = (day: number) => {
     if (readOnly) return;
     setDraft((d) => {
       const has = d.daysOfWeek.includes(day);
       const nextDays = has ? d.daysOfWeek.filter((x) => x !== day) : [...d.daysOfWeek, day].sort((a, b) => a - b);
       return { ...d, daysOfWeek: nextDays };
-    });
-  };
-
-  const toggleProductNotify = (productId: string) => {
-    if (readOnly) return;
-    setDraft((d) => {
-      const exists = d.selectedProductIds.includes(productId);
-      const nextIds = exists ? d.selectedProductIds.filter((id) => id !== productId) : [...d.selectedProductIds, productId];
-      const nextHighlight = exists && d.highlightedProductId === productId ? null : d.highlightedProductId;
-      return { ...d, selectedProductIds: nextIds, highlightedProductId: nextHighlight };
-    });
-  };
-
-  const toggleHighlight = (productId: string) => {
-    if (readOnly) return;
-    setDraft((d) => {
-      const nextHighlight = d.highlightedProductId === productId ? null : productId;
-      const nextIds =
-        nextHighlight && !d.selectedProductIds.includes(productId)
-          ? [...d.selectedProductIds, productId]
-          : d.selectedProductIds;
-      return { ...d, highlightedProductId: nextHighlight, selectedProductIds: nextIds };
     });
   };
 
@@ -160,20 +263,22 @@ export const CareChecklistSheet: React.FC<CareChecklistSheetProps> = ({
     }
   };
 
-  const handleSave = async () => {
+  const handleSaveSettings = async () => {
     if (readOnly || saving) return;
     setSaving(true);
     try {
+      const todayPlanForSync = resolveCareDayPlan(draft, activeProducts, todayJsDay, slot);
       await onSaveSchedule({
         slot,
         enabled: true,
         remindEnabled: draft.remindEnabled,
         timeHhmm: draft.timeHhmm,
         daysOfWeek: draft.daysOfWeek,
-        selectedProductIds: draft.selectedProductIds,
-        highlightedProductId: draft.highlightedProductId,
+        selectedProductIds: todayPlanForSync.selectedProductIds,
+        highlightedProductId: todayPlanForSync.highlightedProductId,
+        dayPlans: draft.dayPlans ?? {},
       });
-      toast(`${slot === 'night' ? 'Night' : 'Day'} routine reminder saved`);
+      toast(`${slot === 'night' ? 'Night' : 'Day'} routine settings saved`);
     } catch (err) {
       toast(err instanceof Error ? err.message : 'Could not save routine schedule.', 'error');
     } finally {
@@ -181,25 +286,62 @@ export const CareChecklistSheet: React.FC<CareChecklistSheetProps> = ({
     }
   };
 
+  const todayMeta = WEEKDAY_CHIPS[todayJsDay];
+  const settingsDayMeta = WEEKDAY_CHIPS[settingsDay];
+  const settingsDefaultIds = useMemo(
+    () => new Set(getDefaultProductIdsForDay(activeProducts, slot, settingsDay)),
+    [activeProducts, slot, settingsDay]
+  );
+
   return (
     <Sheet
       open={open}
       onClose={onClose}
       dismissible={!saving}
       size="lg"
-      eyebrow="Daily Care Checklist"
-      title={`${profileName}’s Day & Night Routine`}
-      description={`${totalProductsDone}/${activeProducts.length} checked for ${slot === 'night' ? 'tonight' : 'today'}. Tick products for alerts and star one highlight.`}
+      eyebrow={view === 'checklist' ? `${todayMeta.full} Checklist` : 'Per-Day Routine Settings'}
+      title={view === 'checklist' ? `${profileName}’s Routine` : 'Customize Day & Night Routines'}
+      description={
+        view === 'checklist'
+          ? `${todayDoneCount}/${todayScheduledProducts.length} completed for ${todayMeta.short} ${slot === 'night' ? 'Night' : 'Day'}.`
+          : `Choose products, highlights, and reminder times for each day of the week.`
+      }
+      headerAction={
+        view === 'checklist' ? (
+          !readOnly && (
+            <button
+              type="button"
+              onClick={() => setView('settings')}
+              aria-label="Routine reminder settings"
+              title="Customize per-day routine & reminders"
+              className="h-10 px-3 rounded-full inline-flex items-center gap-1.5 bg-white/[0.06] hover:bg-white/[0.12] border border-white/12 text-xs font-semibold text-zinc-200 hover:text-white transition-colors cursor-pointer"
+            >
+              <Settings2 className="w-3.5 h-3.5" />
+              <span>Settings</span>
+            </button>
+          )
+        ) : (
+          <button
+            type="button"
+            onClick={() => setView('checklist')}
+            aria-label="Back to checklist"
+            className="h-10 px-3 rounded-full inline-flex items-center gap-1.5 bg-white/[0.06] hover:bg-white/[0.12] border border-white/12 text-xs font-semibold text-zinc-200 hover:text-white transition-colors cursor-pointer"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            <span>Checklist</span>
+          </button>
+        )
+      }
       footer={
-        !readOnly && isDirty ? (
-          <Button block loading={saving} onClick={() => void handleSave()}>
-            Save {slot === 'night' ? 'Night' : 'Day'} Reminder
+        view === 'settings' && !readOnly && isDirty ? (
+          <Button block loading={saving} onClick={() => void handleSaveSettings()}>
+            Save {slot === 'night' ? 'Night' : 'Day'} Settings
           </Button>
         ) : undefined
       }
     >
       <div className="space-y-4">
-        {/* Day | Night Switcher */}
+        {/* Shared Day | Night Segmented Switcher */}
         <div className="relative grid grid-cols-2 items-center p-1 rounded-full bg-black border border-white/10">
           <motion.div
             initial={false}
@@ -230,190 +372,386 @@ export const CareChecklistSheet: React.FC<CareChecklistSheetProps> = ({
           </button>
         </div>
 
-        {/* Overall Routine Reminder Schedule */}
-        <div className="rounded-2xl border border-white/[0.08] bg-black/80 p-3.5 space-y-3">
-          <div className="flex items-center justify-between gap-3">
-            <div className="min-w-0">
-              <p className="text-sm font-semibold text-white">
-                {slot === 'night' ? 'Night Reminder' : 'Day Reminder'}
-              </p>
-              <p className="text-[11px] text-zinc-400">
-                {highlightedProduct
-                  ? `Highlight: ${highlightedProduct.name}`
-                  : draft.selectedProductIds.length > 0
-                    ? `${draft.selectedProductIds.length} products ticked for notification`
-                    : 'Notifies at your chosen time on selected days'}
-              </p>
-            </div>
-            {!readOnly && (
-              <button
-                type="button"
-                role="switch"
-                aria-checked={draft.remindEnabled}
-                aria-label={`Toggle ${slot} routine reminder`}
-                onClick={() => setDraft((d) => ({ ...d, remindEnabled: !d.remindEnabled }))}
-                className={`hit-44 h-[31px] w-[51px] shrink-0 rounded-full p-0.5 transition-colors cursor-pointer ${
-                  draft.remindEnabled ? 'bg-accent-500' : 'bg-white/15'
-                }`}
-              >
-                <span
-                  className={`block h-[27px] w-[27px] rounded-full bg-white shadow transition-transform ${
-                    draft.remindEnabled ? 'translate-x-5' : 'translate-x-0'
-                  }`}
-                />
-              </button>
-            )}
-          </div>
-
-          {draft.remindEnabled && (
-            <div className="space-y-3 pt-2 border-t border-white/[0.06]">
-              {/* Per-weekday selector */}
-              <div className="space-y-1.5">
-                <p className="text-[11px] text-zinc-400">Days of the week</p>
-                <div className="grid grid-cols-7 gap-1.5">
-                  {WEEKDAY_CHIPS.map((w) => {
-                    const active = draft.daysOfWeek.includes(w.day);
-                    return (
-                      <button
-                        key={w.day}
-                        type="button"
-                        disabled={readOnly}
-                        title={w.full}
-                        onClick={() => toggleDay(w.day)}
-                        className={`h-9 rounded-xl border text-xs font-semibold transition-colors cursor-pointer disabled:cursor-default ${
-                          active
-                            ? 'bg-accent-500/20 border-accent-400/50 text-white'
-                            : 'bg-white/[0.03] border-white/[0.08] text-zinc-500 hover:text-zinc-300'
-                        }`}
-                      >
-                        {w.label}
-                      </button>
-                    );
-                  })}
-                </div>
+        {/* ── VIEW 1 (DEFAULT): CLEAN DAY/NIGHT CHECKLIST FOR TODAY ── */}
+        {view === 'checklist' && (
+          <>
+            {/* Today's Highlight Spotlight + Quick Reminder Pill */}
+            <div className="rounded-2xl border border-white/[0.08] bg-black/75 px-3.5 py-2.5 flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-[11px] font-medium text-zinc-400">
+                  {todayMeta.full} {slot === 'night' ? 'Night' : 'Day'}
+                  {serverSchedule.remindEnabled && serverSchedule.daysOfWeek.includes(todayJsDay)
+                    ? ` · Reminder at ${serverSchedule.timeHhmm}`
+                    : ' · Reminder off'}
+                </p>
+                {todayHighlight ? (
+                  <p className="text-xs font-semibold text-amber-300 flex items-center gap-1.5 mt-0.5 truncate">
+                    <Star className="w-3.5 h-3.5 fill-amber-300 shrink-0" />
+                    <span className="truncate">Focus today: {todayHighlight.name}</span>
+                  </p>
+                ) : (
+                  <p className="text-xs text-zinc-300 mt-0.5 truncate">
+                    {todayScheduledProducts.length > 0
+                      ? `${todayScheduledProducts.length} steps for ${todayMeta.short.toLowerCase()} ${slot === 'night' ? 'night' : 'morning'}`
+                      : `No products scheduled for ${todayMeta.short} ${slot}`}
+                  </p>
+                )}
               </div>
-
               {!readOnly && (
-                <TimePicker
-                  label="Reminder time"
-                  hint="Sent with your highlighted product & routine name."
-                  value={draft.timeHhmm}
-                  disabled={saving}
-                  onSave={(timeHhmm) => setDraft((d) => ({ ...d, timeHhmm }))}
-                />
-              )}
-
-              {!readOnly && !pushSubscribed && (
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  block
-                  loading={enablingPush}
-                  onClick={() => void handleEnableDevicePush()}
+                <button
+                  type="button"
+                  onClick={() => setView('settings')}
+                  className="text-[11px] font-semibold text-accent-300 hover:text-accent-200 shrink-0 cursor-pointer"
                 >
-                  Allow notifications on this device
-                </Button>
+                  Edit days
+                </button>
               )}
             </div>
-          )}
-        </div>
 
-        {/* All-Category Product Stash Checklist (Skincare, Haircare, Bodycare) */}
-        {activeProducts.length === 0 ? (
-          <p className="py-8 text-center text-xs text-zinc-500">
-            Add products to your Skincare, Haircare, or Bodycare shelf to build your checklist.
-          </p>
-        ) : (
-          <div className="space-y-4">
-            {SEGMENT_LIST.map((seg) => {
-              const items = activeProducts.filter((p) => p.segment === seg.id);
-              if (items.length === 0) return null;
-              const segDone = items.filter((p) => isDone(p.id)).length;
-              return (
-                <section key={seg.id} className="space-y-2">
-                  <div className="flex items-center justify-between px-1">
-                    <h3 className="text-xs font-bold uppercase tracking-wider text-zinc-300">{seg.title}</h3>
-                    <span className="text-[11px] font-mono text-zinc-500">
-                      {segDone}/{items.length}
-                    </span>
-                  </div>
-                  <div className="rounded-2xl border border-white/[0.08] bg-black/70 divide-y divide-white/[0.06] overflow-hidden">
-                    {items.map((p) => {
-                      const done = isDone(p.id);
-                      const notifyChecked = draft.selectedProductIds.includes(p.id);
-                      const highlighted = draft.highlightedProductId === p.id;
-                      return (
-                        <div
-                          key={p.id}
-                          className="flex items-center justify-between gap-2.5 px-3 py-2.5 min-h-[54px]"
-                        >
-                          <button
-                            type="button"
-                            disabled={readOnly}
-                            onClick={() => !readOnly && void onToggleCompletion(p.id, todayDate, !done, slot)}
-                            className="flex items-center gap-3 min-w-0 flex-1 text-left cursor-pointer disabled:cursor-default"
-                          >
-                            <span
-                              className={`w-6 h-6 rounded-lg border flex items-center justify-center transition-colors shrink-0 ${
-                                done
-                                  ? 'bg-emerald-500 border-emerald-400 text-zinc-950'
-                                  : 'bg-white/[0.04] border-white/20 text-transparent'
-                              }`}
+            {todayScheduledProducts.length === 0 ? (
+              <div className="rounded-2xl border border-white/[0.06] bg-black/50 py-8 px-4 text-center space-y-2">
+                <p className="text-xs text-zinc-400">
+                  No products are set for {todayMeta.full} {slot === 'night' ? 'Night' : 'Day'} yet.
+                </p>
+                {!readOnly && (
+                  <Button size="sm" variant="secondary" onClick={() => setView('settings')}>
+                    Customize in Settings
+                  </Button>
+                )}
+              </div>
+            ) : (
+              <div className="space-y-4">
+                {SEGMENT_LIST.map((seg) => {
+                  const items = todayScheduledProducts.filter((p) => p.segment === seg.id);
+                  if (items.length === 0) return null;
+                  const segDone = items.filter((p) => isDone(p.id)).length;
+                  return (
+                    <section key={seg.id} className="space-y-2">
+                      <div className="flex items-center justify-between px-1">
+                        <h3 className="text-xs font-bold uppercase tracking-wider text-zinc-300">{seg.title}</h3>
+                        <span className="text-[11px] font-mono text-zinc-500">
+                          {segDone}/{items.length}
+                        </span>
+                      </div>
+                      <div className="rounded-2xl border border-white/[0.08] bg-black/70 divide-y divide-white/[0.06] overflow-hidden">
+                        {items.map((p) => {
+                          const done = isDone(p.id);
+                          const isHighlight = todayResolved.highlightedProductId === p.id;
+                          return (
+                            <button
+                              key={p.id}
+                              type="button"
+                              disabled={readOnly}
+                              onClick={() => !readOnly && void onToggleCompletion(p.id, todayDate, !done, slot)}
+                              className="w-full flex items-center justify-between gap-3 px-3.5 py-3 min-h-[56px] text-left hover:bg-white/[0.03] transition-colors cursor-pointer disabled:cursor-default"
                             >
-                              <Check className="w-3.5 h-3.5 stroke-[3]" />
-                            </span>
-                            <span className="min-w-0 flex-1">
-                              <span
-                                className={`block text-xs font-semibold truncate ${
-                                  done ? 'text-zinc-400 line-through' : 'text-white'
-                                }`}
-                              >
-                                {p.name}
-                              </span>
-                              <span className="block text-[11px] text-zinc-500 truncate">
-                                {[p.brand || null, p.subCategory].filter(Boolean).join(' · ')}
-                              </span>
-                            </span>
-                          </button>
+                              <div className="flex items-center gap-3 min-w-0 flex-1">
+                                <span
+                                  className={`w-6 h-6 rounded-lg border flex items-center justify-center transition-colors shrink-0 ${
+                                    done
+                                      ? 'bg-emerald-500 border-emerald-400 text-zinc-950'
+                                      : 'bg-white/[0.04] border-white/20 text-transparent'
+                                  }`}
+                                >
+                                  <Check className="w-3.5 h-3.5 stroke-[3]" />
+                                </span>
+                                <div className="min-w-0 flex-1">
+                                  <p
+                                    className={`text-sm font-semibold truncate ${
+                                      done ? 'text-zinc-400 line-through' : 'text-white'
+                                    }`}
+                                  >
+                                    {p.name}
+                                  </p>
+                                  <p className="text-[11px] text-zinc-500 truncate">
+                                    {[p.brand || null, p.subCategory, formatFrequencyTag(p)]
+                                      .filter(Boolean)
+                                      .join(' · ')}
+                                  </p>
+                                </div>
+                              </div>
+                              {isHighlight && (
+                                <span className="shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-400/15 border border-amber-400/35 text-[10px] font-semibold text-amber-300">
+                                  <Star className="w-2.5 h-2.5 fill-amber-300" />
+                                  Highlight
+                                </span>
+                              )}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </section>
+                  );
+                })}
+              </div>
+            )}
 
-                          {!readOnly && (
-                            <div className="flex items-center gap-1 shrink-0">
-                              <button
-                                type="button"
-                                onClick={() => toggleProductNotify(p.id)}
-                                title={notifyChecked ? 'Included in reminder' : 'Notify for this product'}
-                                aria-label={notifyChecked ? `Remove ${p.name} from reminder` : `Notify for ${p.name}`}
-                                className={`w-9 h-9 rounded-xl border flex items-center justify-center transition-colors cursor-pointer ${
-                                  notifyChecked
-                                    ? 'bg-sky-500/18 border-sky-400/50 text-sky-300'
-                                    : 'bg-white/[0.03] border-white/[0.08] text-zinc-500 hover:text-zinc-200'
-                                }`}
-                              >
-                                <Bell className="w-3.5 h-3.5" />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => toggleHighlight(p.id)}
-                                title={highlighted ? 'Highlighted in reminder' : 'Set as highlight product'}
-                                aria-label={highlighted ? `Unstar ${p.name}` : `Highlight ${p.name} in reminder`}
-                                className={`w-9 h-9 rounded-xl border flex items-center justify-center transition-colors cursor-pointer ${
-                                  highlighted
-                                    ? 'bg-amber-400/20 border-amber-400/60 text-amber-300'
-                                    : 'bg-white/[0.03] border-white/[0.08] text-zinc-500 hover:text-amber-200'
-                                }`}
-                              >
-                                <Star className={`w-3.5 h-3.5 ${highlighted ? 'fill-amber-300' : ''}`} />
-                              </button>
-                            </div>
-                          )}
-                        </div>
+            {/* Optional subtle access to unscheduled shelf items (e.g. off-day treatment) */}
+            {otherShelfProducts.length > 0 && (
+              <div className="pt-1">
+                <button
+                  type="button"
+                  onClick={() => setShowOtherShelf((v) => !v)}
+                  className="w-full py-2 text-center text-[11px] font-medium text-zinc-500 hover:text-zinc-300 transition-colors cursor-pointer"
+                >
+                  {showOtherShelf
+                    ? 'Hide off-schedule shelf products'
+                    : `Show ${otherShelfProducts.length} other shelf ${otherShelfProducts.length === 1 ? 'item' : 'items'} not scheduled for ${todayMeta.short}`}
+                </button>
+                {showOtherShelf && (
+                  <div className="mt-2 rounded-2xl border border-white/[0.06] bg-black/50 divide-y divide-white/[0.05] overflow-hidden">
+                    {otherShelfProducts.map((p) => {
+                      const done = isDone(p.id);
+                      return (
+                        <button
+                          key={p.id}
+                          type="button"
+                          disabled={readOnly}
+                          onClick={() => !readOnly && void onToggleCompletion(p.id, todayDate, !done, slot)}
+                          className="w-full flex items-center gap-3 px-3.5 py-2.5 text-left opacity-80 hover:opacity-100 transition-opacity cursor-pointer disabled:cursor-default"
+                        >
+                          <span
+                            className={`w-5 h-5 rounded-md border flex items-center justify-center transition-colors shrink-0 ${
+                              done
+                                ? 'bg-emerald-500 border-emerald-400 text-zinc-950'
+                                : 'bg-white/[0.04] border-white/20 text-transparent'
+                            }`}
+                          >
+                            <Check className="w-3 h-3 stroke-[3]" />
+                          </span>
+                          <div className="min-w-0 flex-1">
+                            <p className={`text-xs font-medium truncate ${done ? 'text-zinc-500 line-through' : 'text-zinc-200'}`}>
+                              {p.name}
+                            </p>
+                            <p className="text-[10px] text-zinc-500 truncate">{formatFrequencyTag(p)}</p>
+                          </div>
+                        </button>
                       );
                     })}
                   </div>
-                </section>
-              );
-            })}
-          </div>
+                )}
+              </div>
+            )}
+          </>
+        )}
+
+        {/* ── VIEW 2 (TOP SETTINGS BUTTON): PER-DAY CUSTOMIZATION & REMINDERS ── */}
+        {view === 'settings' && (
+          <>
+            {/* Reminder Toggle & Time */}
+            <div className="rounded-2xl border border-white/[0.08] bg-black/80 p-3.5 space-y-3">
+              <div className="flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="text-sm font-semibold text-white">
+                    {slot === 'night' ? 'Night Reminder' : 'Day Reminder'}
+                  </p>
+                  <p className="text-[11px] text-zinc-400">
+                    Sends at your chosen time with that day’s highlighted product
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={draft.remindEnabled}
+                  aria-label={`Toggle ${slot} routine reminder`}
+                  onClick={() => setDraft((d) => ({ ...d, remindEnabled: !d.remindEnabled }))}
+                  className={`hit-44 h-[31px] w-[51px] shrink-0 rounded-full p-0.5 transition-colors cursor-pointer ${
+                    draft.remindEnabled ? 'bg-accent-500' : 'bg-white/15'
+                  }`}
+                >
+                  <span
+                    className={`block h-[27px] w-[27px] rounded-full bg-white shadow transition-transform ${
+                      draft.remindEnabled ? 'translate-x-5' : 'translate-x-0'
+                    }`}
+                  />
+                </button>
+              </div>
+
+              {draft.remindEnabled && (
+                <div className="space-y-3 pt-2 border-t border-white/[0.06]">
+                  <TimePicker
+                    label="Reminder time"
+                    hint="Every selected weekday below sends that day’s specific routine."
+                    value={draft.timeHhmm}
+                    disabled={saving}
+                    onSave={(timeHhmm) => setDraft((d) => ({ ...d, timeHhmm }))}
+                  />
+
+                  {!pushSubscribed && (
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      block
+                      loading={enablingPush}
+                      onClick={() => void handleEnableDevicePush()}
+                    >
+                      Allow notifications on this device
+                    </Button>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {/* Per-Day Editor Selector */}
+            <div className="rounded-2xl border border-white/[0.08] bg-black/80 p-3.5 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-xs font-semibold text-white">Customize per day of the week</p>
+                {settingsDayResolved.isCustom && (
+                  <button
+                    type="button"
+                    onClick={resetSettingsDayToDefaults}
+                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-zinc-400 hover:text-white transition-colors cursor-pointer"
+                  >
+                    <RotateCcw className="w-3 h-3" />
+                    Reset {settingsDayMeta.short}
+                  </button>
+                )}
+              </div>
+
+              <div className="grid grid-cols-7 gap-1.5">
+                {WEEKDAY_CHIPS.map((w) => {
+                  const selected = settingsDay === w.day;
+                  const reminderOnForDay = draft.daysOfWeek.includes(w.day);
+                  const hasCustomPlan = Boolean(draft.dayPlans?.[String(w.day)]);
+                  return (
+                    <button
+                      key={w.day}
+                      type="button"
+                      title={w.full}
+                      onClick={() => setSettingsDay(w.day)}
+                      className={`relative h-10 rounded-xl border text-xs font-semibold flex flex-col items-center justify-center transition-colors cursor-pointer ${
+                        selected
+                          ? 'bg-white text-zinc-950 border-white font-bold shadow'
+                          : reminderOnForDay
+                            ? 'bg-accent-500/12 border-accent-400/35 text-zinc-200 hover:text-white'
+                            : 'bg-white/[0.03] border-white/[0.08] text-zinc-500 hover:text-zinc-300'
+                      }`}
+                    >
+                      <span>{w.label}</span>
+                      {hasCustomPlan && (
+                        <span
+                          aria-hidden="true"
+                          className={`mt-0.5 w-1 h-1 rounded-full ${selected ? 'bg-zinc-950' : 'bg-amber-300'}`}
+                        />
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="flex items-center justify-between gap-2 pt-1 border-t border-white/[0.06]">
+                <div className="min-w-0">
+                  <p className="text-xs font-semibold text-zinc-200">
+                    {settingsDayMeta.full} {slot === 'night' ? 'Night' : 'Day'}
+                  </p>
+                  <p className="text-[11px] text-zinc-500 truncate">
+                    {settingsDayResolved.isCustom
+                      ? 'Custom selection & highlight saved for this day'
+                      : 'Default: everyday + items scheduled on this day'}
+                  </p>
+                </div>
+                {draft.remindEnabled && (
+                  <button
+                    type="button"
+                    onClick={() => toggleDayActive(settingsDay)}
+                    className={`px-2.5 py-1.5 rounded-xl border text-[11px] font-semibold shrink-0 transition-colors cursor-pointer ${
+                      draft.daysOfWeek.includes(settingsDay)
+                        ? 'bg-accent-500/20 border-accent-400/50 text-accent-200'
+                        : 'bg-white/[0.04] border-white/10 text-zinc-400 hover:text-white'
+                    }`}
+                  >
+                    {draft.daysOfWeek.includes(settingsDay) ? 'Notify ON' : 'Notify OFF'}
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* Product Picker for Selected Weekday (`settingsDay`) */}
+            {activeProducts.length === 0 ? (
+              <p className="py-6 text-center text-xs text-zinc-500">
+                Add products to your Skincare, Haircare, or Bodycare shelf first.
+              </p>
+            ) : (
+              <div className="space-y-4">
+                {SEGMENT_LIST.map((seg) => {
+                  const items = activeProducts.filter((p) => p.segment === seg.id);
+                  if (items.length === 0) return null;
+                  return (
+                    <section key={seg.id} className="space-y-2">
+                      <h3 className="text-xs font-bold uppercase tracking-wider text-zinc-400 px-1">
+                        {seg.title}
+                      </h3>
+                      <div className="rounded-2xl border border-white/[0.08] bg-black/70 divide-y divide-white/[0.06] overflow-hidden">
+                        {items.map((p) => {
+                          const included = settingsDayResolved.selectedProductIds.includes(p.id);
+                          const highlighted = settingsDayResolved.highlightedProductId === p.id;
+                          const isDefaultForDay = settingsDefaultIds.has(p.id);
+                          return (
+                            <div
+                              key={p.id}
+                              className="flex items-center justify-between gap-2.5 px-3 py-2.5 min-h-[54px]"
+                            >
+                              <button
+                                type="button"
+                                onClick={() => toggleProductOnSettingsDay(p.id)}
+                                className="flex items-center gap-3 min-w-0 flex-1 text-left cursor-pointer"
+                              >
+                                <span
+                                  className={`w-6 h-6 rounded-lg border flex items-center justify-center transition-colors shrink-0 ${
+                                    included
+                                      ? 'bg-sky-500 border-sky-400 text-zinc-950'
+                                      : 'bg-white/[0.04] border-white/20 text-transparent'
+                                  }`}
+                                >
+                                  <Check className="w-3.5 h-3.5 stroke-[3]" />
+                                </span>
+                                <span className="min-w-0 flex-1">
+                                  <span className="block text-xs font-semibold text-white truncate">{p.name}</span>
+                                  <span className="block text-[11px] text-zinc-500 truncate">
+                                    {formatFrequencyTag(p)}
+                                    {isDefaultForDay ? ' · Default today' : ''}
+                                  </span>
+                                </span>
+                              </button>
+
+                              <div className="flex items-center gap-1 shrink-0">
+                                <button
+                                  type="button"
+                                  onClick={() => toggleProductOnSettingsDay(p.id)}
+                                  title={included ? `Included on ${settingsDayMeta.short}` : `Add to ${settingsDayMeta.short}`}
+                                  aria-label={included ? `Remove ${p.name} from ${settingsDayMeta.full}` : `Include ${p.name} on ${settingsDayMeta.full}`}
+                                  className={`w-9 h-9 rounded-xl border flex items-center justify-center transition-colors cursor-pointer ${
+                                    included
+                                      ? 'bg-sky-500/18 border-sky-400/50 text-sky-300'
+                                      : 'bg-white/[0.03] border-white/[0.08] text-zinc-500 hover:text-zinc-200'
+                                  }`}
+                                >
+                                  <Bell className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => toggleHighlightOnSettingsDay(p.id)}
+                                  title={highlighted ? `Highlighted on ${settingsDayMeta.short}` : `Set as highlight for ${settingsDayMeta.short}`}
+                                  aria-label={highlighted ? `Unstar ${p.name}` : `Highlight ${p.name} on ${settingsDayMeta.full}`}
+                                  className={`w-9 h-9 rounded-xl border flex items-center justify-center transition-colors cursor-pointer ${
+                                    highlighted
+                                      ? 'bg-amber-400/20 border-amber-400/60 text-amber-300'
+                                      : 'bg-white/[0.03] border-white/[0.08] text-zinc-500 hover:text-amber-200'
+                                  }`}
+                                >
+                                  <Star className={`w-3.5 h-3.5 ${highlighted ? 'fill-amber-300' : ''}`} />
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </section>
+                  );
+                })}
+              </div>
+            )}
+          </>
         )}
       </div>
     </Sheet>

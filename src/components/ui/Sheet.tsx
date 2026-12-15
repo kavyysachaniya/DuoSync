@@ -18,6 +18,8 @@ interface SheetProps {
   size?: 'md' | 'lg' | 'full';
   /** Keep closed on backdrop tap, e.g. while a request is in flight. */
   dismissible?: boolean;
+  /** Optional control placed cleanly beside the close button in the top header. */
+  headerAction?: React.ReactNode;
 }
 
 const WIDTH = { md: 'sm:max-w-md', lg: 'sm:max-w-xl', full: 'sm:max-w-3xl' } as const;
@@ -39,6 +41,7 @@ export const Sheet: React.FC<SheetProps> = ({
   footer,
   size = 'md',
   dismissible = true,
+  headerAction,
 }) => {
   const isDesktop = useIsDesktop();
   const reduced = useReduced();
@@ -104,16 +107,19 @@ export const Sheet: React.FC<SheetProps> = ({
                 </h2>
                 {description && <p className="mt-1 text-sm text-zinc-400 leading-relaxed text-pretty">{description}</p>}
               </div>
-              {dismissible && (
-                <button
-                  type="button"
-                  onClick={onClose}
-                  aria-label="Close"
-                  className="w-11 h-11 -mr-2 -mt-1 shrink-0 rounded-full flex items-center justify-center text-zinc-400 hover:text-white hover:bg-white/10 transition-colors"
-                >
-                  <X className="w-5 h-5" />
-                </button>
-              )}
+              <div className="flex items-center gap-1 shrink-0 -mr-2 -mt-1">
+                {headerAction}
+                {dismissible && (
+                  <button
+                    type="button"
+                    onClick={onClose}
+                    aria-label="Close"
+                    className="w-11 h-11 shrink-0 rounded-full flex items-center justify-center text-zinc-400 hover:text-white hover:bg-white/10 transition-colors"
+                  >
+                    <X className="w-5 h-5" />
+                  </button>
+                )}
+              </div>
             </header>
             <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-5 pb-5 space-y-4">{children}</div>
             {footer && (

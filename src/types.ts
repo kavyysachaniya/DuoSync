@@ -212,6 +212,11 @@ export function getDayDisplayName(dateStr: string): string {
 
 export type CareRoutineSlot = 'day' | 'night';
 
+export interface CareRoutineDayPlan {
+  selectedProductIds: string[];
+  highlightedProductId: string | null;
+}
+
 export interface CareRoutineSchedule {
   slot: CareRoutineSlot;
   enabled: boolean;
@@ -220,6 +225,7 @@ export interface CareRoutineSchedule {
   daysOfWeek: number[]; // 0 (Sun)..6 (Sat)
   selectedProductIds: string[];
   highlightedProductId: string | null;
+  dayPlans?: Record<string, CareRoutineDayPlan>;
 }
 
 export interface SyncCareRoutines {

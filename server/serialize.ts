@@ -181,6 +181,23 @@ export function toCycleDailyLog(r: Row): CycleDailyLogData {
   };
 }
 
+function normalizeDayPlans(raw: unknown): Record<string, { selectedProductIds: string[]; highlightedProductId: string | null }> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const out: Record<string, { selectedProductIds: string[]; highlightedProductId: string | null }> = {};
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    if (!/^[0-6]$/.test(k) || !v || typeof v !== 'object') continue;
+    const plan = v as { selectedProductIds?: unknown; highlightedProductId?: unknown };
+    out[k] = {
+      selectedProductIds: Array.isArray(plan.selectedProductIds) ? plan.selectedProductIds.map(String) : [],
+      highlightedProductId:
+        typeof plan.highlightedProductId === 'string' && plan.highlightedProductId
+          ? plan.highlightedProductId
+          : null,
+    };
+  }
+  return out;
+}
+
 export function defaultCareRoutineSchedule(slot: 'day' | 'night') {
   return {
     slot,
@@ -190,6 +207,7 @@ export function defaultCareRoutineSchedule(slot: 'day' | 'night') {
     daysOfWeek: [0, 1, 2, 3, 4, 5, 6],
     selectedProductIds: [] as string[],
     highlightedProductId: null as string | null,
+    dayPlans: {} as Record<string, { selectedProductIds: string[]; highlightedProductId: string | null }>,
   };
 }
 
@@ -203,5 +221,6 @@ export function toCareRoutineSchedule(r: Row) {
     daysOfWeek: Array.isArray(r.days_of_week) ? r.days_of_week.map(Number) : [0, 1, 2, 3, 4, 5, 6],
     selectedProductIds: Array.isArray(r.selected_product_ids) ? (r.selected_product_ids as string[]) : [],
     highlightedProductId: (r.highlighted_product_id as string | null) ?? null,
+    dayPlans: normalizeDayPlans(r.day_plans),
   };
 }

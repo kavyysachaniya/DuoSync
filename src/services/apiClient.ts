@@ -350,6 +350,7 @@ export const api = {
       daysOfWeek?: number[];
       selectedProductIds?: string[];
       highlightedProductId?: string | null;
+      dayPlans?: Record<string, { selectedProductIds: string[]; highlightedProductId: string | null }>;
     }) => request<{ schedule: CareRoutineSchedule }>('PUT', '/api/data/care-routines', d).then((r) => r.schedule),
     saveWardrobeItem: (d: Record<string, unknown>, id?: string) =>
       (id ? request<{ item: WardrobeItemDoc }>('PUT', `/api/data/wardrobe-items/${id}`, d) : request<{ item: WardrobeItemDoc }>('POST', '/api/data/wardrobe-items', d)).then((r) => r.item),

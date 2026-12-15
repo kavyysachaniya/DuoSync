@@ -1,6 +1,7 @@
 import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { applyAction, buildTimeline, isExpired, isExpiringSoon, summarizeUnits, usageDuration } from '../shared/inventory.ts';
+import { getDefaultProductIdsForDay, resolveCareDayPlan } from '../shared/careRoutines.ts';
 import { Client, pairedCouple, startServer } from './helpers.ts';
 
 const unit = (over: Record<string, unknown> = {}) => ({
@@ -370,7 +371,96 @@ describe('skincare inventory API', () => {
       const routinePushes = sent.filter((m) => m.title.includes('Night Routine'));
       assert.equal(routinePushes.length, 1, 'fires exactly once per day after matching time');
       assert.match(routinePushes[0].body, /Rosehip Oil/);
-      assert.equal(routinePushes[0].url, '/?open=skin');
+      assert.equal(routinePushes[0].url, '/?open=skin&routine=night');
+    } finally {
+      setTestPushTransport(null);
+    }
+  });
+
+  it('defaults daily products every day and weekly treatments (e.g. Retinal) only on their scheduled days unless customized', async () => {
+    const products = [
+      { id: 'cleanser', routineTime: 'both' as const, scheduleType: 'daily' as const, scheduledDays: [] },
+      { id: 'sunscreen', routineTime: 'am' as const, scheduleType: 'daily' as const, scheduledDays: [] },
+      { id: 'night-cream', routineTime: 'pm' as const, scheduleType: 'daily' as const, scheduledDays: [] },
+      { id: 'retinal', routineTime: 'weekly' as const, scheduleType: 'weekly' as const, scheduledDays: ['sunday', 'wednesday'] },
+    ];
+
+    // Monday (1) Night: everyday both + pm only (no retinal, no sunscreen)
+    assert.deepEqual(getDefaultProductIdsForDay(products, 'night', 1), ['cleanser', 'night-cream']);
+    // Wednesday (3) Night: everyday both + pm + retinal
+    assert.deepEqual(getDefaultProductIdsForDay(products, 'night', 3), ['cleanser', 'night-cream', 'retinal']);
+    // Sunday (0) Night: everyday both + pm + retinal
+    assert.deepEqual(getDefaultProductIdsForDay(products, 'night', 0), ['cleanser', 'night-cream', 'retinal']);
+    // Wednesday (3) Day: everyday both + am only (retinal stays in Night by default)
+    assert.deepEqual(getDefaultProductIdsForDay(products, 'day', 3), ['cleanser', 'sunscreen']);
+
+    // Customizing Monday Night to explicitly add retinal keeps Tuesday Night unaffected
+    const customSchedule = {
+      slot: 'night' as const,
+      selectedProductIds: [],
+      highlightedProductId: null,
+      dayPlans: {
+        '1': { selectedProductIds: ['cleanser', 'night-cream', 'retinal'], highlightedProductId: 'retinal' },
+      },
+    };
+    const mon = resolveCareDayPlan(customSchedule, products, 1, 'night');
+    const tue = resolveCareDayPlan(customSchedule, products, 2, 'night');
+    const wed = resolveCareDayPlan(customSchedule, products, 3, 'night');
+
+    assert.equal(mon.isCustom, true);
+    assert.deepEqual(mon.selectedProductIds, ['cleanser', 'night-cream', 'retinal']);
+    assert.equal(mon.highlightedProductId, 'retinal');
+
+    assert.equal(tue.isCustom, false);
+    assert.deepEqual(tue.selectedProductIds, ['cleanser', 'night-cream']);
+
+    assert.equal(wed.isCustom, false);
+    assert.deepEqual(wed.selectedProductIds, ['cleanser', 'night-cream', 'retinal']);
+  });
+
+  it('persists per-weekday dayPlans and sends each weekday its own highlighted product', async () => {
+    const balm = await newProduct({ name: 'Barrier Balm', segment: 'skincare', routineTime: 'pm', scheduleType: 'daily' });
+    const retinal = await newProduct({
+      name: 'Retinal 0.1%',
+      segment: 'skincare',
+      routineTime: 'weekly',
+      scheduleType: 'weekly',
+      scheduledDays: ['sunday', 'wednesday'],
+    });
+
+    const saveRes = await a.put('/api/data/care-routines', {
+      slot: 'night',
+      enabled: true,
+      remindEnabled: true,
+      timeHhmm: '21:30',
+      daysOfWeek: [0, 1, 2, 3, 4, 5, 6],
+      selectedProductIds: [balm.id],
+      highlightedProductId: balm.id,
+      dayPlans: {
+        '2': { selectedProductIds: [balm.id], highlightedProductId: balm.id }, // Tuesday highlights Barrier Balm
+        '3': { selectedProductIds: [balm.id, retinal.id], highlightedProductId: retinal.id }, // Wednesday highlights Retinal 0.1%
+      },
+    });
+    assert.equal(saveRes.status, 200);
+    assert.equal(saveRes.body.schedule.dayPlans['3'].highlightedProductId, retinal.id);
+
+    const { setTestPushTransport } = await import('../server/pushDelivery.js');
+    const { sendDueCareRoutineReminders } = await import('../server/reminders.js');
+    const sent: Array<{ title: string; body: string; url: string }> = [];
+    setTestPushTransport(async (_target, payload) => {
+      sent.push(JSON.parse(payload));
+    });
+    try {
+      // Clear last_sent_on and simulate Tuesday (2026-12-15) then Wednesday (2026-12-16)
+      await srv.pg.query(`UPDATE care_routine_schedules SET last_sent_on = NULL`);
+      await sendDueCareRoutineReminders(new Date('2026-12-15T21:40:00.000Z'));
+      await sendDueCareRoutineReminders(new Date('2026-12-16T21:40:00.000Z'));
+
+      const pushes = sent.filter((m) => m.title.includes('Night Routine'));
+      assert.equal(pushes.length, 2);
+      assert.match(pushes[0].body, /Tue Night Routine.*Barrier Balm/);
+      assert.match(pushes[1].body, /Wed Night Routine.*Retinal 0\.1%/);
+      assert.equal(pushes[1].url, '/?open=skin&routine=night');
     } finally {
       setTestPushTransport(null);
     }

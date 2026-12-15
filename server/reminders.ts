@@ -11,7 +11,8 @@ import {
 } from './email.js';
 import { createDueOutfitReminders, pushOutfitReminders } from './outfitReminders.js';
 import { sendPush, vapidConfig } from './pushDelivery.js';
-import { toCyclePeriod, toCycleSettings, ymd } from './serialize.js';
+import { toCareRoutineSchedule, toCyclePeriod, toCycleSettings, ymd } from './serialize.js';
+import { resolveCareDayPlan } from '../shared/careRoutines.js';
 import { computeCycleSummary } from '../shared/cycle.js';
 
 export const VITALS_MESSAGE = {
@@ -298,16 +299,14 @@ export async function sendDueCareRoutineReminders(now: Date = new Date()): Promi
   if (!pushReady && !emailReady) return result;
 
   const rows = await sql`
-    SELECT s.user_id, s.slot, s.time_hhmm, s.days_of_week, s.selected_product_ids,
-           s.highlighted_product_id, s.last_sent_on::text AS last_sent,
-           u.email, hp.name AS highlight_name,
+    SELECT s.*, s.last_sent_on::text AS last_sent,
+           u.email,
            coalesce(rp.timezone, 'UTC') AS timezone,
            coalesce(rp.email_enabled, false) AS email_enabled,
            EXISTS (SELECT 1 FROM push_subscriptions p WHERE p.user_id = s.user_id AND p.active) AS has_push
     FROM care_routine_schedules s
     JOIN users u ON u.id = s.user_id
     LEFT JOIN reminder_preferences rp ON rp.user_id = s.user_id
-    LEFT JOIN care_products hp ON hp.id = s.highlighted_product_id AND hp.archived_at IS NULL
     WHERE s.enabled = true AND s.remind_enabled = true
       AND (
         (${pushReady} AND EXISTS (SELECT 1 FROM push_subscriptions p WHERE p.user_id = s.user_id AND p.active))
@@ -339,16 +338,35 @@ export async function sendDueCareRoutineReminders(now: Date = new Date()): Promi
     if (!claimed[0]) continue;
     result.due++;
 
+    const shelfRows = await sql`
+      SELECT cp.id, cp.name, cp.routine_time, cp.schedule_type, cp.scheduled_days, cp.archived_at
+      FROM care_products cp
+      LEFT JOIN workspace_members wm ON wm.user_id = ${row.user_id}
+      WHERE cp.archived_at IS NULL
+        AND (cp.owner_user_id = ${row.user_id} OR (cp.shared = true AND cp.workspace_id = wm.workspace_id))`;
+    const userProducts = shelfRows.map((p) => ({
+      id: p.id as string,
+      name: p.name as string,
+      routineTime: (p.routine_time as 'am' | 'pm' | 'both' | 'weekly') || 'am',
+      scheduleType: (p.schedule_type as 'daily' | 'weekly') || 'daily',
+      scheduledDays: Array.isArray(p.scheduled_days) ? (p.scheduled_days as string[]) : [],
+      archivedAt: p.archived_at ? String(p.archived_at) : null,
+    }));
+
+    const schedule = toCareRoutineSchedule(row);
+    const dayPlan = resolveCareDayPlan(schedule, userProducts, weekday, schedule.slot);
     const routineName = row.slot === 'night' ? 'Night Routine' : 'Day Routine';
-    const highlightName = (row.highlight_name as string | null) ?? null;
-    const selectedCount = Array.isArray(row.selected_product_ids) ? row.selected_product_ids.length : 0;
+    const weekdayShort = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][weekday] ?? '';
+    const highlightName =
+      userProducts.find((p) => p.id === dayPlan.highlightedProductId)?.name ?? null;
+    const selectedCount = dayPlan.selectedProductIds.length;
     const body = highlightName
       ? selectedCount > 1
-        ? `${routineName} — Highlight: ${highlightName} (+${selectedCount - 1} more). Tap to check off!`
-        : `${routineName} — Highlight: ${highlightName}. Tap to check off!`
+        ? `${weekdayShort} ${routineName} — Highlight: ${highlightName} (+${selectedCount - 1} more). Tap to open checklist!`
+        : `${weekdayShort} ${routineName} — Highlight: ${highlightName}. Tap to open checklist!`
       : selectedCount > 0
-        ? `${routineName} — ${selectedCount} ticked ${selectedCount === 1 ? 'product' : 'products'} ready. Tap to check off!`
-        : `Time for your ${routineName} on DuoSync.`;
+        ? `${weekdayShort} ${routineName} — ${selectedCount} ${selectedCount === 1 ? 'product' : 'products'} ready. Tap to check off!`
+        : `Time for your ${weekdayShort} ${routineName} on DuoSync.`;
 
     let deliveredAny = false;
     let attemptedFailed = false;
@@ -357,7 +375,7 @@ export async function sendDueCareRoutineReminders(now: Date = new Date()): Promi
       const delivery = await sendPush(row.user_id as string, {
         title: `DuoSync · ${routineName}`,
         body,
-        url: '/?open=skin',
+        url: `/?open=skin&routine=${row.slot}`,
         tag: `care-routine:${row.slot}`,
       });
       if (delivery.sent > 0) deliveredAny = true;

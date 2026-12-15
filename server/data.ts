@@ -588,6 +588,11 @@ dataRouter.put(
 );
 
 // ── Day / Night Care Routine Schedules ─────────────────────────────────────
+const careDayPlanSchema = z.object({
+  selectedProductIds: z.array(zUuid).max(100),
+  highlightedProductId: zUuid.nullable(),
+});
+
 const careRoutineSchema = z.object({
   slot: z.enum(['day', 'night']),
   enabled: z.boolean().optional(),
@@ -596,6 +601,10 @@ const careRoutineSchema = z.object({
   daysOfWeek: z.array(z.coerce.number().int().min(0).max(6)).max(7).optional(),
   selectedProductIds: z.array(zUuid).max(100).optional(),
   highlightedProductId: zUuid.nullable().optional(),
+  dayPlans: z
+    .record(z.string(), careDayPlanSchema)
+    .refine((obj) => Object.keys(obj).every((k) => /^[0-6]$/.test(k)), 'dayPlans keys must be 0..6')
+    .optional(),
 });
 
 dataRouter.get(
@@ -623,10 +632,19 @@ dataRouter.put(
       const m = await resolveWorkspaceMember(userId, null, q);
       const wsId = m?.workspaceId ?? null;
 
+      const dayPlanIds: string[] = [];
+      if (b.dayPlans) {
+        for (const plan of Object.values(b.dayPlans)) {
+          dayPlanIds.push(...plan.selectedProductIds);
+          if (plan.highlightedProductId) dayPlanIds.push(plan.highlightedProductId);
+        }
+      }
+
       // Ensure referenced product IDs belong to caller or shared workspace shelf
       const checkIds = [
         ...(b.selectedProductIds ?? []),
         ...(b.highlightedProductId ? [b.highlightedProductId] : []),
+        ...dayPlanIds,
       ];
       if (checkIds.length > 0) {
         const unique = [...new Set(checkIds)];
@@ -643,6 +661,18 @@ dataRouter.put(
         SELECT * FROM care_routine_schedules WHERE user_id = ${userId} AND slot = ${b.slot}`;
       const cur = existingRow ? toCareRoutineSchedule(existingRow) : defaultCareRoutineSchedule(b.slot);
 
+      const normalizedDayPlans = b.dayPlans !== undefined
+        ? Object.fromEntries(
+            Object.entries(b.dayPlans).map(([dayKey, plan]) => [
+              dayKey,
+              {
+                selectedProductIds: [...new Set(plan.selectedProductIds)],
+                highlightedProductId: plan.highlightedProductId ?? null,
+              },
+            ])
+          )
+        : cur.dayPlans;
+
       const next = {
         enabled: b.enabled ?? cur.enabled,
         remindEnabled: b.remindEnabled ?? cur.remindEnabled,
@@ -651,6 +681,7 @@ dataRouter.put(
         selectedProductIds: b.selectedProductIds ? [...new Set(b.selectedProductIds)] : cur.selectedProductIds,
         highlightedProductId:
           b.highlightedProductId !== undefined ? b.highlightedProductId : cur.highlightedProductId,
+        dayPlans: normalizedDayPlans,
       };
 
       // Re-arm today's reminder if scheduled time is moved later today
@@ -668,11 +699,11 @@ dataRouter.put(
       const [saved] = await q`
         INSERT INTO care_routine_schedules (
           user_id, slot, enabled, remind_enabled, time_hhmm,
-          days_of_week, selected_product_ids, highlighted_product_id, last_sent_on
+          days_of_week, selected_product_ids, highlighted_product_id, day_plans, last_sent_on
         )
         VALUES (
           ${userId}, ${b.slot}, ${next.enabled}, ${next.remindEnabled}, ${next.timeHhmm},
-          ${next.daysOfWeek}::smallint[], ${next.selectedProductIds}::uuid[], ${next.highlightedProductId}, null
+          ${next.daysOfWeek}::smallint[], ${next.selectedProductIds}::uuid[], ${next.highlightedProductId}, ${JSON.stringify(next.dayPlans)}::jsonb, null
         )
         ON CONFLICT (user_id, slot) DO UPDATE SET
           enabled = excluded.enabled,
@@ -681,6 +712,7 @@ dataRouter.put(
           days_of_week = excluded.days_of_week,
           selected_product_ids = excluded.selected_product_ids,
           highlighted_product_id = excluded.highlighted_product_id,
+          day_plans = excluded.day_plans,
           last_sent_on = CASE WHEN ${rearm} THEN NULL ELSE care_routine_schedules.last_sent_on END,
           updated_at = now()
         RETURNING *`;

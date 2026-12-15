@@ -18,10 +18,12 @@ import { CareChecklistSheet } from './skin/CareChecklistSheet';
 import { ProductDetailSheet } from './skin/ProductDetailSheet';
 import { ProductFormSheet } from './skin/ProductFormSheet';
 import { SkinFilterSheet } from './skin/SkinFilterSheet';
+import { resolveCareDayPlan } from '../../shared/careRoutines';
 import { CareSortKey, mergeReorderedSubset, sortCareProducts } from '../../shared/sorting';
 import { filterCareProducts, type SkinRoutineFilter, type SkinStockFilter } from '../../shared/filters';
 import {
   CareProduct,
+  CareRoutineDayPlan,
   CareRoutineSchedule,
   CareRoutineSlot,
   CareSegment,
@@ -52,6 +54,7 @@ interface SkinDashboardProps {
     daysOfWeek?: number[];
     selectedProductIds?: string[];
     highlightedProductId?: string | null;
+    dayPlans?: Record<string, CareRoutineDayPlan>;
   }) => Promise<unknown>;
   onToggleRoutineCompletion: (productId: string, date: string, completed: boolean, slot?: CareRoutineSlot) => Promise<void>;
   /** Resolves true once the category is saved to the workspace. */
@@ -61,6 +64,7 @@ interface SkinDashboardProps {
   focusProductId?: string | null;
   onClearFocusProduct?: () => void;
   openChecklistSignal?: number;
+  defaultChecklistSlot?: CareRoutineSlot;
 }
 
 const CARE_SORT_OPTIONS: ReadonlyArray<SortOption<CareSortKey>> = [
@@ -96,6 +100,7 @@ export const SkinDashboard: React.FC<SkinDashboardProps> = ({
   focusProductId,
   onClearFocusProduct,
   openChecklistSignal = 0,
+  defaultChecklistSlot,
 }) => {
   // 1. Top segment toggle - starts from where user left it
   const [activeSegment, setActiveSegment] = useState<CareSegment>(() => {
@@ -272,22 +277,19 @@ export const SkinDashboard: React.FC<SkinDashboardProps> = ({
     const visibleShelf = products.filter(
       (p) => !p.archivedAt && (p.profileSlot === profile.slot || p.profileSlot === 'shared')
     );
-    const activeIds = new Set(visibleShelf.map((p) => p.id));
+    const seen = new Set<string>();
     const pairs: { productId: string; slot: CareRoutineSlot }[] = [];
 
-    for (const sched of careRoutineSchedules) {
-      if (!sched.enabled || !sched.daysOfWeek.includes(jsDay)) continue;
-      for (const pid of sched.selectedProductIds) {
-        if (activeIds.has(pid)) pairs.push({ productId: pid, slot: sched.slot });
-      }
-    }
-
-    if (pairs.length === 0) {
-      for (const p of visibleShelf) {
-        const isWeeklyDue =
-          (p.scheduleType === 'weekly' || (p.routineTime === 'weekly' && p.scheduleType !== 'daily')) &&
-          p.scheduledDays.includes(todayWeekday);
-        if (isWeeklyDue) pairs.push({ productId: p.id, slot: 'day' });
+    for (const slot of ['day', 'night'] as const) {
+      const sched = careRoutineSchedules.find((s) => s.slot === slot);
+      if (sched && (!sched.enabled || !sched.daysOfWeek.includes(jsDay))) continue;
+      const plan = resolveCareDayPlan(sched, visibleShelf, jsDay, slot);
+      for (const pid of plan.selectedProductIds) {
+        const key = `${pid}_${slot}`;
+        if (!seen.has(key)) {
+          seen.add(key);
+          pairs.push({ productId: pid, slot });
+        }
       }
     }
 
@@ -298,7 +300,7 @@ export const SkinDashboard: React.FC<SkinDashboardProps> = ({
     ).length;
 
     return { total: pairs.length, done, incomplete: Math.max(0, pairs.length - done) };
-  }, [careRoutineSchedules, products, profile.slot, routineCompletionsMap, todayDate, todayWeekday]);
+  }, [careRoutineSchedules, products, profile.slot, routineCompletionsMap, todayDate]);
 
   useEffect(() => {
     if (dailyChecklistStatus.incomplete <= 0) {
@@ -555,6 +557,7 @@ export const SkinDashboard: React.FC<SkinDashboardProps> = ({
         profileSlot={profile.slot}
         readOnly={readOnly}
         todayDate={todayDate}
+        defaultSlot={defaultChecklistSlot}
         products={products}
         schedules={careRoutineSchedules}
         completionsMap={routineCompletionsMap}

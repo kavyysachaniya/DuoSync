@@ -352,6 +352,7 @@ export function useWorkspace(me: Me | null, onMeChange: (me: Me) => void, onErro
       daysOfWeek?: number[];
       selectedProductIds?: string[];
       highlightedProductId?: string | null;
+      dayPlans?: Record<string, { selectedProductIds: string[]; highlightedProductId: string | null }>;
     }) => {
       const saved = await guard(() => api.data.saveCareRoutine(input));
       if (saved) {

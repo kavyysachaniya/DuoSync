@@ -378,6 +378,7 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
   const [fitsVisit, setFitsVisit] = useState(0);
   const [skinFocusProductId, setSkinFocusProductId] = useState<string | null>(null);
   const [openChecklistSignal, setOpenChecklistSignal] = useState(0);
+  const [defaultChecklistSlot, setDefaultChecklistSlot] = useState<'day' | 'night' | undefined>(undefined);
   const [selectedDate, setSelectedDate] = useState<string>(todayDate);
   // Someone looking at "today" keeps looking at today when the date changes; a chosen past day stays.
   const lastToday = useRef(todayDate);
@@ -521,6 +522,8 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
         setActiveSection('health');
         setActiveSlot('self');
       } else if (target === 'skin') {
+        const routineParam = new URL(path, window.location.origin).searchParams.get('routine');
+        setDefaultChecklistSlot(routineParam === 'day' || routineParam === 'night' ? routineParam : undefined);
         setVisitedSections((prev) => (prev.skin ? prev : { ...prev, skin: true }));
         setActiveSection('skin');
         setActiveSlot('self');
@@ -893,6 +896,7 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
                   focusProductId={skinFocusProductId}
                   onClearFocusProduct={() => setSkinFocusProductId(null)}
                   openChecklistSignal={openChecklistSignal}
+                  defaultChecklistSlot={defaultChecklistSlot}
                 />
               </Suspense>
             </AppErrorBoundary>
