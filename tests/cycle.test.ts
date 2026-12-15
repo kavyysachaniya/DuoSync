@@ -475,6 +475,70 @@ describe('cycle API, PGlite constraints, partner privacy, and 2-day reminders', 
     assert.equal(himThreadsList.status, 200);
     assert.equal(himThreadsList.body.threads.length, 1);
 
+    // 2d. Chat themes, mute preferences, in-chat notification suppression, content-only push, reply quote & delete
+    const prefSave = await her.put('/api/notifications/chat-preferences', {
+      chatTheme: 'her_pink',
+      chatNotificationsEnabled: true,
+    });
+    assert.equal(prefSave.status, 200);
+    assert.equal(prefSave.body.chatTheme, 'her_pink');
+    assert.equal(prefSave.body.chatNotificationsEnabled, true);
+
+    const { setTestPushTransport } = await import('../server/pushDelivery.js');
+    const webpush = (await import('web-push')).default;
+    const keys = webpush.generateVAPIDKeys();
+    process.env.VAPID_PUBLIC_KEY = keys.publicKey;
+    process.env.VAPID_PRIVATE_KEY = keys.privateKey;
+    process.env.VAPID_SUBJECT = 'mailto:test@duosync.app';
+    await her.post('/api/push/subscriptions', {
+      endpoint: 'https://fcm.googleapis.com/fcm/send/her-chat-test',
+      keys: {
+        p256dh: 'BNcRdreALRFXTkOOUHK1EtK2wtaz5Ry4YfYCA_0QTpQtUbVlUls0VJXg7A8u-Ts1XbjhazAkj7I99e8QcYP7DkM',
+        auth: 'tBHItJI5svbpez7KI4CCXg',
+      },
+      device: 'Test Chrome',
+    });
+
+    const chatPushes: Array<{ title: string; body: string }> = [];
+    setTestPushTransport(async (_t, payload) => {
+      chatPushes.push(JSON.parse(payload));
+    });
+    try {
+      // Her opens the thread (active presence set): incoming message from Him must NOT push or add notification
+      await her.get(`/api/notifications/threads/${chatStart.body.threadId}`);
+      const quietMsg = await him.post(`/api/notifications/threads/${chatStart.body.threadId}/messages`, {
+        body: 'Quiet in-chat msg',
+      });
+      assert.equal(quietMsg.status, 201);
+      assert.equal(chatPushes.length, 0);
+      assert.equal(
+        (await her.get('/api/notifications')).body.notifications.some(
+          (n: any) => n.payload?.message === 'Quiet in-chat msg'
+        ),
+        false
+      );
+
+      // Her leaves the chat -> Him sends a Telegram reply quote -> push fires with content ONLY (empty body)
+      await her.put('/api/notifications/chat-presence', { threadId: null });
+      const quotedMsg = await him.post(`/api/notifications/threads/${chatStart.body.threadId}/messages`, {
+        body: 'Outside chat ping',
+        replyToId: quietMsg.body.message.id,
+      });
+      assert.equal(quotedMsg.status, 201);
+      assert.equal(quotedMsg.body.message.replyTo?.id, quietMsg.body.message.id);
+      assert.equal(quotedMsg.body.message.replyTo?.body, 'Quiet in-chat msg');
+      assert.equal(chatPushes.length, 1);
+      assert.equal(chatPushes[0].title, 'Outside chat ping');
+      assert.equal(chatPushes[0].body, '');
+
+      // Delete chat clears thread & messages from DB cleanly
+      const delRes = await him.del(`/api/notifications/threads/${chatStart.body.threadId}`);
+      assert.equal(delRes.status, 200);
+      assert.equal((await him.get('/api/notifications/threads')).body.threads.length, 0);
+    } finally {
+      setTestPushTransport(null);
+    }
+
     // 2c. Partner email alerts default to false; explicit opt-in sends rich partner cycle alert email
     assert.equal(himCycleOn.body.cycleData.partner.partnerCycleEmailAlerts, false);
     assert.equal(memoryOutbox.length, 0);

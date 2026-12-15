@@ -15,6 +15,7 @@ import type {
   ProfileSlot,
 } from '../../types';
 import { spring } from '../../design/motion';
+import { api } from '../../services/apiClient';
 import { deviceSubscribed, enablePush, PROBLEM_HELP } from '../../services/push';
 import { TimePicker } from '../forms/TimePicker';
 import { Button, Sheet, useToast } from '../ui';
@@ -118,6 +119,7 @@ export const CareChecklistSheet: React.FC<CareChecklistSheetProps> = ({
 
   const [draft, setDraft] = useState<CareRoutineSchedule>(() => fallbackSchedule('night'));
   const [saving, setSaving] = useState(false);
+  const [testingPush, setTestingPush] = useState(false);
   const [pushSubscribed, setPushSubscribed] = useState(true);
   const [enablingPush, setEnablingPush] = useState(false);
 
@@ -674,6 +676,46 @@ export const CareChecklistSheet: React.FC<CareChecklistSheetProps> = ({
                     </button>
                   </div>
                 )}
+              </div>
+
+              <div className="pt-2 border-t border-white/[0.06]">
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  block
+                  loading={testingPush}
+                  onClick={async () => {
+                    if (testingPush) return;
+                    setTestingPush(true);
+                    try {
+                      if (isDirty) {
+                        const todayPlanForSync = resolveCareDayPlan(draft, activeProducts, todayJsDay, slot);
+                        await onSaveSchedule({
+                          slot,
+                          enabled: true,
+                          remindEnabled: draft.remindEnabled,
+                          timeHhmm: draft.timeHhmm,
+                          daysOfWeek: draft.daysOfWeek,
+                          selectedProductIds: todayPlanForSync.selectedProductIds,
+                          highlightedProductId: todayPlanForSync.highlightedProductId,
+                          dayPlans: draft.dayPlans ?? {},
+                        });
+                      }
+                      const res = await api.data.testCareRoutinePush({ slot, dayOfWeek: settingsDay });
+                      toast(
+                        res.sent > 0
+                          ? `Sent test push: ${res.previewBody}`
+                          : `Preview: ${res.previewBody}`
+                      );
+                    } catch (err) {
+                      toast(err instanceof Error ? err.message : 'Could not send test notification.', 'error');
+                    } finally {
+                      setTestingPush(false);
+                    }
+                  }}
+                >
+                  Test Notification ({settingsDayMeta.short} {slot === 'night' ? 'Night' : 'Day'})
+                </Button>
               </div>
             </div>
 

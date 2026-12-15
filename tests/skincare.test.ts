@@ -461,6 +461,12 @@ describe('skincare inventory API', () => {
       assert.match(pushes[0].body, /Tue Night Routine.*Barrier Balm/);
       assert.match(pushes[1].body, /Wed Night Routine.*Retinal 0\.1%/);
       assert.equal(pushes[1].url, '/?open=skin&routine=night');
+
+      // Test push endpoint previews a specific weekday without mutating last_sent_on
+      const testPushRes = await a.post('/api/data/care-routines/test-push', { slot: 'night', dayOfWeek: 3 });
+      assert.equal(testPushRes.status, 200);
+      assert.equal(testPushRes.body.sent, 1);
+      assert.match(testPushRes.body.previewBody, /Wed Night Routine.*Retinal 0\.1%/);
     } finally {
       setTestPushTransport(null);
     }

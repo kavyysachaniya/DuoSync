@@ -1,5 +1,5 @@
 export type CareSortKey = 'custom' | 'newest' | 'name' | 'brand' | 'routine';
-export type ClosetSortKey = 'custom' | 'newest' | 'name' | 'brand' | 'category';
+export type ClosetSortKey = 'custom' | 'category' | 'name' | 'newest' | 'oldest';
 export type FitsSortKey = 'custom' | 'newest' | 'name' | 'occasion' | 'pieces';
 
 const ROUTINE_ORDER: Record<string, number> = { am: 0, both: 1, pm: 2, weekly: 3 };
@@ -52,18 +52,29 @@ export function sortCareProducts<
 
 /** Sorts wardrobe pieces according to `sortKey`. */
 export function sortWardrobeItems<
-  T extends { sortOrder?: number; createdAt?: unknown; name: string; brand?: string; category?: string }
+  T extends { sortOrder?: number; createdAt?: unknown; name: string; category?: string }
 >(items: ReadonlyArray<T>, sortKey: ClosetSortKey): T[] {
   const copy = [...items];
   switch (sortKey) {
     case 'newest':
       return copy.sort((a, b) => timestampMs(b.createdAt) - timestampMs(a.createdAt));
+    case 'oldest':
+      return copy.sort((a, b) => timestampMs(a.createdAt) - timestampMs(b.createdAt));
     case 'name':
       return copy.sort((a, b) => compareText(a.name, b.name));
-    case 'brand':
-      return copy.sort((a, b) => compareText(a.brand, b.brand) || compareText(a.name, b.name));
-    case 'category':
-      return copy.sort((a, b) => compareText(a.category, b.category) || compareText(a.name, b.name));
+    case 'category': {
+      const counts = new Map<string, number>();
+      for (const it of items) {
+        const key = (it.category ?? '').trim().toLowerCase();
+        counts.set(key, (counts.get(key) ?? 0) + 1);
+      }
+      return copy.sort((a, b) => {
+        const ca = counts.get((a.category ?? '').trim().toLowerCase()) ?? 0;
+        const cb = counts.get((b.category ?? '').trim().toLowerCase()) ?? 0;
+        if (cb !== ca) return cb - ca;
+        return compareText(a.category, b.category) || compareText(a.name, b.name);
+      });
+    }
     case 'custom':
     default:
       return copy.sort(compareCustom);

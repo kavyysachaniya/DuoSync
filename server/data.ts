@@ -17,6 +17,8 @@ import { isAcceptableSize } from '../shared/careProduct.js';
 import { assertOwnMedia, purgeMedia, signMedia } from './media.js';
 import { cycleRouter } from './cycle.js';
 import { localClock } from './reminders.js';
+import { sendPush, vapidConfig } from './pushDelivery.js';
+import { resolveCareDayPlan } from '../shared/careRoutines.js';
 
 export const dataRouter = Router();
 dataRouter.use(requireAuth);
@@ -722,6 +724,68 @@ dataRouter.put(
     });
 
     res.json({ schedule });
+  })
+);
+
+dataRouter.post(
+  '/care-routines/test-push',
+  handler(async (req, res) => {
+    const userId = me(req);
+    const b = parse(
+      z.object({
+        slot: z.enum(['day', 'night']),
+        dayOfWeek: z.coerce.number().int().min(0).max(6).optional(),
+      }),
+      req.body
+    );
+
+    const [schedRow] = await sql`
+      SELECT * FROM care_routine_schedules WHERE user_id = ${userId} AND slot = ${b.slot}`;
+    const schedule = schedRow ? toCareRoutineSchedule(schedRow) : defaultCareRoutineSchedule(b.slot);
+
+    const shelfRows = await sql`
+      SELECT cp.id, cp.name, cp.routine_time, cp.schedule_type, cp.scheduled_days, cp.archived_at
+      FROM care_products cp
+      LEFT JOIN workspace_members wm ON wm.user_id = ${userId}
+      WHERE cp.archived_at IS NULL
+        AND (cp.owner_user_id = ${userId} OR (cp.shared = true AND cp.workspace_id = wm.workspace_id))`;
+    const userProducts = shelfRows.map((p) => ({
+      id: p.id as string,
+      name: p.name as string,
+      routineTime: (p.routine_time as 'am' | 'pm' | 'both' | 'weekly') || 'am',
+      scheduleType: (p.schedule_type as 'daily' | 'weekly') || 'daily',
+      scheduledDays: Array.isArray(p.scheduled_days) ? (p.scheduled_days as string[]) : [],
+      archivedAt: p.archived_at ? String(p.archived_at) : null,
+    }));
+
+    const weekday = b.dayOfWeek ?? new Date().getDay();
+    const dayPlan = resolveCareDayPlan(schedule, userProducts, weekday, b.slot);
+    const routineName = b.slot === 'night' ? 'Night Routine' : 'Day Routine';
+    const weekdayShort = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][weekday] ?? '';
+    const highlightName =
+      userProducts.find((p) => p.id === dayPlan.highlightedProductId)?.name ?? null;
+    const selectedCount = dayPlan.selectedProductIds.length;
+    const previewTitle = `DuoSync · ${routineName}`;
+    const previewBody = highlightName
+      ? selectedCount > 1
+        ? `${weekdayShort} ${routineName} — Highlight: ${highlightName} (+${selectedCount - 1} more). Tap to open checklist!`
+        : `${weekdayShort} ${routineName} — Highlight: ${highlightName}. Tap to open checklist!`
+      : selectedCount > 0
+        ? `${weekdayShort} ${routineName} — ${selectedCount} ${selectedCount === 1 ? 'product' : 'products'} ready. Tap to check off!`
+        : `Time for your ${weekdayShort} ${routineName} on DuoSync.`;
+
+    let sent = 0;
+    if (vapidConfig()) {
+      const outcome = await sendPush(userId, {
+        title: previewTitle,
+        body: previewBody,
+        url: `/?open=skin&routine=${b.slot}`,
+        tag: `care-routine-test:${b.slot}:${weekday}`,
+      });
+      sent = outcome.sent;
+    }
+
+    res.json({ ok: true, sent, previewTitle, previewBody });
   })
 );
 

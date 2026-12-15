@@ -441,12 +441,27 @@ export interface ChatThreadSummary {
   unreadCount: number;
 }
 
+export type ChatThemeId = 'default' | 'him_blue' | 'her_pink';
+
+export interface ChatPreferences {
+  chatTheme: ChatThemeId;
+  chatNotificationsEnabled: boolean;
+}
+
+export interface ChatReplyRef {
+  id: string;
+  senderId: string;
+  senderName: string;
+  body: string;
+}
+
 export interface ChatMessageDoc {
   id: string;
   threadId: string;
   senderId: string;
   senderName: string;
   body: string;
+  replyTo?: ChatReplyRef | null;
   createdAt: string;
 }
 

@@ -352,6 +352,12 @@ export const api = {
       highlightedProductId?: string | null;
       dayPlans?: Record<string, { selectedProductIds: string[]; highlightedProductId: string | null }>;
     }) => request<{ schedule: CareRoutineSchedule }>('PUT', '/api/data/care-routines', d).then((r) => r.schedule),
+    testCareRoutinePush: (d: { slot: CareRoutineSlot; dayOfWeek?: number }) =>
+      request<{ ok: true; sent: number; previewTitle: string; previewBody: string }>(
+        'POST',
+        '/api/data/care-routines/test-push',
+        d
+      ),
     saveWardrobeItem: (d: Record<string, unknown>, id?: string) =>
       (id ? request<{ item: WardrobeItemDoc }>('PUT', `/api/data/wardrobe-items/${id}`, d) : request<{ item: WardrobeItemDoc }>('POST', '/api/data/wardrobe-items', d)).then((r) => r.item),
     deleteWardrobeItem: (id: string) => request('DELETE', `/api/data/wardrobe-items/${id}`),
@@ -417,8 +423,25 @@ export const api = {
         thread: { id: string; topicType: 'care_checkin' | 'general'; title: string; contextRef: string; lastMessageAt: string };
         messages: ChatMessageDoc[];
       }>('GET', `/api/notifications/threads/${threadId}`),
-    sendThreadMessage: (threadId: string, body: string) =>
-      request<{ ok: true; message: ChatMessageDoc }>('POST', `/api/notifications/threads/${threadId}/messages`, { body }),
+    sendThreadMessage: (threadId: string, body: string, replyToId?: string | null) =>
+      request<{ ok: true; message: ChatMessageDoc }>('POST', `/api/notifications/threads/${threadId}/messages`, {
+        body,
+        ...(replyToId ? { replyToId } : {}),
+      }),
+    deleteThread: (threadId: string) => request<{ ok: true }>('DELETE', `/api/notifications/threads/${threadId}`),
+    getChatPreferences: () =>
+      request<{ chatTheme: 'default' | 'him_blue' | 'her_pink'; chatNotificationsEnabled: boolean }>(
+        'GET',
+        '/api/notifications/chat-preferences'
+      ),
+    saveChatPreferences: (d: { chatTheme?: 'default' | 'him_blue' | 'her_pink'; chatNotificationsEnabled?: boolean }) =>
+      request<{ chatTheme: 'default' | 'him_blue' | 'her_pink'; chatNotificationsEnabled: boolean }>(
+        'PUT',
+        '/api/notifications/chat-preferences',
+        d
+      ),
+    setChatPresence: (threadId: string | null) =>
+      request<{ ok: true }>('PUT', '/api/notifications/chat-presence', { threadId }),
   },
 
   push: {

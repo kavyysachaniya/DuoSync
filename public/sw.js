@@ -18,7 +18,10 @@ self.addEventListener('activate', (event) => {
 // ── Push notifications ─────────────────────────────────────────────────────
 // Only the app's own screens can be opened, whatever a message says.
 function safePath(url) {
-  return typeof url === 'string' && /^\/(\?open=(notifications|health))?$/.test(url) ? url : '/';
+  return typeof url === 'string' &&
+    /^\/(\?open=(notifications|health|skin)(&routine=(day|night))?)?$/.test(url)
+    ? url
+    : '/';
 }
 
 self.addEventListener('push', (event) => {
@@ -29,14 +32,18 @@ self.addEventListener('push', (event) => {
     data = {}; // an unreadable message still shows something
   }
   const text = (value, fallback) => (typeof value === 'string' && value.trim() ? value.slice(0, 240) : fallback);
+  const explicitEmptyBody = data.body === '';
+  const options = {
+    icon: '/icon-192.png',
+    badge: '/icon-192.png',
+    tag: typeof data.tag === 'string' ? data.tag : undefined,
+    data: { url: safePath(data.url) },
+  };
+  if (!explicitEmptyBody) {
+    options.body = text(data.body, 'You have a new notification.');
+  }
   event.waitUntil(
-    self.registration.showNotification(text(data.title, 'DuoSync'), {
-      body: text(data.body, 'You have a new notification.'),
-      icon: '/icon-192.png',
-      badge: '/icon-192.png',
-      tag: typeof data.tag === 'string' ? data.tag : undefined,
-      data: { url: safePath(data.url) },
-    })
+    self.registration.showNotification(text(data.title, 'DuoSync'), options)
   );
 });
 

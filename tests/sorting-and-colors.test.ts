@@ -141,11 +141,16 @@ describe('wardrobe default colours, DB custom colours, and card sorting/reorder'
     assert.deepEqual(sortCareProducts(care, 'name').map((c) => c.name), ['Cleanser', 'Serum']);
 
     const items = [
-      { sortOrder: 2, createdAt: '2026-12-01T10:00:00Z', name: 'Boots', brand: 'Timberland', category: 'Boots' },
-      { sortOrder: 1, createdAt: '2026-12-02T10:00:00Z', name: 'Tee', brand: 'Uniqlo', category: 'T-Shirts' },
+      { sortOrder: 2, createdAt: '2026-12-01T10:00:00Z', name: 'Boots', category: 'Boots' },
+      { sortOrder: 1, createdAt: '2026-12-02T10:00:00Z', name: 'Tee 1', category: 'T-Shirts' },
+      { sortOrder: 3, createdAt: '2026-12-03T10:00:00Z', name: 'Tee 2', category: 'T-Shirts' },
     ];
-    assert.deepEqual(sortWardrobeItems(items, 'name').map((i) => i.name), ['Boots', 'Tee']);
-    assert.deepEqual(sortWardrobeItems(items, 'custom').map((i) => i.name), ['Tee', 'Boots']);
+    assert.deepEqual(sortWardrobeItems(items, 'name').map((i) => i.name), ['Boots', 'Tee 1', 'Tee 2']);
+    assert.deepEqual(sortWardrobeItems(items, 'custom').map((i) => i.name), ['Tee 1', 'Boots', 'Tee 2']);
+    assert.deepEqual(sortWardrobeItems(items, 'newest').map((i) => i.name), ['Tee 2', 'Tee 1', 'Boots']);
+    assert.deepEqual(sortWardrobeItems(items, 'oldest').map((i) => i.name), ['Boots', 'Tee 1', 'Tee 2']);
+    // Most-populated category ("T-Shirts" with 2) sorts above smaller categories ("Boots" with 1)
+    assert.deepEqual(sortWardrobeItems(items, 'category').map((i) => i.name), ['Tee 1', 'Tee 2', 'Boots']);
 
     const fits = [
       { sortOrder: 2, createdAt: '2026-12-01T10:00:00Z', name: 'Weekend', occasion: 'Casual', itemIds: ['1'] },

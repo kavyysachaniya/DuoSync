@@ -1,4 +1,4 @@
-import React, { Suspense, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { motion, MotionConfig } from 'motion/react';
 import { Activity, AlertCircle, Bell, RotateCcw } from 'lucide-react';
 import { AppErrorBoundary } from './components/AppErrorBoundary';
@@ -500,7 +500,21 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
     window.scrollTo({ top: targetY, left: 0, behavior: 'instant' as ScrollBehavior });
   }, [activeSection]);
 
-  const deferredSlot = useDeferredValue(activeSlot);
+  const [displaySlot, setDisplaySlot] = useState<ProfileSlot>(activeSlot);
+  const [slotFadingOut, setSlotFadingOut] = useState(false);
+  const slotTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (!slotFadingOut && displaySlot !== activeSlot) {
+      setDisplaySlot(activeSlot);
+    }
+  }, [activeSlot, displaySlot, slotFadingOut]);
+
+  useEffect(() => {
+    return () => {
+      if (slotTimerRef.current) window.clearTimeout(slotTimerRef.current);
+    };
+  }, []);
 
   // A tapped notification says where to go: through the address when it opens the app, or by message when it is open.
   useEffect(() => {
@@ -543,10 +557,9 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
   }, []);
 
   const activeProfile = activeSlot === 'partner' && partnerProfile ? partnerProfile : selfProfile;
-  const displayProfile = deferredSlot === 'partner' && partnerProfile ? partnerProfile : selfProfile;
+  const displayProfile = displaySlot === 'partner' && partnerProfile ? partnerProfile : selfProfile;
   const displayOtherProfile = displayProfile?.slot === 'partner' ? selfProfile : partnerProfile;
   const displayReadOnly = displayProfile?.slot === 'partner';
-  const isSlotTransitioning = partnerProfile ? deferredSlot !== activeSlot : false;
   const headerAvatarPhoto = activeProfile?.slot === 'partner' ? (me.partner?.avatarUrl ?? null) : (me.profile?.avatarUrl ?? null);
   // The setup screens set their own accent while they are open.
   useAccent(manualWizardOpen ? undefined : activeProfile?.gender ?? me.profile?.gender);
@@ -648,7 +661,16 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
       setIsAccountModalOpen(true); // not linked yet: open pairing
       return;
     }
+    if (slot === activeSlot) return;
     setActiveSlot(slot);
+    if (slotTimerRef.current) window.clearTimeout(slotTimerRef.current);
+    setSlotFadingOut(true);
+    slotTimerRef.current = window.setTimeout(() => {
+      startTransition(() => {
+        setDisplaySlot(slot);
+        setSlotFadingOut(false);
+      });
+    }, 150);
   };
 
   if (manualWizardOpen) {
@@ -835,7 +857,9 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
                 ? { animation: 'sectionEnter 460ms var(--ease-ios) both' }
                 : undefined
             }
-            className={`transition-opacity duration-300 ${isSlotTransitioning ? 'opacity-80' : 'opacity-100'}`}
+            className={`transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+              slotFadingOut ? 'opacity-0 translate-y-1.5' : 'opacity-100 translate-y-0'
+            }`}
           >
             <AppErrorBoundary compact key="boundary-health">
               <Suspense fallback={<DashboardFallback section="health" />}>
@@ -871,7 +895,9 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
                 ? { animation: 'sectionEnter 460ms var(--ease-ios) both' }
                 : undefined
             }
-            className={`transition-opacity duration-300 ${isSlotTransitioning ? 'opacity-80' : 'opacity-100'}`}
+            className={`transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+              slotFadingOut ? 'opacity-0 translate-y-1.5' : 'opacity-100 translate-y-0'
+            }`}
           >
             <AppErrorBoundary compact key="boundary-skin">
               <Suspense fallback={<DashboardFallback section="skin" />}>
@@ -911,7 +937,9 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
                 ? { animation: 'sectionEnter 460ms var(--ease-ios) both' }
                 : undefined
             }
-            className={`transition-opacity duration-300 ${isSlotTransitioning ? 'opacity-80' : 'opacity-100'}`}
+            className={`transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+              slotFadingOut ? 'opacity-0 translate-y-1.5' : 'opacity-100 translate-y-0'
+            }`}
           >
             <AppErrorBoundary compact key={`boundary-wardrobe-${fitsVisit}`}>
               <Suspense fallback={<DashboardFallback section="wardrobe" />}>

@@ -8,10 +8,10 @@ import {
   ItemCard,
   EmptyState,
   FilterSheet,
-  SortAndReorderBar,
   useGridReorder,
   type SortOption,
 } from './shared';
+import { InlineReorderButton, InlineSortButton } from './shared/SortableControls';
 import { ClothingFormSheet } from './wardrobe/ClothingFormSheet';
 import { ClothingViewSheet } from './wardrobe/ClothingViewSheet';
 import { FitCardCarousel } from './wardrobe/FitCardCarousel';
@@ -77,10 +77,10 @@ interface WardrobeDashboardProps {
 
 const CLOSET_SORT_OPTIONS: ReadonlyArray<SortOption<ClosetSortKey>> = [
   { id: 'custom', label: 'Custom Order' },
-  { id: 'newest', label: 'Newest First' },
+  { id: 'category', label: 'By Categories' },
   { id: 'name', label: 'Name A–Z' },
-  { id: 'brand', label: 'Brand A–Z' },
-  { id: 'category', label: 'Category' },
+  { id: 'newest', label: 'Newest First' },
+  { id: 'oldest', label: 'Oldest First' },
 ];
 
 const FITS_SORT_OPTIONS: ReadonlyArray<SortOption<FitsSortKey>> = [
@@ -197,7 +197,7 @@ export const WardrobeDashboard: React.FC<WardrobeDashboardProps> = ({
   const [closetSort, setClosetSort] = useState<ClosetSortKey>(() => {
     if (typeof localStorage !== 'undefined') {
       const s = localStorage.getItem('duosync_wardrobe_closet_sort');
-      if (s === 'custom' || s === 'newest' || s === 'name' || s === 'brand' || s === 'category') return s;
+      if (s === 'custom' || s === 'category' || s === 'name' || s === 'newest' || s === 'oldest') return s;
     }
     return 'custom';
   });
@@ -465,7 +465,7 @@ export const WardrobeDashboard: React.FC<WardrobeDashboardProps> = ({
       {/* TAB 1: CLOSET INVENTORY */}
       {activeTab === 'closet' && (
         <div className="space-y-4">
-          {/* 3. TODAY'S FIT ROW (Hairline above and below, inline expanding search, filter button) */}
+          {/* 3. TODAY'S FIT ROW (Search, Sort, Filter, Reorder inline) */}
           <TodayRow
             title="Today’s Fit"
             statusText={
@@ -478,12 +478,31 @@ export const WardrobeDashboard: React.FC<WardrobeDashboardProps> = ({
             onToggleSearch={() => setIsSearchOpen((prev) => !prev)}
             searchValue={searchQuery}
             onSearchChange={setSearchQuery}
+            sortAction={
+              <InlineSortButton
+                options={CLOSET_SORT_OPTIONS}
+                sortKey={closetSort}
+                onChangeSort={(next) => {
+                  setClosetSort(next);
+                  if (next !== 'custom') setClosetReordering(false);
+                }}
+                itemCount={orderedClosetItems.length}
+              />
+            }
+            reorderAction={
+              <InlineReorderButton
+                canReorder={canReorderCloset}
+                reordering={closetReordering}
+                onToggleReorder={toggleClosetReorder}
+                itemCount={orderedClosetItems.length}
+              />
+            }
             onOpenFilter={() => setIsFilterSheetOpen(true)}
             hasActiveFilters={selectedOccasionFilter !== 'All' || selectedColorFilter !== 'All'}
           />
 
-          {/* 4. CATEGORY CHIP BAR + SORT / REORDER */}
-          <div className="space-y-2.5">
+          {/* 4. CATEGORY CHIP BAR */}
+          <div>
             <ChipBar
               categories={[
                 { id: 'All', label: 'All' },
@@ -494,19 +513,6 @@ export const WardrobeDashboard: React.FC<WardrobeDashboardProps> = ({
               ]}
               selectedCategory={category}
               onSelectCategory={(cat) => setSelectedCategory(cat as WardrobeCategory | 'All')}
-            />
-
-            <SortAndReorderBar
-              options={CLOSET_SORT_OPTIONS}
-              sortKey={closetSort}
-              onChangeSort={(next) => {
-                setClosetSort(next);
-                if (next !== 'custom') setClosetReordering(false);
-              }}
-              canReorder={canReorderCloset}
-              reordering={closetReordering}
-              onToggleReorder={toggleClosetReorder}
-              itemCount={orderedClosetItems.length}
             />
           </div>
 
@@ -630,21 +636,27 @@ export const WardrobeDashboard: React.FC<WardrobeDashboardProps> = ({
             searchValue={fitsSearchQuery}
             searchPlaceholder="Search fits, pieces, notes..."
             onSearchChange={setFitsSearchQuery}
+            sortAction={
+              <InlineSortButton
+                options={FITS_SORT_OPTIONS}
+                sortKey={fitsSort}
+                onChangeSort={(next) => {
+                  setFitsSort(next);
+                  if (next !== 'custom') setFitsReordering(false);
+                }}
+                itemCount={orderedOutfits.length}
+              />
+            }
+            reorderAction={
+              <InlineReorderButton
+                canReorder={canReorderFits}
+                reordering={fitsReordering}
+                onToggleReorder={toggleFitsReorder}
+                itemCount={orderedOutfits.length}
+              />
+            }
             onOpenFilter={() => setIsFitsFilterSheetOpen(true)}
             hasActiveFilters={fitsOccasionFilter !== 'All' || fitsColorFilter !== 'All'}
-          />
-
-          <SortAndReorderBar
-            options={FITS_SORT_OPTIONS}
-            sortKey={fitsSort}
-            onChangeSort={(next) => {
-              setFitsSort(next);
-              if (next !== 'custom') setFitsReordering(false);
-            }}
-            canReorder={canReorderFits}
-            reordering={fitsReordering}
-            onToggleReorder={toggleFitsReorder}
-            itemCount={orderedOutfits.length}
           />
 
           {orderedOutfits.length === 0 ? (

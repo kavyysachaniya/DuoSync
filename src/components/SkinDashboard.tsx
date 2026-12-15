@@ -8,10 +8,10 @@ import {
   TodayRow,
   ItemCard,
   EmptyState,
-  SortAndReorderBar,
   useGridReorder,
   type SortOption,
 } from './shared';
+import { InlineReorderButton, InlineSortButton } from './shared/SortableControls';
 import { spring } from '../design/motion';
 import { useBackLayer } from '../design/backStack';
 import { CareChecklistSheet } from './skin/CareChecklistSheet';
@@ -356,7 +356,7 @@ export const SkinDashboard: React.FC<SkinDashboardProps> = ({
         </button>}
       </div>
 
-      {/* 3. CHECKLIST & SEARCH/FILTER TOOLBAR ROW (replaces old Today's Care Routine row) */}
+      {/* 3. CHECKLIST & SEARCH / SORT / FILTER / REORDER TOOLBAR ROW */}
       <TodayRow
         title="Checklist"
         leftAction={
@@ -385,12 +385,31 @@ export const SkinDashboard: React.FC<SkinDashboardProps> = ({
         searchValue={searchQuery}
         searchPlaceholder="Search products, brands, notes..."
         onSearchChange={setSearchQuery}
+        sortAction={
+          <InlineSortButton
+            options={CARE_SORT_OPTIONS}
+            sortKey={sortKey}
+            onChangeSort={(next) => {
+              setSortKey(next);
+              if (next !== 'custom') setReordering(false);
+            }}
+            itemCount={orderedGridProducts.length}
+          />
+        }
+        reorderAction={
+          <InlineReorderButton
+            canReorder={canReorder}
+            reordering={reordering}
+            onToggleReorder={toggleReorderMode}
+            itemCount={orderedGridProducts.length}
+          />
+        }
         onOpenFilter={() => setIsFilterSheetOpen(true)}
         hasActiveFilters={hasActiveSkinFilters}
       />
 
-      {/* 4. CATEGORY CHIP BAR + SORT / REORDER */}
-      <div className="space-y-2.5">
+      {/* 4. CATEGORY CHIP BAR */}
+      <div>
         <ChipBar
           categories={[
             { id: 'all', label: 'All' },
@@ -401,19 +420,6 @@ export const SkinDashboard: React.FC<SkinDashboardProps> = ({
           ]}
           selectedCategory={selectedSubCategory}
           onSelectCategory={setSelectedSubCategory}
-        />
-
-        <SortAndReorderBar
-          options={CARE_SORT_OPTIONS}
-          sortKey={sortKey}
-          onChangeSort={(next) => {
-            setSortKey(next);
-            if (next !== 'custom') setReordering(false);
-          }}
-          canReorder={canReorder}
-          reordering={reordering}
-          onToggleReorder={toggleReorderMode}
-          itemCount={orderedGridProducts.length}
         />
       </div>
 

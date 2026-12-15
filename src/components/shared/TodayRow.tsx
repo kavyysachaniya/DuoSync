@@ -12,6 +12,8 @@ interface TodayRowProps {
   searchValue?: string;
   searchPlaceholder?: string;
   onSearchChange?: (val: string) => void;
+  sortAction?: React.ReactNode;
+  reorderAction?: React.ReactNode;
   onOpenFilter?: () => void;
   hasActiveFilters?: boolean;
   children?: React.ReactNode;
@@ -28,6 +30,8 @@ export const TodayRow: React.FC<TodayRowProps> = ({
   searchValue = '',
   searchPlaceholder = 'Search pieces, brands, colors...',
   onSearchChange,
+  sortAction,
+  reorderAction,
   onOpenFilter,
   hasActiveFilters = false,
   children,
@@ -117,6 +121,9 @@ export const TodayRow: React.FC<TodayRowProps> = ({
                       <Search className="w-3.5 h-3.5" strokeWidth={1.75} />
                     </button>
 
+                    {/* Sort button cleanly positioned beside Search & between Filter */}
+                    {sortAction}
+
                     {/* Round Filter Button */}
                     <button
                       type="button"
@@ -134,6 +141,9 @@ export const TodayRow: React.FC<TodayRowProps> = ({
                         <span className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-white" />
                       )}
                     </button>
+
+                    {/* Reorder button right beside Filter */}
+                    {reorderAction}
                   </div>
                 )}
               </div>

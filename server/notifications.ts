@@ -567,6 +567,67 @@ notificationsRouter.post(
 
 // ── Partner Chat Threads (Care Check-ins & multi-chat foundation) ──────────
 notificationsRouter.get(
+  '/chat-preferences',
+  handler(async (req, res) => {
+    const userId = me(req);
+    const [row] = await sql`
+      SELECT chat_theme, chat_notifications_enabled
+      FROM reminder_preferences
+      WHERE user_id = ${userId}`;
+    res.json({
+      chatTheme: (row?.chat_theme as 'default' | 'him_blue' | 'her_pink') ?? 'default',
+      chatNotificationsEnabled: row ? Boolean(row.chat_notifications_enabled) : true,
+    });
+  })
+);
+
+notificationsRouter.put(
+  '/chat-preferences',
+  handler(async (req, res) => {
+    const userId = me(req);
+    const b = parse(
+      z.object({
+        chatTheme: z.enum(['default', 'him_blue', 'her_pink']).optional(),
+        chatNotificationsEnabled: z.boolean().optional(),
+      }),
+      req.body
+    );
+    const [row] = await sql`
+      INSERT INTO reminder_preferences (user_id, chat_theme, chat_notifications_enabled)
+      VALUES (
+        ${userId},
+        ${b.chatTheme ?? 'default'},
+        ${b.chatNotificationsEnabled ?? true}
+      )
+      ON CONFLICT (user_id) DO UPDATE SET
+        chat_theme = coalesce(${b.chatTheme ?? null}, reminder_preferences.chat_theme),
+        chat_notifications_enabled = coalesce(${b.chatNotificationsEnabled ?? null}, reminder_preferences.chat_notifications_enabled),
+        updated_at = now()
+      RETURNING chat_theme, chat_notifications_enabled`;
+    res.json({
+      chatTheme: (row.chat_theme as 'default' | 'him_blue' | 'her_pink') ?? 'default',
+      chatNotificationsEnabled: Boolean(row.chat_notifications_enabled),
+    });
+  })
+);
+
+notificationsRouter.put(
+  '/chat-presence',
+  handler(async (req, res) => {
+    const userId = me(req);
+    const { threadId } = parse(z.object({ threadId: zUuid.nullable() }), req.body);
+    await sql`
+      INSERT INTO reminder_preferences (user_id, active_thread_id, active_thread_seen_at)
+      VALUES (${userId}, ${threadId}, CASE WHEN ${threadId}::uuid IS NULL THEN NULL ELSE now() END)
+      ON CONFLICT (user_id) DO UPDATE SET
+        active_thread_id = ${threadId},
+        active_thread_seen_at = CASE WHEN ${threadId}::uuid IS NULL THEN NULL ELSE now() END,
+        updated_at = now()`;
+    res.json({ ok: true });
+  })
+);
+
+notificationsRouter.get(
   '/threads',
   handler(async (req, res) => {
     const userId = me(req);
@@ -685,8 +746,8 @@ notificationsRouter.post(
     });
 
     await sendPush(outcome.partnerId, {
-      title: `${outcome.senderName}: ${b.message}`,
-      body: 'Tap to view reply or continue in chat.',
+      title: b.message,
+      body: '',
       url: '/?open=notifications',
       tag: `care-reply:${userId}`,
     }).catch(() => undefined);
@@ -798,8 +859,8 @@ notificationsRouter.post(
     });
 
     await sendPush(outcome.partnerId, {
-      title: `${outcome.senderName}: ${b.initialMessage}`,
-      body: `${outcome.title} · Tap to reply`,
+      title: b.initialMessage,
+      body: '',
       url: '/?open=notifications',
       tag: `thread:${outcome.threadId}`,
     }).catch(() => undefined);
@@ -823,19 +884,30 @@ notificationsRouter.get(
     }
 
     const msgRows = await sql`
-      SELECT m.id, m.thread_id, m.sender_id, m.body, m.created_at,
-             coalesce(up.display_name, 'DuoSync') AS sender_name
+      SELECT m.id, m.thread_id, m.sender_id, m.body, m.created_at, m.reply_to_id,
+             coalesce(up.display_name, 'DuoSync') AS sender_name,
+             rm.sender_id AS reply_sender_id, rm.body AS reply_body,
+             coalesce(rup.display_name, 'DuoSync') AS reply_sender_name
       FROM chat_messages m
       LEFT JOIN user_profiles up ON up.user_id = m.sender_id
+      LEFT JOIN chat_messages rm ON rm.id = m.reply_to_id
+      LEFT JOIN user_profiles rup ON rup.user_id = rm.sender_id
       WHERE m.thread_id = ${id}
       ORDER BY m.created_at ASC
       LIMIT 150`;
 
-    // Clear unread badge for notifications pointing to this thread
+    // Clear unread badge and mark caller present inside this thread
     const cleared = await sql`
       UPDATE notifications SET read_at = now()
       WHERE recipient_id = ${userId} AND thread_id = ${id} AND read_at IS NULL
       RETURNING id`;
+    await sql`
+      INSERT INTO reminder_preferences (user_id, active_thread_id, active_thread_seen_at)
+      VALUES (${userId}, ${id}, now())
+      ON CONFLICT (user_id) DO UPDATE SET
+        active_thread_id = ${id},
+        active_thread_seen_at = now(),
+        updated_at = now()`;
     if (cleared.length > 0) await bumpUser(sql, userId);
 
     res.json({
@@ -852,6 +924,14 @@ notificationsRouter.get(
         senderId: r.sender_id,
         senderName: r.sender_name,
         body: r.body,
+        replyTo: r.reply_to_id && r.reply_body
+          ? {
+              id: r.reply_to_id as string,
+              senderId: r.reply_sender_id as string,
+              senderName: r.reply_sender_name as string,
+              body: r.reply_body as string,
+            }
+          : null,
         createdAt: iso(r.created_at),
       })),
     });
@@ -864,7 +944,13 @@ notificationsRouter.post(
     const userId = me(req);
     const threadId = parse(zUuid, req.params.id);
     await rateLimit(`chat_msg:${userId}`, 60, 3600);
-    const { body } = parse(z.object({ body: z.string().trim().min(1).max(500) }), req.body);
+    const { body, replyToId } = parse(
+      z.object({
+        body: z.string().trim().min(1).max(500),
+        replyToId: zUuid.nullable().optional(),
+      }),
+      req.body
+    );
 
     const outcome = await tx(async (q) => {
       const m = await requireMembership(userId, null, q);
@@ -874,45 +960,86 @@ notificationsRouter.post(
         throw new HttpError(404, 'Conversation not found.', 'not_found');
       }
 
+      let replyTo: { id: string; senderId: string; senderName: string; body: string } | null = null;
+      if (replyToId) {
+        const [ref] = await q`
+          SELECT cm.id, cm.sender_id, cm.body, coalesce(up.display_name, 'DuoSync') AS sender_name
+          FROM chat_messages cm
+          LEFT JOIN user_profiles up ON up.user_id = cm.sender_id
+          WHERE cm.id = ${replyToId} AND cm.thread_id = ${threadId}`;
+        if (ref) {
+          replyTo = {
+            id: ref.id as string,
+            senderId: ref.sender_id as string,
+            senderName: ref.sender_name as string,
+            body: ref.body as string,
+          };
+        }
+      }
+
       const [senderProfile] = await q`SELECT display_name FROM user_profiles WHERE user_id = ${userId}`;
       const senderName = (senderProfile?.display_name as string) || 'Your partner';
       const [msg] = await q`
-        INSERT INTO chat_messages (thread_id, sender_id, body)
-        VALUES (${threadId}, ${userId}, ${body})
+        INSERT INTO chat_messages (thread_id, sender_id, body, reply_to_id)
+        VALUES (${threadId}, ${userId}, ${body}, ${replyTo?.id ?? null})
         RETURNING id, thread_id, sender_id, body, created_at`;
       await q`UPDATE chat_threads SET last_message_at = now() WHERE id = ${threadId}`;
 
+      // Keep sender present inside active thread
+      await q`
+        INSERT INTO reminder_preferences (user_id, active_thread_id, active_thread_seen_at)
+        VALUES (${userId}, ${threadId}, now())
+        ON CONFLICT (user_id) DO UPDATE SET
+          active_thread_id = ${threadId},
+          active_thread_seen_at = now(),
+          updated_at = now()`;
+
+      let notifyPartner = false;
       if (m.partnerId) {
-        const title = (thread.title as string) || 'Chat';
-        await q`
-          INSERT INTO notifications (recipient_id, sender_id, type, thread_id, payload, dedupe_key)
-          VALUES (
-            ${m.partnerId},
-            ${userId},
-            'thread_message',
-            ${threadId},
-            ${JSON.stringify({
-              senderName,
-              message: body,
-              threadTitle: title,
-              threadId,
-            })}::jsonb,
-            ${`thread_msg:${msg.id}`}
-          )`;
+        const [partnerPref] = await q`
+          SELECT active_thread_id, active_thread_seen_at,
+                 coalesce(chat_notifications_enabled, true) AS chat_notifications_enabled
+          FROM reminder_preferences
+          WHERE user_id = ${m.partnerId}`;
+        const partnerInThisChat =
+          partnerPref?.active_thread_id === threadId &&
+          partnerPref?.active_thread_seen_at &&
+          Date.now() - new Date(partnerPref.active_thread_seen_at as string | Date).getTime() < 90_000;
+        const notificationsAllowed = partnerPref ? Boolean(partnerPref.chat_notifications_enabled) : true;
+        notifyPartner = !partnerInThisChat && notificationsAllowed;
+
+        if (notifyPartner) {
+          const title = (thread.title as string) || 'Chat';
+          await q`
+            INSERT INTO notifications (recipient_id, sender_id, type, thread_id, payload, dedupe_key)
+            VALUES (
+              ${m.partnerId},
+              ${userId},
+              'thread_message',
+              ${threadId},
+              ${JSON.stringify({
+                senderName,
+                message: body,
+                threadTitle: title,
+                threadId,
+              })}::jsonb,
+              ${`thread_msg:${msg.id}`}
+            )`;
+        }
         await bumpUser(q, m.partnerId);
       }
       await bumpUser(q, userId);
 
       return {
-        partnerId: m.partnerId,
+        partnerId: notifyPartner ? m.partnerId : null,
         senderName,
-        threadTitle: (thread.title as string) || 'Chat',
         message: {
           id: msg.id as string,
           threadId: msg.thread_id as string,
           senderId: userId,
           senderName,
           body: msg.body as string,
+          replyTo,
           createdAt: iso(msg.created_at) as string,
         },
       };
@@ -920,13 +1047,34 @@ notificationsRouter.post(
 
     if (outcome.partnerId) {
       await sendPush(outcome.partnerId, {
-        title: `${outcome.senderName}: ${body}`,
-        body: `${outcome.threadTitle} · Tap to reply`,
+        title: body,
+        body: '',
         url: '/?open=notifications',
         tag: `thread:${threadId}`,
       }).catch(() => undefined);
     }
 
     res.status(201).json({ ok: true, message: outcome.message });
+  })
+);
+
+notificationsRouter.delete(
+  '/threads/:id',
+  handler(async (req, res) => {
+    const userId = me(req);
+    const threadId = parse(zUuid, req.params.id);
+    await tx(async (q) => {
+      const m = await requireMembership(userId, null, q);
+      const [thread] = await q`SELECT id, workspace_id FROM chat_threads WHERE id = ${threadId} FOR UPDATE`;
+      if (!thread || thread.workspace_id !== m.workspaceId) {
+        throw new HttpError(404, 'Conversation not found.', 'not_found');
+      }
+      await q`UPDATE reminder_preferences SET active_thread_id = NULL WHERE active_thread_id = ${threadId}`;
+      await q`DELETE FROM notifications WHERE thread_id = ${threadId}`;
+      await q`DELETE FROM chat_threads WHERE id = ${threadId}`;
+      await bumpUser(q, userId);
+      if (m.partnerId) await bumpUser(q, m.partnerId);
+    });
+    res.json({ ok: true });
   })
 );

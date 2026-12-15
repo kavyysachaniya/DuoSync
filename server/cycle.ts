@@ -488,8 +488,8 @@ cycleRouter.post(
 
     if (vapidConfig()) {
       await sendPush(outcome.recipientId, {
-        title: `${outcome.senderName}: ${outcome.message}`,
-        body: 'Tap to reply in DuoSync.',
+        title: outcome.message,
+        body: '',
         url: '/?open=notifications',
         tag: `care:${userId}`,
       }).catch(() => undefined);
