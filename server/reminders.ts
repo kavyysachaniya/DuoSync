@@ -1,6 +1,7 @@
 // The daily "log your vitals" reminder: who is due now, in their own timezone, and sending it once via push and/or email.
 import { sql } from './db.js';
 import {
+  careRoutineReminderEmail,
   cycleReminderEmail,
   emailProviderConfigured,
   partnerCycleAlertEmail,
@@ -289,11 +290,107 @@ export async function sendDueCycleReminders(now: Date = new Date()): Promise<{ d
 
 export { partnerCycleAlertEmail };
 
-/** Everything the scheduled job does. */
+/** Sends Day/Night personal-care routine reminders matching the user's weekday and highlighted product. */
+export async function sendDueCareRoutineReminders(now: Date = new Date()): Promise<{ due: number; sent: number }> {
+  const result = { due: 0, sent: 0 };
+  const pushReady = Boolean(vapidConfig());
+  const emailReady = emailProviderConfigured();
+  if (!pushReady && !emailReady) return result;
+
+  const rows = await sql`
+    SELECT s.user_id, s.slot, s.time_hhmm, s.days_of_week, s.selected_product_ids,
+           s.highlighted_product_id, s.last_sent_on::text AS last_sent,
+           u.email, hp.name AS highlight_name,
+           coalesce(rp.timezone, 'UTC') AS timezone,
+           coalesce(rp.email_enabled, false) AS email_enabled,
+           EXISTS (SELECT 1 FROM push_subscriptions p WHERE p.user_id = s.user_id AND p.active) AS has_push
+    FROM care_routine_schedules s
+    JOIN users u ON u.id = s.user_id
+    LEFT JOIN reminder_preferences rp ON rp.user_id = s.user_id
+    LEFT JOIN care_products hp ON hp.id = s.highlighted_product_id AND hp.archived_at IS NULL
+    WHERE s.enabled = true AND s.remind_enabled = true
+      AND (
+        (${pushReady} AND EXISTS (SELECT 1 FROM push_subscriptions p WHERE p.user_id = s.user_id AND p.active))
+        OR (${emailReady} AND coalesce(rp.email_enabled, false))
+      )`;
+
+  for (const row of rows) {
+    const tz = (row.timezone as string) || 'UTC';
+    let date: string | null;
+    try {
+      date = dueDate(now, tz, row.time_hhmm as string);
+    } catch {
+      continue;
+    }
+    if (!date || (row.last_sent && row.last_sent >= date)) continue;
+
+    const weekday = new Date(`${date}T12:00:00Z`).getUTCDay();
+    const allowedDays = Array.isArray(row.days_of_week) ? row.days_of_week.map(Number) : [];
+    if (!allowedDays.includes(weekday)) continue;
+
+    const claimed = await sql`
+      UPDATE care_routine_schedules
+      SET last_sent_on = ${date}::date, updated_at = now()
+      WHERE user_id = ${row.user_id}
+        AND slot = ${row.slot}
+        AND remind_enabled = true
+        AND (last_sent_on IS NULL OR last_sent_on < ${date}::date)
+      RETURNING user_id`;
+    if (!claimed[0]) continue;
+    result.due++;
+
+    const routineName = row.slot === 'night' ? 'Night Routine' : 'Day Routine';
+    const highlightName = (row.highlight_name as string | null) ?? null;
+    const selectedCount = Array.isArray(row.selected_product_ids) ? row.selected_product_ids.length : 0;
+    const body = highlightName
+      ? selectedCount > 1
+        ? `${routineName} — Highlight: ${highlightName} (+${selectedCount - 1} more). Tap to check off!`
+        : `${routineName} — Highlight: ${highlightName}. Tap to check off!`
+      : selectedCount > 0
+        ? `${routineName} — ${selectedCount} ticked ${selectedCount === 1 ? 'product' : 'products'} ready. Tap to check off!`
+        : `Time for your ${routineName} on DuoSync.`;
+
+    let deliveredAny = false;
+    let attemptedFailed = false;
+
+    if (pushReady && row.has_push) {
+      const delivery = await sendPush(row.user_id as string, {
+        title: `DuoSync · ${routineName}`,
+        body,
+        url: '/?open=skin',
+        tag: `care-routine:${row.slot}`,
+      });
+      if (delivery.sent > 0) deliveredAny = true;
+      else if (delivery.failed > 0) attemptedFailed = true;
+    }
+
+    if (emailReady && row.email_enabled && row.email) {
+      const emailRes = await sendEmail(
+        careRoutineReminderEmail(row.email as string, routineName, highlightName, body)
+      );
+      if (emailRes.delivered) deliveredAny = true;
+      else attemptedFailed = true;
+    }
+
+    if (deliveredAny) {
+      result.sent++;
+    } else if (attemptedFailed) {
+      await sql`
+        UPDATE care_routine_schedules
+        SET last_sent_on = ${row.last_sent ?? null}::date, updated_at = now()
+        WHERE user_id = ${row.user_id} AND slot = ${row.slot} AND last_sent_on = ${date}::date`;
+    }
+  }
+
+  return result;
+}
+
+/** Everything the scheduled job does (runs inside the single Vercel cron sweep). */
 export async function runScheduledReminders(now: Date = new Date()) {
   const vitals = await sendDueVitalsReminders(now);
   const outfit = await createDueOutfitReminders();
   await pushOutfitReminders(outfit);
   const cycle = await sendDueCycleReminders(now);
-  return { vitals, outfitReminders: outfit.length, cycle };
+  const care = await sendDueCareRoutineReminders(now);
+  return { vitals, outfitReminders: outfit.length, cycle, care };
 }

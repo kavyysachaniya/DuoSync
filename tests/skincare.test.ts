@@ -268,4 +268,111 @@ describe('skincare inventory API', () => {
     assert.equal(n.length, 1);
     assert.equal(n[0].payload.expired, false);
   });
+
+  it('tracks Day and Night routine completions independently for the same product and date', async () => {
+    const p = await newProduct({ name: 'Barrier Cream', segment: 'skincare', routineTime: 'both' });
+    const today = new Date().toISOString().slice(0, 10);
+
+    const dayRes = await a.put('/api/data/routine-completion', { productId: p.id, date: today, completed: true, slot: 'day' });
+    assert.equal(dayRes.status, 200);
+
+    const nightRes = await a.put('/api/data/routine-completion', { productId: p.id, date: today, completed: true, slot: 'night' });
+    assert.equal(nightRes.status, 200);
+
+    const bothSync = (await a.get('/api/sync/all')).body.routineCompletions.filter((c: any) => c.productId === p.id && c.date === today);
+    assert.equal(bothSync.some((c: any) => c.slot === 'day'), true);
+    assert.equal(bothSync.some((c: any) => c.slot === 'night'), true);
+
+    // Toggling off day must leave night completed
+    await a.put('/api/data/routine-completion', { productId: p.id, date: today, completed: false, slot: 'day' });
+    const sync = (await a.get('/api/sync/all')).body;
+    const rows = sync.routineCompletions.filter((c: any) => c.productId === p.id && c.date === today);
+    assert.equal(rows.some((c: any) => c.slot === 'day'), false);
+    assert.equal(rows.some((c: any) => c.slot === 'night'), true);
+  });
+
+  it('saves Day/Night care routine schedules with selected and highlighted products and syncs them', async () => {
+    const serum = await newProduct({ name: 'Retinol 0.3%', segment: 'skincare', routineTime: 'pm' });
+    const conditioner = await newProduct({ name: 'Bond Repair', segment: 'haircare', routineTime: 'pm' });
+
+    const putRes = await a.put('/api/data/care-routines', {
+      slot: 'night',
+      enabled: true,
+      remindEnabled: true,
+      timeHhmm: '21:30',
+      daysOfWeek: [1, 3, 5],
+      selectedProductIds: [serum.id, conditioner.id],
+      highlightedProductId: serum.id,
+    });
+    assert.equal(putRes.status, 200);
+    const nightSched = putRes.body.schedule;
+    assert.equal(nightSched.remindEnabled, true);
+    assert.equal(nightSched.timeHhmm, '21:30');
+    assert.deepEqual(nightSched.daysOfWeek, [1, 3, 5]);
+    assert.deepEqual(nightSched.selectedProductIds, [serum.id, conditioner.id]);
+    assert.equal(nightSched.highlightedProductId, serum.id);
+
+    const getRes = await a.get('/api/data/care-routines');
+    assert.equal(getRes.status, 200);
+    assert.equal(getRes.body.schedules.find((s: any) => s.slot === 'night').highlightedProductId, serum.id);
+
+    const sync = (await a.get('/api/sync/all')).body;
+    const syncedNight = sync.careRoutineSchedules.self.find((s: any) => s.slot === 'night');
+    assert.equal(syncedNight.highlightedProductId, serum.id);
+    assert.equal(sync.careRoutineSchedules.partner.find((s: any) => s.slot === 'night').highlightedProductId, null);
+  });
+
+  it('sendDueCareRoutineReminders dispatches a Night Routine push with the highlighted product once per day', async () => {
+    const cleanser = await newProduct({ name: 'Ceramide Cleanser', segment: 'skincare', routineTime: 'pm' });
+    const oil = await newProduct({ name: 'Rosehip Oil', segment: 'bodycare', routineTime: 'pm' });
+
+    // Configure VAPID & push transport + UTC timezone so schedule matching is deterministic
+    const webpush = (await import('web-push')).default;
+    const { setTestPushTransport } = await import('../server/pushDelivery.js');
+    const { sendDueCareRoutineReminders } = await import('../server/reminders.js');
+    const keys = webpush.generateVAPIDKeys();
+    process.env.VAPID_PUBLIC_KEY = keys.publicKey;
+    process.env.VAPID_PRIVATE_KEY = keys.privateKey;
+    process.env.VAPID_SUBJECT = 'mailto:test@duosync.app';
+
+    const subRes = await a.post('/api/push/subscriptions', {
+      endpoint: 'https://fcm.googleapis.com/fcm/send/skincare-night',
+      keys: {
+        p256dh: 'BNcRdreALRFXTkOOUHK1EtK2wtaz5Ry4YfYCA_0QTpQtUbVlUls0VJXg7A8u-Ts1XbjhazAkj7I99e8QcYP7DkM',
+        auth: 'tBHItJI5svbpez7KI4CCXg',
+      },
+      device: 'Test Chrome',
+    });
+    assert.equal(subRes.status, 201);
+    const prefRes = await a.put('/api/push/preferences', { timezone: 'UTC', emailEnabled: false });
+    assert.equal(prefRes.status, 200);
+
+    // 2026-12-16 is a Wednesday (getUTCDay() === 3) at 21:35 UTC
+    const dueNow = new Date('2026-12-16T21:35:00.000Z');
+    await a.put('/api/data/care-routines', {
+      slot: 'night',
+      enabled: true,
+      remindEnabled: true,
+      timeHhmm: '21:30',
+      daysOfWeek: [3],
+      selectedProductIds: [cleanser.id, oil.id],
+      highlightedProductId: oil.id,
+    });
+
+    const sent: Array<{ title: string; body: string; url: string }> = [];
+    setTestPushTransport(async (_target, payload) => {
+      sent.push(JSON.parse(payload));
+    });
+    try {
+      await sendDueCareRoutineReminders(dueNow);
+      await sendDueCareRoutineReminders(new Date('2026-12-16T21:50:00.000Z'));
+
+      const routinePushes = sent.filter((m) => m.title.includes('Night Routine'));
+      assert.equal(routinePushes.length, 1, 'fires exactly once per day after matching time');
+      assert.match(routinePushes[0].body, /Rosehip Oil/);
+      assert.equal(routinePushes[0].url, '/?open=skin');
+    } finally {
+      setTestPushTransport(null);
+    }
+  });
 });

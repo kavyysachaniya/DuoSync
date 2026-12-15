@@ -198,6 +198,19 @@ button:not(:disabled):active {
   }
 }
 
+@keyframes checklistHalo {
+  0%, 100% {
+    opacity: 0.9;
+    transform: scale(1);
+    box-shadow: 0 0 0 0 rgba(251, 113, 133, 0.55);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.12);
+    box-shadow: 0 0 0 6px rgba(251, 113, 133, 0);
+  }
+}
+
 /* Keeps a compact visual size while guaranteeing a 44x44px touch target. */
 .hit-44 {
   position: relative;

@@ -11,6 +11,8 @@ import type {
   ReminderPreferences,
   EmailReminderStatus,
   CareProduct,
+  CareRoutineSchedule,
+  CareRoutineSlot,
   CareUnit,
   CycleDailyLogData,
   CycleFlow,
@@ -337,7 +339,18 @@ export const api = {
       request<{ product: CareProduct }>('POST', `/api/data/care-units/${unitId}/reopen`, { swap }).then((r) => r.product),
     editUnit: (unitId: string, d: UnitEdit) => request<{ product: CareProduct }>('PATCH', `/api/data/care-units/${unitId}`, d).then((r) => r.product),
     deleteUnit: (unitId: string) => request<{ product: CareProduct }>('DELETE', `/api/data/care-units/${unitId}`).then((r) => r.product),
-    toggleRoutine: (d: { productId: string; date: string; completed: boolean }) => request('PUT', '/api/data/routine-completion', d),
+    toggleRoutine: (d: { productId: string; date: string; completed: boolean; slot?: CareRoutineSlot }) =>
+      request('PUT', '/api/data/routine-completion', d),
+    getCareRoutines: () => request<{ schedules: CareRoutineSchedule[] }>('GET', '/api/data/care-routines'),
+    saveCareRoutine: (d: {
+      slot: CareRoutineSlot;
+      enabled?: boolean;
+      remindEnabled?: boolean;
+      timeHhmm?: string;
+      daysOfWeek?: number[];
+      selectedProductIds?: string[];
+      highlightedProductId?: string | null;
+    }) => request<{ schedule: CareRoutineSchedule }>('PUT', '/api/data/care-routines', d).then((r) => r.schedule),
     saveWardrobeItem: (d: Record<string, unknown>, id?: string) =>
       (id ? request<{ item: WardrobeItemDoc }>('PUT', `/api/data/wardrobe-items/${id}`, d) : request<{ item: WardrobeItemDoc }>('POST', '/api/data/wardrobe-items', d)).then((r) => r.item),
     deleteWardrobeItem: (id: string) => request('DELETE', `/api/data/wardrobe-items/${id}`),

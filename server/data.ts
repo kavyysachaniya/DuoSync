@@ -11,11 +11,12 @@ import {
   resolveWorkspaceMember,
 } from './membership.js';
 import { HttpError, handler, parse, zDate, zUuid } from './security.js';
-import { toHealthLog, toOutfit, toProduct, toUnit, toWardrobeItem, ymd } from './serialize.js';
+import { defaultCareRoutineSchedule, toCareRoutineSchedule, toHealthLog, toOutfit, toProduct, toUnit, toWardrobeItem, ymd } from './serialize.js';
 import { InventoryRuleError, applyAction, purchaseDateError, summarizeUnits, UnitAction, undoFinishError } from '../shared/inventory.js';
 import { isAcceptableSize } from '../shared/careProduct.js';
 import { assertOwnMedia, purgeMedia, signMedia } from './media.js';
 import { cycleRouter } from './cycle.js';
+import { localClock } from './reminders.js';
 
 export const dataRouter = Router();
 dataRouter.use(requireAuth);
@@ -561,18 +562,134 @@ dataRouter.put(
   '/routine-completion',
   handler(async (req, res) => {
     const userId = me(req);
-    const b = parse(z.object({ productId: zUuid, date: zDate, completed: z.boolean() }), req.body);
+    const b = parse(
+      z.object({
+        productId: zUuid,
+        date: zDate,
+        completed: z.boolean(),
+        slot: z.enum(['day', 'night']).default('day'),
+      }),
+      req.body
+    );
     await tx(async (q) => {
       await writableProduct(q, userId, b.productId);
       if (b.completed) {
-        await q`INSERT INTO routine_completions (user_id, product_id, date) VALUES (${userId}, ${b.productId}, ${b.date})
-                ON CONFLICT (user_id, product_id, date) DO NOTHING`;
+        await q`INSERT INTO routine_completions (user_id, product_id, date, slot)
+                VALUES (${userId}, ${b.productId}, ${b.date}, ${b.slot})
+                ON CONFLICT (user_id, product_id, date, slot) DO NOTHING`;
       } else {
-        await q`DELETE FROM routine_completions WHERE user_id = ${userId} AND product_id = ${b.productId} AND date = ${b.date}`;
+        await q`DELETE FROM routine_completions
+                WHERE user_id = ${userId} AND product_id = ${b.productId} AND date = ${b.date} AND slot = ${b.slot}`;
       }
       await bumpUser(q, userId);
     });
     res.json({ ok: true });
+  })
+);
+
+// ── Day / Night Care Routine Schedules ─────────────────────────────────────
+const careRoutineSchema = z.object({
+  slot: z.enum(['day', 'night']),
+  enabled: z.boolean().optional(),
+  remindEnabled: z.boolean().optional(),
+  timeHhmm: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'expected HH:MM').optional(),
+  daysOfWeek: z.array(z.coerce.number().int().min(0).max(6)).max(7).optional(),
+  selectedProductIds: z.array(zUuid).max(100).optional(),
+  highlightedProductId: zUuid.nullable().optional(),
+});
+
+dataRouter.get(
+  '/care-routines',
+  handler(async (req, res) => {
+    const userId = me(req);
+    const rows = await sql`SELECT * FROM care_routine_schedules WHERE user_id = ${userId}`;
+    const bySlot = new Map(rows.map((r) => [r.slot as string, toCareRoutineSchedule(r)]));
+    res.json({
+      schedules: [
+        bySlot.get('day') ?? defaultCareRoutineSchedule('day'),
+        bySlot.get('night') ?? defaultCareRoutineSchedule('night'),
+      ],
+    });
+  })
+);
+
+dataRouter.put(
+  '/care-routines',
+  handler(async (req, res) => {
+    const userId = me(req);
+    const b = parse(careRoutineSchema, req.body);
+
+    const schedule = await tx(async (q) => {
+      const m = await resolveWorkspaceMember(userId, null, q);
+      const wsId = m?.workspaceId ?? null;
+
+      // Ensure referenced product IDs belong to caller or shared workspace shelf
+      const checkIds = [
+        ...(b.selectedProductIds ?? []),
+        ...(b.highlightedProductId ? [b.highlightedProductId] : []),
+      ];
+      if (checkIds.length > 0) {
+        const unique = [...new Set(checkIds)];
+        const valid = await q`
+          SELECT id FROM care_products
+          WHERE id = ANY(${unique}::uuid[])
+            AND (owner_user_id = ${userId} OR (shared AND workspace_id = ${wsId}::uuid))`;
+        if (valid.length !== unique.length) {
+          throw new HttpError(400, 'Selected product does not belong to your shelf.', 'invalid_product');
+        }
+      }
+
+      const [existingRow] = await q`
+        SELECT * FROM care_routine_schedules WHERE user_id = ${userId} AND slot = ${b.slot}`;
+      const cur = existingRow ? toCareRoutineSchedule(existingRow) : defaultCareRoutineSchedule(b.slot);
+
+      const next = {
+        enabled: b.enabled ?? cur.enabled,
+        remindEnabled: b.remindEnabled ?? cur.remindEnabled,
+        timeHhmm: b.timeHhmm ?? cur.timeHhmm,
+        daysOfWeek: b.daysOfWeek ? [...new Set(b.daysOfWeek)].sort((a, z2) => a - z2) : cur.daysOfWeek,
+        selectedProductIds: b.selectedProductIds ? [...new Set(b.selectedProductIds)] : cur.selectedProductIds,
+        highlightedProductId:
+          b.highlightedProductId !== undefined ? b.highlightedProductId : cur.highlightedProductId,
+      };
+
+      // Re-arm today's reminder if scheduled time is moved later today
+      const [pref] = await q`SELECT timezone FROM reminder_preferences WHERE user_id = ${userId}`;
+      let rearm = false;
+      try {
+        const tz = (pref?.timezone as string) || 'UTC';
+        const clock = localClock(new Date(), tz);
+        const [hh, mm] = next.timeHhmm.split(':').map(Number);
+        rearm = clock.minutes < hh * 60 + mm && next.timeHhmm !== cur.timeHhmm;
+      } catch {
+        rearm = false;
+      }
+
+      const [saved] = await q`
+        INSERT INTO care_routine_schedules (
+          user_id, slot, enabled, remind_enabled, time_hhmm,
+          days_of_week, selected_product_ids, highlighted_product_id, last_sent_on
+        )
+        VALUES (
+          ${userId}, ${b.slot}, ${next.enabled}, ${next.remindEnabled}, ${next.timeHhmm},
+          ${next.daysOfWeek}::smallint[], ${next.selectedProductIds}::uuid[], ${next.highlightedProductId}, null
+        )
+        ON CONFLICT (user_id, slot) DO UPDATE SET
+          enabled = excluded.enabled,
+          remind_enabled = excluded.remind_enabled,
+          time_hhmm = excluded.time_hhmm,
+          days_of_week = excluded.days_of_week,
+          selected_product_ids = excluded.selected_product_ids,
+          highlighted_product_id = excluded.highlighted_product_id,
+          last_sent_on = CASE WHEN ${rearm} THEN NULL ELSE care_routine_schedules.last_sent_on END,
+          updated_at = now()
+        RETURNING *`;
+
+      await bumpUser(q, userId);
+      return toCareRoutineSchedule(saved);
+    });
+
+    res.json({ schedule });
   })
 );
 

@@ -273,3 +273,26 @@ export function partnerCycleAlertEmail(
     ),
   };
 }
+
+export function careRoutineReminderEmail(
+  to: string,
+  routineName: string,
+  highlightedProduct: string | null,
+  bodyLine: string
+): OutgoingEmail {
+  const url = `${getAppUrl()}/?open=skin`;
+  const subject = highlightedProduct
+    ? `${routineName}: ${highlightedProduct} — DuoSync`
+    : `${routineName} reminder — DuoSync`;
+  return {
+    to,
+    subject,
+    text: `${bodyLine}\n\nOpen Care Routine:\n${url}`,
+    html: layout(
+      routineName,
+      escapeHtml(bodyLine),
+      { label: 'Open Care Checklist', url },
+      'Sent because routine email reminders are enabled in DuoSync.'
+    ),
+  };
+}

@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { GripVertical, Plus } from 'lucide-react';
+import { GripVertical, ListChecks, Plus } from 'lucide-react';
 import { motion } from 'motion/react';
 import type { WorkspaceApi } from '../state/useWorkspace';
 import {
@@ -14,6 +14,7 @@ import {
 } from './shared';
 import { spring } from '../design/motion';
 import { useBackLayer } from '../design/backStack';
+import { CareChecklistSheet } from './skin/CareChecklistSheet';
 import { ProductDetailSheet } from './skin/ProductDetailSheet';
 import { ProductFormSheet } from './skin/ProductFormSheet';
 import { SkinFilterSheet } from './skin/SkinFilterSheet';
@@ -21,6 +22,8 @@ import { CareSortKey, mergeReorderedSubset, sortCareProducts } from '../../share
 import { filterCareProducts, type SkinRoutineFilter, type SkinStockFilter } from '../../shared/filters';
 import {
   CareProduct,
+  CareRoutineSchedule,
+  CareRoutineSlot,
   CareSegment,
   getWeekdayFromDate,
   PartnerProfileView,
@@ -40,13 +43,24 @@ interface SkinDashboardProps {
   bodycareCategories: string[];
   /** Product, bottle and routine operations (server-backed). */
   inventory: WorkspaceApi['actions'];
-  onToggleRoutineCompletion: (productId: string, date: string, completed: boolean) => Promise<void>;
+  careRoutineSchedules?: CareRoutineSchedule[];
+  onSaveCareRoutine?: (input: {
+    slot: CareRoutineSlot;
+    enabled?: boolean;
+    remindEnabled?: boolean;
+    timeHhmm?: string;
+    daysOfWeek?: number[];
+    selectedProductIds?: string[];
+    highlightedProductId?: string | null;
+  }) => Promise<unknown>;
+  onToggleRoutineCompletion: (productId: string, date: string, completed: boolean, slot?: CareRoutineSlot) => Promise<void>;
   /** Resolves true once the category is saved to the workspace. */
   onAddSubCategory: (segment: CareSegment, categoryName: string) => Promise<boolean>;
   onRemoveSubCategory: (segment: CareSegment, categoryName: string) => Promise<void>;
   onReorderProducts?: (orderedIds: string[]) => Promise<void>;
   focusProductId?: string | null;
   onClearFocusProduct?: () => void;
+  openChecklistSignal?: number;
 }
 
 const CARE_SORT_OPTIONS: ReadonlyArray<SortOption<CareSortKey>> = [
@@ -74,11 +88,14 @@ export const SkinDashboard: React.FC<SkinDashboardProps> = ({
   haircareCategories,
   bodycareCategories,
   inventory,
+  careRoutineSchedules = [],
+  onSaveCareRoutine,
   onToggleRoutineCompletion,
   onAddSubCategory,
   onReorderProducts,
   focusProductId,
   onClearFocusProduct,
+  openChecklistSignal = 0,
 }) => {
   // 1. Top segment toggle - starts from where user left it
   const [activeSegment, setActiveSegment] = useState<CareSegment>(() => {
@@ -109,6 +126,8 @@ export const SkinDashboard: React.FC<SkinDashboardProps> = ({
   }, [selectedSubCategory]);
 
   const [detailId, setDetailId] = useState<string | null>(null);
+  const [checklistOpen, setChecklistOpen] = useState(false);
+  const [blinkChecklist, setBlinkChecklist] = useState(false);
   const [formOpen, setFormOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [showArchived, setShowArchived] = useState(false);
@@ -152,6 +171,10 @@ export const SkinDashboard: React.FC<SkinDashboardProps> = ({
     }
     onClearFocusProduct?.();
   }, [focusProductId, products, onClearFocusProduct]);
+
+  useEffect(() => {
+    if (openChecklistSignal > 0) setChecklistOpen(true);
+  }, [openChecklistSignal]);
 
   const categoriesBySegment: Record<CareSegment, string[]> = useMemo(
     () => ({
@@ -243,6 +266,50 @@ export const SkinDashboard: React.FC<SkinDashboardProps> = ({
   const sortedChecklist = [...todayScheduledProducts].sort((a, b) => Number(isDoneToday(a.id)) - Number(isDoneToday(b.id)));
   const checklistDoneCount = todayScheduledProducts.filter((p) => isDoneToday(p.id)).length;
 
+  // All-category daily checklist completeness across Skincare, Haircare & Bodycare (for top button dot + blink)
+  const dailyChecklistStatus = useMemo(() => {
+    const jsDay = new Date(`${todayDate}T12:00:00Z`).getUTCDay();
+    const visibleShelf = products.filter(
+      (p) => !p.archivedAt && (p.profileSlot === profile.slot || p.profileSlot === 'shared')
+    );
+    const activeIds = new Set(visibleShelf.map((p) => p.id));
+    const pairs: { productId: string; slot: CareRoutineSlot }[] = [];
+
+    for (const sched of careRoutineSchedules) {
+      if (!sched.enabled || !sched.daysOfWeek.includes(jsDay)) continue;
+      for (const pid of sched.selectedProductIds) {
+        if (activeIds.has(pid)) pairs.push({ productId: pid, slot: sched.slot });
+      }
+    }
+
+    if (pairs.length === 0) {
+      for (const p of visibleShelf) {
+        const isWeeklyDue =
+          (p.scheduleType === 'weekly' || (p.routineTime === 'weekly' && p.scheduleType !== 'daily')) &&
+          p.scheduledDays.includes(todayWeekday);
+        if (isWeeklyDue) pairs.push({ productId: p.id, slot: 'day' });
+      }
+    }
+
+    const done = pairs.filter(
+      ({ productId, slot }) =>
+        Boolean(routineCompletionsMap[`${profile.slot}_${productId}_${todayDate}_${slot}`]?.completed) ||
+        Boolean(routineCompletionsMap[`${profile.slot}_${productId}_${todayDate}`]?.completed)
+    ).length;
+
+    return { total: pairs.length, done, incomplete: Math.max(0, pairs.length - done) };
+  }, [careRoutineSchedules, products, profile.slot, routineCompletionsMap, todayDate, todayWeekday]);
+
+  useEffect(() => {
+    if (dailyChecklistStatus.incomplete <= 0) {
+      setBlinkChecklist(false);
+      return;
+    }
+    setBlinkChecklist(true);
+    const t = window.setTimeout(() => setBlinkChecklist(false), 5000);
+    return () => window.clearTimeout(t);
+  }, [dailyChecklistStatus.incomplete, profile.slot]);
+
   const detail = products.find((p) => p.id === detailId) ?? null;
   const editing = products.find((p) => p.id === editingId) ?? null;
 
@@ -253,11 +320,36 @@ export const SkinDashboard: React.FC<SkinDashboardProps> = ({
 
   return (
     <div className="space-y-4 pb-32 sm:pb-16 min-w-0">
-      {/* 1. PERSONAL HEADER */}
+      {/* 1. PERSONAL HEADER with Top Checklist Button across Skincare / Haircare / Bodycare */}
       <ScreenHeader
         eyebrow="PERSONAL CARE STUDIO"
         title={`${profile.name}’s Personal Care Routine`}
         subtitle="Your skincare, haircare and bodycare, in one shelf."
+        badge={
+          <button
+            type="button"
+            onClick={() => setChecklistOpen(true)}
+            aria-label="Open Day & Night Routine Checklist"
+            className="hit-44 relative inline-flex items-center gap-1.5 h-9 px-3 rounded-full bg-[#0A0A0F] hover:bg-white/[0.08] border border-white/12 text-xs font-semibold text-white transition-colors cursor-pointer"
+          >
+            <span className="relative inline-flex items-center justify-center">
+              <ListChecks className="w-4 h-4 text-accent-300" />
+              {dailyChecklistStatus.incomplete > 0 && (
+                <span
+                  aria-hidden="true"
+                  style={blinkChecklist ? { animation: 'checklistHalo 1.2s ease-in-out 4' } : undefined}
+                  className="absolute -right-1 -top-1 h-2.5 w-2.5 rounded-full bg-rose-500 border border-black"
+                />
+              )}
+            </span>
+            <span>Checklist</span>
+            {dailyChecklistStatus.total > 0 && (
+              <span className="text-[10px] font-mono text-zinc-400">
+                {dailyChecklistStatus.done}/{dailyChecklistStatus.total}
+              </span>
+            )}
+          </button>
+        }
       />
 
       {/* 2. SEGMENTED CONTROL (Skincare / Haircare / Bodycare) + Round White "+" Button */}
@@ -454,6 +546,21 @@ export const SkinDashboard: React.FC<SkinDashboardProps> = ({
           {showArchived ? 'Back to my shelf' : `Archived products (${archivedProducts.length})`}
         </button>
       )}
+
+      <CareChecklistSheet
+        open={checklistOpen}
+        onClose={() => setChecklistOpen(false)}
+        userId={profile.userId}
+        profileName={profile.name}
+        profileSlot={profile.slot}
+        readOnly={readOnly}
+        todayDate={todayDate}
+        products={products}
+        schedules={careRoutineSchedules}
+        completionsMap={routineCompletionsMap}
+        onToggleCompletion={onToggleRoutineCompletion}
+        onSaveSchedule={onSaveCareRoutine ?? (async () => {})}
+      />
 
       <ProductDetailSheet
         product={detail}

@@ -4,7 +4,7 @@ import { AuthenticatedRequest, auth, requireAuth } from './authn.js';
 import { buildMe } from './me.js';
 import { resolveWorkspaceMember } from './membership.js';
 import { handler } from './security.js';
-import { toHealthLog, toOutfit, toProduct, toUnit, toWardrobeItem, ymd } from './serialize.js';
+import { defaultCareRoutineSchedule, toCareRoutineSchedule, toHealthLog, toOutfit, toProduct, toUnit, toWardrobeItem, ymd } from './serialize.js';
 import { signMedia } from './media.js';
 import { createDueOutfitReminders, pushOutfitReminders } from './outfitReminders.js';
 import { loadCycleBundle } from './cycle.js';
@@ -61,14 +61,15 @@ syncRouter.get(
       ON CONFLICT (recipient_id, dedupe_key) DO NOTHING`;
 
     const ids = partnerId ? [userId, partnerId] : [userId];
-    const [me, healthRows, productRows, completionRows, wardrobeRows, outfitRows] = await Promise.all([
+    const [me, healthRows, productRows, completionRows, careScheduleRows, wardrobeRows, outfitRows] = await Promise.all([
       buildMe(userId),
       sql`SELECT * FROM user_health_logs WHERE user_id = ANY(${ids}::uuid[]) AND date >= current_date - 400 ORDER BY date DESC`,
       sql`SELECT * FROM care_products
           WHERE owner_user_id = ANY(${ids}::uuid[]) OR (shared AND workspace_id = ${workspaceId}::uuid)
           ORDER BY sort_order ASC, created_at DESC`,
-      sql`SELECT user_id, product_id, date FROM routine_completions
+      sql`SELECT user_id, product_id, date, slot FROM routine_completions
           WHERE user_id = ANY(${ids}::uuid[]) AND date >= current_date - 120`,
+      sql`SELECT * FROM care_routine_schedules WHERE user_id = ANY(${ids}::uuid[])`,
       sql`SELECT * FROM wardrobe_items
           WHERE owner_user_id = ANY(${ids}::uuid[]) OR (shared AND workspace_id = ${workspaceId}::uuid)
           ORDER BY sort_order ASC, created_at DESC`,
@@ -106,6 +107,15 @@ syncRouter.get(
         : Promise.resolve(null),
     ]);
 
+    const selfCareBySlot = new Map(
+      careScheduleRows.filter((r) => r.user_id === userId).map((r) => [r.slot as string, toCareRoutineSchedule(r)])
+    );
+    const partnerCareBySlot = new Map(
+      careScheduleRows
+        .filter((r) => partnerId && r.user_id === partnerId)
+        .map((r) => [r.slot as string, toCareRoutineSchedule(r)])
+    );
+
     res.json({
       version,
       me,
@@ -116,7 +126,20 @@ syncRouter.get(
         profileSlot: r.user_id === userId ? 'self' : 'partner',
         productId: r.product_id as string,
         date: ymd(r.date) as string,
+        slot: (r.slot === 'night' ? 'night' : 'day') as 'day' | 'night',
       })),
+      careRoutineSchedules: {
+        self: [
+          selfCareBySlot.get('day') ?? defaultCareRoutineSchedule('day'),
+          selfCareBySlot.get('night') ?? defaultCareRoutineSchedule('night'),
+        ],
+        partner: partnerId
+          ? [
+              partnerCareBySlot.get('day') ?? defaultCareRoutineSchedule('day'),
+              partnerCareBySlot.get('night') ?? defaultCareRoutineSchedule('night'),
+            ]
+          : [],
+      },
       wardrobeItems: wardrobeRows.map((r) => toWardrobeItem(r, userId, urls)),
       outfits: outfitRows.map((r) => toOutfit(r, userId, urls)),
       cycleData: {

@@ -180,3 +180,28 @@ export function toCycleDailyLog(r: Row): CycleDailyLogData {
     updatedAt: iso(r.updated_at),
   };
 }
+
+export function defaultCareRoutineSchedule(slot: 'day' | 'night') {
+  return {
+    slot,
+    enabled: true,
+    remindEnabled: false,
+    timeHhmm: slot === 'day' ? '08:30' : '21:30',
+    daysOfWeek: [0, 1, 2, 3, 4, 5, 6],
+    selectedProductIds: [] as string[],
+    highlightedProductId: null as string | null,
+  };
+}
+
+export function toCareRoutineSchedule(r: Row) {
+  const slot = (r.slot === 'day' ? 'day' : 'night') as 'day' | 'night';
+  return {
+    slot,
+    enabled: Boolean(r.enabled),
+    remindEnabled: Boolean(r.remind_enabled),
+    timeHhmm: (r.time_hhmm as string) || (slot === 'day' ? '08:30' : '21:30'),
+    daysOfWeek: Array.isArray(r.days_of_week) ? r.days_of_week.map(Number) : [0, 1, 2, 3, 4, 5, 6],
+    selectedProductIds: Array.isArray(r.selected_product_ids) ? (r.selected_product_ids as string[]) : [],
+    highlightedProductId: (r.highlighted_product_id as string | null) ?? null,
+  };
+}

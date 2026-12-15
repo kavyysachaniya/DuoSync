@@ -1,6 +1,6 @@
 # DuoSync
 
-A mobile-first PWA for two people (`v3.5.2`): each partner has their own account and dashboard for daily health, cycle tracking, a personal care shelf with per-bottle inventory, and a closet where you can share outfits and two-way check-ins.
+A mobile-first PWA for two people (`v3.5.3`): each partner has their own account and dashboard for daily health, cycle tracking, a personal care shelf with per-bottle inventory and Day/Night multi-category routine checklists with highlighted-product reminders and blinking incomplete badges, and a closet where you can share outfits and two-way check-ins.
 
 ## What it does
 
@@ -43,7 +43,7 @@ DUOSYNC_API_PROXY=http://localhost:3101 npx vite --port 3100
 | Command | What it does |
 |---|---|
 | `npm run lint` | Type-check (`tsc --noEmit`) |
-| `npm test` | 247 unit & API integration tests across 50 suites (identity, pairing, sessions, health, cycle math/alerts, inventory, Fits, media rules) on PGlite |
+| `npm test` | 250 unit & API integration tests across 50 suites (identity, pairing, sessions, health, cycle math/alerts, Day/Night care checklists & inventory, Fits, media rules) on PGlite |
 | `npx tsx scripts/e2e-neon.ts` | Real API against the real dev database (needs `DUOSYNC_E2E_TARGET_HOST`) |
 | `npx tsx scripts/storage-check.ts` | Upload/read/delete against the real private bucket |
 | `npm run build` | Production build (`vite build`) |

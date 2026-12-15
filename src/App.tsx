@@ -377,6 +377,7 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
   /** Bumped to reopen the current screen: for "Open Fits", and to close its sheets when a notification is tapped. */
   const [fitsVisit, setFitsVisit] = useState(0);
   const [skinFocusProductId, setSkinFocusProductId] = useState<string | null>(null);
+  const [openChecklistSignal, setOpenChecklistSignal] = useState(0);
   const [selectedDate, setSelectedDate] = useState<string>(todayDate);
   // Someone looking at "today" keeps looking at today when the date changes; a chosen past day stays.
   const lastToday = useRef(todayDate);
@@ -504,7 +505,7 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
   useEffect(() => {
     const goTo = (path: string) => {
       const target = new URL(path, window.location.origin).searchParams.get('open');
-      if (target !== 'notifications' && target !== 'health') return;
+      if (target !== 'notifications' && target !== 'health' && target !== 'skin') return;
       // Whatever was open is closed first, so the destination is the only thing on screen.
       setIsAccountModalOpen(false);
       setSuggestOpen(false);
@@ -519,6 +520,11 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
         setVisitedSections((prev) => (prev.health ? prev : { ...prev, health: true }));
         setActiveSection('health');
         setActiveSlot('self');
+      } else if (target === 'skin') {
+        setVisitedSections((prev) => (prev.skin ? prev : { ...prev, skin: true }));
+        setActiveSection('skin');
+        setActiveSlot('self');
+        setOpenChecklistSignal((n) => n + 1);
       }
     };
     if (new URLSearchParams(window.location.search).has('open')) {
@@ -877,6 +883,8 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
                   bodycareCategories={workspace.bodycareCategories || DEFAULT_BODYCARE_CATEGORIES}
                   todayDate={todayDate}
                   routineCompletionsMap={routineCompletionsMap}
+                  careRoutineSchedules={displayReadOnly ? ws.careRoutineSchedules.partner : ws.careRoutineSchedules.self}
+                  onSaveCareRoutine={actions.saveCareRoutine}
                   onToggleRoutineCompletion={actions.toggleRoutine}
                   inventory={actions}
                   onAddSubCategory={handleAddSubCategory}
@@ -884,6 +892,7 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
                   onReorderProducts={(ids) => actions.reorderItems('care_products', ids)}
                   focusProductId={skinFocusProductId}
                   onClearFocusProduct={() => setSkinFocusProductId(null)}
+                  openChecklistSignal={openChecklistSignal}
                 />
               </Suspense>
             </AppErrorBoundary>

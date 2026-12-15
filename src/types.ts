@@ -210,15 +210,33 @@ export function getDayDisplayName(dateStr: string): string {
   return date.toLocaleDateString('en-US', { weekday: 'long' });
 }
 
+export type CareRoutineSlot = 'day' | 'night';
+
+export interface CareRoutineSchedule {
+  slot: CareRoutineSlot;
+  enabled: boolean;
+  remindEnabled: boolean;
+  timeHhmm: string; // HH:MM in user timezone
+  daysOfWeek: number[]; // 0 (Sun)..6 (Sat)
+  selectedProductIds: string[];
+  highlightedProductId: string | null;
+}
+
+export interface SyncCareRoutines {
+  self: CareRoutineSchedule[];
+  partner: CareRoutineSchedule[];
+}
+
 export interface RoutineCompletionDoc {
   userId: string;
   profileSlot: ProfileSlot;
   productId: string;
   date: string; // YYYY-MM-DD
+  slot?: CareRoutineSlot;
 }
 
-export function completionKey(slot: ProfileSlot, productId: string, date: string): string {
-  return `${slot}_${productId}_${date}`;
+export function completionKey(slot: ProfileSlot, productId: string, date: string, routineSlot?: CareRoutineSlot): string {
+  return routineSlot ? `${slot}_${productId}_${date}_${routineSlot}` : `${slot}_${productId}_${date}`;
 }
 
 export type WardrobeCategory = string;
@@ -436,6 +454,7 @@ export interface SyncSnapshot {
   healthLogs: HealthLogDoc[];
   careProducts: CareProduct[];
   routineCompletions: RoutineCompletionDoc[];
+  careRoutineSchedules?: SyncCareRoutines;
   wardrobeItems: WardrobeItemDoc[];
   outfits: OutfitDoc[];
   cycleData?: SyncCycleData;

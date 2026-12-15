@@ -4,6 +4,8 @@ import { createHealthSyncQueue, type HealthLogUpdates } from './healthSyncQueue'
 import { DEFAULT_CYCLE_SETTINGS } from '../../shared/cycle';
 import {
   CareProduct,
+  CareRoutineSchedule,
+  CareRoutineSlot,
   CycleBundle,
   CycleFlow,
   CyclePeriodData,
@@ -320,15 +322,58 @@ export function useWorkspace(me: Me | null, onMeChange: (me: Me) => void, onErro
   );
 
   const toggleRoutine = useCallback(
-    async (productId: string, date: string, completed: boolean) => {
+    async (productId: string, date: string, completed: boolean, slot: CareRoutineSlot = 'day') => {
       patch((s) => {
-        const others = s.routineCompletions.filter((c) => !(c.profileSlot === 'self' && c.productId === productId && c.date === date));
-        const mine: RoutineCompletionDoc[] = completed ? [{ userId: s.me.user.id, profileSlot: 'self', productId, date }] : [];
+        const others = s.routineCompletions.filter(
+          (c) =>
+            !(
+              c.profileSlot === 'self' &&
+              c.productId === productId &&
+              c.date === date &&
+              (c.slot ?? 'day') === slot
+            )
+        );
+        const mine: RoutineCompletionDoc[] = completed
+          ? [{ userId: s.me.user.id, profileSlot: 'self', productId, date, slot }]
+          : [];
         return { ...s, routineCompletions: [...others, ...mine] };
       });
-      await guard(() => api.data.toggleRoutine({ productId, date, completed }));
+      await guard(() => api.data.toggleRoutine({ productId, date, completed, slot }));
     },
     [guard, patch]
+  );
+
+  const saveCareRoutine = useCallback(
+    async (input: {
+      slot: CareRoutineSlot;
+      enabled?: boolean;
+      remindEnabled?: boolean;
+      timeHhmm?: string;
+      daysOfWeek?: number[];
+      selectedProductIds?: string[];
+      highlightedProductId?: string | null;
+    }) => {
+      const saved = await guard(() => api.data.saveCareRoutine(input));
+      if (saved) {
+        setSnapshot((s) => {
+          if (!s) return s;
+          const prevSelf = s.careRoutineSchedules?.self ?? [];
+          const nextSelf = prevSelf.some((x) => x.slot === saved.slot)
+            ? prevSelf.map((x) => (x.slot === saved.slot ? saved : x))
+            : [...prevSelf, saved];
+          return {
+            ...s,
+            careRoutineSchedules: {
+              self: nextSelf,
+              partner: s.careRoutineSchedules?.partner ?? [],
+            },
+          };
+        });
+        void refresh();
+      }
+      return saved;
+    },
+    [guard, refresh]
   );
 
   // ── Wardrobe ─────────────────────────────────────────────────────────────
@@ -515,7 +560,10 @@ export function useWorkspace(me: Me | null, onMeChange: (me: Me) => void, onErro
 
   const completionSet = useMemo(() => {
     const set = new Set<string>();
-    for (const c of snapshot?.routineCompletions ?? []) set.add(completionKey(c.profileSlot, c.productId, c.date));
+    for (const c of snapshot?.routineCompletions ?? []) {
+      set.add(completionKey(c.profileSlot, c.productId, c.date));
+      set.add(completionKey(c.profileSlot, c.productId, c.date, c.slot ?? 'day'));
+    }
     return set;
   }, [snapshot?.routineCompletions]);
 
@@ -526,6 +574,7 @@ export function useWorkspace(me: Me | null, onMeChange: (me: Me) => void, onErro
     partnerProfile,
     healthLogsBySlot,
     completionSet,
+    careRoutineSchedules: snapshot?.careRoutineSchedules ?? { self: [] as CareRoutineSchedule[], partner: [] as CareRoutineSchedule[] },
     products: (snapshot?.careProducts ?? []) as CareProduct[],
     wardrobeItems: (snapshot?.wardrobeItems ?? []) as WardrobeItemDoc[],
     outfits: (snapshot?.outfits ?? []) as OutfitDoc[],
@@ -544,6 +593,7 @@ export function useWorkspace(me: Me | null, onMeChange: (me: Me) => void, onErro
       editUnit,
       deleteUnit,
       toggleRoutine,
+      saveCareRoutine,
       saveWardrobeItem,
       deleteWardrobeItem,
       saveOutfit,
