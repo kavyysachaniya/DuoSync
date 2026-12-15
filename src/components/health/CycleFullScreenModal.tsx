@@ -1540,13 +1540,9 @@ export const CycleFullScreenModal: React.FC<CycleFullScreenModalProps> = ({
                   </p>
                   <p className="text-[10px] text-zinc-500 mt-0.5">
                     {summary.averages.usedRollingCycleAverage
-                      ? `Weighted (${summary.averages.cycleSampleCount} cycles${
-                          summary.averages.cycleVariabilityDays !== null
-                            ? `, ±${summary.averages.cycleVariabilityDays}d var`
-                            : ''
-                        })`
+                      ? `${summary.averages.recentShiftDetected ? 'Adapted' : 'Weighted'} (${summary.averages.cycleSampleCount} cycles · ±${summary.averages.predictionUncertaintyDays}d)`
                       : summary.averages.cycleSampleCount === 1
-                        ? 'Blended from 1 cycle + baseline'
+                        ? `Blended (1 cycle + baseline · ±${summary.averages.predictionUncertaintyDays}d)`
                         : 'Baseline setting'}
                   </p>
                 </div>
@@ -1557,8 +1553,8 @@ export const CycleFullScreenModal: React.FC<CycleFullScreenModalProps> = ({
                   </p>
                   <p className="text-[10px] text-zinc-500 mt-0.5">
                     {summary.averages.usedRollingPeriodAverage
-                      ? `From ${summary.averages.periodSampleCount} logged periods`
-                      : 'Baseline setting'}
+                      ? `${summary.averages.periodSampleCount} logged · ${summary.averages.estimatedLutealLength}d luteal${summary.averages.usedPersonalLutealLength ? ' (learned)' : ''}`
+                      : `Baseline · ${summary.averages.estimatedLutealLength}d luteal`}
                   </p>
                 </div>
                 <div className="rounded-2xl bg-[#0A0A0F] border border-white/[0.08] p-3.5">

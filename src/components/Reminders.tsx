@@ -163,7 +163,7 @@ export const OnboardingReminder: React.FC<{ userId: string }> = ({ userId }) => 
       ) : (
         <>
           <p className="text-xs leading-relaxed text-zinc-400">
-            Your phone can notify you once a day and alert you for your partner’s outfit messages, or you can get reminders by email.
+            Get daily check-in nudges, Day/Night care routine alerts, and partner messages on your phone—or opt into email notifications below.
           </p>
           <div className="grid grid-cols-2 gap-2">
             <Button size="sm" loading={r.busyAction === 'enable'} disabled={r.busy} onClick={r.enable}>
@@ -179,7 +179,7 @@ export const OnboardingReminder: React.FC<{ userId: string }> = ({ userId }) => 
       <div className="flex items-center justify-between gap-3 border-t border-white/[0.06] pt-2.5">
         <span className="flex items-center gap-2 text-xs text-zinc-300">
           <Mail className="h-3.5 w-3.5 text-zinc-400 shrink-0" />
-          <span>Also send reminders by email</span>
+          <span>Also receive notifications by email (off by default)</span>
         </span>
         <button
           type="button"

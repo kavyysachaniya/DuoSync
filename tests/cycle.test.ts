@@ -465,3 +465,59 @@ describe('cycle API, PGlite constraints, partner privacy, and 2-day reminders', 
     assert.equal(himSyncMasked.body.cycleData.partner.logs.length, 0);
   });
 });
+
+describe('cycle prediction v2 (MAD outliers, shift adaptation & personal luteal)', () => {
+  it('filters isolated long-cycle outliers via MAD and keeps uncertainty tight', () => {
+    // Starts producing intervals: 28, 28, 45 (stress outlier), 29, 28
+    const periods: CyclePeriodData[] = [
+      { id: 'm1', startDate: '2026-01-01', endDate: '2026-01-05' },
+      { id: 'm2', startDate: '2026-01-29', endDate: '2026-02-02' }, // +28
+      { id: 'm3', startDate: '2026-02-26', endDate: '2026-03-02' }, // +28
+      { id: 'm4', startDate: '2026-04-12', endDate: '2026-04-16' }, // +45 outlier
+      { id: 'm5', startDate: '2026-05-11', endDate: '2026-05-15' }, // +29
+      { id: 'm6', startDate: '2026-06-08', endDate: '2026-06-12' }, // +28
+    ];
+    const sum = computeCycleSummary(periods, DEFAULT_CYCLE_SETTINGS, '2026-06-10');
+    assert.equal(sum.averages.effectiveCycleLength, 28);
+    assert.equal(sum.averages.predictionUncertaintyDays, 1);
+    assert.equal(sum.averages.predictionConfidence, 'high');
+  });
+
+  it('detects sustained cycle-length shifts and adapts faster with shorter luteal fallback', () => {
+    // Shifted from ~33d early cycles down to steady 24d recent cycles
+    const periods: CyclePeriodData[] = [
+      { id: 's1', startDate: '2026-01-01', endDate: '2026-01-05' },
+      { id: 's2', startDate: '2026-02-02', endDate: '2026-02-06' }, // +32
+      { id: 's3', startDate: '2026-03-07', endDate: '2026-03-11' }, // +33
+      { id: 's4', startDate: '2026-03-31', endDate: '2026-04-03' }, // +24
+      { id: 's5', startDate: '2026-04-24', endDate: '2026-04-27' }, // +24
+      { id: 's6', startDate: '2026-05-18', endDate: '2026-05-21' }, // +24
+    ];
+    const sum = computeCycleSummary(periods, DEFAULT_CYCLE_SETTINGS, '2026-05-20');
+    assert.equal(sum.averages.recentShiftDetected, true);
+    assert.equal(sum.averages.effectiveCycleLength, 24);
+    assert.equal(sum.averages.estimatedLutealLength, 12);
+    assert.equal(sum.nextPeriodStart, '2026-06-11');
+  });
+
+  it('learns personal luteal length from historical ovulation cues and ranks multi-cue current signals', () => {
+    // 28d completed cycles where ovulation happened on day 17 -> 11-day personal luteal phase
+    const periods: CyclePeriodData[] = [
+      { id: 'l1', startDate: '2026-01-01', endDate: '2026-01-05' },
+      { id: 'l2', startDate: '2026-01-29', endDate: '2026-02-02' }, // +28
+      { id: 'l3', startDate: '2026-02-26', endDate: '2026-03-02' }, // +28
+    ];
+    const logs = [
+      { id: 'lg1', date: '2026-01-17', flow: 'none' as const, symptoms: ['clear_fluid'], note: '' }, // ov Jan 18 -> 11d before Jan 29
+      { id: 'lg2', date: '2026-02-15', flow: 'none' as const, symptoms: ['ovulation_pain'], note: '' }, // ov Feb 15 -> 11d before Feb 26
+      // Current cycle has both weak watery early and strong clear_fluid + ovulation_pain later
+      { id: 'lg3', date: '2026-03-07', flow: 'none' as const, symptoms: ['watery'], note: '' },
+      { id: 'lg4', date: '2026-03-13', flow: 'none' as const, symptoms: ['clear_fluid', 'ovulation_pain'], note: '' },
+    ];
+    const sum = computeCycleSummary(periods, DEFAULT_CYCLE_SETTINGS, '2026-03-10', logs);
+    assert.equal(sum.averages.usedPersonalLutealLength, true);
+    assert.equal(sum.averages.estimatedLutealLength, 11);
+    assert.equal(sum.ovulationMethod, 'logged_signal');
+    assert.equal(sum.ovulationDate, '2026-03-14');
+  });
+});

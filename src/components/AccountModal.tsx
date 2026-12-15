@@ -630,7 +630,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                 <RowIcon>
                   <Bell className="h-4 w-4" />
                 </RowIcon>
-                <RowText title="Daily Reminders" note="One check-in a day to log your vitals" />
+                <RowText title="Daily Reminders" note="Vitals check-ins, Day/Night care routines & partner alerts" />
               </ReminderSetting>
             </div>
           </Section>

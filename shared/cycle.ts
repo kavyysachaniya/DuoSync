@@ -220,6 +220,10 @@ export interface CycleAverages {
   cycleSpanMin: number | null;
   cycleSpanMax: number | null;
   predictionConfidence: 'high' | 'medium' | 'baseline';
+  predictionUncertaintyDays: number;
+  estimatedLutealLength: number;
+  usedPersonalLutealLength: boolean;
+  recentShiftDetected: boolean;
 }
 
 export interface CycleHistoryEntry {
@@ -327,34 +331,157 @@ function sortPeriodsAsc(periods: readonly CyclePeriodData[]): CyclePeriodData[] 
   return [...periods].sort((a, b) => a.startDate.localeCompare(b.startDate));
 }
 
-function weightedMean(values: readonly number[]): number {
+function medianOf(values: readonly number[]): number {
+  if (values.length === 0) return 0;
+  const sorted = [...values].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  return sorted.length % 2 === 1 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+}
+
+function expWeightedMean(values: readonly number[], decay = 0.72): number {
   let weightedSum = 0;
   let weightTotal = 0;
   for (let i = 0; i < values.length; i++) {
-    // Most recent samples carry linearly higher weight (1..n).
-    const w = i + 1;
+    const w = Math.pow(decay, values.length - 1 - i);
     weightedSum += values[i] * w;
     weightTotal += w;
   }
   return weightTotal > 0 ? weightedSum / weightTotal : 0;
 }
 
-function trimOutliersIfEnoughSamples(values: readonly number[]): number[] {
+function expWeightedStd(values: readonly number[], mean: number, decay = 0.72): number {
+  if (values.length < 2) return 0;
+  let varSum = 0;
+  let weightTotal = 0;
+  for (let i = 0; i < values.length; i++) {
+    const w = Math.pow(decay, values.length - 1 - i);
+    const diff = values[i] - mean;
+    varSum += w * diff * diff;
+    weightTotal += w;
+  }
+  return weightTotal > 0 ? Math.sqrt(varSum / weightTotal) : 0;
+}
+
+/** Filters isolated stress/illness outlier cycles using Median Absolute Deviation (MAD). */
+function trimOutliersMad(values: readonly number[], minTolerance: number): number[] {
   if (values.length < 4) return [...values];
-  const sorted = [...values].sort((a, b) => a - b);
-  const median = sorted[Math.floor(sorted.length / 2)];
-  const filtered = values.filter((v) => Math.abs(v - median) <= 7);
+  const median = medianOf(values);
+  const deviations = values.map((v) => Math.abs(v - median));
+  const mad = medianOf(deviations);
+  const tolerance = Math.max(minTolerance, Math.round(mad * 2.5));
+  const filtered = values.filter((v) => Math.abs(v - median) <= tolerance);
   return filtered.length >= 2 ? filtered : [...values];
 }
 
+/** Detects when the latest 3 cycles have shifted consistently away from the earlier rhythm. */
+function detectRecentCycleShift(cycles: readonly number[]): boolean {
+  if (cycles.length < 5) return false;
+  const older = cycles.slice(0, -3);
+  const latest3 = cycles.slice(-3);
+  const olderMed = medianOf(older);
+  const latestMed = medianOf(latest3);
+  const latestSpread = Math.max(...latest3) - Math.min(...latest3);
+  return Math.abs(latestMed - olderMed) >= 3 && latestSpread <= 4;
+}
+
+function inferOvulationFromLogs(
+  cycleStart: string,
+  periodLength: number,
+  nextPeriodStart: string,
+  baselineLuteal: number,
+  logs: readonly CycleDailyLogData[]
+): { ovulationDate: string; ovulationMethod: 'logged_signal' | 'cycle_math' } {
+  const minOvDayDate = addDaysUtc(cycleStart, periodLength + 1);
+  const maxOvDayDate = addDaysUtc(nextPeriodStart, -9);
+  const clampedMin = minOvDayDate <= maxOvDayDate ? minOvDayDate : addDaysUtc(cycleStart, Math.max(1, periodLength));
+  let ovulationDate = addDaysUtc(nextPeriodStart, -baselineLuteal);
+  if (ovulationDate < clampedMin) ovulationDate = clampedMin;
+  if (ovulationDate > maxOvDayDate) ovulationDate = maxOvDayDate;
+
+  let bestScore = 0;
+  let bestOvDate: string | null = null;
+
+  for (const l of logs) {
+    if (l.date < clampedMin || l.date > maxOvDayDate) continue;
+    let cueScore = 0;
+    const hasClear = l.symptoms.includes('clear_fluid');
+    const hasPain = l.symptoms.includes('ovulation_pain');
+    const hasWatery = l.symptoms.includes('watery');
+    if (hasClear) cueScore += 3;
+    if (hasPain) cueScore += 2.5;
+    if (hasWatery) cueScore += 1.5;
+    if (cueScore < 1.5) continue;
+
+    // Mucus peaks ~1 day before ovulation; standalone ovulation pain aligns with the day itself.
+    const candidateOv = hasClear || hasWatery ? addDaysUtc(l.date, 1) : l.date;
+    if (candidateOv < clampedMin || candidateOv > maxOvDayDate) continue;
+
+    const proximityPenalty = Math.abs(diffDays(ovulationDate, candidateOv)) * 0.08;
+    const total = cueScore - proximityPenalty;
+    if (total > bestScore + 1e-6 || (Math.abs(total - bestScore) <= 1e-6 && (!bestOvDate || candidateOv > bestOvDate))) {
+      bestScore = total;
+      bestOvDate = candidateOv;
+    }
+  }
+
+  if (bestOvDate) {
+    return { ovulationDate: bestOvDate, ovulationMethod: 'logged_signal' };
+  }
+  return { ovulationDate, ovulationMethod: 'cycle_math' };
+}
+
+function estimatePersonalLutealLength(
+  sortedPeriods: readonly CyclePeriodData[],
+  logs: readonly CycleDailyLogData[],
+  effectiveCycleLength: number,
+  fallbackPeriodLength: number
+): { estimatedLutealLength: number; usedPersonalLutealLength: boolean } {
+  const fallback = effectiveCycleLength <= 24 ? 12 : effectiveCycleLength <= 26 ? 13 : 14;
+  if (sortedPeriods.length < 2 || logs.length === 0) {
+    return { estimatedLutealLength: fallback, usedPersonalLutealLength: false };
+  }
+
+  const samples: number[] = [];
+  for (let i = 0; i < sortedPeriods.length - 1; i++) {
+    const cur = sortedPeriods[i];
+    const next = sortedPeriods[i + 1];
+    const cycleLen = diffDays(cur.startDate, next.startDate);
+    if (cycleLen < 15 || cycleLen > 60) continue;
+    const pLen =
+      cur.endDate !== null
+        ? clamp(diffDays(cur.startDate, cur.endDate) + 1, 1, 15)
+        : fallbackPeriodLength;
+    const ov = inferOvulationFromLogs(cur.startDate, pLen, next.startDate, fallback, logs);
+    if (ov.ovulationMethod !== 'logged_signal') continue;
+    const luteal = diffDays(ov.ovulationDate, next.startDate);
+    if (luteal >= 10 && luteal <= 17) {
+      samples.push(luteal);
+    }
+  }
+
+  if (samples.length >= 2) {
+    return {
+      estimatedLutealLength: clamp(Math.round(expWeightedMean(samples.slice(-6), 0.72)), 10, 17),
+      usedPersonalLutealLength: true,
+    };
+  }
+  if (samples.length === 1) {
+    return {
+      estimatedLutealLength: clamp(Math.round((samples[0] * 2 + fallback) / 3), 10, 17),
+      usedPersonalLutealLength: true,
+    };
+  }
+  return { estimatedLutealLength: fallback, usedPersonalLutealLength: false };
+}
+
 /**
- * Computes effective cycle and period lengths using outlier-trimmed, recency-weighted
- * recent cycles once >=2 valid cycles exist (blending a single completed cycle gently
- * with baseline settings), falling back cleanly to saved settings otherwise.
+ * Computes effective cycle, period, and luteal lengths using MAD outlier resistance,
+ * exponential recency decay, and recent-shift adaptation, falling back cleanly to saved settings.
  */
 export function computeCycleAverages(
   periods: readonly CyclePeriodData[],
-  settings: Pick<CycleSettingsData, 'averageCycleLength' | 'averagePeriodLength'>
+  settings: Pick<CycleSettingsData, 'averageCycleLength' | 'averagePeriodLength'>,
+  logs: readonly CycleDailyLogData[] = []
 ): CycleAverages {
   const sorted = sortPeriodsAsc(periods);
 
@@ -365,8 +492,12 @@ export function computeCycleAverages(
       rawCycleLengths.push(len);
     }
   }
-  const recentCycles = rawCycleLengths.slice(-6);
-  const dampedCycles = trimOutliersIfEnoughSamples(recentCycles);
+  const spanCycles = rawCycleLengths.slice(-6);
+  const recentCycles = rawCycleLengths.slice(-8);
+  const recentShiftDetected = detectRecentCycleShift(recentCycles);
+  const activeWindow = recentShiftDetected ? recentCycles.slice(-4) : recentCycles;
+  const decay = recentShiftDetected ? 0.55 : 0.72;
+  const dampedCycles = trimOutliersMad(activeWindow, 5);
 
   const periodLengths: number[] = [];
   for (const p of sorted) {
@@ -377,16 +508,16 @@ export function computeCycleAverages(
       }
     }
   }
-  const recentPeriods = periodLengths.slice(-6);
+  const dampedPeriods = trimOutliersMad(periodLengths.slice(-8), 2);
 
   const usedRollingCycleAverage = recentCycles.length >= 2;
-  const usedRollingPeriodAverage = recentPeriods.length >= 2;
+  const usedRollingPeriodAverage = periodLengths.length >= 2;
   const baselineCycle = clamp(Math.round(settings.averageCycleLength), MIN_CYCLE_LENGTH, MAX_CYCLE_LENGTH);
   const baselinePeriod = clamp(Math.round(settings.averagePeriodLength), MIN_PERIOD_LENGTH, MAX_PERIOD_LENGTH);
 
   let effectiveCycleLength = baselineCycle;
   if (usedRollingCycleAverage) {
-    effectiveCycleLength = clamp(Math.round(weightedMean(dampedCycles)), MIN_CYCLE_LENGTH, MAX_CYCLE_LENGTH);
+    effectiveCycleLength = clamp(Math.round(expWeightedMean(dampedCycles, decay)), MIN_CYCLE_LENGTH, MAX_CYCLE_LENGTH);
   } else if (recentCycles.length === 1) {
     effectiveCycleLength = clamp(
       Math.round((recentCycles[0] + baselineCycle) / 2),
@@ -396,22 +527,37 @@ export function computeCycleAverages(
   }
 
   const effectivePeriodLength = usedRollingPeriodAverage
-    ? clamp(Math.round(weightedMean(recentPeriods)), MIN_PERIOD_LENGTH, MAX_PERIOD_LENGTH)
-    : recentPeriods.length === 1
-      ? clamp(Math.round((recentPeriods[0] + baselinePeriod) / 2), MIN_PERIOD_LENGTH, MAX_PERIOD_LENGTH)
+    ? clamp(Math.round(expWeightedMean(dampedPeriods, 0.72)), MIN_PERIOD_LENGTH, MAX_PERIOD_LENGTH)
+    : periodLengths.length === 1
+      ? clamp(Math.round((periodLengths[0] + baselinePeriod) / 2), MIN_PERIOD_LENGTH, MAX_PERIOD_LENGTH)
       : baselinePeriod;
 
-  const cycleSpanMin = recentCycles.length >= 2 ? Math.min(...recentCycles) : null;
-  const cycleSpanMax = recentCycles.length >= 2 ? Math.max(...recentCycles) : null;
+  const cycleSpanMin = spanCycles.length >= 2 ? Math.min(...spanCycles) : null;
+  const cycleSpanMax = spanCycles.length >= 2 ? Math.max(...spanCycles) : null;
   const cycleVariabilityDays =
     cycleSpanMin !== null && cycleSpanMax !== null ? cycleSpanMax - cycleSpanMin : null;
 
+  const weightedStd = expWeightedStd(dampedCycles, effectiveCycleLength, decay);
+  const predictionUncertaintyDays =
+    recentCycles.length === 0
+      ? 3
+      : recentCycles.length === 1
+        ? 2
+        : clamp(Math.round(Math.max(1, weightedStd + (dampedCycles.length < 3 ? 0.5 : 0))), 1, 5);
+
   const predictionConfidence: CycleAverages['predictionConfidence'] =
-    recentCycles.length >= 3 && (cycleVariabilityDays ?? 99) <= 4
+    recentCycles.length >= 3 && predictionUncertaintyDays <= 2
       ? 'high'
       : recentCycles.length >= 1
         ? 'medium'
         : 'baseline';
+
+  const { estimatedLutealLength, usedPersonalLutealLength } = estimatePersonalLutealLength(
+    sorted,
+    logs,
+    effectiveCycleLength,
+    effectivePeriodLength
+  );
 
   return {
     effectiveCycleLength,
@@ -424,6 +570,10 @@ export function computeCycleAverages(
     cycleSpanMin,
     cycleSpanMax,
     predictionConfidence,
+    predictionUncertaintyDays,
+    estimatedLutealLength,
+    usedPersonalLutealLength,
+    recentShiftDetected,
   };
 }
 
@@ -457,7 +607,7 @@ export function computeCycleSummary(
   logs: readonly CycleDailyLogData[] = []
 ): CycleSummary {
   const sorted = sortPeriodsAsc(periods);
-  const averages = computeCycleAverages(sorted, settings);
+  const averages = computeCycleAverages(sorted, settings, logs);
 
   const flowByDate = new Map<string, CycleFlow>();
   for (const l of logs) {
@@ -550,31 +700,15 @@ export function computeCycleSummary(
   }
   const nextPeriodEnd = addDaysUtc(nextPeriodStart, averages.effectivePeriodLength - 1);
 
-  // Baseline luteal phase (~14 days before next period), refined by mid-cycle fertile fluid cues if logged.
-  let ovulationDate = addDaysUtc(nextPeriodStart, -14);
-  let ovulationMethod: CycleSummary['ovulationMethod'] = 'cycle_math';
-  const minOvDayDate = addDaysUtc(currentCycleStart, currentPeriodLength + 1);
-  const maxOvDayDate = addDaysUtc(nextPeriodStart, -10);
-  if (ovulationDate < minOvDayDate) ovulationDate = minOvDayDate;
-
-  let latestFluidDate: string | null = null;
-  for (const l of logs) {
-    if (
-      l.date >= minOvDayDate &&
-      l.date <= maxOvDayDate &&
-      l.symptoms.includes('clear_fluid') &&
-      (!latestFluidDate || l.date > latestFluidDate)
-    ) {
-      latestFluidDate = l.date;
-    }
-  }
-  if (latestFluidDate) {
-    const signalOv = addDaysUtc(latestFluidDate, 1);
-    if (signalOv >= minOvDayDate && signalOv <= maxOvDayDate) {
-      ovulationDate = signalOv;
-      ovulationMethod = 'logged_signal';
-    }
-  }
+  // Adaptive luteal phase (learned from historical ovulation signals or scaled to cycle length),
+  // refined by multi-cue fertile/ovulation symptoms in the current cycle.
+  const { ovulationDate, ovulationMethod } = inferOvulationFromLogs(
+    currentCycleStart,
+    currentPeriodLength,
+    nextPeriodStart,
+    averages.estimatedLutealLength,
+    logs
+  );
 
   const minFertileStart = addDaysUtc(currentCycleStart, currentPeriodLength);
   const rawFertileStart = addDaysUtc(ovulationDate, -5);

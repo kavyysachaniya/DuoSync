@@ -165,7 +165,7 @@ export const PeriodTrackerCard: React.FC<PeriodTrackerCardProps> = ({
   const cardRing = ringProps ?? { size: 106, strokeWidth: 8.5 };
 
   const statusSubtitle = summary.nextPeriodStart
-    ? `Next ${shortDate(summary.nextPeriodStart)}`
+    ? `Next ${shortDate(summary.nextPeriodStart)} · ±${summary.averages.predictionUncertaintyDays}d`
     : summary.fertileWindowStart
       ? `Fertile ${shortDate(summary.fertileWindowStart)}`
       : 'Tap to track cycle';
@@ -313,7 +313,7 @@ export const PeriodTrackerCard: React.FC<PeriodTrackerCardProps> = ({
               >
                 {hasDailyDetails
                   ? `Log (${currentSymptoms.length + (currentFlow !== 'none' ? 1 : 0)})`
-                  : 'Symptoms'}
+                  : 'Log day'}
               </motion.button>
               <motion.button
                 type="button"
