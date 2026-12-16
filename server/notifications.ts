@@ -1060,6 +1060,40 @@ notificationsRouter.post(
 );
 
 notificationsRouter.delete(
+  '/threads/:id/messages/:msgId',
+  handler(async (req, res) => {
+    const userId = me(req);
+    const threadId = parse(zUuid, req.params.id);
+    const msgId = parse(zUuid, req.params.msgId);
+    await tx(async (q) => {
+      const m = await requireMembership(userId, null, q);
+      const [thread] = await q`SELECT id, workspace_id, created_at FROM chat_threads WHERE id = ${threadId} FOR UPDATE`;
+      if (!thread || thread.workspace_id !== m.workspaceId) {
+        throw new HttpError(404, 'Conversation not found.', 'not_found');
+      }
+      const [msg] = await q`
+        SELECT id, sender_id FROM chat_messages WHERE id = ${msgId} AND thread_id = ${threadId} FOR UPDATE`;
+      if (!msg) throw new HttpError(404, 'Message not found.', 'not_found');
+      if (msg.sender_id !== userId) {
+        throw new HttpError(403, 'You can only delete your own messages.', 'forbidden');
+      }
+      await q`UPDATE chat_messages SET reply_to_id = NULL WHERE reply_to_id = ${msgId}`;
+      await q`DELETE FROM notifications WHERE thread_id = ${threadId} AND dedupe_key = ${`thread_msg:${msgId}`}`;
+      await q`DELETE FROM chat_messages WHERE id = ${msgId}`;
+      const [latest] = await q`
+        SELECT created_at FROM chat_messages WHERE thread_id = ${threadId} ORDER BY created_at DESC LIMIT 1`;
+      await q`
+        UPDATE chat_threads
+        SET last_message_at = ${latest ? latest.created_at : thread.created_at}
+        WHERE id = ${threadId}`;
+      await bumpUser(q, userId);
+      if (m.partnerId) await bumpUser(q, m.partnerId);
+    });
+    res.json({ ok: true });
+  })
+);
+
+notificationsRouter.delete(
   '/threads/:id',
   handler(async (req, res) => {
     const userId = me(req);

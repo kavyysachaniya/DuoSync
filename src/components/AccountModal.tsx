@@ -7,18 +7,21 @@ import {
   ChevronRight,
   Copy,
   Database,
+  Download,
   FileText,
   Info,
+  KeyRound,
   Loader2,
   LogOut,
   Pencil,
   ShieldCheck,
   SlidersHorizontal,
+  Smartphone,
   Trash2,
   Type,
   Unlink,
 } from 'lucide-react';
-import { Gender, Me, dashboardLabel } from '../types';
+import { AuthSessionInfo, Gender, Me, dashboardLabel } from '../types';
 import { FONT_OPTIONS, FontChoice, getFontPreference, setFontPreference } from '../design/font';
 import { api } from '../services/apiClient';
 import { UserAvatar } from './UserAvatar';
@@ -107,6 +110,30 @@ function Segmented<T extends string>({
 
 const message = (err: unknown, fallback: string) => (err instanceof Error && err.message ? err.message : fallback);
 
+function parseDeviceLabel(ua: string): string {
+  const s = ua.toLowerCase();
+  const os = s.includes('iphone') || s.includes('ipad') ? 'iOS' : s.includes('android') ? 'Android' : s.includes('mac') ? 'macOS' : s.includes('windows') ? 'Windows' : s.includes('linux') ? 'Linux' : 'Browser';
+  const browser = s.includes('edg/') ? 'Edge' : s.includes('chrome/') || s.includes('crios/') ? 'Chrome' : s.includes('firefox/') ? 'Firefox' : s.includes('safari/') ? 'Safari' : 'Web';
+  return `${browser} on ${os}`;
+}
+
+function csvCell(v: unknown): string {
+  const s = v === null || v === undefined ? '' : String(v);
+  return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+}
+
+function triggerDownload(filename: string, content: string, mime: string) {
+  const blob = new Blob([content], { type: mime });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
 export const AccountModal: React.FC<AccountModalProps> = ({
   isOpen,
   onClose,
@@ -161,6 +188,26 @@ export const AccountModal: React.FC<AccountModalProps> = ({
   const [fontMenuOpen, setFontMenuOpen] = useState(false);
   const fontMenuRef = useRef<HTMLDivElement>(null);
 
+  // Change password, Active sessions & Data export states
+  const [pwOpen, setPwOpen] = useState(false);
+  const [curPw, setCurPw] = useState('');
+  const [newPw, setNewPw] = useState('');
+  const [confirmNewPw, setConfirmNewPw] = useState('');
+  const [pwBusy, setPwBusy] = useState(false);
+  const [pwError, setPwError] = useState<string | null>(null);
+  const [pwDone, setPwDone] = useState(false);
+
+  const [sessionsOpen, setSessionsOpen] = useState(false);
+  const [sessions, setSessions] = useState<AuthSessionInfo[] | null>(null);
+  const [sessionsBusy, setSessionsBusy] = useState(false);
+  const [sessionsError, setSessionsError] = useState<string | null>(null);
+  const [revokingId, setRevokingId] = useState<string | null>(null);
+  const [loggingOutAll, setLoggingOutAll] = useState(false);
+
+  const [exportOpen, setExportOpen] = useState(false);
+  const [exportBusy, setExportBusy] = useState<'csv' | 'json' | null>(null);
+  const [exportNote, setExportNote] = useState<string | null>(null);
+
   useEffect(() => {
     if (!fontMenuOpen) return;
     const onDown = (e: PointerEvent) => {
@@ -194,6 +241,16 @@ export const AccountModal: React.FC<AccountModalProps> = ({
     setDeleteError(null);
     setFontChoice(getFontPreference());
     setFontMenuOpen(false);
+    setPwOpen(false);
+    setCurPw('');
+    setNewPw('');
+    setConfirmNewPw('');
+    setPwError(null);
+    setPwDone(false);
+    setSessionsOpen(false);
+    setSessionsError(null);
+    setExportOpen(false);
+    setExportNote(null);
   }, [isOpen]);
 
   // Drafts follow the *saved* values only, so a background sync never wipes what is being typed.
@@ -378,6 +435,129 @@ export const AccountModal: React.FC<AccountModalProps> = ({
     } catch (err) {
       setDeleteError(message(err, 'Failed to delete user data.'));
       setDeletingData(false);
+    }
+  };
+
+  const loadSessions = async () => {
+    setSessionsBusy(true);
+    setSessionsError(null);
+    try {
+      setSessions(await api.auth.sessions());
+    } catch (err) {
+      setSessionsError(message(err, 'Could not load active devices.'));
+    } finally {
+      setSessionsBusy(false);
+    }
+  };
+
+  const handleChangePassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setPwError(null);
+    setPwDone(false);
+    if (newPw.length < 12) {
+      setPwError('New password must be at least 12 characters.');
+      return;
+    }
+    if (newPw !== confirmNewPw) {
+      setPwError('New passwords do not match.');
+      return;
+    }
+    setPwBusy(true);
+    try {
+      const res = await api.auth.changePassword(curPw, newPw);
+      onMeChange(res.me);
+      setCurPw('');
+      setNewPw('');
+      setConfirmNewPw('');
+      setPwDone(true);
+    } catch (err) {
+      setPwError(message(err, 'Could not change password.'));
+    } finally {
+      setPwBusy(false);
+    }
+  };
+
+  const handleRevokeSession = async (sessionId: string) => {
+    setRevokingId(sessionId);
+    setSessionsError(null);
+    try {
+      await api.auth.revokeSession(sessionId);
+      setSessions((prev) => prev?.filter((s) => s.id !== sessionId) ?? prev);
+    } catch (err) {
+      setSessionsError(message(err, 'Could not sign out that device.'));
+    } finally {
+      setRevokingId(null);
+    }
+  };
+
+  const handleLogoutAllDevices = async () => {
+    setLoggingOutAll(true);
+    setSessionsError(null);
+    try {
+      await api.auth.logoutAll();
+      void disablePush({ tellServer: false });
+      setShowLogoutConfirm(false);
+      onClose();
+      onSignOut();
+    } catch (err) {
+      setSessionsError(message(err, 'Could not log out all devices.'));
+      setLoggingOutAll(false);
+    }
+  };
+
+  const handleExport = async (kind: 'csv' | 'json') => {
+    setExportBusy(kind);
+    setExportNote(null);
+    try {
+      const snap = await api.sync.all();
+      const stamp = new Date().toISOString().slice(0, 10);
+      const myHealth = snap.healthLogs
+        .filter((l) => l.profileSlot === 'self')
+        .sort((a, b) => a.date.localeCompare(b.date));
+      const myCycle = snap.cycleData?.self ?? null;
+
+      if (kind === 'csv') {
+        const lines: string[] = [
+          ['record_type', 'date', 'end_date', 'weight', 'steps', 'sleep_minutes', 'water_ml', 'cycle_flow', 'cycle_symptoms', 'note'].join(','),
+        ];
+        for (const h of myHealth) {
+          lines.push(
+            ['health_log', h.date, '', h.weight ?? '', h.steps ?? '', h.sleepMinutes ?? '', h.waterMl ?? '', '', '', h.note ?? '']
+              .map(csvCell)
+              .join(',')
+          );
+        }
+        if (myCycle) {
+          for (const p of myCycle.periods) {
+            lines.push(['cycle_period', p.startDate, p.endDate ?? '', '', '', '', '', '', '', ''].map(csvCell).join(','));
+          }
+          for (const l of myCycle.logs) {
+            lines.push(
+              ['cycle_day', l.date, '', '', '', '', '', l.flow, l.symptoms.join('; '), l.note ?? '']
+                .map(csvCell)
+                .join(',')
+            );
+          }
+        }
+        triggerDownload(`duosync-health-cycle-${stamp}.csv`, lines.join('\n'), 'text/csv;charset=utf-8');
+        setExportNote(`Exported ${myHealth.length} health logs${myCycle ? ` & ${myCycle.periods.length} cycle records` : ''}.`);
+      } else {
+        const payload = {
+          exportedAt: new Date().toISOString(),
+          account: { email: me.user.email, profile: me.profile },
+          healthLogs: myHealth,
+          cycle: myCycle,
+          careProducts: snap.careProducts.filter((p) => p.profileSlot === 'self' || p.profileSlot === 'shared'),
+          wardrobeItems: snap.wardrobeItems.filter((i) => i.profileSlot === 'self' || i.profileSlot === 'shared'),
+          outfits: snap.outfits.filter((o) => o.profileSlot === 'self' || o.profileSlot === 'shared'),
+        };
+        triggerDownload(`duosync-backup-${stamp}.json`, JSON.stringify(payload, null, 2), 'application/json;charset=utf-8');
+        setExportNote('Full personal JSON backup downloaded.');
+      }
+    } catch (err) {
+      setExportNote(message(err, 'Could not export your data right now.'));
+    } finally {
+      setExportBusy(null);
     }
   };
 
@@ -788,6 +968,163 @@ export const AccountModal: React.FC<AccountModalProps> = ({
           {/* Account Management & Danger Zone */}
           <Section title="Account Management">
             <div className="space-y-3">
+              <div className={`${surface} divide-y divide-white/[0.06] overflow-hidden`}>
+                {/* Change Password */}
+                <div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPwOpen((v) => !v);
+                      setPwError(null);
+                      setPwDone(false);
+                    }}
+                    className={tappableRow}
+                  >
+                    <RowIcon>
+                      <KeyRound className="h-4 w-4" />
+                    </RowIcon>
+                    <RowText title="Change Password" note="Update password & sign out other devices" />
+                    <ChevronDown className={`h-4 w-4 shrink-0 text-zinc-500 transition-transform ${pwOpen ? 'rotate-180' : ''}`} />
+                  </button>
+                  {pwOpen && (
+                    <form onSubmit={handleChangePassword} className="space-y-2.5 border-t border-white/[0.06] px-4 py-3.5 bg-black/30">
+                      <TextInput
+                        type="password"
+                        autoComplete="current-password"
+                        value={curPw}
+                        onChange={(e) => setCurPw(e.target.value)}
+                        placeholder="Current password"
+                        aria-label="Current password"
+                      />
+                      <TextInput
+                        type="password"
+                        autoComplete="new-password"
+                        value={newPw}
+                        onChange={(e) => setNewPw(e.target.value)}
+                        placeholder="New password (min 12 chars)"
+                        aria-label="New password"
+                      />
+                      <TextInput
+                        type="password"
+                        autoComplete="new-password"
+                        value={confirmNewPw}
+                        onChange={(e) => setConfirmNewPw(e.target.value)}
+                        placeholder="Confirm new password"
+                        aria-label="Confirm new password"
+                      />
+                      <InlineError message={pwError} />
+                      {pwDone && <p className="text-xs text-emerald-400">Password updated and other devices signed out.</p>}
+                      <Button type="submit" size="sm" block loading={pwBusy} disabled={!curPw || !newPw || !confirmNewPw}>
+                        Update Password
+                      </Button>
+                    </form>
+                  )}
+                </div>
+
+                {/* Active Devices & Sessions */}
+                <div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const next = !sessionsOpen;
+                      setSessionsOpen(next);
+                      if (next) void loadSessions();
+                    }}
+                    className={tappableRow}
+                  >
+                    <RowIcon>
+                      <Smartphone className="h-4 w-4" />
+                    </RowIcon>
+                    <RowText title="Active Devices" note="Review or revoke signed-in sessions" />
+                    <ChevronDown className={`h-4 w-4 shrink-0 text-zinc-500 transition-transform ${sessionsOpen ? 'rotate-180' : ''}`} />
+                  </button>
+                  {sessionsOpen && (
+                    <div className="space-y-2.5 border-t border-white/[0.06] px-4 py-3 bg-black/30">
+                      {sessionsBusy && <p className="text-xs text-zinc-400">Loading active devices…</p>}
+                      <InlineError message={sessionsError} />
+                      {sessions && sessions.length > 0 && (
+                        <ul className="space-y-2">
+                          {sessions.map((s) => (
+                            <li key={s.id} className="flex items-center justify-between gap-2 rounded-xl border border-white/[0.07] bg-white/[0.02] px-3 py-2">
+                              <div className="min-w-0">
+                                <div className="flex items-center gap-1.5">
+                                  <span className="text-xs font-medium text-zinc-100 truncate">
+                                    {parseDeviceLabel(s.userAgent)}
+                                  </span>
+                                  {s.isCurrent && <Badge tone="success">This device</Badge>}
+                                </div>
+                                <p className="text-[11px] text-zinc-500">
+                                  Active {new Date(s.lastUsedAt || s.createdAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}
+                                </p>
+                              </div>
+                              {!s.isCurrent && (
+                                <button
+                                  type="button"
+                                  disabled={revokingId === s.id}
+                                  onClick={() => void handleRevokeSession(s.id)}
+                                  className="px-2.5 py-1 rounded-lg bg-white/[0.06] hover:bg-rose-500/20 text-[11px] font-medium text-zinc-300 hover:text-rose-200 cursor-pointer disabled:opacity-50 shrink-0"
+                                >
+                                  {revokingId === s.id ? '…' : 'Revoke'}
+                                </button>
+                              )}
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        block
+                        loading={loggingOutAll}
+                        onClick={handleLogoutAllDevices}
+                      >
+                        Log Out All Devices
+                      </Button>
+                    </div>
+                  )}
+                </div>
+
+                {/* Export Data */}
+                <div>
+                  <button
+                    type="button"
+                    onClick={() => setExportOpen((v) => !v)}
+                    className={tappableRow}
+                  >
+                    <RowIcon>
+                      <Download className="h-4 w-4" />
+                    </RowIcon>
+                    <RowText title="Export My Data" note="Download Health & Cycle CSV or full JSON backup" />
+                    <ChevronDown className={`h-4 w-4 shrink-0 text-zinc-500 transition-transform ${exportOpen ? 'rotate-180' : ''}`} />
+                  </button>
+                  {exportOpen && (
+                    <div className="space-y-2 border-t border-white/[0.06] px-4 py-3 bg-black/30">
+                      <div className="grid grid-cols-2 gap-2">
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          loading={exportBusy === 'csv'}
+                          disabled={exportBusy !== null}
+                          onClick={() => void handleExport('csv')}
+                        >
+                          Health &amp; Cycle CSV
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          loading={exportBusy === 'json'}
+                          disabled={exportBusy !== null}
+                          onClick={() => void handleExport('json')}
+                        >
+                          Full JSON Backup
+                        </Button>
+                      </div>
+                      {exportNote && <p className="text-xs text-zinc-300">{exportNote}</p>}
+                    </div>
+                  )}
+                </div>
+              </div>
+
               <Button variant="secondary" block className="!min-h-[48px]" onClick={() => setShowLogoutConfirm(true)} leading={<LogOut className="h-4 w-4" />}>
                 Log Out
               </Button>

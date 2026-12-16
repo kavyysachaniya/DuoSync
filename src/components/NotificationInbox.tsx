@@ -17,6 +17,8 @@ import {
   MessageCircleHeart,
   PackageMinus,
   Palette,
+  Plus,
+  Search,
   Send,
   Shirt,
   Trash2,
@@ -161,6 +163,16 @@ export const NotificationInbox: React.FC<Props> = ({
   const [themePickerOpen, setThemePickerOpen] = useState(false);
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [deletingThread, setDeletingThread] = useState(false);
+
+  // Search within active chat, direct + New Chat bar, & individual message unsend
+  const [chatSearchOpen, setChatSearchOpen] = useState(false);
+  const [chatSearchQuery, setChatSearchQuery] = useState('');
+  const [chatMatchIdx, setChatMatchIdx] = useState(0);
+  const [newChatOpen, setNewChatOpen] = useState(false);
+  const [newChatTitle, setNewChatTitle] = useState('');
+  const [newChatBody, setNewChatBody] = useState('');
+  const [creatingChat, setCreatingChat] = useState(false);
+  const [deletingMsgId, setDeletingMsgId] = useState<string | null>(null);
 
   // Telegram-style Reply Quote + Expandable Avatar Lightbox
   const [replyTarget, setReplyTarget] = useState<ChatMessageDoc | null>(null);
@@ -373,6 +385,11 @@ export const NotificationInbox: React.FC<Props> = ({
       setReplyTarget(null);
       setThemePickerOpen(false);
       setConfirmDeleteOpen(false);
+      setChatSearchOpen(false);
+      setChatSearchQuery('');
+      setNewChatOpen(false);
+      setNewChatTitle('');
+      setNewChatBody('');
       setAvatarExpanded(false);
       setReplyDraft('');
       setRevealedId(null);
@@ -455,7 +472,7 @@ export const NotificationInbox: React.FC<Props> = ({
 
   const unread = useMemo(() => items?.filter((n) => !n.read).length ?? 0, [items]);
   const chatUnread = useMemo(() => (threads ?? []).reduce((s, t) => s + t.unreadCount, 0), [threads]);
-  const hasChats = Boolean((threads && threads.length > 0) || activeThread);
+  const hasChats = Boolean((threads && threads.length > 0) || activeThread || defaultPartnerName);
   const selected = items?.find((n) => n.id === selectedId) ?? null;
 
   const isInDetail = Boolean(selected || activeThread || cycleAlertNotif || careNoteNotif);
@@ -469,6 +486,8 @@ export const NotificationInbox: React.FC<Props> = ({
     setReplyTarget(null);
     setThemePickerOpen(false);
     setConfirmDeleteOpen(false);
+    setChatSearchOpen(false);
+    setChatSearchQuery('');
     setAvatarExpanded(false);
     setReplyDraft('');
   }, []);
@@ -764,6 +783,65 @@ export const NotificationInbox: React.FC<Props> = ({
     }
   };
 
+  const handleDeleteMessage = async (msgId: string) => {
+    if (!activeThread?.id || deletingMsgId) return;
+    setDeletingMsgId(msgId);
+    try {
+      await api.notifications.deleteThreadMessage(activeThread.id, msgId);
+      setThreadMessages((prev) => prev.filter((x) => x.id !== msgId));
+      setReplyTarget((prev) => (prev?.id === msgId ? null : prev));
+      void load();
+    } catch (err) {
+      toast(err instanceof Error ? err.message : 'Could not delete message.', 'error');
+    } finally {
+      setDeletingMsgId(null);
+    }
+  };
+
+  const handleCreateDirectChat = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const body = newChatBody.trim();
+    if (!body || creatingChat) return;
+    setCreatingChat(true);
+    try {
+      const title = newChatTitle.trim() || 'Chat';
+      const created = await api.notifications.createThread({
+        topicType: 'general',
+        title,
+        initialMessage: body,
+      });
+      setNewChatOpen(false);
+      setNewChatTitle('');
+      setNewChatBody('');
+      setActiveThread({
+        id: created.threadId,
+        title,
+        partnerName: defaultPartnerName || 'Your partner',
+        partnerPhotoUrl: defaultPartnerPhotoUrl,
+      });
+      await loadThread(created.threadId);
+      void load();
+    } catch (err) {
+      toast(err instanceof Error ? err.message : 'Could not start conversation.', 'error');
+    } finally {
+      setCreatingChat(false);
+    }
+  };
+
+  const chatSearchMatches = useMemo(() => {
+    const q = chatSearchQuery.trim().toLowerCase();
+    if (!q) return [] as string[];
+    return threadMessages.filter((m) => m.body.toLowerCase().includes(q)).map((m) => m.id);
+  }, [chatSearchQuery, threadMessages]);
+
+  useEffect(() => {
+    setChatMatchIdx(0);
+    if (chatSearchMatches.length > 0) {
+      jumpToQuotedMessage(chatSearchMatches[chatSearchMatches.length - 1]);
+      setChatMatchIdx(chatSearchMatches.length - 1);
+    }
+  }, [chatSearchQuery]);
+
   const jumpToQuotedMessage = (msgId: string) => {
     const target = document.getElementById(`chat-msg-${msgId}`);
     if (!target) return;
@@ -895,6 +973,27 @@ export const NotificationInbox: React.FC<Props> = ({
               <div className="flex items-center gap-1 shrink-0">
                 <button
                   type="button"
+                  onClick={() => {
+                    setThemePickerOpen(false);
+                    setConfirmDeleteOpen(false);
+                    setChatSearchOpen((v) => {
+                      if (v) setChatSearchQuery('');
+                      return !v;
+                    });
+                  }}
+                  aria-label="Search messages"
+                  title="Search messages"
+                  className={`w-9 h-9 rounded-full border flex items-center justify-center transition-colors cursor-pointer ${
+                    chatSearchOpen
+                      ? 'bg-white/15 border-white/30 text-white'
+                      : 'bg-white/[0.05] border-white/10 text-zinc-200 hover:text-white'
+                  }`}
+                >
+                  <Search className="w-4 h-4" />
+                </button>
+
+                <button
+                  type="button"
                   onClick={() => void handleToggleChatNotifs()}
                   aria-label={chatNotifOn ? 'Mute chat notifications' : 'Unmute chat notifications'}
                   title={chatNotifOn ? 'Chat notifications on' : 'Chat notifications muted'}
@@ -911,6 +1010,7 @@ export const NotificationInbox: React.FC<Props> = ({
                   type="button"
                   onClick={() => {
                     setConfirmDeleteOpen(false);
+                    setChatSearchOpen(false);
                     setThemePickerOpen((v) => !v);
                   }}
                   aria-label="Choose chat theme"
@@ -924,6 +1024,7 @@ export const NotificationInbox: React.FC<Props> = ({
                   type="button"
                   onClick={() => {
                     setThemePickerOpen(false);
+                    setChatSearchOpen(false);
                     setConfirmDeleteOpen((v) => !v);
                   }}
                   aria-label="Delete chat"
@@ -933,6 +1034,18 @@ export const NotificationInbox: React.FC<Props> = ({
                   <Trash2 className="w-4 h-4" />
                 </button>
               </div>
+            )}
+
+            {!isInDetail && tab === 'chats' && Boolean(defaultPartnerName) && (
+              <button
+                type="button"
+                onClick={() => setNewChatOpen((v) => !v)}
+                aria-label="Start new chat"
+                className="hit-44 px-3 h-9 rounded-full bg-white text-zinc-950 hover:bg-zinc-200 text-xs font-semibold transition-colors cursor-pointer shrink-0 flex items-center justify-center gap-1"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>New Chat</span>
+              </button>
             )}
 
             {!isInDetail && tab === 'activity' && unread > 0 && (
@@ -982,6 +1095,72 @@ export const NotificationInbox: React.FC<Props> = ({
                       );
                     })}
                   </div>
+                </div>
+              </motion.div>
+            )}
+
+            {activeThread && chatSearchOpen && (
+              <motion.div
+                initial={{ opacity: 0, height: 0 }}
+                animate={{ opacity: 1, height: 'auto' }}
+                exit={{ opacity: 0, height: 0 }}
+                transition={{ duration: 0.16 }}
+                className="shrink-0 overflow-hidden border-b border-white/[0.08] bg-[#0A0A0F]"
+              >
+                <div className="mx-auto max-w-xl px-4 py-2 flex items-center gap-2">
+                  <Search className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
+                  <input
+                    type="search"
+                    autoFocus
+                    value={chatSearchQuery}
+                    onChange={(e) => setChatSearchQuery(e.target.value)}
+                    placeholder="Search messages..."
+                    className="flex-1 bg-transparent text-xs text-white placeholder:text-zinc-500 focus:outline-none"
+                  />
+                  {chatSearchQuery.trim() && (
+                    <span className="text-[11px] font-mono text-zinc-400 shrink-0">
+                      {chatSearchMatches.length === 0 ? '0' : `${chatMatchIdx + 1}/${chatSearchMatches.length}`}
+                    </span>
+                  )}
+                  {chatSearchMatches.length > 1 && (
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const prev = (chatMatchIdx - 1 + chatSearchMatches.length) % chatSearchMatches.length;
+                          setChatMatchIdx(prev);
+                          jumpToQuotedMessage(chatSearchMatches[prev]);
+                        }}
+                        className="px-2 py-1 rounded-md bg-white/[0.08] text-[11px] text-white cursor-pointer"
+                        aria-label="Previous match"
+                      >
+                        ↑
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const next = (chatMatchIdx + 1) % chatSearchMatches.length;
+                          setChatMatchIdx(next);
+                          jumpToQuotedMessage(chatSearchMatches[next]);
+                        }}
+                        className="px-2 py-1 rounded-md bg-white/[0.08] text-[11px] text-white cursor-pointer"
+                        aria-label="Next match"
+                      >
+                        ↓
+                      </button>
+                    </div>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setChatSearchOpen(false);
+                      setChatSearchQuery('');
+                    }}
+                    aria-label="Close search"
+                    className="p-1 text-zinc-400 hover:text-white cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
                 </div>
               </motion.div>
             )}
@@ -1126,11 +1305,13 @@ export const NotificationInbox: React.FC<Props> = ({
                           theme={theme}
                           isTarget={highlightedMsgId === m.id}
                           animateEntrance={isNew && !reduced}
+                          deleting={deletingMsgId === m.id}
                           timeAgo={timeAgo}
                           onReply={(msg) => {
                             setReplyTarget(msg);
                             composerRef.current?.focus({ preventScroll: true });
                           }}
+                          onDelete={(msgId) => void handleDeleteMessage(msgId)}
                           onJumpToQuote={jumpToQuotedMessage}
                         />
                       );
@@ -1361,6 +1542,51 @@ export const NotificationInbox: React.FC<Props> = ({
                   transition={tween.fast}
                   className="space-y-2"
                 >
+                  {newChatOpen && (
+                    <form
+                      onSubmit={handleCreateDirectChat}
+                      className="rounded-2xl border border-white/12 bg-[#0A0A0F] p-3.5 space-y-2.5 mb-2"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-semibold text-white">Message {defaultPartnerName || 'your partner'}</span>
+                        <button
+                          type="button"
+                          onClick={() => setNewChatOpen(false)}
+                          className="text-xs text-zinc-400 hover:text-white cursor-pointer"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                      <input
+                        type="text"
+                        maxLength={80}
+                        value={newChatTitle}
+                        onChange={(e) => setNewChatTitle(e.target.value)}
+                        placeholder="Topic (optional, e.g. Weekend plans)"
+                        className="w-full h-10 rounded-xl bg-black border border-white/10 px-3 text-xs text-white placeholder:text-zinc-500 focus:outline-none focus:border-white/25"
+                      />
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="text"
+                          autoFocus
+                          maxLength={500}
+                          value={newChatBody}
+                          onChange={(e) => setNewChatBody(e.target.value)}
+                          placeholder="Write your first message..."
+                          className="flex-1 h-10 rounded-xl bg-black border border-white/10 px-3 text-xs text-white placeholder:text-zinc-500 focus:outline-none focus:border-white/25"
+                        />
+                        <Button
+                          type="submit"
+                          size="sm"
+                          loading={creatingChat}
+                          disabled={!newChatBody.trim()}
+                        >
+                          Send
+                        </Button>
+                      </div>
+                    </form>
+                  )}
+
                   {threads === null ? (
                     <div className="divide-y divide-white/[0.06]" aria-busy="true" aria-label="Loading conversations">
                       {[0, 1, 2].map((i) => (
@@ -1375,6 +1601,21 @@ export const NotificationInbox: React.FC<Props> = ({
                           </div>
                         </div>
                       ))}
+                    </div>
+                  ) : threads.length === 0 ? (
+                    <div className="flex flex-col items-center gap-3 py-14 text-center">
+                      <span className="flex h-12 w-12 items-center justify-center rounded-full bg-white/[0.06]">
+                        <MessageCircle className="h-5 w-5 text-zinc-400" />
+                      </span>
+                      <p className="text-sm font-semibold text-white">No conversations yet</p>
+                      <p className="max-w-[16rem] text-xs leading-relaxed text-zinc-500">
+                        Start a direct chat with {defaultPartnerName || 'your partner'} anytime.
+                      </p>
+                      {!newChatOpen && (
+                        <Button size="sm" onClick={() => setNewChatOpen(true)} leading={<Plus className="w-3.5 h-3.5" />}>
+                          Start New Chat
+                        </Button>
+                      )}
                     </div>
                   ) : (
                     <ul className="divide-y divide-white/[0.06]">
@@ -1663,8 +1904,10 @@ interface ChatBubbleProps {
   theme: ChatThemeTokens;
   isTarget: boolean;
   animateEntrance: boolean;
+  deleting: boolean;
   timeAgo: (iso: string) => string;
   onReply: (m: ChatMessageDoc) => void;
+  onDelete: (msgId: string) => void;
   onJumpToQuote: (id: string) => void;
 }
 
@@ -1675,11 +1918,14 @@ const ChatBubble: React.FC<ChatBubbleProps> = ({
   theme,
   isTarget,
   animateEntrance,
+  deleting,
   timeAgo,
   onReply,
+  onDelete,
   onJumpToQuote,
 }) => {
   const [dragX, setDragX] = useState(0);
+  const [confirmUnsend, setConfirmUnsend] = useState(false);
   const startRef = useRef<{ x: number; y: number; locked: boolean; triggered: boolean } | null>(null);
 
   const handleTouchStart = (e: React.TouchEvent) => {
@@ -1743,14 +1989,37 @@ const ChatBubble: React.FC<ChatBubbleProps> = ({
       )}
 
       {mine && (
-        <button
-          type="button"
-          onClick={() => onReply(m)}
-          aria-label="Reply to message"
-          className="opacity-0 group-hover:opacity-100 focus:opacity-100 p-1.5 rounded-full text-zinc-500 hover:text-white transition-opacity cursor-pointer shrink-0 flex items-center justify-center"
-        >
-          <CornerUpLeft className="w-3.5 h-3.5" />
-        </button>
+        <div className="flex items-center gap-0.5 shrink-0">
+          {confirmUnsend ? (
+            <button
+              type="button"
+              disabled={deleting}
+              onClick={() => onDelete(m.id)}
+              onBlur={() => setConfirmUnsend(false)}
+              className="px-2 py-1 rounded-full bg-rose-500/25 border border-rose-400/40 text-[10px] font-semibold text-rose-200 cursor-pointer disabled:opacity-50"
+            >
+              {deleting ? '…' : 'Unsend'}
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setConfirmUnsend(true)}
+              aria-label="Delete message"
+              title="Delete message"
+              className="opacity-35 hover:opacity-100 group-hover:opacity-100 focus:opacity-100 p-1.5 rounded-full text-zinc-500 hover:text-rose-300 transition-opacity cursor-pointer flex items-center justify-center"
+            >
+              <Trash2 className="w-3 h-3" />
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => onReply(m)}
+            aria-label="Reply to message"
+            className="opacity-0 group-hover:opacity-100 focus:opacity-100 p-1.5 rounded-full text-zinc-500 hover:text-white transition-opacity cursor-pointer flex items-center justify-center"
+          >
+            <CornerUpLeft className="w-3.5 h-3.5" />
+          </button>
+        </div>
       )}
 
       <div

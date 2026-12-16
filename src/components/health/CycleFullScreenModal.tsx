@@ -19,6 +19,7 @@ import {
   Mail,
   Pencil,
   Plus,
+  Search,
   SlidersHorizontal,
   Smile,
   Trash2,
@@ -183,6 +184,8 @@ export const CycleFullScreenModal: React.FC<CycleFullScreenModalProps> = ({
   const [editError, setEditError] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [historyBusyId, setHistoryBusyId] = useState<string | null>(null);
+  const [logSearchQuery, setLogSearchQuery] = useState('');
+  const [logTagFilter, setLogTagFilter] = useState<string>('all');
 
   const handleClose = () => {
     if (selectedDate > todayDate) {
@@ -202,6 +205,8 @@ export const CycleFullScreenModal: React.FC<CycleFullScreenModalProps> = ({
     setEditingId(null);
     setEditError(null);
     setConfirmDeleteId(null);
+    setLogSearchQuery('');
+    setLogTagFilter('all');
   }, [open, initialTab, readOnly]);
 
   useEffect(() => {
@@ -301,6 +306,29 @@ export const CycleFullScreenModal: React.FC<CycleFullScreenModalProps> = ({
     () => computeCrossMetricPhaseContext(periods, settings, logs, healthLogsByDate, waterGoalMl),
     [periods, settings, logs, healthLogsByDate, waterGoalMl]
   );
+
+  const searchableTags = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const l of logs) {
+      for (const s of l.symptoms) counts.set(s, (counts.get(s) ?? 0) + 1);
+    }
+    return [...counts.entries()]
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 10)
+      .map(([tag]) => tag);
+  }, [logs]);
+
+  const filteredLogs = useMemo(() => {
+    const q = logSearchQuery.trim().toLowerCase();
+    return [...logs]
+      .filter((l) => {
+        if (logTagFilter !== 'all' && !l.symptoms.includes(logTagFilter)) return false;
+        if (!q) return Boolean(l.note.trim() || l.symptoms.length > 0 || l.flow !== 'none');
+        const tagMatches = l.symptoms.some((t) => formatCycleTag(t).toLowerCase().includes(q) || t.toLowerCase().includes(q));
+        return l.note.toLowerCase().includes(q) || l.flow.toLowerCase().includes(q) || tagMatches;
+      })
+      .sort((a, b) => b.date.localeCompare(a.date));
+  }, [logs, logSearchQuery, logTagFilter]);
 
   const handleCopyYesterday = () => {
     if (!yesterdayLog) return;
@@ -1749,6 +1777,103 @@ export const CycleFullScreenModal: React.FC<CycleFullScreenModalProps> = ({
                       );
                     })}
                   </div>
+                </div>
+              )}
+
+              {/* Cycle Notes & Symptom Log Search */}
+              {logs.length > 0 && (!readOnly || settings.shareSymptomsWithPartner !== false) && (
+                <div className="rounded-3xl bg-[#0A0A0F] border border-white/[0.08] p-4 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <h4 className="text-sm font-bold font-display text-white">Notes &amp; Symptom Log</h4>
+                    <span className="text-[10px] font-mono text-zinc-500">{filteredLogs.length} entries</span>
+                  </div>
+                  <div className="relative">
+                    <Search className="w-3.5 h-3.5 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      type="search"
+                      value={logSearchQuery}
+                      onChange={(e) => setLogSearchQuery(e.target.value)}
+                      placeholder="Search notes, flow, or symptoms..."
+                      className="w-full h-10 rounded-xl bg-black border border-white/10 pl-8 pr-3 text-xs text-white placeholder:text-zinc-500 focus:outline-none focus:border-[#fb7185]/60"
+                    />
+                  </div>
+                  {searchableTags.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setLogTagFilter('all')}
+                        className={`px-2.5 py-1 rounded-full text-[11px] font-medium border transition-colors cursor-pointer ${
+                          logTagFilter === 'all'
+                            ? 'bg-white text-zinc-950 border-white font-semibold'
+                            : 'bg-black/60 text-zinc-400 border-white/10 hover:text-white'
+                        }`}
+                      >
+                        All
+                      </button>
+                      {searchableTags.map((tag) => {
+                        const active = logTagFilter === tag;
+                        return (
+                          <button
+                            key={tag}
+                            type="button"
+                            onClick={() => setLogTagFilter(active ? 'all' : tag)}
+                            className={`px-2.5 py-1 rounded-full text-[11px] font-medium border transition-colors cursor-pointer ${
+                              active
+                                ? 'bg-[#fb7185]/20 text-[#fda4af] border-[#fb7185]/45 font-semibold'
+                                : 'bg-black/60 text-zinc-400 border-white/10 hover:text-white'
+                            }`}
+                          >
+                            {formatCycleTag(tag)}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                  {filteredLogs.length === 0 ? (
+                    <p className="text-xs text-zinc-500 py-2">No matching cycle logs found.</p>
+                  ) : (
+                    <ul className="space-y-2 max-h-60 overflow-y-auto no-scrollbar">
+                      {filteredLogs.slice(0, 20).map((entry) => (
+                        <li
+                          key={entry.id}
+                          className="rounded-2xl bg-black/60 border border-white/[0.06] px-3 py-2.5 space-y-1.5"
+                        >
+                          <div className="flex items-center justify-between gap-2 text-[11px]">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onSelectDate(entry.date);
+                                setTab('cycle');
+                              }}
+                              className="font-semibold text-[#fda4af] hover:underline cursor-pointer"
+                            >
+                              {formatShort(entry.date)}
+                            </button>
+                            {entry.flow !== 'none' && (
+                              <span className="px-2 py-0.5 rounded-full bg-[#fb7185]/15 text-[10px] font-medium text-[#fda4af]">
+                                {FLOW_LABELS[entry.flow]}
+                              </span>
+                            )}
+                          </div>
+                          {entry.symptoms.length > 0 && (
+                            <div className="flex flex-wrap gap-1">
+                              {entry.symptoms.map((tag) => (
+                                <span
+                                  key={tag}
+                                  className="px-2 py-0.5 rounded-md bg-white/[0.05] text-[10px] text-zinc-300"
+                                >
+                                  {formatCycleTag(tag)}
+                                </span>
+                              ))}
+                            </div>
+                          )}
+                          {entry.note.trim() && (
+                            <p className="text-xs text-zinc-300 italic leading-snug">{entry.note}</p>
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
                 </div>
               )}
 

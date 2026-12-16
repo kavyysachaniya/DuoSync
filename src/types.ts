@@ -443,6 +443,15 @@ export interface ChatThreadSummary {
 
 export type ChatThemeId = 'default' | 'him_blue' | 'her_pink';
 
+export interface AuthSessionInfo {
+  id: string;
+  userAgent: string;
+  createdAt: string;
+  lastUsedAt: string | null;
+  expiresAt: string;
+  isCurrent: boolean;
+}
+
 export interface ChatPreferences {
   chatTheme: ChatThemeId;
   chatNotificationsEnabled: boolean;

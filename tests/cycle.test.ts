@@ -560,6 +560,14 @@ describe('cycle API, PGlite constraints, partner privacy, and 2-day reminders', 
         true
       );
 
+      // Sender can unsend their own single message; partner cannot delete another user's message
+      const partnerDel = await her.del(`/api/notifications/threads/${chatStart.body.threadId}/messages/${followB.body.message.id}`);
+      assert.equal(partnerDel.status, 403);
+      const selfDel = await him.del(`/api/notifications/threads/${chatStart.body.threadId}/messages/${followB.body.message.id}`);
+      assert.equal(selfDel.status, 200);
+      const afterUnsend = await her.get(`/api/notifications/threads/${chatStart.body.threadId}`);
+      assert.equal(afterUnsend.body.messages.some((m: any) => m.id === followB.body.message.id), false);
+
       // Delete chat clears thread & messages from DB cleanly
       const delRes = await him.del(`/api/notifications/threads/${chatStart.body.threadId}`);
       assert.equal(delRes.status, 200);

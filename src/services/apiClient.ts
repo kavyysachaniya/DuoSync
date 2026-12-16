@@ -4,6 +4,7 @@
 
 import type {
   ApiNotification,
+  AuthSessionInfo,
   ChatMessageDoc,
   ChatThreadSummary,
   SuggestionIntent,
@@ -267,6 +268,8 @@ export const api = {
       accessToken = null;
       leftOnPurpose = true;
     },
+    sessions: () => request<{ sessions: AuthSessionInfo[] }>('GET', '/api/auth/sessions').then((r) => r.sessions),
+    revokeSession: (sessionId: string) => request<{ ok: true }>('DELETE', `/api/auth/sessions/${sessionId}`),
     forgotPassword: (email: string) => publicRequest<{ ok: true; message: string }>('/api/auth/forgot-password', { email }),
     resetPassword: (token: string, password: string) => publicRequest<{ ok: true }>('/api/auth/reset-password', { token, password }),
     changePassword: async (currentPassword: string, newPassword: string) => {
@@ -428,6 +431,8 @@ export const api = {
         body,
         ...(replyToId ? { replyToId } : {}),
       }),
+    deleteThreadMessage: (threadId: string, messageId: string) =>
+      request<{ ok: true }>('DELETE', `/api/notifications/threads/${threadId}/messages/${messageId}`),
     deleteThread: (threadId: string) => request<{ ok: true }>('DELETE', `/api/notifications/threads/${threadId}`),
     getChatPreferences: () =>
       request<{ chatTheme: 'default' | 'him_blue' | 'her_pink'; chatNotificationsEnabled: boolean }>(

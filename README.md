@@ -1,22 +1,22 @@
 # DuoSync
 
-A mobile-first PWA for two people (`v3.6.2`): each partner has their own account and dashboard for daily health, adaptive cycle tracking (MAD outlier filtering, shift detection, personal luteal learning & uncertainty windows), a personal care shelf with per-bottle inventory and per-weekday Day/Night routine checklists (inline Search/Sort/Filter/Reorder toolbars and highlighted-product alerts), a closet & Fits studio, per-device 4-font typography switching, and WhatsApp/Telegram-inspired two-way notifications and themed chats.
+A mobile-first PWA for two people (`v3.6.3`): each partner has their own account and dashboard for daily health, adaptive cycle tracking (MAD outlier filtering, shift detection, personal luteal learning & uncertainty windows), a personal care shelf with per-bottle inventory and per-weekday Day/Night routine checklists (streaks, inline Search/Sort/Filter/Reorder toolbars, and highlighted-product alerts), a closet & Fits studio, per-device 4-font typography switching, and WhatsApp/Telegram-inspired two-way notifications and themed chats.
 
 ## What it does
 
 - **Two real accounts per couple.** Each person registers, verifies their email, and signs in separately. A private, single-use invitation code links them into one workspace.
 - **His Dashboard / Her Dashboard.** Starts on your own dashboard and switches to your partner's read-only view with a smooth directional cross-fade, dynamic profile photo, theme accent (`sky` / `rose`), and preserved scroll position.
-- **Health.** Weight, steps, sleep, and hydration with optimistic quick-tap logging, customizable daily goals, circular progress rings, and 7-day summaries.
+- **Health.** Weight, steps, sleep, and hydration with optimistic +/- quick-tap logging, goal streaks, customizable daily goals, circular progress rings, 7-day summaries, and an Eye toggle to preview your own dashboard in Partner Summary view.
 - **Cycle & Period Tracker.** Built into Her Dashboard (and read-only partner view when shared) with a compact card and full-screen Cycle Studio:
   - **Cycle Ring:** Clue-inspired interactive day scrubber showing Period, Follicular, Fertile/Ovulation, and Luteal phases (`clear_fluid` ovulation signal refinement).
   - **Calendar:** Month grid for logged/predicted periods and fertile windows, historical period entry, date editing, and undo.
   - **Phase-Wise Track:** Essential Flo/Clue-style daily check-in (`Discharge & Cervical Fluid`, `Mood & Feelings`, `Physical Signs`, `Energy & Rest`, optional non-period `Spotting / Flow`, notes, and 1-tap `Copy Yesterday`).
-  - **Analysis:** Weighted rolling cycle/period averages, min–max regularity span, stacked past-cycle comparison strips, phase-aligned symptom patterns, and cross-metric averages (Sleep, Hydration, Steps, Weight per phase).
+  - **Analysis:** Weighted rolling cycle/period averages, min–max regularity span, stacked past-cycle comparison strips, phase-aligned symptom patterns, cross-metric averages, and searchable/filterable notes & symptom logs.
   - **Partner Care & Privacy:** Separate switches for sharing cycle dates vs daily symptoms/notes, independent partner push & email cycle alert choices (emails off by default), 2-day pre-period alerts, and personalized `Send Care` notes that start two-way reply threads.
-- **Full-Screen Notification Centre & Chats.** Swipeable Instagram-style `Activity` & `Chats` screen where every notification is actionable — reply back and forth in Care threads (with WhatsApp swipe-right to reply, Telegram quote jumps, stacked multi-message pushes, and seen-chat Activity cleanup), respond to outfit suggestions, open period alerts in Activity straight to her full-screen Cycle Studio, or jump directly to expiring/low-stock products. Non-recovery emails stay off by default (account verification and password reset always stay active).
+- **Full-Screen Notification Centre & Chats.** Swipeable Instagram-style `Activity` & `Chats` screen where every notification is actionable — start direct partner chats (`+ New Chat`), search messages, unsend own messages, reply with WhatsApp swipe-right & Telegram quotes (with stacked multi-message pushes and seen-chat Activity cleanup), respond to outfit suggestions, open period alerts in Activity straight to her full-screen Cycle Studio, or jump directly to expiring/low-stock products. Non-recovery emails stay off by default (account verification and password reset always stay active).
 - **Care inventory (Skin).** Each product tracks every physical bottle: sealed backups, the one in use, finished, and discarded bottles. Records purchase history, lifecycle timelines, low-stock and expiry reminders, real usage durations, AM/PM & weekly routines, plus search, filters, sorting, and drag-to-reorder.
 - **Fits (Closet & Outfits).** Multi-photo seamless carousels, custom workspace colour palettes, search/occasion/colour filtering, drag-to-reorder, and *suggest an outfit to your partner* with reactions and a persistent notification inbox.
-- **Security.** Email verification, scrypt passwords (12+ characters), HttpOnly rotating refresh tokens with theft detection, verified logout-all/logout, password reset, strict Content-Security-Policy & proxy-aware IP rate limiting, re-authentication + exact-name confirmation before account deletion, and membership checks on every private endpoint.
+- **Security & Account Controls.** Email verification, scrypt passwords (12+ characters), in-app Change Password, active session/device list with single-device revocation & logout-all, HttpOnly rotating refresh tokens with theft detection, strict Content-Security-Policy & proxy-aware IP rate limiting, CSV/JSON personal data export, re-authentication + exact-name confirmation before account deletion, and membership checks on every private endpoint.
 - **Preferences.** Scheduled Day/Night routine & health reminders plus a per-device 4-option App Font dropdown (`Default`, `System`, `Modern`, `Serif`).
 
 ## Stack
@@ -44,7 +44,7 @@ DUOSYNC_API_PROXY=http://localhost:3101 npx vite --port 3100
 | Command | What it does |
 |---|---|
 | `npm run lint` | Type-check (`tsc --noEmit`) |
-| `npm test` | 255 unit & API integration tests across 51 suites (identity, pairing, sessions, health, cycle math v2/alerts, per-weekday Day/Night care checklists & inventory, Fits, media rules) on PGlite |
+| `npm test` | 256 unit & API integration tests across 51 suites (identity, pairing, sessions, health, cycle math v2/alerts, per-weekday Day/Night care checklists & inventory, Fits, media rules) on PGlite |
 | `npx tsx scripts/e2e-neon.ts` | Real API against the real dev database (needs `DUOSYNC_E2E_TARGET_HOST`) |
 | `npx tsx scripts/storage-check.ts` | Upload/read/delete against the real private bucket |
 | `npm run build` | Production build (`vite build`) |

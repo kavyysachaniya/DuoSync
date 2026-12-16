@@ -193,4 +193,26 @@ describe('staying signed in', () => {
     const r = await withFailure((t) => /FROM sessions s JOIN users/.test(t), () => c.get('/api/auth/me'));
     assert.equal(r.status, 500);
   });
+
+  it('lists active devices and lets a user revoke another device session without signing out self', async () => {
+    const phone = await user();
+    const email = `sess${n}@example.com`;
+    const laptop = new Client(srv.base);
+    laptop.adopt(await laptop.post('/api/auth/login', { email, password: PASSWORD }));
+
+    const list = await phone.get('/api/auth/sessions');
+    assert.equal(list.status, 200);
+    assert.equal(list.body.sessions.length, 2);
+    const current = list.body.sessions.find((s: any) => s.isCurrent);
+    const other = list.body.sessions.find((s: any) => !s.isCurrent);
+    assert.ok(current && other);
+
+    const selfRevoke = await phone.del(`/api/auth/sessions/${current.id}`);
+    assert.equal(selfRevoke.status, 400);
+
+    const rev = await phone.del(`/api/auth/sessions/${other.id}`);
+    assert.equal(rev.status, 200);
+    assert.equal((await refresh(laptop)).status, 401);
+    assert.equal((await phone.get('/api/auth/me')).status, 200);
+  });
 });

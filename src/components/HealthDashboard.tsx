@@ -4,6 +4,9 @@ import {
   Calendar,
   Check,
   Droplets,
+  Eye,
+  EyeOff,
+  Flame,
   Footprints,
   Moon,
   NotebookText,
@@ -172,6 +175,11 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
 
   // Goals customization drawer state
   const [isGoalsOpen, setIsGoalsOpen] = useState(false);
+  const [previewSummary, setPreviewSummary] = useState(false);
+  useEffect(() => {
+    setPreviewSummary(false);
+  }, [profile.slot]);
+  const effectiveReadOnly = readOnly || previewSummary;
   useBackLayer(isGoalsOpen && !readOnly, () => setIsGoalsOpen(false));
   useScrollLock(isGoalsOpen && !readOnly);
   const [goalName, setGoalName] = useState(profile.name);
@@ -548,6 +556,29 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
     ['To target', toTarget === null ? '—' : toTarget < 0.05 ? 'Reached' : `${toTarget.toFixed(1)} ${profile.weightUnit}`],
   ];
 
+  // Consecutive days hitting at least one primary daily goal (water, steps, or sleep)
+  const healthStreak = useMemo(() => {
+    const base = new Date(`${todayDate}T12:00:00Z`);
+    const hitGoalOn = (ymd: string) => {
+      const log = logsByDate[ymd];
+      if (!log) return false;
+      const hitWater = profile.waterGoalMl > 0 && log.waterMl >= profile.waterGoalMl;
+      const hitSteps = profile.stepsGoal > 0 && log.steps >= profile.stepsGoal;
+      const hitSleep = profile.sleepGoalMinutes > 0 && log.sleepMinutes >= profile.sleepGoalMinutes;
+      return hitWater || hitSteps || hitSleep;
+    };
+    let streak = 0;
+    for (let offset = 0; offset < 60; offset++) {
+      const d = new Date(base);
+      d.setUTCDate(base.getUTCDate() - offset);
+      const ymd = d.toISOString().slice(0, 10);
+      if (hitGoalOn(ymd)) streak++;
+      else if (offset === 0) continue; // today still in progress
+      else break;
+    }
+    return streak;
+  }, [logsByDate, profile.sleepGoalMinutes, profile.stepsGoal, profile.waterGoalMl, todayDate]);
+
   return (
     <div className="health-dashboard-root space-y-4" data-scroll-snap>
       {/* ══════════════════════════════════════════════════════════════════════
@@ -563,12 +594,39 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
           title={`${profile.name}’s Daily Health`}
           subtitle="Track and sync your daily vitals in real time."
           badge={
-            savedToast ? (
-              <span className="text-[11px] font-mono text-emerald-400 font-semibold flex items-center gap-1 bg-emerald-500/10 px-2 py-0.5 rounded-full shrink-0">
-                <Check className="w-3 h-3" />
-                {savedToast}
-              </span>
-            ) : undefined
+            <div className="flex items-center gap-1.5 shrink-0">
+              {savedToast && (
+                <span className="text-[11px] font-mono text-emerald-400 font-semibold flex items-center gap-1 bg-emerald-500/10 px-2 py-0.5 rounded-full shrink-0">
+                  <Check className="w-3 h-3" />
+                  {savedToast}
+                </span>
+              )}
+              {healthStreak > 0 && !savedToast && (
+                <span
+                  title="Consecutive days hitting a daily Health goal"
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-400/30 text-[10px] font-mono font-bold text-amber-300 shrink-0"
+                >
+                  <Flame className="w-3 h-3 fill-amber-400/70" />
+                  {healthStreak}d
+                </span>
+              )}
+              {!readOnly && (
+                <button
+                  type="button"
+                  onClick={() => setPreviewSummary((v) => !v)}
+                  aria-pressed={previewSummary}
+                  aria-label={previewSummary ? 'Exit summary view' : 'Preview your 7-day summary view'}
+                  title={previewSummary ? 'Back to edit view' : 'Preview summary view'}
+                  className={`w-8 h-8 rounded-full border flex items-center justify-center transition-colors cursor-pointer active:scale-95 ${
+                    previewSummary
+                      ? 'bg-white text-zinc-950 border-white shadow-md'
+                      : 'bg-white/[0.04] border-white/10 text-zinc-300 hover:text-white hover:bg-white/[0.08]'
+                  }`}
+                >
+                  {previewSummary ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                </button>
+              )}
+            </div>
           }
         />
 
@@ -597,10 +655,12 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
           {/* Right: Targets (40% / flex: 4) */}
           <button
             type="button"
-            onClick={() => !readOnly && setIsGoalsOpen(true)}
-            disabled={readOnly}
+            onClick={() => !effectiveReadOnly && setIsGoalsOpen(true)}
+            disabled={effectiveReadOnly}
             style={{ flex: 4 }}
-            className="h-11 sm:h-12 min-h-[44px] px-3.5 rounded-full bg-[#0A0A0F] hover:bg-white/5 border border-white/10 text-xs font-semibold text-white flex items-center justify-center gap-2 transition-colors overflow-hidden active:scale-95 cursor-pointer shadow-sm"
+            className={`h-11 sm:h-12 min-h-[44px] px-3.5 rounded-full bg-[#0A0A0F] border border-white/10 text-xs font-semibold text-white flex items-center justify-center gap-2 transition-colors overflow-hidden shadow-sm ${
+              effectiveReadOnly ? 'opacity-45 cursor-default' : 'hover:bg-white/5 active:scale-95 cursor-pointer'
+            }`}
           >
             <SlidersHorizontal className="w-4 h-4 text-accent-400 shrink-0" />
             <span className="truncate">Targets</span>
@@ -881,7 +941,7 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
             </div>
 
             {/* RIGHT 50%: Vertical Stack (Input + 3 Equal Action Buttons) */}
-            <div className={`w-1/2 flex-1 min-w-0 flex flex-col gap-2 [@media(max-height:600px)]:gap-1 ${readOnly ? 'hidden' : ''}`} {...(readOnly ? { inert: true } : {})}>
+            <div className={`w-1/2 flex-1 min-w-0 flex flex-col gap-2 [@media(max-height:600px)]:gap-1 ${effectiveReadOnly ? 'hidden' : ''}`} {...(effectiveReadOnly ? { inert: true } : {})}>
               {/* Full-width 48px high weight input with unit inside (kg) */}
               <div className="relative w-full">
                 <input
@@ -927,7 +987,7 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
                 </button>
               </div>
             </div>
-            {readOnly && <WeekSummary rows={weightWeek} />}
+            {effectiveReadOnly && <WeekSummary rows={weightWeek} />}
           </div>
 
           {/* Scrollable Weight Trend */}
@@ -938,7 +998,7 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
             selectedDate={selectedDate}
             selectionSource={selectionMeta.source}
             selectionSeq={selectionMeta.seq}
-            readOnly={readOnly}
+            readOnly={effectiveReadOnly}
             activeBarClass="bg-accent-500"
             filledBarClass="bg-accent-500/45 group-hover:bg-accent-500/70"
             minBarPct={15}
@@ -998,7 +1058,7 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
             </div>
 
             {/* RIGHT 50%: Vertical Stack (Input + 3 Equal Action Buttons) */}
-            <div className={`w-1/2 flex-1 min-w-0 flex flex-col gap-2 [@media(max-height:600px)]:gap-1 ${readOnly ? 'hidden' : ''}`} {...(readOnly ? { inert: true } : {})}>
+            <div className={`w-1/2 flex-1 min-w-0 flex flex-col gap-2 [@media(max-height:600px)]:gap-1 ${effectiveReadOnly ? 'hidden' : ''}`} {...(effectiveReadOnly ? { inert: true } : {})}>
               {/* Full-width 48px high steps input with unit inside */}
               <div className="relative w-full">
                 <input
@@ -1044,7 +1104,7 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
                 </button>
               </div>
             </div>
-            {readOnly && <WeekSummary rows={weekOf('steps', profile.stepsGoal, (v) => v.toLocaleString())} />}
+            {effectiveReadOnly && <WeekSummary rows={weekOf('steps', profile.stepsGoal, (v) => v.toLocaleString())} />}
           </div>
 
           {/* Scrollable Steps Trend */}
@@ -1055,7 +1115,7 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
             selectedDate={selectedDate}
             selectionSource={selectionMeta.source}
             selectionSeq={selectionMeta.seq}
-            readOnly={readOnly}
+            readOnly={effectiveReadOnly}
             activeBarClass="bg-green-300"
             filledBarClass="bg-green-300/45 group-hover:bg-green-300/70"
             getEntry={(dStr) => {
@@ -1118,7 +1178,7 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
             </div>
 
             {/* RIGHT 50%: Vertical Stack (Inputs + 3 Equal Action Buttons) */}
-            <div className={`w-1/2 flex-1 min-w-0 flex flex-col gap-2 [@media(max-height:600px)]:gap-1 ${readOnly ? 'hidden' : ''}`} {...(readOnly ? { inert: true } : {})}>
+            <div className={`w-1/2 flex-1 min-w-0 flex flex-col gap-2 [@media(max-height:600px)]:gap-1 ${effectiveReadOnly ? 'hidden' : ''}`} {...(effectiveReadOnly ? { inert: true } : {})}>
               {/* Side-by-side 48px inputs for Hours and Minutes */}
               <div className="grid grid-cols-2 gap-1.5 w-full">
                 <div className="relative">
@@ -1179,7 +1239,7 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
                 </button>
               </div>
             </div>
-            {readOnly && <WeekSummary rows={weekOf('sleepMinutes', profile.sleepGoalMinutes, formatSleepDuration)} />}
+            {effectiveReadOnly && <WeekSummary rows={weekOf('sleepMinutes', profile.sleepGoalMinutes, formatSleepDuration)} />}
           </div>
 
           {/* Scrollable Sleep Trend */}
@@ -1190,7 +1250,7 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
             selectedDate={selectedDate}
             selectionSource={selectionMeta.source}
             selectionSeq={selectionMeta.seq}
-            readOnly={readOnly}
+            readOnly={effectiveReadOnly}
             activeBarClass="bg-purple-300"
             filledBarClass="bg-purple-300/45 group-hover:bg-purple-300/70"
             getEntry={(dStr) => {
@@ -1245,7 +1305,7 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
             </div>
 
             {/* RIGHT 50%: Vertical Stack (Input + 3 Equal Action Buttons) */}
-            <div className={`w-1/2 flex-1 min-w-0 flex flex-col gap-2 [@media(max-height:600px)]:gap-1 ${readOnly ? 'hidden' : ''}`} {...(readOnly ? { inert: true } : {})}>
+            <div className={`w-1/2 flex-1 min-w-0 flex flex-col gap-2 [@media(max-height:600px)]:gap-1 ${effectiveReadOnly ? 'hidden' : ''}`} {...(effectiveReadOnly ? { inert: true } : {})}>
               {/* Full-width 48px high water input with unit inside (ml) */}
               <div className="relative w-full">
                 <input
@@ -1291,7 +1351,9 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
                 </button>
               </div>
             </div>
-            {readOnly && <WeekSummary rows={weekOf('waterMl', profile.waterGoalMl, (v) => `${(v / 1000).toFixed(1)}L`)} />}
+            {effectiveReadOnly && (
+              <WeekSummary rows={weekOf('waterMl', profile.waterGoalMl, (v) => `${(v / 1000).toFixed(1)}L`)} />
+            )}
           </div>
 
           {/* Scrollable Water Trend */}
@@ -1302,7 +1364,7 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
             selectedDate={selectedDate}
             selectionSource={selectionMeta.source}
             selectionSeq={selectionMeta.seq}
-            readOnly={readOnly}
+            readOnly={effectiveReadOnly}
             activeBarClass="bg-yellow-300"
             filledBarClass="bg-yellow-300/45 group-hover:bg-yellow-300/70"
             getEntry={(dStr) => {
@@ -1321,15 +1383,15 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
       {/* ══════════════════════════════════════════════════════════════════════
           PERIOD & CYCLE TRACKER (Her Health Dashboard only, above Daily Log)
           ══════════════════════════════════════════════════════════════════════ */}
-      {profile.gender === 'female' && (!readOnly || cycle !== null) && (
+      {profile.gender === 'female' && (!effectiveReadOnly || cycle !== null) && (
         <div
           className={`snap-start scroll-mt-[68px] sm:scroll-mt-[76px] pt-0.5 ${
-            readOnly ? 'pb-16 sm:pb-8' : ''
+            effectiveReadOnly ? 'pb-16 sm:pb-8' : ''
           }`}
         >
           <PeriodTrackerCard
             cycle={cycle}
-            readOnly={readOnly}
+            readOnly={effectiveReadOnly}
             ringProps={cardRing}
             selectedDate={selectedDate}
             todayDate={todayDate}
@@ -1344,7 +1406,7 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
             onSaveCycleDaily={onSaveCycleDaily}
             onUpdateCycleSettings={onUpdateCycleSettings}
             onTogglePartnerAlerts={onTogglePartnerAlerts}
-            onSendCareCheckin={onSendCareCheckin}
+            onSendCareCheckin={readOnly ? onSendCareCheckin : undefined}
             openCycleToken={openCycleToken}
           />
         </div>
@@ -1354,7 +1416,7 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
           DAILY WELLNESS NOTE
           ══════════════════════════════════════════════════════════════════════ */}
       <div
-        hidden={readOnly}
+        hidden={effectiveReadOnly}
         className="snap-start scroll-mt-[68px] sm:scroll-mt-[76px] pt-1 pb-16 sm:pb-8"
       >
         <form

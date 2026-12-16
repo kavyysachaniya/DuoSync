@@ -41,6 +41,7 @@ import {
   validatePasswordStrength,
   verifyPassword,
   zEmail,
+  zUuid,
 } from './security.js';
 
 export const authRouter = Router();
@@ -236,6 +237,50 @@ authRouter.post(
   handler(async (req, res) => {
     await revokeAllSessions(auth(req).userId, 'logout_all');
     clearRefreshCookie(res);
+    res.json({ ok: true });
+  })
+);
+
+authRouter.get(
+  '/sessions',
+  requireAuth,
+  handler(async (req, res) => {
+    const { userId, sessionId } = auth(req);
+    const rows = await sql`
+      SELECT id, user_agent, created_at, last_used_at, expires_at
+      FROM sessions
+      WHERE user_id = ${userId} AND revoked_at IS NULL AND expires_at > now()
+      ORDER BY coalesce(last_used_at, created_at) DESC
+      LIMIT 20`;
+    res.json({
+      sessions: rows.map((r) => ({
+        id: r.id as string,
+        userAgent: (r.user_agent as string) || '',
+        createdAt: new Date(r.created_at as string | Date).toISOString(),
+        lastUsedAt: r.last_used_at ? new Date(r.last_used_at as string | Date).toISOString() : null,
+        expiresAt: new Date(r.expires_at as string | Date).toISOString(),
+        isCurrent: r.id === sessionId,
+      })),
+    });
+  })
+);
+
+authRouter.delete(
+  '/sessions/:id',
+  requireAuth,
+  handler(async (req, res) => {
+    const { userId, sessionId } = auth(req);
+    const targetId = parse(zUuid, req.params.id);
+    if (targetId === sessionId) {
+      throw new HttpError(400, 'Use Log Out to sign out of this device.', 'cannot_revoke_current');
+    }
+    const [row] = await sql`
+      SELECT family_id FROM sessions
+      WHERE id = ${targetId} AND user_id = ${userId} AND revoked_at IS NULL`;
+    if (!row) throw new HttpError(404, 'Session not found.', 'not_found');
+    await sql`
+      UPDATE sessions SET revoked_at = now(), revoked_reason = 'revoked_by_user'
+      WHERE family_id = ${row.family_id} AND user_id = ${userId} AND revoked_at IS NULL`;
     res.json({ ok: true });
   })
 );
