@@ -5,32 +5,27 @@ export const FONT_STORAGE_KEY = 'duosync_font_preference';
 export const FONT_OPTIONS: ReadonlyArray<{
   id: FontChoice;
   label: string;
-  hint: string;
   previewFont: string;
 }> = [
   {
     id: 'default',
-    label: 'DuoSync Default',
-    hint: 'Plus Jakarta Sans & DM Sans',
+    label: 'Default',
     previewFont: "'Plus Jakarta Sans', 'DM Sans', sans-serif",
   },
   {
     id: 'system',
-    label: 'System Default',
-    hint: 'Your phone’s native UI font',
+    label: 'System',
     previewFont: "system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif",
   },
   {
     id: 'native',
-    label: 'Apple / Google Clean',
-    hint: 'SF Pro & Inter geometric precision',
-    previewFont: "-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', sans-serif",
+    label: 'Modern',
+    previewFont: "-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Inter', sans-serif",
   },
   {
     id: 'editorial',
-    label: 'Editorial Serif',
-    hint: 'Cormorant Garamond & Outfit',
-    previewFont: "'Cormorant Garamond', Georgia, serif",
+    label: 'Serif',
+    previewFont: "'Playfair Display', Georgia, serif",
   },
 ];
 

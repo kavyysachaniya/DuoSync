@@ -108,6 +108,17 @@ function useReminders(userId: string, active: boolean) {
     setTime: (vitalsTime: string) => run('setTime', 'push', () => save({ vitalsTime })),
     test: () =>
       run('testPush', 'push', async () => {
+        if (!here) {
+          const result = await enablePush(userId);
+          if (result.ok === false) {
+            setPushMessage(PROBLEM_HELP[result.reason]);
+            return;
+          }
+          setHere(true);
+          await api.push.test();
+          setPushMessage('Push enabled & test notification sent.');
+          return;
+        }
         await api.push.test();
         setPushMessage('Test sent. It should appear in a few seconds.');
       }),
@@ -228,44 +239,32 @@ export const ReminderSetting: React.FC<{ userId: string; email?: string; active:
         </button>
       </div>
 
-      {(on || r.pushMessage) && (
-        <div className="space-y-3 border-t border-white/[0.06] p-3">
-          {on && !r.here && (
-            <div className="space-y-2">
-              <p className="text-xs leading-relaxed text-amber-200">This device is not receiving push notifications yet.</p>
-              <Button size="sm" block variant="secondary" loading={r.busyAction === 'enable'} disabled={r.busy} onClick={r.enable}>
-                Enable push on this device
-              </Button>
-            </div>
-          )}
-          {on && r.here && (
-            <div className="space-y-1">
-              <Button
-                size="sm"
-                block
-                variant="secondary"
-                className="!rounded-2xl !min-h-[48px]"
-                loading={r.busyAction === 'testPush'}
-                disabled={r.busy}
-                leading={<Send className="h-4 w-4" />}
-                onClick={r.test}
-              >
-                Send test notification
-              </Button>
-              <button
-                type="button"
-                disabled={r.busy}
-                onClick={r.forgetDevice}
-                className="flex min-h-[44px] w-full items-center justify-center gap-1.5 text-xs font-medium text-zinc-500 transition-colors hover:text-white disabled:opacity-50"
-              >
-                <BellOff className="h-3.5 w-3.5" aria-hidden />
-                Stop notifications on this device
-              </button>
-            </div>
-          )}
-          <Note text={r.pushMessage} />
-        </div>
-      )}
+      <div className="space-y-2.5 border-t border-white/[0.06] px-4 py-3">
+        <Button
+          size="sm"
+          block
+          variant="secondary"
+          className="!rounded-xl !min-h-[44px]"
+          loading={r.busyAction === 'testPush'}
+          disabled={r.busy}
+          leading={<Send className="h-3.5 w-3.5" />}
+          onClick={r.test}
+        >
+          {r.here ? 'Send Test Notification' : 'Enable & Send Test Notification'}
+        </Button>
+        {r.here && (
+          <button
+            type="button"
+            disabled={r.busy}
+            onClick={r.forgetDevice}
+            className="flex min-h-[36px] w-full items-center justify-center gap-1.5 text-xs font-medium text-zinc-500 transition-colors hover:text-zinc-200 disabled:opacity-50 cursor-pointer"
+          >
+            <BellOff className="h-3.5 w-3.5" aria-hidden />
+            Stop notifications on this device
+          </button>
+        )}
+        <Note text={r.pushMessage} />
+      </div>
 
       {/* Email Reminders switch row */}
       <div className={`${rowClass} border-t border-white/[0.06]`}>

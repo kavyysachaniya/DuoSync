@@ -40,15 +40,15 @@ interface AccountModalProps {
   onSignOut: () => void;
 }
 
-// ── Layout primitives: one surface style for every settings group ───────────
-const surface = 'rounded-2xl border border-white/[0.08] bg-white/[0.035]';
-const rowClass = 'flex w-full min-h-[56px] items-center gap-3 px-4 py-2.5 text-left';
-const tappableRow = `${rowClass} transition-colors hover:bg-white/[0.04] active:bg-white/[0.08] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white/60`;
+// ── Layout primitives: cohesive grouped-card settings aesthetic ─────────────
+const surface = 'rounded-2xl border border-white/[0.08] bg-white/[0.03]';
+const rowClass = 'flex w-full min-h-[54px] items-center gap-3 px-4 py-2.5 text-left';
+const tappableRow = `${rowClass} transition-colors hover:bg-white/[0.04] active:bg-white/[0.08] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white/60 cursor-pointer`;
 
 const Section: React.FC<{ title: string; aside?: React.ReactNode; children: React.ReactNode }> = ({ title, aside, children }) => (
   <section aria-label={title} className="space-y-2">
-    <div className="flex min-h-[24px] items-center justify-between gap-3 px-1">
-      <h3 className="text-[13px] font-semibold text-zinc-400">{title}</h3>
+    <div className="flex min-h-[22px] items-center justify-between gap-3 px-1">
+      <h3 className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-500">{title}</h3>
       {aside}
     </div>
     {children}
@@ -56,7 +56,7 @@ const Section: React.FC<{ title: string; aside?: React.ReactNode; children: Reac
 );
 
 const RowIcon: React.FC<{ children: React.ReactNode }> = ({ children }) => (
-  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white/[0.06] text-zinc-300" aria-hidden>
+  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-white/[0.06] text-zinc-300" aria-hidden>
     {children}
   </span>
 );
@@ -387,7 +387,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
   return (
     <>
       <Sheet open={isOpen} onClose={onClose} title="Account & Settings" size="lg">
-        <div className="space-y-6 pb-[env(safe-area-inset-bottom,0px)]">
+        <div className="space-y-5 pb-[env(safe-area-inset-bottom,0px)]">
           {/* Profile */}
           <section aria-label="Profile" className={`${surface} p-4`}>
             <input ref={fileInputRef} type="file" accept="image/*" onChange={handlePhotoPick} className="hidden" />
@@ -567,93 +567,94 @@ export const AccountModal: React.FC<AccountModalProps> = ({
             <InlineError message={unlinkError} />
           </Section>
 
-          {/* Profile & workspace */}
+          {/* Profile & Workspace */}
           {me.profile && (
-            <Section title="Profile & Workspace">
-              <form onSubmit={handleSaveIdentities} className="space-y-3">
-                <div className={`${surface} grid gap-4 p-4 sm:grid-cols-2`}>
-                  <div className="min-w-0 space-y-1.5">
-                    <label htmlFor="display-name" className="block text-[13px] font-medium text-zinc-200">
-                      Your display name
-                    </label>
-                    <TextInput id="display-name" maxLength={50} value={myName} onChange={(e) => setMyName(e.target.value)} />
+            <Section title="Workspace & Goals">
+              <form onSubmit={handleSaveIdentities} className="space-y-2.5">
+                <div className={`${surface} divide-y divide-white/[0.06] overflow-hidden`}>
+                  <div className="grid gap-3.5 p-4 sm:grid-cols-2">
+                    <div className="min-w-0 space-y-1.5">
+                      <label htmlFor="display-name" className="block text-xs font-medium text-zinc-300">
+                        Your display name
+                      </label>
+                      <TextInput id="display-name" maxLength={50} value={myName} onChange={(e) => setMyName(e.target.value)} />
+                    </div>
+                    <div className="min-w-0 space-y-1.5">
+                      <p className="text-xs font-medium text-zinc-300">Your dashboard</p>
+                      <Segmented<Gender>
+                        label="Your dashboard"
+                        columns="grid-cols-2"
+                        value={myGender}
+                        onChange={setMyGender}
+                        options={[
+                          { value: 'male', label: 'His' },
+                          { value: 'female', label: 'Her' },
+                        ]}
+                      />
+                    </div>
                   </div>
-                  <div className="min-w-0 space-y-1.5">
-                    <p className="text-[13px] font-medium text-zinc-200">Your dashboard</p>
-                    <Segmented<Gender>
-                      label="Your dashboard"
-                      columns="grid-cols-2"
-                      value={myGender}
-                      onChange={setMyGender}
-                      options={[
-                        { value: 'male', label: 'His Dashboard' },
-                        { value: 'female', label: 'Her Dashboard' },
-                      ]}
-                    />
-                  </div>
+                  {me.partner && (
+                    <div className="flex items-center justify-between gap-4 px-4 py-2.5 text-xs">
+                      <span className="text-zinc-400">Partner dashboard</span>
+                      <span className="text-zinc-200 font-medium truncate">
+                        {me.partner.displayName || 'Partner'} · {dashboardLabel(me.partner.gender)}
+                      </span>
+                    </div>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      onOpenEditOnboarding();
+                    }}
+                    className={tappableRow}
+                  >
+                    <RowIcon>
+                      <SlidersHorizontal className="h-4 w-4" />
+                    </RowIcon>
+                    <RowText title="Setup Wizard & Goals" note="Baseline measurements, targets & categories" />
+                    <ChevronRight className="h-4 w-4 shrink-0 text-zinc-500" aria-hidden />
+                  </button>
                 </div>
-
-                {me.partner ? (
-                  <div className={`${surface} divide-y divide-white/[0.06]`}>
-                    <dl className="divide-y divide-white/[0.06]">
-                      {[
-                        ['Partner’s name', me.partner.displayName || 'Partner'],
-                        ['Partner’s dashboard', dashboardLabel(me.partner.gender)],
-                      ].map(([term, value]) => (
-                        <div key={term} className="flex min-h-[48px] items-center justify-between gap-4 px-4 py-2">
-                          <dt className="shrink-0 text-[13px] text-zinc-400">{term}</dt>
-                          <dd className="min-w-0 truncate text-sm text-zinc-200">{value}</dd>
-                        </div>
-                      ))}
-                    </dl>
-                    <p className="px-4 py-2.5 text-xs text-zinc-500">Your partner edits these from their own account.</p>
-                  </div>
-                ) : null}
 
                 <InlineError message={settingsError} />
                 <Button type="submit" block loading={savingSettings} disabled={!myGender} leading={settingsSuccess ? <Check className="h-4 w-4" /> : undefined}>
-                  {savingSettings ? 'Saving…' : settingsSuccess ? 'Saved' : 'Save Profile'}
+                  {savingSettings ? 'Saving…' : settingsSuccess ? 'Saved' : 'Save Workspace Settings'}
                 </Button>
               </form>
             </Section>
           )}
 
-          {/* Onboarding */}
-          <Section title="Onboarding Profile & Goals">
-            <button
-              type="button"
-              onClick={() => {
-                onClose();
-                onOpenEditOnboarding();
-              }}
-              className={`${tappableRow} ${surface}`}
-            >
-              <RowIcon>
-                <SlidersHorizontal className="h-4 w-4" />
-              </RowIcon>
-              <RowText title="Launch Setup Wizard" note="Edit your baseline, goals, measurements and routine categories." />
-              <ChevronRight className="h-4 w-4 shrink-0 text-zinc-500" aria-hidden />
-            </button>
-          </Section>
+          {!me.profile && (
+            <Section title="Goals & Setup">
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onOpenEditOnboarding();
+                }}
+                className={`${tappableRow} ${surface}`}
+              >
+                <RowIcon>
+                  <SlidersHorizontal className="h-4 w-4" />
+                </RowIcon>
+                <RowText title="Launch Setup Wizard" note="Edit baseline, goals & routine categories" />
+                <ChevronRight className="h-4 w-4 shrink-0 text-zinc-500" aria-hidden />
+              </button>
+            </Section>
+          )}
 
           {/* Preferences */}
           <Section title="App Preferences">
-            <div className={`${surface} divide-y divide-white/[0.06] overflow-hidden`}>
-              <ReminderSetting userId={me.user.id} email={me.user.email} active={isOpen} rowClass={rowClass}>
-                <RowIcon>
-                  <Bell className="h-4 w-4" />
-                </RowIcon>
-                <RowText title="Daily Reminders" note="Vitals check-ins, Day/Night care routines & partner alerts" />
-              </ReminderSetting>
-
-              <div className="px-4 py-3 space-y-2.5">
+            <div className="space-y-3">
+              <div className={`${surface} px-4 py-3.5 space-y-3`}>
                 <div className="flex items-center gap-3">
                   <RowIcon>
                     <Type className="h-4 w-4" />
                   </RowIcon>
-                  <RowText title="App Font" note="Choose typography for this device" />
+                  <span className="text-sm font-medium text-zinc-100">App Font</span>
                 </div>
-                <div role="radiogroup" aria-label="App Font" className="grid grid-cols-2 gap-2">
+                <div role="radiogroup" aria-label="App Font" className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                   {FONT_OPTIONS.map((opt) => {
                     const active = fontChoice === opt.id;
                     return (
@@ -666,20 +667,28 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                           setFontChoice(opt.id);
                           setFontPreference(opt.id);
                         }}
-                        className={`rounded-xl border px-3 py-2.5 text-left transition-all cursor-pointer active:scale-[0.98] ${
+                        className={`min-h-[42px] rounded-xl border px-3 py-2 text-center transition-all cursor-pointer active:scale-[0.97] ${
                           active
-                            ? 'border-white/30 bg-white/[0.12] text-white'
-                            : 'border-white/[0.08] bg-black/40 text-zinc-400 hover:text-zinc-200 hover:bg-white/[0.04]'
+                            ? 'border-white/35 bg-white/[0.14] text-white shadow-sm'
+                            : 'border-white/[0.08] bg-black/45 text-zinc-400 hover:text-zinc-200 hover:bg-white/[0.05]'
                         }`}
                       >
-                        <span className="block text-[13px] font-semibold leading-tight" style={{ fontFamily: opt.previewFont }}>
+                        <span className="block text-[13px] font-semibold leading-none" style={{ fontFamily: opt.previewFont }}>
                           {opt.label}
                         </span>
-                        <span className="mt-0.5 block text-[11px] text-zinc-500 leading-snug truncate">{opt.hint}</span>
                       </button>
                     );
                   })}
                 </div>
+              </div>
+
+              <div className={`${surface} divide-y divide-white/[0.06] overflow-hidden`}>
+                <ReminderSetting userId={me.user.id} email={me.user.email} active={isOpen} rowClass={rowClass}>
+                  <RowIcon>
+                    <Bell className="h-4 w-4" />
+                  </RowIcon>
+                  <RowText title="Daily Reminders" note="Vitals check-ins, routines & partner alerts" />
+                </ReminderSetting>
               </div>
             </div>
           </Section>
@@ -722,72 +731,75 @@ export const AccountModal: React.FC<AccountModalProps> = ({
             </div>
           </Section>
 
-          {/* Danger zone */}
-          <Section title="Danger Zone">
-            <div className="space-y-3 rounded-2xl border border-rose-500/25 bg-rose-500/[0.06] p-4">
-              <p className="text-[13px] leading-relaxed text-zinc-300">
-                Permanently delete your account and your personal data, including your photos. This can’t be undone. Your partner’s account and data are not touched.
-              </p>
-              {confirmDelete ? (
-                <>
-                  <label htmlFor="delete-confirm-name" className="block text-[13px] font-medium text-zinc-200">
-                    Type <span className="font-semibold text-white">{expectedDeleteName}</span> to confirm
-                  </label>
-                  <TextInput
-                    id="delete-confirm-name"
-                    type="text"
-                    autoComplete="off"
-                    value={deleteConfirmName}
-                    onChange={(e) => setDeleteConfirmName(e.target.value)}
-                    placeholder={expectedDeleteName}
-                  />
-                  <label htmlFor="delete-password" className="block text-[13px] font-medium text-zinc-200">
-                    Enter your password to confirm
-                  </label>
-                  <TextInput
-                    id="delete-password"
-                    type="password"
-                    autoComplete="current-password"
-                    value={deletePassword}
-                    onChange={(e) => setDeletePassword(e.target.value)}
-                    placeholder="Password"
-                  />
-                  <InlineError message={deleteError} />
-                  <div className="flex flex-col-reverse gap-2 sm:grid sm:grid-cols-2">
-                    <Button
-                      variant="secondary"
-                      disabled={deletingData}
-                      onClick={() => {
-                        setConfirmDelete(false);
-                        setDeleteConfirmName('');
-                        setDeletePassword('');
-                        setDeleteError(null);
-                      }}
-                    >
-                      Cancel
-                    </Button>
-                    <Button
-                      className="!bg-rose-600 !text-white hover:!bg-rose-700"
-                      loading={deletingData}
-                      disabled={!deleteNameMatches || !deletePassword}
-                      onClick={handleDeleteAccount}
-                      leading={<Trash2 className="h-4 w-4" />}
-                    >
-                      {deletingData ? 'Deleting…' : 'Confirm: Delete Account'}
-                    </Button>
-                  </div>
-                </>
-              ) : (
-                <Button variant="danger" block onClick={() => setConfirmDelete(true)} leading={<Trash2 className="h-4 w-4" />}>
-                  Delete My Account
-                </Button>
-              )}
+          {/* Account Management & Danger Zone */}
+          <Section title="Account Management">
+            <div className="space-y-3">
+              <Button variant="secondary" block className="!min-h-[48px]" onClick={() => setShowLogoutConfirm(true)} leading={<LogOut className="h-4 w-4" />}>
+                Log Out
+              </Button>
+
+              <div className="space-y-3 rounded-2xl border border-rose-500/25 bg-rose-500/[0.06] p-4">
+                <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-rose-300/90">Danger Zone</p>
+                <p className="text-[13px] leading-relaxed text-zinc-300">
+                  Permanently delete your account and your personal data, including your photos. This can’t be undone. Your partner’s account and data are not touched.
+                </p>
+                {confirmDelete ? (
+                  <>
+                    <label htmlFor="delete-confirm-name" className="block text-[13px] font-medium text-zinc-200">
+                      Type <span className="font-semibold text-white">{expectedDeleteName}</span> to confirm
+                    </label>
+                    <TextInput
+                      id="delete-confirm-name"
+                      type="text"
+                      autoComplete="off"
+                      value={deleteConfirmName}
+                      onChange={(e) => setDeleteConfirmName(e.target.value)}
+                      placeholder={expectedDeleteName}
+                    />
+                    <label htmlFor="delete-password" className="block text-[13px] font-medium text-zinc-200">
+                      Enter your password to confirm
+                    </label>
+                    <TextInput
+                      id="delete-password"
+                      type="password"
+                      autoComplete="current-password"
+                      value={deletePassword}
+                      onChange={(e) => setDeletePassword(e.target.value)}
+                      placeholder="Password"
+                    />
+                    <InlineError message={deleteError} />
+                    <div className="flex flex-col-reverse gap-2 sm:grid sm:grid-cols-2">
+                      <Button
+                        variant="secondary"
+                        disabled={deletingData}
+                        onClick={() => {
+                          setConfirmDelete(false);
+                          setDeleteConfirmName('');
+                          setDeletePassword('');
+                          setDeleteError(null);
+                        }}
+                      >
+                        Cancel
+                      </Button>
+                      <Button
+                        className="!bg-rose-600 !text-white hover:!bg-rose-700"
+                        loading={deletingData}
+                        disabled={!deleteNameMatches || !deletePassword}
+                        onClick={handleDeleteAccount}
+                        leading={<Trash2 className="h-4 w-4" />}
+                      >
+                        {deletingData ? 'Deleting…' : 'Confirm: Delete Account'}
+                      </Button>
+                    </div>
+                  </>
+                ) : (
+                  <Button variant="danger" block onClick={() => setConfirmDelete(true)} leading={<Trash2 className="h-4 w-4" />}>
+                    Delete My Account
+                  </Button>
+                )}
+              </div>
             </div>
           </Section>
-
-          <Button variant="secondary" block className="!min-h-[52px]" onClick={() => setShowLogoutConfirm(true)} leading={<LogOut className="h-4 w-4" />}>
-            Log Out
-          </Button>
         </div>
       </Sheet>
 
