@@ -965,178 +965,189 @@ export const AccountModal: React.FC<AccountModalProps> = ({
             </div>
           </Section>
 
-          {/* Account Management & Danger Zone */}
+          {/* Account Management */}
           <Section title="Account Management">
-            <div className="space-y-3">
-              <div className={`${surface} divide-y divide-white/[0.06] overflow-hidden`}>
-                {/* Change Password */}
-                <div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setPwOpen((v) => !v);
-                      setPwError(null);
-                      setPwDone(false);
-                    }}
-                    className={tappableRow}
-                  >
-                    <RowIcon>
-                      <KeyRound className="h-4 w-4" />
-                    </RowIcon>
-                    <RowText title="Change Password" note="Update password & sign out other devices" />
-                    <ChevronDown className={`h-4 w-4 shrink-0 text-zinc-500 transition-transform ${pwOpen ? 'rotate-180' : ''}`} />
-                  </button>
-                  {pwOpen && (
-                    <form onSubmit={handleChangePassword} className="space-y-2.5 border-t border-white/[0.06] px-4 py-3.5 bg-black/30">
-                      <TextInput
-                        type="password"
-                        autoComplete="current-password"
-                        value={curPw}
-                        onChange={(e) => setCurPw(e.target.value)}
-                        placeholder="Current password"
-                        aria-label="Current password"
-                      />
-                      <TextInput
-                        type="password"
-                        autoComplete="new-password"
-                        value={newPw}
-                        onChange={(e) => setNewPw(e.target.value)}
-                        placeholder="New password (min 12 chars)"
-                        aria-label="New password"
-                      />
-                      <TextInput
-                        type="password"
-                        autoComplete="new-password"
-                        value={confirmNewPw}
-                        onChange={(e) => setConfirmNewPw(e.target.value)}
-                        placeholder="Confirm new password"
-                        aria-label="Confirm new password"
-                      />
-                      <InlineError message={pwError} />
-                      {pwDone && <p className="text-xs text-emerald-400">Password updated and other devices signed out.</p>}
-                      <Button type="submit" size="sm" block loading={pwBusy} disabled={!curPw || !newPw || !confirmNewPw}>
-                        Update Password
-                      </Button>
-                    </form>
-                  )}
-                </div>
+            <div className={`${surface} divide-y divide-white/[0.06] overflow-hidden`}>
+              {/* Change Password */}
+              <div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPwOpen((v) => !v);
+                    setPwError(null);
+                    setPwDone(false);
+                  }}
+                  className={tappableRow}
+                >
+                  <RowIcon>
+                    <KeyRound className="h-4 w-4" />
+                  </RowIcon>
+                  <RowText title="Change Password" note="Update password & sign out other devices" />
+                  <ChevronDown className={`h-4 w-4 shrink-0 text-zinc-500 transition-transform ${pwOpen ? 'rotate-180' : ''}`} />
+                </button>
+                {pwOpen && (
+                  <form onSubmit={handleChangePassword} className="space-y-2.5 border-t border-white/[0.06] px-4 py-3.5 bg-black/30">
+                    <TextInput
+                      type="password"
+                      autoComplete="current-password"
+                      value={curPw}
+                      onChange={(e) => setCurPw(e.target.value)}
+                      placeholder="Current password"
+                      aria-label="Current password"
+                    />
+                    <TextInput
+                      type="password"
+                      autoComplete="new-password"
+                      value={newPw}
+                      onChange={(e) => setNewPw(e.target.value)}
+                      placeholder="New password (min 12 chars)"
+                      aria-label="New password"
+                    />
+                    <TextInput
+                      type="password"
+                      autoComplete="new-password"
+                      value={confirmNewPw}
+                      onChange={(e) => setConfirmNewPw(e.target.value)}
+                      placeholder="Confirm new password"
+                      aria-label="Confirm new password"
+                    />
+                    <InlineError message={pwError} />
+                    {pwDone && <p className="text-xs text-emerald-400">Password updated and other devices signed out.</p>}
+                    <Button type="submit" size="sm" block loading={pwBusy} disabled={!curPw || !newPw || !confirmNewPw}>
+                      Update Password
+                    </Button>
+                  </form>
+                )}
+              </div>
 
-                {/* Active Devices & Sessions */}
-                <div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const next = !sessionsOpen;
-                      setSessionsOpen(next);
-                      if (next) void loadSessions();
-                    }}
-                    className={tappableRow}
-                  >
-                    <RowIcon>
-                      <Smartphone className="h-4 w-4" />
-                    </RowIcon>
-                    <RowText title="Active Devices" note="Review or revoke signed-in sessions" />
-                    <ChevronDown className={`h-4 w-4 shrink-0 text-zinc-500 transition-transform ${sessionsOpen ? 'rotate-180' : ''}`} />
-                  </button>
-                  {sessionsOpen && (
-                    <div className="space-y-2.5 border-t border-white/[0.06] px-4 py-3 bg-black/30">
-                      {sessionsBusy && <p className="text-xs text-zinc-400">Loading active devices…</p>}
-                      <InlineError message={sessionsError} />
-                      {sessions && sessions.length > 0 && (
-                        <ul className="space-y-2">
-                          {sessions.map((s) => (
-                            <li key={s.id} className="flex items-center justify-between gap-2 rounded-xl border border-white/[0.07] bg-white/[0.02] px-3 py-2">
-                              <div className="min-w-0">
-                                <div className="flex items-center gap-1.5">
-                                  <span className="text-xs font-medium text-zinc-100 truncate">
-                                    {parseDeviceLabel(s.userAgent)}
-                                  </span>
-                                  {s.isCurrent && <Badge tone="success">This device</Badge>}
-                                </div>
-                                <p className="text-[11px] text-zinc-500">
-                                  Active {new Date(s.lastUsedAt || s.createdAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}
-                                </p>
+              {/* Active Devices & Sessions */}
+              <div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = !sessionsOpen;
+                    setSessionsOpen(next);
+                    if (next) void loadSessions();
+                  }}
+                  className={tappableRow}
+                >
+                  <RowIcon>
+                    <Smartphone className="h-4 w-4" />
+                  </RowIcon>
+                  <RowText title="Active Devices" note="Review or revoke signed-in sessions" />
+                  <ChevronDown className={`h-4 w-4 shrink-0 text-zinc-500 transition-transform ${sessionsOpen ? 'rotate-180' : ''}`} />
+                </button>
+                {sessionsOpen && (
+                  <div className="space-y-2.5 border-t border-white/[0.06] px-4 py-3 bg-black/30">
+                    {sessionsBusy && <p className="text-xs text-zinc-400">Loading active devices…</p>}
+                    <InlineError message={sessionsError} />
+                    {sessions && sessions.length > 0 && (
+                      <ul className="space-y-2">
+                        {sessions.map((s) => (
+                          <li key={s.id} className="flex items-center justify-between gap-2 rounded-xl border border-white/[0.07] bg-white/[0.02] px-3 py-2">
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-1.5">
+                                <span className="text-xs font-medium text-zinc-100 truncate">
+                                  {parseDeviceLabel(s.userAgent)}
+                                </span>
+                                {s.isCurrent && <Badge tone="success">This device</Badge>}
                               </div>
-                              {!s.isCurrent && (
-                                <button
-                                  type="button"
-                                  disabled={revokingId === s.id}
-                                  onClick={() => void handleRevokeSession(s.id)}
-                                  className="px-2.5 py-1 rounded-lg bg-white/[0.06] hover:bg-rose-500/20 text-[11px] font-medium text-zinc-300 hover:text-rose-200 cursor-pointer disabled:opacity-50 shrink-0"
-                                >
-                                  {revokingId === s.id ? '…' : 'Revoke'}
-                                </button>
-                              )}
-                            </li>
-                          ))}
-                        </ul>
-                      )}
+                              <p className="text-[11px] text-zinc-500">
+                                Active {new Date(s.lastUsedAt || s.createdAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}
+                              </p>
+                            </div>
+                            {!s.isCurrent && (
+                              <button
+                                type="button"
+                                disabled={revokingId === s.id}
+                                onClick={() => void handleRevokeSession(s.id)}
+                                className="px-2.5 py-1 rounded-lg bg-white/[0.06] hover:bg-rose-500/20 text-[11px] font-medium text-zinc-300 hover:text-rose-200 cursor-pointer disabled:opacity-50 shrink-0"
+                              >
+                                {revokingId === s.id ? '…' : 'Revoke'}
+                              </button>
+                            )}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      block
+                      loading={loggingOutAll}
+                      onClick={handleLogoutAllDevices}
+                    >
+                      Log Out All Devices
+                    </Button>
+                  </div>
+                )}
+              </div>
+
+              {/* Export Data */}
+              <div>
+                <button
+                  type="button"
+                  onClick={() => setExportOpen((v) => !v)}
+                  className={tappableRow}
+                >
+                  <RowIcon>
+                    <Download className="h-4 w-4" />
+                  </RowIcon>
+                  <RowText title="Export My Data" note="Download Health & Cycle CSV or full JSON backup" />
+                  <ChevronDown className={`h-4 w-4 shrink-0 text-zinc-500 transition-transform ${exportOpen ? 'rotate-180' : ''}`} />
+                </button>
+                {exportOpen && (
+                  <div className="space-y-2 border-t border-white/[0.06] px-4 py-3 bg-black/30">
+                    <div className="grid grid-cols-2 gap-2">
                       <Button
                         size="sm"
                         variant="secondary"
-                        block
-                        loading={loggingOutAll}
-                        onClick={handleLogoutAllDevices}
+                        loading={exportBusy === 'csv'}
+                        disabled={exportBusy !== null}
+                        onClick={() => void handleExport('csv')}
                       >
-                        Log Out All Devices
+                        Health &amp; Cycle CSV
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        loading={exportBusy === 'json'}
+                        disabled={exportBusy !== null}
+                        onClick={() => void handleExport('json')}
+                      >
+                        Full JSON Backup
                       </Button>
                     </div>
-                  )}
-                </div>
-
-                {/* Export Data */}
-                <div>
-                  <button
-                    type="button"
-                    onClick={() => setExportOpen((v) => !v)}
-                    className={tappableRow}
-                  >
-                    <RowIcon>
-                      <Download className="h-4 w-4" />
-                    </RowIcon>
-                    <RowText title="Export My Data" note="Download Health & Cycle CSV or full JSON backup" />
-                    <ChevronDown className={`h-4 w-4 shrink-0 text-zinc-500 transition-transform ${exportOpen ? 'rotate-180' : ''}`} />
-                  </button>
-                  {exportOpen && (
-                    <div className="space-y-2 border-t border-white/[0.06] px-4 py-3 bg-black/30">
-                      <div className="grid grid-cols-2 gap-2">
-                        <Button
-                          size="sm"
-                          variant="secondary"
-                          loading={exportBusy === 'csv'}
-                          disabled={exportBusy !== null}
-                          onClick={() => void handleExport('csv')}
-                        >
-                          Health &amp; Cycle CSV
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="secondary"
-                          loading={exportBusy === 'json'}
-                          disabled={exportBusy !== null}
-                          onClick={() => void handleExport('json')}
-                        >
-                          Full JSON Backup
-                        </Button>
-                      </div>
-                      {exportNote && <p className="text-xs text-zinc-300">{exportNote}</p>}
-                    </div>
-                  )}
-                </div>
+                    {exportNote && <p className="text-xs text-zinc-300">{exportNote}</p>}
+                  </div>
+                )}
               </div>
 
-              <Button variant="secondary" block className="!min-h-[48px]" onClick={() => setShowLogoutConfirm(true)} leading={<LogOut className="h-4 w-4" />}>
-                Log Out
-              </Button>
-
-              <div className="space-y-3 rounded-2xl border border-rose-500/25 bg-rose-500/[0.06] p-4">
-                <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-rose-300/90">Danger Zone</p>
-                <p className="text-[13px] leading-relaxed text-zinc-300">
-                  Permanently delete your account and your personal data, including your photos. This can’t be undone. Your partner’s account and data are not touched.
-                </p>
-                {confirmDelete ? (
-                  <>
-                    <label htmlFor="delete-confirm-name" className="block text-[13px] font-medium text-zinc-200">
+              {/* Delete Account inside Account Management */}
+              <div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setConfirmDelete((v) => !v);
+                    setDeleteError(null);
+                  }}
+                  className={tappableRow}
+                >
+                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-rose-500/15 text-rose-400" aria-hidden>
+                    <Trash2 className="h-4 w-4" />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-sm font-medium text-rose-300">Delete Account</span>
+                    <span className="mt-0.5 block text-xs leading-relaxed text-zinc-500">Permanently erase your data and photos</span>
+                  </span>
+                  <ChevronDown className={`h-4 w-4 shrink-0 text-zinc-500 transition-transform ${confirmDelete ? 'rotate-180' : ''}`} />
+                </button>
+                {confirmDelete && (
+                  <div className="space-y-3 border-t border-rose-500/20 bg-rose-500/[0.05] px-4 py-3.5">
+                    <p className="text-xs leading-relaxed text-zinc-300">
+                      This cannot be undone. Your partner’s account and data are never touched.
+                    </p>
+                    <label htmlFor="delete-confirm-name" className="block text-xs font-medium text-zinc-200">
                       Type <span className="font-semibold text-white">{expectedDeleteName}</span> to confirm
                     </label>
                     <TextInput
@@ -1147,7 +1158,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                       onChange={(e) => setDeleteConfirmName(e.target.value)}
                       placeholder={expectedDeleteName}
                     />
-                    <label htmlFor="delete-password" className="block text-[13px] font-medium text-zinc-200">
+                    <label htmlFor="delete-password" className="block text-xs font-medium text-zinc-200">
                       Enter your password to confirm
                     </label>
                     <TextInput
@@ -1179,18 +1190,18 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                         onClick={handleDeleteAccount}
                         leading={<Trash2 className="h-4 w-4" />}
                       >
-                        {deletingData ? 'Deleting…' : 'Confirm: Delete Account'}
+                        {deletingData ? 'Deleting…' : 'Confirm Delete'}
                       </Button>
                     </div>
-                  </>
-                ) : (
-                  <Button variant="danger" block onClick={() => setConfirmDelete(true)} leading={<Trash2 className="h-4 w-4" />}>
-                    Delete My Account
-                  </Button>
+                  </div>
                 )}
               </div>
             </div>
           </Section>
+
+          <Button variant="secondary" block className="!min-h-[50px]" onClick={() => setShowLogoutConfirm(true)} leading={<LogOut className="h-4 w-4" />}>
+            Log Out
+          </Button>
         </div>
       </Sheet>
 

@@ -37,6 +37,7 @@ import {
   computeCycleStripsHistory,
   computeCycleSummary,
   computePhaseSymptomInsights,
+  diffDays,
   formatCycleTag,
   validatePeriodRange,
   type CycleBundle,
@@ -242,9 +243,18 @@ export const CycleFullScreenModal: React.FC<CycleFullScreenModalProps> = ({
   }, [open, summary.phase]);
 
   const activePeriod = summary.activePeriod;
+  const openPeriod = useMemo(
+    () =>
+      periods.find(
+        (p) => p.endDate === null && selectedDate >= p.startDate && diffDays(p.startDate, selectedDate) < 20
+      ) ?? null,
+    [periods, selectedDate]
+  );
   const isOngoingActive = Boolean(
     activePeriod && activePeriod.endDate === null && selectedDate >= activePeriod.startDate
   );
+  const effectiveOpenPeriod = activePeriod?.endDate === null ? activePeriod : openPeriod;
+  const isUnendedPastAvg = Boolean(openPeriod && !activePeriod);
 
   const selectedDayPeriod = useMemo(
     () =>
@@ -413,11 +423,25 @@ export const CycleFullScreenModal: React.FC<CycleFullScreenModalProps> = ({
     if (readOnly || periodBusy) return;
     setPeriodBusy(true);
     try {
-      if (isOngoingActive && activePeriod) {
-        await onEndPeriod(activePeriod.id, selectedDate);
+      if (effectiveOpenPeriod) {
+        await onEndPeriod(effectiveOpenPeriod.id, selectedDate);
       } else if (!selectedDayPeriod) {
         await onStartPeriod(selectedDate, null);
       }
+    } finally {
+      setPeriodBusy(false);
+    }
+  };
+
+  const handleMarkStillOngoing = async () => {
+    if (readOnly || periodBusy) return;
+    setPeriodBusy(true);
+    try {
+      await onSaveCycleDaily(selectedDate, {
+        flow: selectedDayFlow !== 'none' ? selectedDayFlow : 'medium',
+        symptoms: selectedDayTags,
+        note: selectedDayLog?.note ?? '',
+      });
     } finally {
       setPeriodBusy(false);
     }
@@ -907,15 +931,51 @@ export const CycleFullScreenModal: React.FC<CycleFullScreenModalProps> = ({
                 </div>
               )}
 
+              {/* Unclosed Period Banner when period started but wasn't marked ended yet */}
+              {isUnendedPastAvg && openPeriod && (
+                <div className="rounded-2xl border border-[#fb7185]/35 bg-[#fb7185]/10 px-3.5 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                  <div className="min-w-0">
+                    <p className="text-xs font-semibold text-white">
+                      Period started {formatShort(openPeriod.startDate)} (Day {diffDays(openPeriod.startDate, selectedDate) + 1})
+                    </p>
+                    <p className="text-[11px] text-[#fda4af]">
+                      {readOnly
+                        ? 'End date hasn’t been marked yet.'
+                        : 'End date not marked yet — is your period still going?'}
+                    </p>
+                  </div>
+                  {!readOnly && (
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        disabled={periodBusy || selectedDate > todayDate}
+                        onClick={() => void handleMarkStillOngoing()}
+                        className="h-9 px-3 rounded-xl bg-[#fb7185] hover:bg-[#f43f5e] text-xs font-bold text-zinc-950 transition-colors cursor-pointer disabled:opacity-45"
+                      >
+                        Still Going
+                      </button>
+                      <button
+                        type="button"
+                        disabled={periodBusy || selectedDate > todayDate}
+                        onClick={() => void handleQuickStartOrEnd()}
+                        className="h-9 px-3 rounded-xl bg-white hover:bg-zinc-200 text-xs font-bold text-zinc-950 transition-colors cursor-pointer disabled:opacity-45"
+                      >
+                        Mark Ended
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+
               {/* Quick Start / End Period & Past Dates Bar */}
               {!readOnly && (
                 <div className="grid grid-cols-2 gap-2.5">
                   <button
                     type="button"
-                    disabled={periodBusy || selectedDate > todayDate || Boolean(selectedDayPeriod && !isOngoingActive)}
+                    disabled={periodBusy || selectedDate > todayDate || Boolean(selectedDayPeriod && !effectiveOpenPeriod)}
                     onClick={() => void handleQuickStartOrEnd()}
                     className={`h-11 rounded-2xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer disabled:opacity-45 ${
-                      isOngoingActive
+                      effectiveOpenPeriod
                         ? 'bg-white text-zinc-950 hover:bg-zinc-200'
                         : 'bg-[#fb7185] text-zinc-950 hover:bg-[#f43f5e] shadow-md shadow-[#fb7185]/15'
                     }`}
@@ -926,7 +986,7 @@ export const CycleFullScreenModal: React.FC<CycleFullScreenModalProps> = ({
                         ? 'Saving…'
                         : selectedDate > todayDate
                           ? 'Forecast Day'
-                          : isOngoingActive
+                          : effectiveOpenPeriod
                             ? `End Period (${formatShort(selectedDate)})`
                             : selectedDayPeriod
                               ? 'Period Logged'

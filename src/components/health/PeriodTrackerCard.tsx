@@ -136,9 +136,19 @@ export const PeriodTrackerCard: React.FC<PeriodTrackerCardProps> = ({
   );
 
   const activePeriod = summary.activePeriod;
+  // Unclosed period (endDate === null) stays trackable even past average period length until marked ended.
+  const openPeriod = useMemo(
+    () =>
+      periods.find(
+        (p) => p.endDate === null && selectedDate >= p.startDate && diffDays(p.startDate, selectedDate) < 20
+      ) ?? null,
+    [periods, selectedDate]
+  );
   const isOngoingActive = Boolean(
     activePeriod && activePeriod.endDate === null && selectedDate >= activePeriod.startDate
   );
+  const isUnendedPastAvg = Boolean(openPeriod && !activePeriod);
+  const effectiveOpenPeriod = activePeriod?.endDate === null ? activePeriod : openPeriod;
   const periodDay =
     activePeriod && selectedDate >= activePeriod.startDate
       ? diffDays(activePeriod.startDate, selectedDate) + 1
@@ -158,8 +168,8 @@ export const PeriodTrackerCard: React.FC<PeriodTrackerCardProps> = ({
     if (readOnly || periodBusy) return;
     setPeriodBusy(true);
     try {
-      if (isOngoingActive && activePeriod) {
-        await onEndPeriod(activePeriod.id, selectedDate);
+      if (effectiveOpenPeriod) {
+        await onEndPeriod(effectiveOpenPeriod.id, selectedDate);
       } else if (!activePeriod) {
         await onStartPeriod(selectedDate);
       }
@@ -177,11 +187,14 @@ export const PeriodTrackerCard: React.FC<PeriodTrackerCardProps> = ({
 
   const cardRing = ringProps ?? { size: 106, strokeWidth: 8.5 };
 
-  const statusSubtitle = summary.nextPeriodStart
-    ? `Next ${shortDate(summary.nextPeriodStart)} · ±${summary.averages.predictionUncertaintyDays}d`
-    : summary.fertileWindowStart
-      ? `Fertile ${shortDate(summary.fertileWindowStart)}`
-      : 'Tap to track cycle';
+  const statusSubtitle =
+    isUnendedPastAvg && openPeriod
+      ? `Open since ${shortDate(openPeriod.startDate)} · Still going?`
+      : summary.nextPeriodStart
+        ? `Next ${shortDate(summary.nextPeriodStart)} · ±${summary.averages.predictionUncertaintyDays}d`
+        : summary.fertileWindowStart
+          ? `Fertile ${shortDate(summary.fertileWindowStart)}`
+          : 'Tap to track cycle';
 
   // Keep the Period card progress ring consistently pinkish-red regardless of cycle phase.
   const ringStrokeHex = '#fb7185';
@@ -332,17 +345,17 @@ export const PeriodTrackerCard: React.FC<PeriodTrackerCardProps> = ({
                 type="button"
                 whileTap={{ scale: 0.96 }}
                 transition={spring.snappy}
-                disabled={periodBusy || Boolean(activePeriod && !isOngoingActive)}
+                disabled={periodBusy || Boolean(activePeriod && !effectiveOpenPeriod)}
                 onClick={() => void togglePeriod()}
                 className={`h-11 sm:h-12 min-h-[44px] rounded-xl text-xs font-bold flex items-center justify-center px-2 transition-colors cursor-pointer disabled:opacity-45 truncate ${
-                  isOngoingActive
+                  effectiveOpenPeriod
                     ? 'bg-white hover:bg-zinc-200 text-zinc-950'
                     : 'bg-rose-400 hover:bg-rose-300 text-zinc-950 shadow-md shadow-rose-400/20'
                 }`}
               >
                 {periodBusy
                   ? '…'
-                  : isOngoingActive
+                  : effectiveOpenPeriod
                     ? 'End'
                     : activePeriod
                       ? 'Logged'

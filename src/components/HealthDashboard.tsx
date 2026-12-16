@@ -175,6 +175,7 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
   // Goals customization drawer state
   const [isGoalsOpen, setIsGoalsOpen] = useState(false);
   const [previewSummary, setPreviewSummary] = useState(false);
+  const [localOpenCycleToken, setLocalOpenCycleToken] = useState(0);
   useEffect(() => {
     setPreviewSummary(false);
   }, [profile.slot]);
@@ -570,30 +571,12 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
           title={`${profile.name}’s Daily Health`}
           subtitle="Track and sync your daily vitals in real time."
           badge={
-            <div className="flex items-center gap-1.5 shrink-0">
-              {savedToast && (
-                <span className="text-[11px] font-mono text-emerald-400 font-semibold flex items-center gap-1 bg-emerald-500/10 px-2 py-0.5 rounded-full shrink-0">
-                  <Check className="w-3 h-3" />
-                  {savedToast}
-                </span>
-              )}
-              {!readOnly && (
-                <button
-                  type="button"
-                  onClick={() => setPreviewSummary((v) => !v)}
-                  aria-pressed={previewSummary}
-                  aria-label={previewSummary ? 'Exit summary view' : 'Preview your 7-day summary view'}
-                  title={previewSummary ? 'Back to edit view' : 'Preview summary view'}
-                  className={`w-8 h-8 rounded-full border flex items-center justify-center transition-colors cursor-pointer active:scale-95 ${
-                    previewSummary
-                      ? 'bg-white text-zinc-950 border-white shadow-md'
-                      : 'bg-white/[0.04] border-white/10 text-zinc-300 hover:text-white hover:bg-white/[0.08]'
-                  }`}
-                >
-                  {previewSummary ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                </button>
-              )}
-            </div>
+            savedToast ? (
+              <span className="text-[11px] font-mono text-emerald-400 font-semibold flex items-center gap-1 bg-emerald-500/10 px-2 py-0.5 rounded-full shrink-0">
+                <Check className="w-3 h-3" />
+                {savedToast}
+              </span>
+            ) : undefined
           }
         />
 
@@ -649,7 +632,36 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
                 </span>
               )}
             </div>
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="flex items-center gap-1.5 shrink-0">
+              {profile.gender === 'female' && (!effectiveReadOnly || cycle !== null) && (
+                <button
+                  type="button"
+                  onClick={() => setLocalOpenCycleToken((n) => n + 1)}
+                  aria-label="Open full-screen Period & Cycle Tracker"
+                  title="Period & Cycle Tracker"
+                  className="min-w-[34px] h-[34px] rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-400/35 text-rose-400 flex items-center justify-center transition-colors cursor-pointer active:scale-95"
+                >
+                  <svg viewBox="0 0 24 24" className="w-4 h-4 fill-current" aria-hidden="true">
+                    <path d="M12 2.2C9.2 6.4 5.5 10.6 5.5 14.8a6.5 6.5 0 0 0 13 0C18.5 10.6 14.8 6.4 12 2.2z" />
+                  </svg>
+                </button>
+              )}
+              {!readOnly && (
+                <button
+                  type="button"
+                  onClick={() => setPreviewSummary((v) => !v)}
+                  aria-pressed={previewSummary}
+                  aria-label={previewSummary ? 'Exit summary view' : 'Preview your 7-day summary view'}
+                  title={previewSummary ? 'Back to edit view' : 'Preview summary view'}
+                  className={`min-w-[34px] h-[34px] rounded-xl border flex items-center justify-center transition-colors cursor-pointer active:scale-95 ${
+                    previewSummary
+                      ? 'bg-white text-zinc-950 border-white shadow-sm'
+                      : 'bg-white/[0.04] border-white/10 text-zinc-300 hover:text-white hover:bg-white/[0.08]'
+                  }`}
+                >
+                  {previewSummary ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              )}
               <DuoDatePicker
                 value={selectedDate}
                 onChange={(val) => {
@@ -1374,7 +1386,7 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
             onUpdateCycleSettings={onUpdateCycleSettings}
             onTogglePartnerAlerts={onTogglePartnerAlerts}
             onSendCareCheckin={readOnly ? onSendCareCheckin : undefined}
-            openCycleToken={openCycleToken}
+            openCycleToken={openCycleToken + localOpenCycleToken}
           />
         </div>
       )}
