@@ -1267,7 +1267,7 @@ export const NotificationInbox: React.FC<Props> = ({
             >
               <div className="mx-auto max-w-xl min-h-full flex flex-col">
                 {activeThread ? (
-                  <div ref={messagesInnerRef} className="mt-auto flex flex-col gap-2 pb-1">
+                  <div ref={messagesInnerRef} className="chat-no-select mt-auto flex flex-col gap-2 pb-1">
                     {threadLoading ? (
                     <div className="space-y-3 py-2" aria-busy="true" aria-label="Loading conversation">
                       <div className="flex justify-start">
@@ -1944,6 +1944,24 @@ const ChatBubble: React.FC<ChatBubbleProps> = ({
 
   useEffect(() => () => clearHoldTimer(), [clearHoldTimer]);
 
+  useEffect(() => {
+    if (!menuOpen) return;
+    const clearSel = () => {
+      try {
+        window.getSelection()?.removeAllRanges();
+      } catch {
+        // optional
+      }
+    };
+    clearSel();
+    const raf = window.requestAnimationFrame(clearSel);
+    const t = window.setTimeout(clearSel, 80);
+    return () => {
+      window.cancelAnimationFrame(raf);
+      window.clearTimeout(t);
+    };
+  }, [menuOpen]);
+
   const releaseHoldClickGuard = useCallback(() => {
     if (!ignoreBackdropClickRef.current) return;
     window.setTimeout(() => {
@@ -2071,7 +2089,7 @@ const ChatBubble: React.FC<ChatBubbleProps> = ({
           userSelect: 'none',
           WebkitTouchCallout: 'none',
         }}
-        className={`group relative flex items-end gap-1.5 select-none [&_*]:select-none ${mine ? 'justify-end' : 'justify-start'}`}
+        className={`chat-no-select group relative flex items-end gap-1.5 select-none [&_*]:select-none ${mine ? 'justify-end' : 'justify-start'}`}
       >
         {dragX > 2 && (
           <span
@@ -2152,7 +2170,12 @@ const ChatBubble: React.FC<ChatBubbleProps> = ({
                   if (ignoreBackdropClickRef.current) return;
                   setMenuOpen(false);
                 }}
-                className="fixed inset-0 z-[80] bg-black/70 backdrop-blur-sm flex items-center justify-center p-5"
+                className="chat-no-select fixed inset-0 z-[80] bg-black/70 backdrop-blur-sm flex items-center justify-center p-5"
+                style={{
+                  WebkitUserSelect: 'none',
+                  userSelect: 'none',
+                  WebkitTouchCallout: 'none',
+                }}
               >
                 <motion.div
                   initial={{ opacity: 0, scale: 0.94, y: 10 }}

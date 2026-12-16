@@ -1,6 +1,6 @@
 # DuoSync
 
-A mobile-first PWA for two people (`v3.6.8`): each partner has their own account and dashboard for daily health, adaptive cycle tracking (MAD outlier filtering, shift detection, personal luteal learning & uncertainty windows), a personal care shelf with per-bottle inventory and per-weekday Day/Night routine checklists (inline Search/Sort/Filter/Reorder toolbars and highlighted-product alerts), a closet & Fits studio, per-device 4-font typography switching, and WhatsApp/Telegram-inspired two-way notifications and themed chats.
+A mobile-first PWA for two people (`v3.6.9`): each partner has their own account and dashboard for daily health, adaptive cycle tracking (MAD outlier filtering, shift detection, personal luteal learning & uncertainty windows), a personal care shelf with per-bottle inventory and per-weekday Day/Night routine checklists (inline Search/Sort/Filter/Reorder toolbars and highlighted-product alerts), a closet & Fits studio, per-device 4-font typography switching, and WhatsApp/Telegram-inspired two-way notifications and themed chats.
 
 ## What it does
 

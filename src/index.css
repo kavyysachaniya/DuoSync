@@ -289,3 +289,11 @@ button:not(:disabled):active {
 :root[data-font='native'] .font-medium { font-weight: 575; }
 :root[data-font='native'] .font-semibold { font-weight: 690; }
 :root[data-font='native'] .font-bold { font-weight: 800; }
+
+/* Prevent mobile browser word-selection & OS callouts on long-press chat bubbles and hold menus */
+.chat-no-select,
+.chat-no-select * {
+  -webkit-user-select: none !important;
+  user-select: none !important;
+  -webkit-touch-callout: none !important;
+}
