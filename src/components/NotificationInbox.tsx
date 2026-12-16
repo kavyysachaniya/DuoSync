@@ -8,7 +8,9 @@ import {
   ArrowLeft,
   Bell,
   BellOff,
+  Check,
   ChevronRight,
+  Copy,
   CornerUpLeft,
   Droplet,
   Heart,
@@ -1925,13 +1927,47 @@ const ChatBubble: React.FC<ChatBubbleProps> = ({
   onJumpToQuote,
 }) => {
   const [dragX, setDragX] = useState(0);
-  const [confirmUnsend, setConfirmUnsend] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [copied, setCopied] = useState(false);
   const startRef = useRef<{ x: number; y: number; locked: boolean; triggered: boolean } | null>(null);
+  const holdTimerRef = useRef<number | null>(null);
+  const ignoreBackdropClickRef = useRef(false);
+
+  useBackLayer(menuOpen, () => setMenuOpen(false));
+
+  const clearHoldTimer = useCallback(() => {
+    if (holdTimerRef.current !== null) {
+      window.clearTimeout(holdTimerRef.current);
+      holdTimerRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => () => clearHoldTimer(), [clearHoldTimer]);
+
+  const releaseHoldClickGuard = useCallback(() => {
+    if (!ignoreBackdropClickRef.current) return;
+    window.setTimeout(() => {
+      ignoreBackdropClickRef.current = false;
+    }, 120);
+  }, []);
 
   const handleTouchStart = (e: React.TouchEvent) => {
     const t = e.touches[0];
     if (!t || t.clientX < 24) return; // leave screen left-edge back gesture clear
     startRef.current = { x: t.clientX, y: t.clientY, locked: false, triggered: false };
+    clearHoldTimer();
+    holdTimerRef.current = window.setTimeout(() => {
+      holdTimerRef.current = null;
+      startRef.current = null;
+      ignoreBackdropClickRef.current = true;
+      setDragX(0);
+      try {
+        navigator.vibrate?.(12);
+      } catch {
+        // vibration optional
+      }
+      setMenuOpen(true);
+    }, 420);
   };
 
   const handleTouchMove = (e: React.TouchEvent) => {
@@ -1940,6 +1976,9 @@ const ChatBubble: React.FC<ChatBubbleProps> = ({
     if (!s || !t) return;
     const dx = t.clientX - s.x;
     const dy = t.clientY - s.y;
+    if (Math.abs(dx) > 8 || Math.abs(dy) > 8) {
+      clearHoldTimer();
+    }
     if (!s.locked) {
       if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) {
         startRef.current = null;
@@ -1958,111 +1997,212 @@ const ChatBubble: React.FC<ChatBubbleProps> = ({
   };
 
   const handleTouchEnd = () => {
+    clearHoldTimer();
+    releaseHoldClickGuard();
     const triggered = Boolean(startRef.current?.triggered);
     startRef.current = null;
     setDragX(0);
     if (triggered) onReply(m);
   };
 
+  const handleMouseDown = (e: React.MouseEvent) => {
+    if (e.button !== 0) return;
+    clearHoldTimer();
+    holdTimerRef.current = window.setTimeout(() => {
+      holdTimerRef.current = null;
+      ignoreBackdropClickRef.current = true;
+      setMenuOpen(true);
+    }, 420);
+  };
+
+  const handleMouseEnd = () => {
+    clearHoldTimer();
+    releaseHoldClickGuard();
+  };
+
+  const handleCopy = async () => {
+    try {
+      await navigator.clipboard?.writeText(m.body);
+      setCopied(true);
+      window.setTimeout(() => {
+        setCopied(false);
+        setMenuOpen(false);
+      }, 350);
+    } catch {
+      setMenuOpen(false);
+    }
+  };
+
   const replyAlpha = Math.min(1, dragX / 42);
 
   return (
-    <motion.div
-      id={`chat-msg-${m.id}`}
-      initial={animateEntrance ? { opacity: 0, y: 10, scale: 0.96 } : false}
-      animate={{ opacity: 1, y: 0, scale: 1 }}
-      transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
-      onTouchStart={handleTouchStart}
-      onTouchMove={handleTouchMove}
-      onTouchEnd={handleTouchEnd}
-      onTouchCancel={handleTouchEnd}
-      className={`group relative flex items-end gap-1.5 ${mine ? 'justify-end' : 'justify-start'}`}
-    >
-      {dragX > 2 && (
-        <span
-          aria-hidden="true"
-          style={{ opacity: replyAlpha, transform: `scale(${0.75 + replyAlpha * 0.25})` }}
-          className="absolute left-1 top-1/2 -translate-y-1/2 w-7 h-7 rounded-full bg-white/10 text-white flex items-center justify-center pointer-events-none"
-        >
-          <CornerUpLeft className="w-3.5 h-3.5" />
-        </span>
-      )}
+    <>
+      <motion.div
+        id={`chat-msg-${m.id}`}
+        initial={animateEntrance ? { opacity: 0, y: 10, scale: 0.96 } : false}
+        animate={{ opacity: 1, y: 0, scale: 1 }}
+        transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+        onTouchStart={handleTouchStart}
+        onTouchMove={handleTouchMove}
+        onTouchEnd={handleTouchEnd}
+        onTouchCancel={handleTouchEnd}
+        onMouseDown={handleMouseDown}
+        onMouseUp={handleMouseEnd}
+        onMouseLeave={handleMouseEnd}
+        onContextMenu={(e) => {
+          e.preventDefault();
+          clearHoldTimer();
+          ignoreBackdropClickRef.current = false;
+          setMenuOpen(true);
+        }}
+        className={`group relative flex items-end gap-1.5 ${mine ? 'justify-end' : 'justify-start'}`}
+      >
+        {dragX > 2 && (
+          <span
+            aria-hidden="true"
+            style={{ opacity: replyAlpha, transform: `scale(${0.75 + replyAlpha * 0.25})` }}
+            className="absolute left-1 top-1/2 -translate-y-1/2 w-7 h-7 rounded-full bg-white/10 text-white flex items-center justify-center pointer-events-none"
+          >
+            <CornerUpLeft className="w-3.5 h-3.5" />
+          </span>
+        )}
 
-      {mine && (
-        <div className="flex items-center gap-0.5 shrink-0">
-          {confirmUnsend ? (
-            <button
-              type="button"
-              disabled={deleting}
-              onClick={() => onDelete(m.id)}
-              onBlur={() => setConfirmUnsend(false)}
-              className="px-2 py-1 rounded-full bg-rose-500/25 border border-rose-400/40 text-[10px] font-semibold text-rose-200 cursor-pointer disabled:opacity-50"
-            >
-              {deleting ? '…' : 'Unsend'}
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={() => setConfirmUnsend(true)}
-              aria-label="Delete message"
-              title="Delete message"
-              className="opacity-35 hover:opacity-100 group-hover:opacity-100 focus:opacity-100 p-1.5 rounded-full text-zinc-500 hover:text-rose-300 transition-opacity cursor-pointer flex items-center justify-center"
-            >
-              <Trash2 className="w-3 h-3" />
-            </button>
-          )}
+        {mine && (
           <button
             type="button"
             onClick={() => onReply(m)}
             aria-label="Reply to message"
-            className="opacity-0 group-hover:opacity-100 focus:opacity-100 p-1.5 rounded-full text-zinc-500 hover:text-white transition-opacity cursor-pointer flex items-center justify-center"
+            className="hidden sm:flex opacity-0 group-hover:opacity-100 focus:opacity-100 p-1.5 rounded-full text-zinc-500 hover:text-white transition-opacity cursor-pointer shrink-0 items-center justify-center"
           >
             <CornerUpLeft className="w-3.5 h-3.5" />
           </button>
-        </div>
-      )}
+        )}
 
-      <div
-        style={{
-          transform: dragX > 0 ? `translate3d(${dragX}px, 0, 0)` : undefined,
-          transition: dragX === 0 ? 'transform 220ms cubic-bezier(0.22, 1, 0.36, 1)' : 'none',
-        }}
-        className={`max-w-[82%] rounded-2xl border px-3.5 py-2 space-y-1 select-text ${
-          mine ? `rounded-br-sm ${theme.mineBubbleClass}` : 'rounded-bl-sm bg-[#111118] border-white/[0.08] text-zinc-100'
-        } ${isTarget ? 'ring-2 ring-white/50' : ''}`}
-      >
-        {m.replyTo && (
+        <div
+          style={{
+            transform: dragX > 0 ? `translate3d(${dragX}px, 0, 0)` : undefined,
+            transition: dragX === 0 ? 'transform 220ms cubic-bezier(0.22, 1, 0.36, 1)' : 'none',
+            WebkitTouchCallout: 'none',
+          }}
+          className={`max-w-[82%] rounded-2xl border px-3.5 py-2 space-y-1 select-none ${
+            mine ? `rounded-br-sm ${theme.mineBubbleClass}` : 'rounded-bl-sm bg-[#111118] border-white/[0.08] text-zinc-100'
+          } ${isTarget ? 'ring-2 ring-white/50' : ''} ${menuOpen ? 'ring-2 ring-white/35 scale-[0.98]' : ''}`}
+        >
+          {m.replyTo && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onJumpToQuote(m.replyTo!.id);
+              }}
+              className={`w-full text-left rounded-lg border-l-2 px-2.5 py-1.5 mb-1 ${theme.quoteBarClass} cursor-pointer`}
+            >
+              <p className={`text-[10px] font-semibold truncate ${theme.accentTextClass}`}>
+                {m.replyTo.senderId === currentUserId ? 'You' : m.replyTo.senderName}
+              </p>
+              <p className="text-[11px] text-zinc-300 truncate">{m.replyTo.body}</p>
+            </button>
+          )}
+          <p className="text-sm leading-relaxed break-words whitespace-pre-wrap">{m.body}</p>
+          <p className="text-[10px] font-mono text-zinc-400 text-right leading-none pt-0.5">
+            {timeAgo(m.createdAt)}
+          </p>
+        </div>
+
+        {!mine && (
           <button
             type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              onJumpToQuote(m.replyTo!.id);
-            }}
-            className={`w-full text-left rounded-lg border-l-2 px-2.5 py-1.5 mb-1 ${theme.quoteBarClass} cursor-pointer`}
+            onClick={() => onReply(m)}
+            aria-label="Reply to message"
+            className="hidden sm:flex opacity-0 group-hover:opacity-100 focus:opacity-100 p-1.5 rounded-full text-zinc-500 hover:text-white transition-opacity cursor-pointer shrink-0 items-center justify-center"
           >
-            <p className={`text-[10px] font-semibold truncate ${theme.accentTextClass}`}>
-              {m.replyTo.senderId === currentUserId ? 'You' : m.replyTo.senderName}
-            </p>
-            <p className="text-[11px] text-zinc-300 truncate">{m.replyTo.body}</p>
+            <CornerUpLeft className="w-3.5 h-3.5" />
           </button>
         )}
-        <p className="text-sm leading-relaxed break-words whitespace-pre-wrap">{m.body}</p>
-        <p className="text-[10px] font-mono text-zinc-400 text-right leading-none pt-0.5">
-          {timeAgo(m.createdAt)}
-        </p>
-      </div>
+      </motion.div>
 
-      {!mine && (
-        <button
-          type="button"
-          onClick={() => onReply(m)}
-          aria-label="Reply to message"
-          className="opacity-0 group-hover:opacity-100 focus:opacity-100 p-1.5 rounded-full text-zinc-500 hover:text-white transition-opacity cursor-pointer shrink-0 flex items-center justify-center"
-        >
-          <CornerUpLeft className="w-3.5 h-3.5" />
-        </button>
-      )}
-    </motion.div>
+      {typeof document !== 'undefined' &&
+        createPortal(
+          <AnimatePresence>
+            {menuOpen && (
+              <motion.div
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.16 }}
+                onClick={() => {
+                  if (ignoreBackdropClickRef.current) return;
+                  setMenuOpen(false);
+                }}
+                className="fixed inset-0 z-[80] bg-black/70 backdrop-blur-sm flex items-center justify-center p-5"
+              >
+                <motion.div
+                  initial={{ opacity: 0, scale: 0.94, y: 10 }}
+                  animate={{ opacity: 1, scale: 1, y: 0 }}
+                  exit={{ opacity: 0, scale: 0.94, y: 8 }}
+                  transition={spring.snappy}
+                  onClick={(e) => e.stopPropagation()}
+                  className="w-full max-w-xs space-y-2.5"
+                >
+                  <div
+                    className={`rounded-2xl border px-3.5 py-2.5 space-y-1 ${
+                      mine ? theme.mineBubbleClass : 'bg-[#111118] border-white/[0.1] text-zinc-100'
+                    }`}
+                  >
+                    <p className="text-sm leading-relaxed break-words whitespace-pre-wrap line-clamp-5">
+                      {m.body}
+                    </p>
+                    <p className="text-[10px] font-mono text-zinc-400 text-right leading-none">
+                      {timeAgo(m.createdAt)}
+                    </p>
+                  </div>
+
+                  <div className="rounded-2xl bg-[#14141C] border border-white/[0.1] overflow-hidden divide-y divide-white/[0.06] shadow-2xl">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMenuOpen(false);
+                        onReply(m);
+                      }}
+                      className="w-full px-4 py-3 text-left text-sm font-medium text-zinc-100 hover:bg-white/[0.06] flex items-center justify-between transition-colors cursor-pointer"
+                    >
+                      <span>Reply</span>
+                      <CornerUpLeft className="w-4 h-4 text-zinc-400" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleCopy()}
+                      className="w-full px-4 py-3 text-left text-sm font-medium text-zinc-100 hover:bg-white/[0.06] flex items-center justify-between transition-colors cursor-pointer"
+                    >
+                      <span>{copied ? 'Copied' : 'Copy'}</span>
+                      {copied ? (
+                        <Check className="w-4 h-4 text-emerald-400" />
+                      ) : (
+                        <Copy className="w-4 h-4 text-zinc-400" />
+                      )}
+                    </button>
+                    {mine && (
+                      <button
+                        type="button"
+                        disabled={deleting}
+                        onClick={() => {
+                          setMenuOpen(false);
+                          onDelete(m.id);
+                        }}
+                        className="w-full px-4 py-3 text-left text-sm font-semibold text-rose-300 hover:bg-rose-500/10 flex items-center justify-between transition-colors cursor-pointer disabled:opacity-50"
+                      >
+                        <span>{deleting ? 'Deleting…' : 'Delete message'}</span>
+                        <Trash2 className="w-4 h-4 text-rose-400" />
+                      </button>
+                    )}
+                  </div>
+                </motion.div>
+              </motion.div>
+            )}
+          </AnimatePresence>,
+          document.body,
+        )}
+    </>
   );
 };
 
