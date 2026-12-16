@@ -17,58 +17,6 @@ interface SortAndReorderBarProps<K extends string> {
   itemCount: number;
 }
 
-/** Slim right-edge scroll indicator visible only while Reorder mode is active on scrollable lists. */
-const ReorderScrollRail: React.FC = () => {
-  const [metrics, setMetrics] = useState<{ visible: boolean; topPct: number; heightPct: number }>({
-    visible: false,
-    topPct: 0,
-    heightPct: 30,
-  });
-
-  useEffect(() => {
-    const update = () => {
-      const doc = document.documentElement;
-      const scrollHeight = doc.scrollHeight;
-      const clientHeight = window.innerHeight;
-      const maxScroll = scrollHeight - clientHeight;
-      if (maxScroll <= 40) {
-        setMetrics({ visible: false, topPct: 0, heightPct: 100 });
-        return;
-      }
-      const heightPct = Math.max(14, Math.min(70, (clientHeight / scrollHeight) * 100));
-      const progress = Math.max(0, Math.min(1, window.scrollY / maxScroll));
-      const topPct = progress * (100 - heightPct);
-      setMetrics({ visible: true, topPct, heightPct });
-    };
-
-    update();
-    window.addEventListener('scroll', update, { passive: true });
-    window.addEventListener('resize', update);
-    return () => {
-      window.removeEventListener('scroll', update);
-      window.removeEventListener('resize', update);
-    };
-  }, []);
-
-  if (!metrics.visible) return null;
-
-  return (
-    <div
-      aria-hidden="true"
-      className="pointer-events-none fixed right-1 top-20 bottom-24 z-30 w-1 rounded-full bg-white/10"
-    >
-      <div
-        className="w-full rounded-full bg-accent-400/75 transition-[top] duration-75"
-        style={{
-          position: 'absolute',
-          top: `${metrics.topPct}%`,
-          height: `${metrics.heightPct}%`,
-        }}
-      />
-    </div>
-  );
-};
-
 /** Compact inline Sort dropdown icon button matching Search/Filter controls in TodayRow. */
 export function InlineSortButton<K extends string>({
   options,
@@ -166,30 +114,27 @@ export const InlineReorderButton: React.FC<{
 }> = ({ canReorder, reordering, onToggleReorder, itemCount }) => {
   if (!canReorder || (itemCount === 0 && !reordering)) return null;
   return (
-    <>
-      {reordering && <ReorderScrollRail />}
-      <button
-        type="button"
-        onClick={onToggleReorder}
-        aria-pressed={reordering}
-        aria-label={reordering ? 'Done reordering' : 'Reorder items'}
-        title={reordering ? 'Done reordering' : 'Reorder items'}
-        className={`hit-44 shrink-0 h-8 rounded-full border flex items-center justify-center gap-1 transition-colors active:scale-95 cursor-pointer ${
-          reordering
-            ? 'px-2.5 bg-white border-white text-zinc-950 text-[11px] font-semibold shadow-md'
-            : 'w-8 bg-white/[0.04] text-white/70 hover:text-white hover:bg-white/[0.08] border-white/[0.08]'
-        }`}
-      >
-        {reordering ? (
-          <>
-            <Check className="w-3.5 h-3.5 shrink-0" />
-            <span>Done</span>
-          </>
-        ) : (
-          <GripVertical className="w-3.5 h-3.5 shrink-0" strokeWidth={1.75} />
-        )}
-      </button>
-    </>
+    <button
+      type="button"
+      onClick={onToggleReorder}
+      aria-pressed={reordering}
+      aria-label={reordering ? 'Done reordering' : 'Reorder items'}
+      title={reordering ? 'Done reordering' : 'Reorder items'}
+      className={`hit-44 shrink-0 h-8 rounded-full border flex items-center justify-center gap-1 transition-colors active:scale-95 cursor-pointer ${
+        reordering
+          ? 'px-2.5 bg-white border-white text-zinc-950 text-[11px] font-semibold shadow-md'
+          : 'w-8 bg-white/[0.04] text-white/70 hover:text-white hover:bg-white/[0.08] border-white/[0.08]'
+      }`}
+    >
+      {reordering ? (
+        <>
+          <Check className="w-3.5 h-3.5 shrink-0" />
+          <span>Done</span>
+        </>
+      ) : (
+        <GripVertical className="w-3.5 h-3.5 shrink-0" strokeWidth={1.75} />
+      )}
+    </button>
   );
 };
 
@@ -222,10 +167,8 @@ export function SortAndReorderBar<K extends string>({
   if (itemCount === 0 && !reordering) return null;
 
   return (
-    <>
-      {reordering && <ReorderScrollRail />}
-      <div className="flex items-center justify-between gap-2">
-        <div ref={menuRef} className="relative">
+    <div className="flex items-center justify-between gap-2">
+      <div ref={menuRef} className="relative">
           <button
             type="button"
             onClick={() => setMenuOpen((v) => !v)}
@@ -302,6 +245,5 @@ export function SortAndReorderBar<K extends string>({
           </div>
         )}
       </div>
-    </>
   );
 }

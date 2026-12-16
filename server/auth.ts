@@ -16,7 +16,7 @@ import {
   createSession,
   requireAuth,
   revokeAllSessions,
-  revokeSession,
+  revokeSessionByToken,
   rotateRefreshToken,
   signAccessToken,
 } from './authn.js';
@@ -222,9 +222,9 @@ authRouter.post(
 authRouter.post(
   '/logout',
   handler(async (req, res) => {
+    requireClientHeader(req);
     const cookie = readCookie(req, REFRESH_COOKIE);
-    const sessionId = cookie?.split('.')[0];
-    if (sessionId && /^[0-9a-f-]{36}$/i.test(sessionId)) await revokeSession(sessionId, 'logout');
+    if (cookie) await revokeSessionByToken(cookie, 'logout');
     clearRefreshCookie(res);
     res.json({ ok: true });
   })
@@ -340,17 +340,35 @@ authRouter.post(
   })
 );
 
+const DELETE_REAUTH_WINDOW_SECONDS = 120;
+
 authRouter.delete(
   '/account',
   requireAuth,
   handler(async (req, res) => {
     const { userId, reauthAt } = auth(req);
-    const { confirm } = parse(z.object({ confirm: z.literal('DELETE MY ACCOUNT') }), req.body);
+    await rateLimit(`delacct:user:${userId}`, 5, 900);
+    const { confirm, confirmName } = parse(
+      z.object({
+        confirm: z.literal('DELETE MY ACCOUNT'),
+        confirmName: z.string().trim().min(1).max(120),
+      }),
+      req.body
+    );
     void confirm;
-    if (Date.now() - reauthAt.getTime() > REAUTH_WINDOW_SECONDS * 1000) {
+    if (Date.now() - reauthAt.getTime() > DELETE_REAUTH_WINDOW_SECONDS * 1000) {
       throw new HttpError(403, 'Please confirm your password again before deleting your account.', 'reauth_required');
     }
     const keys = await tx(async (q) => {
+      const [acct] = await q`
+        SELECT coalesce(up.display_name, '') AS display_name, u.email
+        FROM users u
+        LEFT JOIN user_profiles up ON up.user_id = u.id
+        WHERE u.id = ${userId}`;
+      const expectedName = ((acct?.display_name as string) || '').trim() || ((acct?.email as string) || '').trim();
+      if (!expectedName || confirmName !== expectedName) {
+        throw new HttpError(400, 'Type your exact account name to confirm deletion.', 'name_mismatch');
+      }
       await detachMember(q, userId, 'account_deleted');
       const media = await q`SELECT object_key FROM media_objects WHERE owner_user_id = ${userId}`;
       await q`DELETE FROM users WHERE id = ${userId}`; // media rows cascade

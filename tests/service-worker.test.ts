@@ -117,7 +117,15 @@ describe('service worker push', () => {
   });
 
   it('opens the app when it is closed, and only ever its own screens', async () => {
-    for (const [asked, opened] of [['/?open=health', '/?open=health'], ['https://evil.example/', '/'], ['//evil.example', '/'], ['/?open=health&x=1', '/'], [undefined, '/']]) {
+    for (const [asked, opened] of [
+      ['/?open=health', '/?open=health'],
+      ['/?open=notifications&thread=11111111-1111-1111-1111-111111111111', '/?open=notifications&thread=11111111-1111-1111-1111-111111111111'],
+      ['/?open=notifications&notif=11111111-1111-1111-1111-111111111111', '/?open=notifications&notif=11111111-1111-1111-1111-111111111111'],
+      ['https://evil.example/', '/'],
+      ['//evil.example', '/'],
+      ['/?open=health&x=1', '/'],
+      [undefined, '/'],
+    ]) {
       const w = worker([{ url: 'https://other.example/' }]);
       await w.dispatch('notificationclick', click(asked));
       assert.deepEqual(plain(w.log), [['open', opened]], String(asked));

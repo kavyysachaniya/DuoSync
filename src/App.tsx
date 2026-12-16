@@ -32,9 +32,9 @@ import { disablePush, syncPush } from './services/push';
 import { ShampooBottleNavIcon, CollaredShirtNavIcon } from './components/SkinIcons';
 import { ToastProvider, useToast } from './components/ui';
 
-const HealthDashboard = lazyWithRetry(() => import('./components/HealthDashboard').then((m) => ({ default: m.HealthDashboard })));
-const SkinDashboard = lazyWithRetry(() => import('./components/SkinDashboard').then((m) => ({ default: m.SkinDashboard })));
-const WardrobeDashboard = lazyWithRetry(() => import('./components/WardrobeDashboard').then((m) => ({ default: m.WardrobeDashboard })));
+const HealthDashboard = lazyWithRetry(() => import('./components/HealthDashboard').then((m) => ({ default: React.memo(m.HealthDashboard) })));
+const SkinDashboard = lazyWithRetry(() => import('./components/SkinDashboard').then((m) => ({ default: React.memo(m.SkinDashboard) })));
+const WardrobeDashboard = lazyWithRetry(() => import('./components/WardrobeDashboard').then((m) => ({ default: React.memo(m.WardrobeDashboard) })));
 const AccountModal = lazyWithRetry(() => import('./components/AccountModal').then((m) => ({ default: m.AccountModal })));
 const OnboardingFlow = lazyWithRetry(() => import('./components/OnboardingFlow').then((m) => ({ default: m.OnboardingFlow })));
 const LandingPage = lazyWithRetry(() => import('./components/landing/LandingPage').then((m) => ({ default: m.LandingPage })));
@@ -379,6 +379,9 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
   const [skinFocusProductId, setSkinFocusProductId] = useState<string | null>(null);
   const [openChecklistSignal, setOpenChecklistSignal] = useState(0);
   const [defaultChecklistSlot, setDefaultChecklistSlot] = useState<'day' | 'night' | undefined>(undefined);
+  const [openCycleToken, setOpenCycleToken] = useState(0);
+  const [inboxDeepLinkThreadId, setInboxDeepLinkThreadId] = useState<string | null>(null);
+  const [inboxDeepLinkNotifId, setInboxDeepLinkNotifId] = useState<string | null>(null);
   const [selectedDate, setSelectedDate] = useState<string>(todayDate);
   // Someone looking at "today" keeps looking at today when the date changes; a chosen past day stays.
   const lastToday = useRef(todayDate);
@@ -501,31 +504,30 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
   }, [activeSection]);
 
   const [displaySlot, setDisplaySlot] = useState<ProfileSlot>(activeSlot);
-  const [slotFadingOut, setSlotFadingOut] = useState(false);
-  const slotTimerRef = useRef<number | null>(null);
+  const [slotPhase, setSlotPhase] = useState<'idle' | 'out' | 'prep' | 'in'>('idle');
+  const [slotDirection, setSlotDirection] = useState<1 | -1>(1);
 
   useEffect(() => {
-    if (!slotFadingOut && displaySlot !== activeSlot) {
+    if (slotPhase === 'idle' && displaySlot !== activeSlot) {
       setDisplaySlot(activeSlot);
     }
-  }, [activeSlot, displaySlot, slotFadingOut]);
-
-  useEffect(() => {
-    return () => {
-      if (slotTimerRef.current) window.clearTimeout(slotTimerRef.current);
-    };
-  }, []);
+  }, [activeSlot, displaySlot, slotPhase]);
 
   // A tapped notification says where to go: through the address when it opens the app, or by message when it is open.
   useEffect(() => {
     const goTo = (path: string) => {
-      const target = new URL(path, window.location.origin).searchParams.get('open');
+      const parsedUrl = new URL(path, window.location.origin);
+      const target = parsedUrl.searchParams.get('open');
       if (target !== 'notifications' && target !== 'health' && target !== 'skin') return;
       // Whatever was open is closed first, so the destination is the only thing on screen.
       setIsAccountModalOpen(false);
       setSuggestOpen(false);
       setFitsVisit((n) => n + 1);
       if (target === 'notifications') {
+        const threadParam = parsedUrl.searchParams.get('thread');
+        const notifParam = parsedUrl.searchParams.get('notif');
+        setInboxDeepLinkThreadId(threadParam || null);
+        setInboxDeepLinkNotifId(notifParam || null);
         setInboxMounted(true);
         setInboxOpen(true);
       } else {
@@ -536,7 +538,7 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
         setActiveSection('health');
         setActiveSlot('self');
       } else if (target === 'skin') {
-        const routineParam = new URL(path, window.location.origin).searchParams.get('routine');
+        const routineParam = parsedUrl.searchParams.get('routine');
         setDefaultChecklistSlot(routineParam === 'day' || routineParam === 'night' ? routineParam : undefined);
         setVisitedSections((prev) => (prev.skin ? prev : { ...prev, skin: true }));
         setActiveSection('skin');
@@ -561,8 +563,8 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
   const displayOtherProfile = displayProfile?.slot === 'partner' ? selfProfile : partnerProfile;
   const displayReadOnly = displayProfile?.slot === 'partner';
   const headerAvatarPhoto = activeProfile?.slot === 'partner' ? (me.partner?.avatarUrl ?? null) : (me.profile?.avatarUrl ?? null);
-  // The setup screens set their own accent while they are open.
-  useAccent(manualWizardOpen ? undefined : activeProfile?.gender ?? me.profile?.gender);
+  // The setup screens set their own accent while they are open; dashboard accent follows displayProfile so colour swaps while faded out.
+  useAccent(manualWizardOpen ? undefined : displayProfile?.gender ?? me.profile?.gender);
 
   // Compatibility with the dashboards' original completion lookups: `${slot}_${productId}_${date}`.
   const routineCompletionsMap = useMemo(() => {
@@ -662,16 +664,38 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
       return;
     }
     if (slot === activeSlot) return;
+    setSlotDirection(slot === 'partner' ? 1 : -1);
     setActiveSlot(slot);
-    if (slotTimerRef.current) window.clearTimeout(slotTimerRef.current);
-    setSlotFadingOut(true);
-    slotTimerRef.current = window.setTimeout(() => {
-      startTransition(() => {
-        setDisplaySlot(slot);
-        setSlotFadingOut(false);
-      });
-    }, 150);
+    setSlotPhase('out');
   };
+
+  const slotAnimateProps = (sectionKey: TopNavSection) => ({
+    animate:
+      slotPhase === 'out'
+        ? { opacity: 0, x: -14 * slotDirection }
+        : slotPhase === 'prep'
+        ? { opacity: 0, x: 14 * slotDirection }
+        : { opacity: 1, x: 0 },
+    transition:
+      slotPhase === 'prep'
+        ? { duration: 0 }
+        : slotPhase === 'out'
+        ? { duration: 0.16, ease: [0.4, 0, 1, 1] as const }
+        : { duration: 0.34, ease: [0.22, 1, 0.36, 1] as const },
+    onAnimationComplete: () => {
+      if (activeSection !== sectionKey) return;
+      if (slotPhase === 'out') {
+        startTransition(() => {
+          setDisplaySlot(activeSlot);
+          setSlotPhase('prep');
+        });
+      } else if (slotPhase === 'prep') {
+        setSlotPhase('in');
+      } else if (slotPhase === 'in') {
+        setSlotPhase('idle');
+      }
+    },
+  });
 
   if (manualWizardOpen) {
     return (
@@ -850,16 +874,15 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
       {/* Main Content Area: keep visited sections mounted so images & exact scroll offsets stay preserved */}
       <main className="max-w-6xl w-full mx-auto flex-1 px-3 sm:px-6 pt-3 sm:pt-5 pb-[calc(5.5rem+env(safe-area-inset-bottom,0px))] sm:pb-12 min-w-0 min-h-[calc(100dvh-9.5rem)]">
         {visitedSections.health && (
-          <div
+          <motion.div
             hidden={activeSection !== 'health'}
+            initial={false}
             style={
-              activeSection === 'health'
+              activeSection === 'health' && slotPhase === 'idle'
                 ? { animation: 'sectionEnter 460ms var(--ease-ios) both' }
                 : undefined
             }
-            className={`transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
-              slotFadingOut ? 'opacity-0 translate-y-1.5' : 'opacity-100 translate-y-0'
-            }`}
+            {...slotAnimateProps('health')}
           >
             <AppErrorBoundary compact key="boundary-health">
               <Suspense fallback={<DashboardFallback section="health" />}>
@@ -881,23 +904,23 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
                   onUpdateCycleSettings={actions.updateCycleSettings}
                   onTogglePartnerAlerts={actions.setPartnerCycleAlerts}
                   onSendCareCheckin={actions.sendCycleCareCheckin}
+                  openCycleToken={openCycleToken}
                 />
               </Suspense>
             </AppErrorBoundary>
-          </div>
+          </motion.div>
         )}
 
         {visitedSections.skin && (
-          <div
+          <motion.div
             hidden={activeSection !== 'skin'}
+            initial={false}
             style={
-              activeSection === 'skin'
+              activeSection === 'skin' && slotPhase === 'idle'
                 ? { animation: 'sectionEnter 460ms var(--ease-ios) both' }
                 : undefined
             }
-            className={`transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
-              slotFadingOut ? 'opacity-0 translate-y-1.5' : 'opacity-100 translate-y-0'
-            }`}
+            {...slotAnimateProps('skin')}
           >
             <AppErrorBoundary compact key="boundary-skin">
               <Suspense fallback={<DashboardFallback section="skin" />}>
@@ -926,20 +949,19 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
                 />
               </Suspense>
             </AppErrorBoundary>
-          </div>
+          </motion.div>
         )}
 
         {visitedSections.wardrobe && (
-          <div
+          <motion.div
             hidden={activeSection !== 'wardrobe'}
+            initial={false}
             style={
-              activeSection === 'wardrobe'
+              activeSection === 'wardrobe' && slotPhase === 'idle'
                 ? { animation: 'sectionEnter 460ms var(--ease-ios) both' }
                 : undefined
             }
-            className={`transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
-              slotFadingOut ? 'opacity-0 translate-y-1.5' : 'opacity-100 translate-y-0'
-            }`}
+            {...slotAnimateProps('wardrobe')}
           >
             <AppErrorBoundary compact key={`boundary-wardrobe-${fitsVisit}`}>
               <Suspense fallback={<DashboardFallback section="wardrobe" />}>
@@ -974,7 +996,7 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
                 />
               </Suspense>
             </AppErrorBoundary>
-          </div>
+          </motion.div>
         )}
       </main>
 
@@ -1100,10 +1122,24 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
               selectSection('health');
               if (whose) setActiveSlot(whose === 'partner' && partnerProfile ? 'partner' : 'self');
             }}
+            onOpenPartnerCycle={() => {
+              selectSection('health');
+              const targetSlot: ProfileSlot = partnerProfile ? 'partner' : 'self';
+              setActiveSlot(targetSlot);
+              setDisplaySlot(targetSlot);
+              setSlotPhase('idle');
+              setOpenCycleToken((n) => n + 1);
+            }}
             onOpenSkinProduct={(productId) => {
               selectSection('skin');
               setActiveSlot('self');
               if (productId) setSkinFocusProductId(productId);
+            }}
+            initialThreadId={inboxDeepLinkThreadId}
+            initialNotifId={inboxDeepLinkNotifId}
+            onClearDeepLink={() => {
+              setInboxDeepLinkThreadId(null);
+              setInboxDeepLinkNotifId(null);
             }}
           />
         </Suspense>

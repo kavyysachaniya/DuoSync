@@ -139,7 +139,7 @@ async function notifyPartnerOfCycleEvent(opts: {
 
     const ownerName = (row.owner_name as string) || 'Your partner';
     const dedupeKey = `${opts.tag}:${opts.ownerUserId}:${opts.dateStr}`;
-    await sql`
+    const [inserted] = await sql`
       INSERT INTO notifications (recipient_id, sender_id, type, payload, dedupe_key)
       VALUES (
         ${row.partner_id},
@@ -156,14 +156,15 @@ async function notifyPartnerOfCycleEvent(opts: {
       ON CONFLICT (recipient_id, dedupe_key) DO UPDATE SET
         payload = excluded.payload,
         read_at = null,
-        created_at = now()`;
+        created_at = now()
+      RETURNING id`;
     await bumpUser(sql, row.partner_id as string);
 
     if (vapidConfig() && (row.notify_partner_on_log || row.partner_opt_in)) {
       await sendPush(row.partner_id as string, {
         title: `${ownerName} ${opts.headline}`,
         body: opts.detail,
-        url: '/?open=health',
+        url: inserted?.id ? `/?open=notifications&notif=${inserted.id}` : '/?open=notifications',
         tag: dedupeKey,
       });
     }

@@ -4,6 +4,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import {
   AlarmClock,
   AlertTriangle,
+  ArrowDown,
   ArrowLeft,
   Bell,
   BellOff,
@@ -105,7 +106,11 @@ interface Props {
   onSaved?: () => void;
   onOpenFits: (whose: 'self' | 'partner') => void;
   onOpenHealth?: (whose?: 'self' | 'partner') => void;
+  onOpenPartnerCycle?: () => void;
   onOpenSkinProduct?: (productId?: string) => void;
+  initialThreadId?: string | null;
+  initialNotifId?: string | null;
+  onClearDeepLink?: () => void;
 }
 
 type InboxTab = 'activity' | 'chats';
@@ -128,7 +133,11 @@ export const NotificationInbox: React.FC<Props> = ({
   onSaved,
   onOpenFits,
   onOpenHealth,
+  onOpenPartnerCycle,
   onOpenSkinProduct,
+  initialThreadId = null,
+  initialNotifId = null,
+  onClearDeepLink,
 }) => {
   const reduced = useReduced();
   const toast = useToast();
@@ -176,9 +185,14 @@ export const NotificationInbox: React.FC<Props> = ({
   const [swipeDx, setSwipeDx] = useState(0);
   const swipeStartRef = useRef<{ x: number; y: number; active: boolean } | null>(null);
   const messagesScrollRef = useRef<HTMLElement | null>(null);
+  const messagesInnerRef = useRef<HTMLDivElement | null>(null);
   const composerRef = useRef<HTMLTextAreaElement | null>(null);
   const prevThreadIdRef = useRef<string | null>(null);
   const prevMsgCountRef = useRef<number>(0);
+  const stickyBottomRef = useRef<boolean>(true);
+  const seenMsgIdsRef = useRef<Set<string>>(new Set());
+  const handledDeepLinkRef = useRef<string | null>(null);
+  const [showScrollBottom, setShowScrollBottom] = useState(false);
 
   const theme = CHAT_THEMES[chatTheme];
 
@@ -252,7 +266,47 @@ export const NotificationInbox: React.FC<Props> = ({
     [load, toast]
   );
 
-  // Presence heartbeat + live WhatsApp-like message refresh while active in a chat thread
+  // Auto-grow chat composer across 1–4 lines seamlessly
+  useEffect(() => {
+    const el = composerRef.current;
+    if (!el || !activeThread) return;
+    el.style.height = 'auto';
+    el.style.height = `${Math.min(112, Math.max(44, el.scrollHeight))}px`;
+  }, [replyDraft, activeThread?.id]);
+
+  // Continuously pin scroll to the newest message during initial open, keyboard resize, and reply quote toggles
+  useEffect(() => {
+    if (!open || !activeThread || threadLoading) return;
+    const scroller = messagesScrollRef.current;
+    const inner = messagesInnerRef.current;
+    if (!scroller || !inner) return;
+
+    const snapIfSticky = () => {
+      if (!stickyBottomRef.current) return;
+      scroller.scrollTop = scroller.scrollHeight;
+      setShowScrollBottom(false);
+    };
+
+    if (typeof ResizeObserver === 'undefined') {
+      snapIfSticky();
+      return;
+    }
+
+    const ro = new ResizeObserver(snapIfSticky);
+    ro.observe(scroller);
+    ro.observe(inner);
+    return () => ro.disconnect();
+  }, [open, activeThread?.id, threadLoading]);
+
+  // Reset deep-link handling whenever drawer closes
+  useEffect(() => {
+    if (!open) {
+      handledDeepLinkRef.current = null;
+      seenMsgIdsRef.current.clear();
+      setShowScrollBottom(false);
+      stickyBottomRef.current = true;
+    }
+  }, [open]);
   useEffect(() => {
     const tid = open && activeThread?.id ? activeThread.id : null;
     if (!tid) {
@@ -290,7 +344,7 @@ export const NotificationInbox: React.FC<Props> = ({
   useEffect(() => {
     if (open) {
       void load();
-      if (activeThread?.id) {
+      if (open && activeThread?.id) {
         void loadThread(activeThread.id, true);
       }
     } else {
@@ -310,7 +364,43 @@ export const NotificationInbox: React.FC<Props> = ({
     }
   }, [open, syncVersion, load, activeThread?.id, loadThread]);
 
-  // Snap directly to the latest message immediately on opening a thread, and smooth-scroll on subsequent incoming/sent messages
+  // Handle push-notification deep-links into a specific chat thread or Activity notification
+  useEffect(() => {
+    if (!open) return;
+    if (initialThreadId && handledDeepLinkRef.current !== `thread:${initialThreadId}`) {
+      handledDeepLinkRef.current = `thread:${initialThreadId}`;
+      const match = threads?.find((t) => t.id === initialThreadId);
+      setTab('chats');
+      setSelectedId(null);
+      setCycleAlertNotif(null);
+      setCareNoteNotif(null);
+      setReplyDraft('');
+      setReplyTarget(null);
+      stickyBottomRef.current = true;
+      seenMsgIdsRef.current.clear();
+      setThreadMessages([]);
+      setActiveThread({
+        id: initialThreadId,
+        title: match?.title || 'Chat',
+        partnerName: match?.partnerName || defaultPartnerName || 'Your partner',
+        partnerPhotoUrl: match?.partnerPhotoUrl ?? defaultPartnerPhotoUrl,
+      });
+      void loadThread(initialThreadId);
+      onClearDeepLink?.();
+      return;
+    }
+    if (initialNotifId && items && handledDeepLinkRef.current !== `notif:${initialNotifId}`) {
+      handledDeepLinkRef.current = `notif:${initialNotifId}`;
+      const found = items.find((n) => n.id === initialNotifId);
+      if (found) {
+        setTab('activity');
+        openRow(found);
+      }
+      onClearDeepLink?.();
+    }
+  });
+
+  // Snap directly to the latest message immediately on opening a thread, and smooth-scroll on new messages
   useLayoutEffect(() => {
     const scroller = messagesScrollRef.current;
     if (!activeThread || !scroller) {
@@ -325,8 +415,23 @@ export const NotificationInbox: React.FC<Props> = ({
     prevMsgCountRef.current = threadMessages.length;
 
     if (isThreadOpen) {
+      seenMsgIdsRef.current = new Set(threadMessages.map((m) => m.id));
+      stickyBottomRef.current = true;
+      setShowScrollBottom(false);
       scroller.scrollTop = scroller.scrollHeight;
-    } else if (countChanged) {
+      let r1 = 0;
+      let r2 = 0;
+      r1 = window.requestAnimationFrame(() => {
+        if (messagesScrollRef.current) messagesScrollRef.current.scrollTop = messagesScrollRef.current.scrollHeight;
+        r2 = window.requestAnimationFrame(() => {
+          if (messagesScrollRef.current) messagesScrollRef.current.scrollTop = messagesScrollRef.current.scrollHeight;
+        });
+      });
+      return () => {
+        window.cancelAnimationFrame(r1);
+        window.cancelAnimationFrame(r2);
+      };
+    } else if (countChanged && stickyBottomRef.current) {
       scroller.scrollTo({ top: scroller.scrollHeight, behavior: 'smooth' });
     }
   }, [activeThread, threadLoading, threadMessages.length, viewportMetrics.height]);
@@ -947,14 +1052,22 @@ export const NotificationInbox: React.FC<Props> = ({
           )}
 
           {/* Main Scrollable Content Area (solid black bg eliminates any transition glitch) */}
-          <main
-            ref={messagesScrollRef}
-            className="flex-1 min-h-0 overflow-y-auto overscroll-contain bg-black px-4 py-3"
-          >
-            <div className="mx-auto max-w-xl min-h-full flex flex-col">
-              {activeThread ? (
-                <div className="flex-1 min-h-full flex flex-col justify-end gap-2 pb-1">
-                  {threadLoading ? (
+          <div className="relative flex-1 min-h-0 flex flex-col bg-black">
+            <main
+              ref={messagesScrollRef}
+              onScroll={() => {
+                const el = messagesScrollRef.current;
+                if (!el || !activeThread) return;
+                const distFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+                stickyBottomRef.current = distFromBottom < 48;
+                setShowScrollBottom(distFromBottom > 120);
+              }}
+              className="flex-1 min-h-0 overflow-y-auto overscroll-contain bg-black px-4 py-3"
+            >
+              <div className="mx-auto max-w-xl min-h-full flex flex-col">
+                {activeThread ? (
+                  <div ref={messagesInnerRef} className="mt-auto flex flex-col gap-2 pb-1">
+                    {threadLoading ? (
                     <div className="space-y-3 py-2" aria-busy="true" aria-label="Loading conversation">
                       <div className="flex justify-start">
                         <div className="max-w-[74%] w-56 rounded-2xl rounded-tl-md bg-[#111118] border border-white/[0.06] px-3.5 py-3 space-y-2">
@@ -982,75 +1095,24 @@ export const NotificationInbox: React.FC<Props> = ({
                     </p>
                   ) : (
                     threadMessages.map((m) => {
-                      const mine = m.senderId === currentUserId;
-                      const isTarget = highlightedMsgId === m.id;
+                      const isNew = !seenMsgIdsRef.current.has(m.id);
+                      if (isNew) seenMsgIdsRef.current.add(m.id);
                       return (
-                        <motion.div
+                        <ChatBubble
                           key={m.id}
-                          id={`chat-msg-${m.id}`}
-                          initial={reduced ? { opacity: 1 } : { opacity: 0, y: 10, scale: 0.96 }}
-                          animate={{ opacity: 1, y: 0, scale: 1 }}
-                          transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
-                          className={`group flex items-end gap-1.5 ${mine ? 'justify-end' : 'justify-start'}`}
-                        >
-                          {mine && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setReplyTarget(m);
-                                composerRef.current?.focus({ preventScroll: true });
-                              }}
-                              aria-label="Reply to message"
-                              className="opacity-0 group-hover:opacity-100 focus:opacity-100 p-1.5 rounded-full text-zinc-500 hover:text-white transition-opacity cursor-pointer shrink-0 flex items-center justify-center"
-                            >
-                              <CornerUpLeft className="w-3.5 h-3.5" />
-                            </button>
-                          )}
-
-                          <div
-                            onClick={() => {
-                              setReplyTarget(m);
-                              composerRef.current?.focus({ preventScroll: true });
-                            }}
-                            className={`max-w-[82%] rounded-2xl border px-3.5 py-2 space-y-1 cursor-pointer transition-all active:scale-[0.99] ${
-                              mine ? `rounded-br-sm ${theme.mineBubbleClass}` : 'rounded-bl-sm bg-[#111118] border-white/[0.08] text-zinc-100'
-                            } ${isTarget ? 'ring-2 ring-white/50' : ''}`}
-                          >
-                            {m.replyTo && (
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  jumpToQuotedMessage(m.replyTo!.id);
-                                }}
-                                className={`w-full text-left rounded-lg border-l-2 px-2.5 py-1.5 mb-1 ${theme.quoteBarClass} cursor-pointer`}
-                              >
-                                <p className={`text-[10px] font-semibold truncate ${theme.accentTextClass}`}>
-                                  {m.replyTo.senderId === currentUserId ? 'You' : m.replyTo.senderName}
-                                </p>
-                                <p className="text-[11px] text-zinc-300 truncate">{m.replyTo.body}</p>
-                              </button>
-                            )}
-                            <p className="text-sm leading-relaxed break-words whitespace-pre-wrap">{m.body}</p>
-                            <p className="text-[10px] font-mono text-zinc-400 text-right leading-none pt-0.5">
-                              {timeAgo(m.createdAt)}
-                            </p>
-                          </div>
-
-                          {!mine && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setReplyTarget(m);
-                                composerRef.current?.focus({ preventScroll: true });
-                              }}
-                              aria-label="Reply to message"
-                              className="opacity-0 group-hover:opacity-100 focus:opacity-100 p-1.5 rounded-full text-zinc-500 hover:text-white transition-opacity cursor-pointer shrink-0 flex items-center justify-center"
-                            >
-                              <CornerUpLeft className="w-3.5 h-3.5" />
-                            </button>
-                          )}
-                        </motion.div>
+                          m={m}
+                          mine={m.senderId === currentUserId}
+                          currentUserId={currentUserId}
+                          theme={theme}
+                          isTarget={highlightedMsgId === m.id}
+                          animateEntrance={isNew && !reduced}
+                          timeAgo={timeAgo}
+                          onReply={(msg) => {
+                            setReplyTarget(msg);
+                            composerRef.current?.focus({ preventScroll: true });
+                          }}
+                          onJumpToQuote={jumpToQuotedMessage}
+                        />
                       );
                     })
                   )}
@@ -1194,7 +1256,8 @@ export const NotificationInbox: React.FC<Props> = ({
                         variant="secondary"
                         onClick={() => {
                           onClose();
-                          onOpenHealth?.('partner');
+                          if (onOpenPartnerCycle) onOpenPartnerCycle();
+                          else onOpenHealth?.('partner');
                         }}
                       >
                         Open Partner Cycle
@@ -1320,7 +1383,9 @@ export const NotificationInbox: React.FC<Props> = ({
                               </span>
                             </span>
                             {t.unreadCount > 0 ? (
-                              <span className="h-2.5 w-2.5 rounded-full bg-rose-500 shrink-0" />
+                              <span className="px-1.5 py-0.5 min-w-[20px] text-center rounded-full bg-rose-500 text-white text-[10px] font-mono font-bold leading-none shrink-0">
+                                {t.unreadCount}
+                              </span>
                             ) : (
                               <ChevronRight className="w-4 h-4 text-zinc-600 shrink-0" />
                             )}
@@ -1410,6 +1475,30 @@ export const NotificationInbox: React.FC<Props> = ({
             </div>
           </main>
 
+          {/* Floating Jump-to-Latest Pill when scrolled up inside a thread */}
+          <AnimatePresence>
+            {activeThread && !threadLoading && showScrollBottom && (
+              <motion.button
+                type="button"
+                initial={{ opacity: 0, scale: 0.85, y: 6 }}
+                animate={{ opacity: 1, scale: 1, y: 0 }}
+                exit={{ opacity: 0, scale: 0.85, y: 6 }}
+                transition={{ duration: 0.16 }}
+                onClick={() => {
+                  const scroller = messagesScrollRef.current;
+                  stickyBottomRef.current = true;
+                  setShowScrollBottom(false);
+                  if (scroller) scroller.scrollTo({ top: scroller.scrollHeight, behavior: 'smooth' });
+                }}
+                aria-label="Scroll to latest message"
+                className="absolute right-4 bottom-3 z-20 w-9 h-9 rounded-full bg-[#15151E] border border-white/15 text-zinc-200 hover:text-white hover:bg-[#1E1E2A] shadow-xl flex items-center justify-center cursor-pointer active:scale-95"
+              >
+                <ArrowDown className="w-4 h-4" />
+              </motion.button>
+            )}
+          </AnimatePresence>
+        </div>
+
           {/* Sticky Chat Composer with Telegram-Style Reply Bar pinned above keyboard */}
           {activeThread && (
             <form
@@ -1466,6 +1555,8 @@ export const NotificationInbox: React.FC<Props> = ({
                   value={replyDraft}
                   onChange={(e) => setReplyDraft(e.target.value)}
                   onFocus={() => {
+                    stickyBottomRef.current = true;
+                    setShowScrollBottom(false);
                     window.setTimeout(() => {
                       const el = messagesScrollRef.current;
                       if (el) el.scrollTop = el.scrollHeight;
@@ -1542,6 +1633,147 @@ export const NotificationInbox: React.FC<Props> = ({
       )}
     </AnimatePresence>,
     document.body
+  );
+};
+
+interface ChatBubbleProps {
+  m: ChatMessageDoc;
+  mine: boolean;
+  currentUserId: string;
+  theme: ChatThemeTokens;
+  isTarget: boolean;
+  animateEntrance: boolean;
+  timeAgo: (iso: string) => string;
+  onReply: (m: ChatMessageDoc) => void;
+  onJumpToQuote: (id: string) => void;
+}
+
+const ChatBubble: React.FC<ChatBubbleProps> = ({
+  m,
+  mine,
+  currentUserId,
+  theme,
+  isTarget,
+  animateEntrance,
+  timeAgo,
+  onReply,
+  onJumpToQuote,
+}) => {
+  const [dragX, setDragX] = useState(0);
+  const startRef = useRef<{ x: number; y: number; locked: boolean; triggered: boolean } | null>(null);
+
+  const handleTouchStart = (e: React.TouchEvent) => {
+    const t = e.touches[0];
+    if (!t || t.clientX < 24) return; // leave screen left-edge back gesture clear
+    startRef.current = { x: t.clientX, y: t.clientY, locked: false, triggered: false };
+  };
+
+  const handleTouchMove = (e: React.TouchEvent) => {
+    const s = startRef.current;
+    const t = e.touches[0];
+    if (!s || !t) return;
+    const dx = t.clientX - s.x;
+    const dy = t.clientY - s.y;
+    if (!s.locked) {
+      if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) {
+        startRef.current = null;
+        return;
+      }
+      if (dx > 8 && Math.abs(dx) > Math.abs(dy) * 1.15) {
+        s.locked = true;
+      } else {
+        return;
+      }
+    }
+    e.stopPropagation();
+    const clamped = Math.max(0, Math.min(64, dx * 0.65));
+    setDragX(clamped);
+    if (clamped >= 42) s.triggered = true;
+  };
+
+  const handleTouchEnd = () => {
+    const triggered = Boolean(startRef.current?.triggered);
+    startRef.current = null;
+    setDragX(0);
+    if (triggered) onReply(m);
+  };
+
+  const replyAlpha = Math.min(1, dragX / 42);
+
+  return (
+    <motion.div
+      id={`chat-msg-${m.id}`}
+      initial={animateEntrance ? { opacity: 0, y: 10, scale: 0.96 } : false}
+      animate={{ opacity: 1, y: 0, scale: 1 }}
+      transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+      onTouchStart={handleTouchStart}
+      onTouchMove={handleTouchMove}
+      onTouchEnd={handleTouchEnd}
+      onTouchCancel={handleTouchEnd}
+      className={`group relative flex items-end gap-1.5 ${mine ? 'justify-end' : 'justify-start'}`}
+    >
+      {dragX > 2 && (
+        <span
+          aria-hidden="true"
+          style={{ opacity: replyAlpha, transform: `scale(${0.75 + replyAlpha * 0.25})` }}
+          className="absolute left-1 top-1/2 -translate-y-1/2 w-7 h-7 rounded-full bg-white/10 text-white flex items-center justify-center pointer-events-none"
+        >
+          <CornerUpLeft className="w-3.5 h-3.5" />
+        </span>
+      )}
+
+      {mine && (
+        <button
+          type="button"
+          onClick={() => onReply(m)}
+          aria-label="Reply to message"
+          className="opacity-0 group-hover:opacity-100 focus:opacity-100 p-1.5 rounded-full text-zinc-500 hover:text-white transition-opacity cursor-pointer shrink-0 flex items-center justify-center"
+        >
+          <CornerUpLeft className="w-3.5 h-3.5" />
+        </button>
+      )}
+
+      <div
+        style={{
+          transform: dragX > 0 ? `translate3d(${dragX}px, 0, 0)` : undefined,
+          transition: dragX === 0 ? 'transform 220ms cubic-bezier(0.22, 1, 0.36, 1)' : 'none',
+        }}
+        className={`max-w-[82%] rounded-2xl border px-3.5 py-2 space-y-1 select-text ${
+          mine ? `rounded-br-sm ${theme.mineBubbleClass}` : 'rounded-bl-sm bg-[#111118] border-white/[0.08] text-zinc-100'
+        } ${isTarget ? 'ring-2 ring-white/50' : ''}`}
+      >
+        {m.replyTo && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onJumpToQuote(m.replyTo!.id);
+            }}
+            className={`w-full text-left rounded-lg border-l-2 px-2.5 py-1.5 mb-1 ${theme.quoteBarClass} cursor-pointer`}
+          >
+            <p className={`text-[10px] font-semibold truncate ${theme.accentTextClass}`}>
+              {m.replyTo.senderId === currentUserId ? 'You' : m.replyTo.senderName}
+            </p>
+            <p className="text-[11px] text-zinc-300 truncate">{m.replyTo.body}</p>
+          </button>
+        )}
+        <p className="text-sm leading-relaxed break-words whitespace-pre-wrap">{m.body}</p>
+        <p className="text-[10px] font-mono text-zinc-400 text-right leading-none pt-0.5">
+          {timeAgo(m.createdAt)}
+        </p>
+      </div>
+
+      {!mine && (
+        <button
+          type="button"
+          onClick={() => onReply(m)}
+          aria-label="Reply to message"
+          className="opacity-0 group-hover:opacity-100 focus:opacity-100 p-1.5 rounded-full text-zinc-500 hover:text-white transition-opacity cursor-pointer shrink-0 flex items-center justify-center"
+        >
+          <CornerUpLeft className="w-3.5 h-3.5" />
+        </button>
+      )}
+    </motion.div>
   );
 };
 

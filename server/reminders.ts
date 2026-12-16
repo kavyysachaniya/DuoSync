@@ -237,26 +237,7 @@ export async function sendDueCycleReminders(now: Date = new Date()): Promise<{ d
           let partnerDelivered = false;
           let partnerFailed = false;
 
-          if (pushAllowed) {
-            const pDel = await sendPush(partnerRow.partner_id, {
-              title: 'DuoSync',
-              body: `Heads up: ${herName}’s next period is expected in 2 days.`,
-              url: '/?open=health',
-              tag: `partner-cycle-pre:${summary.nextPeriodStart}`,
-            });
-            if (pDel.sent > 0) partnerDelivered = true;
-            else if (pDel.failed > 0) partnerFailed = true;
-          }
-
-          if (emailAllowed) {
-            const eRes = await sendEmail(
-              partnerCycleReminderEmail(partnerRow.partner_email, herName, summary.nextPeriodStart)
-            );
-            if (eRes.delivered) partnerDelivered = true;
-            else partnerFailed = true;
-          }
-
-          await sql`
+          const [notifRow] = await sql`
             INSERT INTO notifications (recipient_id, sender_id, type, payload, dedupe_key)
             VALUES (
               ${partnerRow.partner_id},
@@ -270,7 +251,27 @@ export async function sendDueCycleReminders(now: Date = new Date()): Promise<{ d
               })}::jsonb,
               ${`partner_cycle_pre:${person.user_id}:${summary.nextPeriodStart}`}
             )
-            ON CONFLICT (recipient_id, dedupe_key) DO NOTHING`;
+            ON CONFLICT (recipient_id, dedupe_key) DO NOTHING
+            RETURNING id`;
+
+          if (pushAllowed) {
+            const pDel = await sendPush(partnerRow.partner_id, {
+              title: 'DuoSync',
+              body: `Heads up: ${herName}’s next period is expected in 2 days.`,
+              url: notifRow?.id ? `/?open=notifications&notif=${notifRow.id}` : '/?open=notifications',
+              tag: `partner-cycle-pre:${summary.nextPeriodStart}`,
+            });
+            if (pDel.sent > 0) partnerDelivered = true;
+            else if (pDel.failed > 0) partnerFailed = true;
+          }
+
+          if (emailAllowed) {
+            const eRes = await sendEmail(
+              partnerCycleReminderEmail(partnerRow.partner_email, herName, summary.nextPeriodStart)
+            );
+            if (eRes.delivered) partnerDelivered = true;
+            else partnerFailed = true;
+          }
 
           if (partnerDelivered) {
             result.sent++;

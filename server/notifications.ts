@@ -299,6 +299,7 @@ notificationsRouter.get(
           (n.type IN ('outfit_suggestion', 'outfit_reminder') AND s.recipient_id = n.recipient_id)
           OR (n.type = 'outfit_response' AND s.sender_id = n.recipient_id))
       WHERE n.recipient_id = ${userId} AND n.expires_at > now() AND n.deleted_at IS NULL
+        AND NOT (n.type = 'thread_message' AND n.read_at IS NOT NULL)
       ORDER BY n.created_at DESC LIMIT ${limit}`;
 
     // Outfit previews are only exposed while the sender is still this user's partner.
@@ -322,7 +323,7 @@ notificationsRouter.get(
                   FROM outfit_suggestion_responses WHERE suggestion_id = ANY(${suggestionIds}::uuid[]) ORDER BY created_at, id`
       : [];
 
-    const unread = await sql`SELECT count(*)::int AS n FROM notifications WHERE recipient_id = ${userId} AND read_at IS NULL AND expires_at > now() AND deleted_at IS NULL`;
+    const unread = await sql`SELECT count(*)::int AS n FROM notifications WHERE recipient_id = ${userId} AND read_at IS NULL AND expires_at > now() AND deleted_at IS NULL AND NOT (type = 'thread_message' AND read_at IS NOT NULL)`;
     res.json({
       unreadCount: unread[0].n,
       notifications: rows.map((r) => {
@@ -861,8 +862,8 @@ notificationsRouter.post(
     await sendPush(outcome.partnerId, {
       title: b.initialMessage,
       body: '',
-      url: '/?open=notifications',
-      tag: `thread:${outcome.threadId}`,
+      url: `/?open=notifications&thread=${outcome.threadId}`,
+      tag: `thread-msg:${outcome.message.id}`,
     }).catch(() => undefined);
 
     res.status(201).json({ threadId: outcome.threadId, message: outcome.message });
@@ -1049,8 +1050,8 @@ notificationsRouter.post(
       await sendPush(outcome.partnerId, {
         title: body,
         body: '',
-        url: '/?open=notifications',
-        tag: `thread:${threadId}`,
+        url: `/?open=notifications&thread=${threadId}`,
+        tag: `thread-msg:${outcome.message.id}`,
       }).catch(() => undefined);
     }
 

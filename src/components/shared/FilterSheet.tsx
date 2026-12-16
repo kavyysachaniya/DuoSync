@@ -1,8 +1,10 @@
 import React, { useState } from 'react';
+import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'motion/react';
 import { X } from 'lucide-react';
 import { spring } from '../../design/motion';
 import { useBackLayer } from '../../design/backStack';
+import { useScrollLock } from '../../design/hooks';
 
 interface FilterSheetProps {
   isOpen: boolean;
@@ -37,6 +39,7 @@ export const FilterSheet: React.FC<FilterSheetProps> = ({
   const [tempColor, setTempColor] = useState(selectedColor);
 
   useBackLayer(isOpen, onClose);
+  useScrollLock(isOpen);
 
   // Sync state on open
   React.useEffect(() => {
@@ -58,7 +61,7 @@ export const FilterSheet: React.FC<FilterSheetProps> = ({
     onClose();
   };
 
-  return (
+  return createPortal(
     <AnimatePresence>
       {isOpen && (
         <div
@@ -189,6 +192,7 @@ export const FilterSheet: React.FC<FilterSheetProps> = ({
           </motion.div>
         </div>
       )}
-    </AnimatePresence>
+    </AnimatePresence>,
+    document.body
   );
 };

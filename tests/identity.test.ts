@@ -236,13 +236,16 @@ describe('identity & pairing', () => {
     assert.equal(noConfirm.status, 400);
     // make the session's re-auth stale
     await srv.pg.query("UPDATE sessions SET reauth_at = now() - interval '1 hour'");
-    const stale = await a.del('/api/auth/account', { confirm: 'DELETE MY ACCOUNT' });
+    const stale = await a.del('/api/auth/account', { confirm: 'DELETE MY ACCOUNT', confirmName: 'DA' });
     assert.equal(stale.status, 403);
     assert.equal(stale.body.code, 'reauth_required');
     const wrong = await a.post('/api/auth/reauth', { password: 'wrong wrong wrong' });
     assert.equal(wrong.status, 401);
     assert.equal((await a.post('/api/auth/reauth', { password: PASSWORD })).status, 200);
-    assert.equal((await a.del('/api/auth/account', { confirm: 'DELETE MY ACCOUNT' })).status, 200);
+    const wrongName = await a.del('/api/auth/account', { confirm: 'DELETE MY ACCOUNT', confirmName: 'Wrong Name' });
+    assert.equal(wrongName.status, 400);
+    assert.equal(wrongName.body.code, 'name_mismatch');
+    assert.equal((await a.del('/api/auth/account', { confirm: 'DELETE MY ACCOUNT', confirmName: 'DA' })).status, 200);
     const meB = (await b.get('/api/auth/me')).body.me;
     assert.equal(meB.partner, null);
     assert.ok(meB.workspace, 'partner keeps the workspace');

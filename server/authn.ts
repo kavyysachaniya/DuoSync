@@ -174,6 +174,22 @@ export async function revokeSession(sessionId: string, reason = 'logout'): Promi
             WHERE family_id = (SELECT family_id FROM sessions WHERE id = ${sessionId}) AND revoked_at IS NULL`;
 }
 
+/** Verifies both session id and secret hash from a refresh cookie before revoking its session family. */
+export async function revokeSessionByToken(refreshToken: string, reason = 'logout'): Promise<void> {
+  const dot = refreshToken.indexOf('.');
+  if (dot < 1) return;
+  const sessionId = refreshToken.slice(0, dot);
+  const secret = refreshToken.slice(dot + 1);
+  if (!/^[0-9a-f-]{36}$/i.test(sessionId) || !secret) return;
+  const [row] = await sql`SELECT family_id, refresh_hash FROM sessions WHERE id = ${sessionId}`;
+  if (!row) return;
+  const given = Buffer.from(sha256(secret));
+  const stored = Buffer.from(row.refresh_hash);
+  if (given.length !== stored.length || !crypto.timingSafeEqual(given, stored)) return;
+  await sql`UPDATE sessions SET revoked_at = now(), revoked_reason = ${reason}
+            WHERE family_id = ${row.family_id} AND revoked_at IS NULL`;
+}
+
 export async function revokeAllSessions(userId: string, reason: string, q: Sql = sql): Promise<void> {
   await q`UPDATE sessions SET revoked_at = now(), revoked_reason = ${reason}
           WHERE user_id = ${userId} AND revoked_at IS NULL`;

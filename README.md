@@ -1,11 +1,11 @@
 # DuoSync
 
-A mobile-first PWA for two people (`v3.5.8`): each partner has their own account and dashboard for daily health, adaptive cycle tracking (MAD outlier filtering, shift detection, personal luteal learning & uncertainty windows), a personal care shelf with per-bottle inventory and per-weekday Day/Night routine checklists (inline Search/Sort/Filter/Reorder toolbars, test reminder previews, and highlighted-product alerts), and a closet & Fits studio paired with WhatsApp/Telegram-inspired two-way notifications and themed chats.
+A mobile-first PWA for two people (`v3.5.9`): each partner has their own account and dashboard for daily health, adaptive cycle tracking (MAD outlier filtering, shift detection, personal luteal learning & uncertainty windows), a personal care shelf with per-bottle inventory and per-weekday Day/Night routine checklists (inline Search/Sort/Filter/Reorder toolbars, test reminder previews, and highlighted-product alerts), a closet & Fits studio, per-device 4-font typography switching, and WhatsApp/Telegram-inspired two-way notifications and themed chats.
 
 ## What it does
 
 - **Two real accounts per couple.** Each person registers, verifies their email, and signs in separately. A private, single-use invitation code links them into one workspace.
-- **His Dashboard / Her Dashboard.** Starts on your own dashboard and switches to your partner's read-only view in-place with dynamic profile photo, theme accent (`sky` / `rose`), and preserved scroll per section.
+- **His Dashboard / Her Dashboard.** Starts on your own dashboard and switches to your partner's read-only view with a smooth directional cross-fade, dynamic profile photo, theme accent (`sky` / `rose`), and preserved scroll position.
 - **Health.** Weight, steps, sleep, and hydration with optimistic quick-tap logging, customizable daily goals, circular progress rings, and 7-day summaries.
 - **Cycle & Period Tracker.** Built into Her Dashboard (and read-only partner view when shared) with a compact card and full-screen Cycle Studio:
   - **Cycle Ring:** Clue-inspired interactive day scrubber showing Period, Follicular, Fertile/Ovulation, and Luteal phases (`clear_fluid` ovulation signal refinement).
@@ -13,10 +13,11 @@ A mobile-first PWA for two people (`v3.5.8`): each partner has their own account
   - **Phase-Wise Track:** Essential Flo/Clue-style daily check-in (`Discharge & Cervical Fluid`, `Mood & Feelings`, `Physical Signs`, `Energy & Rest`, optional non-period `Spotting / Flow`, notes, and 1-tap `Copy Yesterday`).
   - **Analysis:** Weighted rolling cycle/period averages, min–max regularity span, stacked past-cycle comparison strips, phase-aligned symptom patterns, and cross-metric averages (Sleep, Hydration, Steps, Weight per phase).
   - **Partner Care & Privacy:** Separate switches for sharing cycle dates vs daily symptoms/notes, independent partner push & email cycle alert choices (emails off by default), 2-day pre-period alerts, and personalized `Send Care` notes that start two-way reply threads.
-- **Full-Screen Notification Centre & Chats.** Swipeable Instagram-style `Activity` & `Chats` screen where every notification is actionable — reply back and forth in Care threads, respond to outfit suggestions, or jump directly to expiring/low-stock products. Non-recovery emails stay off by default (account verification and password reset always stay active).
+- **Full-Screen Notification Centre & Chats.** Swipeable Instagram-style `Activity` & `Chats` screen where every notification is actionable — reply back and forth in Care threads (with WhatsApp swipe-right to reply, Telegram quote jumps, stacked multi-message pushes, and seen-chat Activity cleanup), respond to outfit suggestions, open period alerts in Activity straight to her full-screen Cycle Studio, or jump directly to expiring/low-stock products. Non-recovery emails stay off by default (account verification and password reset always stay active).
 - **Care inventory (Skin).** Each product tracks every physical bottle: sealed backups, the one in use, finished, and discarded bottles. Records purchase history, lifecycle timelines, low-stock and expiry reminders, real usage durations, AM/PM & weekly routines, plus search, filters, sorting, and drag-to-reorder.
 - **Fits (Closet & Outfits).** Multi-photo seamless carousels, custom workspace colour palettes, search/occasion/colour filtering, drag-to-reorder, and *suggest an outfit to your partner* with reactions and a persistent notification inbox.
-- **Security.** Email verification, scrypt passwords (12+ characters), HttpOnly rotating refresh tokens with theft detection, logout-all, password reset, re-authentication before account deletion, database-backed rate limiting, and membership checks on every private endpoint.
+- **Security.** Email verification, scrypt passwords (12+ characters), HttpOnly rotating refresh tokens with theft detection, verified logout-all/logout, password reset, strict Content-Security-Policy & proxy-aware IP rate limiting, re-authentication + exact-name confirmation before account deletion, and membership checks on every private endpoint.
+- **Preferences.** Scheduled Day/Night routine & health reminders plus a per-device 4-option App Font selector (`DuoSync Default`, `System Default`, `Apple / Google Clean`, `Editorial Serif`).
 
 ## Stack
 

@@ -144,8 +144,9 @@ export async function rateLimit(key: string, max: number, windowSeconds: number)
 }
 
 export function clientIp(req: Request): string {
-  const fwd = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
-  return fwd || req.socket?.remoteAddress || 'unknown';
+  // Prefer platform-verified real-ip / rightmost trusted proxy IP over spoofable leftmost X-Forwarded-For.
+  const realIp = (req.headers['x-real-ip'] as string | undefined)?.trim();
+  return realIp || req.ip || req.socket?.remoteAddress || 'unknown';
 }
 
 // ── Shared validators ──────────────────────────────────────────────────────

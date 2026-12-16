@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Calendar,
   Check,
@@ -15,7 +16,7 @@ import {
 } from 'lucide-react';
 import { useBackLayer } from '../design/backStack';
 import { accentHex } from '../design/accent';
-import { useMediaQuery } from '../design/hooks';
+import { useMediaQuery, useScrollLock } from '../design/hooks';
 import {
   CycleBundle,
   CycleFlow,
@@ -73,6 +74,7 @@ interface HealthDashboardProps {
   onUpdateCycleSettings?: (updates: Partial<CycleSettingsData>) => Promise<unknown>;
   onTogglePartnerAlerts?: (opts: boolean | { enabled?: boolean; emailEnabled?: boolean }) => Promise<unknown>;
   onSendCareCheckin?: (message?: string) => Promise<unknown>;
+  openCycleToken?: number;
 }
 
 function calculateWeightProgress(
@@ -144,6 +146,7 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
   onUpdateCycleSettings = async () => {},
   onTogglePartnerAlerts,
   onSendCareCheckin,
+  openCycleToken = 0,
 }) => {
   const currentLog = logsByDate[selectedDate];
 
@@ -170,6 +173,7 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
   // Goals customization drawer state
   const [isGoalsOpen, setIsGoalsOpen] = useState(false);
   useBackLayer(isGoalsOpen && !readOnly, () => setIsGoalsOpen(false));
+  useScrollLock(isGoalsOpen && !readOnly);
   const [goalName, setGoalName] = useState(profile.name);
   const [goalRole, setGoalRole] = useState(profile.role);
   const [goalWeightUnit, setGoalWeightUnit] = useState<'kg' | 'lbs'>(profile.weightUnit);
@@ -1341,6 +1345,7 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
             onUpdateCycleSettings={onUpdateCycleSettings}
             onTogglePartnerAlerts={onTogglePartnerAlerts}
             onSendCareCheckin={onSendCareCheckin}
+            openCycleToken={openCycleToken}
           />
         </div>
       )}
@@ -1381,9 +1386,11 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
       {/* ══════════════════════════════════════════════════════════════════════
           CUSTOMIZE DAILY TARGETS MODAL / DRAWER
           ══════════════════════════════════════════════════════════════════════ */}
-      {isGoalsOpen && !readOnly && (
-        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/75 backdrop-blur-sm p-0 sm:p-4">
-          <div className="w-full sm:max-w-md max-h-[90dvh] flex flex-col rounded-t-3xl sm:rounded-3xl bg-[#0A0A0F] border border-white/10 text-zinc-100 shadow-2xl overflow-hidden">
+      {isGoalsOpen &&
+        !readOnly &&
+        createPortal(
+          <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/75 backdrop-blur-sm p-0 sm:p-4">
+            <div className="w-full sm:max-w-md max-h-[90dvh] flex flex-col rounded-t-3xl sm:rounded-3xl bg-[#0A0A0F] border border-white/10 text-zinc-100 shadow-2xl overflow-hidden">
             {/* Modal Header */}
             <div className="shrink-0 p-4 sm:p-5 pb-3 border-b border-white/10 bg-[#0A0A0F]">
               <div className="w-10 h-1 bg-zinc-700 rounded-full mx-auto mb-3 sm:hidden" />
@@ -1545,8 +1552,9 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
               </div>
             </form>
           </div>
-        </div>
-      )}
+        </div>,
+          document.body
+        )}
 
       {/* ══════════════════════════════════════════════════════════════════════
           VIEW DAILY NOTES SHEET

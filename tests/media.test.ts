@@ -110,7 +110,7 @@ describe('media storage', () => {
     const key = ((await srv.pg.query(`SELECT object_key FROM media_objects WHERE id = '${m.id}'`)).rows[0] as any).object_key;
     assert.ok(memoryBucket.has(key));
     assert.equal((await temp.post('/api/auth/reauth', { password: 'correct horse battery staple' })).status, 200);
-    assert.equal((await temp.del('/api/auth/account', { confirm: 'DELETE MY ACCOUNT' })).status, 200);
+    assert.equal((await temp.del('/api/auth/account', { confirm: 'DELETE MY ACCOUNT', confirmName: 'T' })).status, 200);
     assert.equal(memoryBucket.has(key), false);
   });
 

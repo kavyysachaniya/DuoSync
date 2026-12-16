@@ -1,6 +1,6 @@
 import express, { NextFunction, Request, Response } from 'express';
 import pkg from '../package.json' with { type: 'json' };
-import { getAllowedOrigins } from './config.js';
+import { isProduction, getAllowedOrigins } from './config.js';
 import { authRouter } from './auth.js';
 import { workspaceRouter } from './workspace.js';
 import { dataRouter } from './data.js';
@@ -24,6 +24,11 @@ app.use((_req, res, next) => {
   res.setHeader('Referrer-Policy', 'no-referrer');
   res.setHeader('Cache-Control', 'no-store');
   res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=(), usb=()');
+  if (isProduction) {
+    res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+  }
   next();
 });
 

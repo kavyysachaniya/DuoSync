@@ -499,7 +499,7 @@ describe('cycle API, PGlite constraints, partner privacy, and 2-day reminders', 
       device: 'Test Chrome',
     });
 
-    const chatPushes: Array<{ title: string; body: string }> = [];
+    const chatPushes: Array<{ title: string; body: string; tag?: string; url?: string }> = [];
     setTestPushTransport(async (_t, payload) => {
       chatPushes.push(JSON.parse(payload));
     });
@@ -530,6 +530,35 @@ describe('cycle API, PGlite constraints, partner privacy, and 2-day reminders', 
       assert.equal(chatPushes.length, 1);
       assert.equal(chatPushes[0].title, 'Outside chat ping');
       assert.equal(chatPushes[0].body, '');
+      assert.equal(chatPushes[0].tag, `thread-msg:${quotedMsg.body.message.id}`);
+      assert.equal(chatPushes[0].url, `/?open=notifications&thread=${chatStart.body.threadId}`);
+
+      // Sending consecutive messages stacks with unique thread-msg tags instead of overwriting
+      const followA = await him.post(`/api/notifications/threads/${chatStart.body.threadId}/messages`, {
+        body: 'hello',
+      });
+      const followB = await him.post(`/api/notifications/threads/${chatStart.body.threadId}/messages`, {
+        body: 'hi',
+      });
+      assert.equal(chatPushes.length, 3);
+      assert.notEqual(chatPushes[1].tag, chatPushes[2].tag);
+      assert.equal(chatPushes[1].tag, `thread-msg:${followA.body.message.id}`);
+      assert.equal(chatPushes[2].tag, `thread-msg:${followB.body.message.id}`);
+
+      // Unread thread messages show in Activity before reading, and disappear from Activity once thread is read
+      const activityBefore = await her.get('/api/notifications');
+      assert.ok(activityBefore.body.notifications.some((n: any) => n.type === 'thread_message'));
+      assert.equal((await her.get(`/api/notifications/threads/${chatStart.body.threadId}`)).status, 200);
+      const activityAfter = await her.get('/api/notifications');
+      assert.equal(
+        activityAfter.body.notifications.some((n: any) => n.type === 'thread_message'),
+        false,
+        'seen thread_message notifications must hide from Activity while thread history stays in Chats'
+      );
+      assert.equal(
+        (await her.get(`/api/notifications/threads/${chatStart.body.threadId}`)).body.messages.length >= 3,
+        true
+      );
 
       // Delete chat clears thread & messages from DB cleanly
       const delRes = await him.del(`/api/notifications/threads/${chatStart.body.threadId}`);

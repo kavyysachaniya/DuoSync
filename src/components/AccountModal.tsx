@@ -14,9 +14,11 @@ import {
   ShieldCheck,
   SlidersHorizontal,
   Trash2,
+  Type,
   Unlink,
 } from 'lucide-react';
 import { Gender, Me, dashboardLabel } from '../types';
+import { FONT_OPTIONS, FontChoice, getFontPreference, setFontPreference } from '../design/font';
 import { api } from '../services/apiClient';
 import { UserAvatar } from './UserAvatar';
 import { Sheet } from './ui/Sheet';
@@ -150,9 +152,14 @@ export const AccountModal: React.FC<AccountModalProps> = ({
   const [loggingOut, setLoggingOut] = useState(false);
   const [logoutError, setLogoutError] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleteConfirmName, setDeleteConfirmName] = useState('');
   const [deletePassword, setDeletePassword] = useState('');
   const [deletingData, setDeletingData] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [fontChoice, setFontChoice] = useState<FontChoice>(() => getFontPreference());
+
+  const expectedDeleteName = (me.profile?.displayName || '').trim() || me.user.email;
+  const deleteNameMatches = deleteConfirmName.trim() === expectedDeleteName;
 
   // Every opening starts clean: no half-finished confirmation or typed password is carried over.
   useEffect(() => {
@@ -170,8 +177,10 @@ export const AccountModal: React.FC<AccountModalProps> = ({
     setShowLogoutConfirm(false);
     setLogoutError(null);
     setConfirmDelete(false);
+    setDeleteConfirmName('');
     setDeletePassword('');
     setDeleteError(null);
+    setFontChoice(getFontPreference());
   }, [isOpen]);
 
   // Drafts follow the *saved* values only, so a background sync never wipes what is being typed.
@@ -342,11 +351,15 @@ export const AccountModal: React.FC<AccountModalProps> = ({
   };
 
   const handleDeleteAccount = async () => {
+    if (!deleteNameMatches) {
+      setDeleteError(`Please type "${expectedDeleteName}" exactly to confirm.`);
+      return;
+    }
     setDeletingData(true);
     setDeleteError(null);
     try {
       await api.auth.reauth(deletePassword);
-      await api.auth.deleteAccount();
+      await api.auth.deleteAccount(deleteConfirmName.trim());
       void disablePush({ tellServer: false });
       api.auth.logout().finally(onSignOut);
     } catch (err) {
@@ -625,13 +638,49 @@ export const AccountModal: React.FC<AccountModalProps> = ({
 
           {/* Preferences */}
           <Section title="App Preferences">
-            <div className={surface}>
+            <div className={`${surface} divide-y divide-white/[0.06] overflow-hidden`}>
               <ReminderSetting userId={me.user.id} email={me.user.email} active={isOpen} rowClass={rowClass}>
                 <RowIcon>
                   <Bell className="h-4 w-4" />
                 </RowIcon>
                 <RowText title="Daily Reminders" note="Vitals check-ins, Day/Night care routines & partner alerts" />
               </ReminderSetting>
+
+              <div className="px-4 py-3 space-y-2.5">
+                <div className="flex items-center gap-3">
+                  <RowIcon>
+                    <Type className="h-4 w-4" />
+                  </RowIcon>
+                  <RowText title="App Font" note="Choose typography for this device" />
+                </div>
+                <div role="radiogroup" aria-label="App Font" className="grid grid-cols-2 gap-2">
+                  {FONT_OPTIONS.map((opt) => {
+                    const active = fontChoice === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        role="radio"
+                        aria-checked={active}
+                        onClick={() => {
+                          setFontChoice(opt.id);
+                          setFontPreference(opt.id);
+                        }}
+                        className={`rounded-xl border px-3 py-2.5 text-left transition-all cursor-pointer active:scale-[0.98] ${
+                          active
+                            ? 'border-white/30 bg-white/[0.12] text-white'
+                            : 'border-white/[0.08] bg-black/40 text-zinc-400 hover:text-zinc-200 hover:bg-white/[0.04]'
+                        }`}
+                      >
+                        <span className="block text-[13px] font-semibold leading-tight" style={{ fontFamily: opt.previewFont }}>
+                          {opt.label}
+                        </span>
+                        <span className="mt-0.5 block text-[11px] text-zinc-500 leading-snug truncate">{opt.hint}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
             </div>
           </Section>
 
@@ -681,6 +730,17 @@ export const AccountModal: React.FC<AccountModalProps> = ({
               </p>
               {confirmDelete ? (
                 <>
+                  <label htmlFor="delete-confirm-name" className="block text-[13px] font-medium text-zinc-200">
+                    Type <span className="font-semibold text-white">{expectedDeleteName}</span> to confirm
+                  </label>
+                  <TextInput
+                    id="delete-confirm-name"
+                    type="text"
+                    autoComplete="off"
+                    value={deleteConfirmName}
+                    onChange={(e) => setDeleteConfirmName(e.target.value)}
+                    placeholder={expectedDeleteName}
+                  />
                   <label htmlFor="delete-password" className="block text-[13px] font-medium text-zinc-200">
                     Enter your password to confirm
                   </label>
@@ -699,6 +759,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                       disabled={deletingData}
                       onClick={() => {
                         setConfirmDelete(false);
+                        setDeleteConfirmName('');
                         setDeletePassword('');
                         setDeleteError(null);
                       }}
@@ -708,7 +769,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                     <Button
                       className="!bg-rose-600 !text-white hover:!bg-rose-700"
                       loading={deletingData}
-                      disabled={!deletePassword}
+                      disabled={!deleteNameMatches || !deletePassword}
                       onClick={handleDeleteAccount}
                       leading={<Trash2 className="h-4 w-4" />}
                     >
@@ -741,7 +802,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
             <Button variant="secondary" disabled={loggingOut} onClick={() => setShowLogoutConfirm(false)}>
               Cancel
             </Button>
-            <Button className="!bg-rose-600 !text-white hover:!bg-rose-700" loading={loggingOut} onClick={handleLogout}>
+            <Button variant="primary" loading={loggingOut} onClick={handleLogout}>
               Yes, Log Out
             </Button>
           </div>

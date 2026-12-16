@@ -275,8 +275,8 @@ export const api = {
       return res;
     },
     reauth: (password: string) => request<{ ok: true }>('POST', '/api/auth/reauth', { password }),
-    deleteAccount: async () => {
-      await request('DELETE', '/api/auth/account', { confirm: 'DELETE MY ACCOUNT' });
+    deleteAccount: async (confirmName: string) => {
+      await request('DELETE', '/api/auth/account', { confirm: 'DELETE MY ACCOUNT', confirmName });
       accessToken = null;
       leftOnPurpose = true;
     },

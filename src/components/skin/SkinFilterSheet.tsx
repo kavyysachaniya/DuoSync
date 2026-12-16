@@ -1,8 +1,10 @@
 import React, { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'motion/react';
 import { X } from 'lucide-react';
 import { spring } from '../../design/motion';
 import { useBackLayer } from '../../design/backStack';
+import { useScrollLock } from '../../design/hooks';
 import type { SkinRoutineFilter, SkinStockFilter } from '../../../shared/filters';
 
 interface SkinFilterSheetProps {
@@ -42,6 +44,7 @@ export const SkinFilterSheet: React.FC<SkinFilterSheetProps> = ({
   const [tempStock, setTempStock] = useState<SkinStockFilter>(stockFilter);
 
   useBackLayer(isOpen, onClose);
+  useScrollLock(isOpen);
 
   useEffect(() => {
     if (isOpen) {
@@ -62,7 +65,7 @@ export const SkinFilterSheet: React.FC<SkinFilterSheetProps> = ({
     onClose();
   };
 
-  return (
+  return createPortal(
     <AnimatePresence>
       {isOpen && (
         <div
@@ -170,6 +173,7 @@ export const SkinFilterSheet: React.FC<SkinFilterSheetProps> = ({
           </motion.div>
         </div>
       )}
-    </AnimatePresence>
+    </AnimatePresence>,
+    document.body
   );
 };

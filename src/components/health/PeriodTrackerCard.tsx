@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { motion } from 'motion/react';
 import { BarChart3, Bell, BellOff, Calendar, Heart, Plus, SlidersHorizontal } from 'lucide-react';
 import {
@@ -39,6 +39,7 @@ interface PeriodTrackerCardProps {
   onUpdateCycleSettings: (updates: Partial<CycleSettingsData>) => Promise<unknown>;
   onTogglePartnerAlerts?: (opts: boolean | { enabled?: boolean; emailEnabled?: boolean }) => Promise<unknown>;
   onSendCareCheckin?: (message?: string) => Promise<unknown>;
+  openCycleToken?: number;
 }
 
 const FLOW_DISPLAY: Record<CycleFlow, string> = {
@@ -90,6 +91,7 @@ export const PeriodTrackerCard: React.FC<PeriodTrackerCardProps> = ({
   onUpdateCycleSettings,
   onTogglePartnerAlerts,
   onSendCareCheckin,
+  openCycleToken = 0,
 }) => {
   const settings = cycle?.settings ?? DEFAULT_CYCLE_SETTINGS;
   const periods = cycle?.periods ?? [];
@@ -109,6 +111,7 @@ export const PeriodTrackerCard: React.FC<PeriodTrackerCardProps> = ({
   const [careBusy, setCareBusy] = useState(false);
   const [careSent, setCareSent] = useState(false);
   const [alertsBusy, setAlertsBusy] = useState(false);
+  const lastOpenCycleTokenRef = useRef<number>(openCycleToken);
 
   // Close transient sheets cleanly if switching between His and Her dashboards
   useEffect(() => {
@@ -116,6 +119,16 @@ export const PeriodTrackerCard: React.FC<PeriodTrackerCardProps> = ({
     setSettingsOpen(false);
     setCareSheetOpen(false);
   }, [readOnly]);
+
+  // Open full-screen Cycle studio when requested externally (e.g. from Partner Cycle alert notification)
+  useEffect(() => {
+    if (!openCycleToken || openCycleToken === lastOpenCycleTokenRef.current) return;
+    lastOpenCycleTokenRef.current = openCycleToken;
+    setSettingsOpen(false);
+    setCareSheetOpen(false);
+    const id = window.requestAnimationFrame(() => setStudioTab('cycle'));
+    return () => window.cancelAnimationFrame(id);
+  }, [openCycleToken]);
 
   const dayLog = useMemo(
     () => logs.find((l) => l.date === selectedDate) ?? null,
