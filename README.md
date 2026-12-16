@@ -1,12 +1,12 @@
 # DuoSync
 
-A mobile-first PWA for two people (`v3.6.3`): each partner has their own account and dashboard for daily health, adaptive cycle tracking (MAD outlier filtering, shift detection, personal luteal learning & uncertainty windows), a personal care shelf with per-bottle inventory and per-weekday Day/Night routine checklists (streaks, inline Search/Sort/Filter/Reorder toolbars, and highlighted-product alerts), a closet & Fits studio, per-device 4-font typography switching, and WhatsApp/Telegram-inspired two-way notifications and themed chats.
+A mobile-first PWA for two people (`v3.6.4`): each partner has their own account and dashboard for daily health, adaptive cycle tracking (MAD outlier filtering, shift detection, personal luteal learning & uncertainty windows), a personal care shelf with per-bottle inventory and per-weekday Day/Night routine checklists (inline Search/Sort/Filter/Reorder toolbars and highlighted-product alerts), a closet & Fits studio, per-device 4-font typography switching, and WhatsApp/Telegram-inspired two-way notifications and themed chats.
 
 ## What it does
 
 - **Two real accounts per couple.** Each person registers, verifies their email, and signs in separately. A private, single-use invitation code links them into one workspace.
 - **His Dashboard / Her Dashboard.** Starts on your own dashboard and switches to your partner's read-only view with a smooth directional cross-fade, dynamic profile photo, theme accent (`sky` / `rose`), and preserved scroll position.
-- **Health.** Weight, steps, sleep, and hydration with optimistic +/- quick-tap logging, goal streaks, customizable daily goals, circular progress rings, 7-day summaries, and an Eye toggle to preview your own dashboard in Partner Summary view.
+- **Health.** Weight, steps, sleep, and hydration with optimistic +/- quick-tap logging, customizable daily goals, circular progress rings, 7-day summaries, and an Eye toggle to preview your own dashboard in Partner Summary view.
 - **Cycle & Period Tracker.** Built into Her Dashboard (and read-only partner view when shared) with a compact card and full-screen Cycle Studio:
   - **Cycle Ring:** Clue-inspired interactive day scrubber showing Period, Follicular, Fertile/Ovulation, and Luteal phases (`clear_fluid` ovulation signal refinement).
   - **Calendar:** Month grid for logged/predicted periods and fertile windows, historical period entry, date editing, and undo.

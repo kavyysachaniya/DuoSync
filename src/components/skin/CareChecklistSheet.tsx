@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, Bell, Check, Flame, Moon, RotateCcw, Settings2, Star, Sun } from 'lucide-react';
+import { ArrowLeft, Bell, Check, Moon, RotateCcw, Settings2, Star, Sun } from 'lucide-react';
 import { motion } from 'motion/react';
 import {
   CARE_WEEKDAY_NAMES,
@@ -179,32 +179,6 @@ export const CareChecklistSheet: React.FC<CareChecklistSheetProps> = ({
   const todayDoneCount = todayScheduledProducts.filter((p) => isDone(p.id)).length;
   const todayHighlight =
     todayScheduledProducts.find((p) => p.id === todayResolved.highlightedProductId) ?? null;
-
-  const streakDays = useMemo(() => {
-    const activeSet = new Set(activeProducts.map((p) => p.id));
-    if (activeSet.size === 0) return 0;
-    const isDayDone = (ymd: string, jsDay: number): 'done' | 'missed' | 'rest' => {
-      const plan = resolveCareDayPlan(serverSchedule, activeProducts, jsDay, slot);
-      const ids = plan.selectedProductIds.filter((id) => activeSet.has(id));
-      if (ids.length === 0) return 'rest';
-      const allDone = ids.every((id) => Boolean(completionsMap[`${profileSlot}_${id}_${ymd}_${slot}`]?.completed));
-      return allDone ? 'done' : 'missed';
-    };
-
-    const base = new Date(`${todayDate}T12:00:00Z`);
-    let streak = 0;
-    for (let offset = 0; offset < 60; offset++) {
-      const d = new Date(base);
-      d.setUTCDate(base.getUTCDate() - offset);
-      const ymd = d.toISOString().slice(0, 10);
-      const state = isDayDone(ymd, d.getUTCDay());
-      if (offset === 0 && state === 'missed') continue;
-      if (state === 'rest') continue;
-      if (state === 'done') streak++;
-      else break;
-    }
-    return streak;
-  }, [activeProducts, completionsMap, profileSlot, serverSchedule, slot, todayDate]);
 
   const isDirty = useMemo(() => {
     return (
@@ -404,20 +378,12 @@ export const CareChecklistSheet: React.FC<CareChecklistSheetProps> = ({
             {/* Today's Highlight Spotlight + Quick Reminder Pill */}
             <div className="rounded-2xl border border-white/[0.08] bg-black/75 px-3.5 py-2.5 flex items-center justify-between gap-3">
               <div className="min-w-0">
-                <div className="flex items-center gap-2">
-                  <p className="text-[11px] font-medium text-zinc-400 truncate">
-                    {todayMeta.full} {slot === 'night' ? 'Night' : 'Day'}
-                    {serverSchedule.remindEnabled && serverSchedule.daysOfWeek.includes(todayJsDay)
-                      ? ` · Reminder at ${serverSchedule.timeHhmm}`
-                      : ' · Reminder off'}
-                  </p>
-                  {streakDays > 0 && (
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-400/30 text-[10px] font-mono font-bold text-amber-300 shrink-0">
-                      <Flame className="w-3 h-3 fill-amber-400/70" />
-                      {streakDays}d
-                    </span>
-                  )}
-                </div>
+                <p className="text-[11px] font-medium text-zinc-400">
+                  {todayMeta.full} {slot === 'night' ? 'Night' : 'Day'}
+                  {serverSchedule.remindEnabled && serverSchedule.daysOfWeek.includes(todayJsDay)
+                    ? ` · Reminder at ${serverSchedule.timeHhmm}`
+                    : ' · Reminder off'}
+                </p>
                 {todayHighlight ? (
                   <p className="text-xs font-semibold text-amber-300 flex items-center gap-1.5 mt-0.5 truncate">
                     <Star className="w-3.5 h-3.5 fill-amber-300 shrink-0" />

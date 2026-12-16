@@ -6,7 +6,6 @@ import {
   Droplets,
   Eye,
   EyeOff,
-  Flame,
   Footprints,
   Moon,
   NotebookText,
@@ -556,29 +555,6 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
     ['To target', toTarget === null ? '—' : toTarget < 0.05 ? 'Reached' : `${toTarget.toFixed(1)} ${profile.weightUnit}`],
   ];
 
-  // Consecutive days hitting at least one primary daily goal (water, steps, or sleep)
-  const healthStreak = useMemo(() => {
-    const base = new Date(`${todayDate}T12:00:00Z`);
-    const hitGoalOn = (ymd: string) => {
-      const log = logsByDate[ymd];
-      if (!log) return false;
-      const hitWater = profile.waterGoalMl > 0 && log.waterMl >= profile.waterGoalMl;
-      const hitSteps = profile.stepsGoal > 0 && log.steps >= profile.stepsGoal;
-      const hitSleep = profile.sleepGoalMinutes > 0 && log.sleepMinutes >= profile.sleepGoalMinutes;
-      return hitWater || hitSteps || hitSleep;
-    };
-    let streak = 0;
-    for (let offset = 0; offset < 60; offset++) {
-      const d = new Date(base);
-      d.setUTCDate(base.getUTCDate() - offset);
-      const ymd = d.toISOString().slice(0, 10);
-      if (hitGoalOn(ymd)) streak++;
-      else if (offset === 0) continue; // today still in progress
-      else break;
-    }
-    return streak;
-  }, [logsByDate, profile.sleepGoalMinutes, profile.stepsGoal, profile.waterGoalMl, todayDate]);
-
   return (
     <div className="health-dashboard-root space-y-4" data-scroll-snap>
       {/* ══════════════════════════════════════════════════════════════════════
@@ -599,15 +575,6 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
                 <span className="text-[11px] font-mono text-emerald-400 font-semibold flex items-center gap-1 bg-emerald-500/10 px-2 py-0.5 rounded-full shrink-0">
                   <Check className="w-3 h-3" />
                   {savedToast}
-                </span>
-              )}
-              {healthStreak > 0 && !savedToast && (
-                <span
-                  title="Consecutive days hitting a daily Health goal"
-                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-400/30 text-[10px] font-mono font-bold text-amber-300 shrink-0"
-                >
-                  <Flame className="w-3 h-3 fill-amber-400/70" />
-                  {healthStreak}d
                 </span>
               )}
               {!readOnly && (
