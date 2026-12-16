@@ -1962,12 +1962,13 @@ const ChatBubble: React.FC<ChatBubbleProps> = ({
       ignoreBackdropClickRef.current = true;
       setDragX(0);
       try {
+        window.getSelection()?.removeAllRanges();
         navigator.vibrate?.(12);
       } catch {
-        // vibration optional
+        // optional
       }
       setMenuOpen(true);
-    }, 420);
+    }, 350);
   };
 
   const handleTouchMove = (e: React.TouchEvent) => {
@@ -2011,8 +2012,13 @@ const ChatBubble: React.FC<ChatBubbleProps> = ({
     holdTimerRef.current = window.setTimeout(() => {
       holdTimerRef.current = null;
       ignoreBackdropClickRef.current = true;
+      try {
+        window.getSelection()?.removeAllRanges();
+      } catch {
+        // optional
+      }
       setMenuOpen(true);
-    }, 420);
+    }, 350);
   };
 
   const handleMouseEnd = () => {
@@ -2053,9 +2059,19 @@ const ChatBubble: React.FC<ChatBubbleProps> = ({
           e.preventDefault();
           clearHoldTimer();
           ignoreBackdropClickRef.current = false;
+          try {
+            window.getSelection()?.removeAllRanges();
+          } catch {
+            // optional
+          }
           setMenuOpen(true);
         }}
-        className={`group relative flex items-end gap-1.5 ${mine ? 'justify-end' : 'justify-start'}`}
+        style={{
+          WebkitUserSelect: 'none',
+          userSelect: 'none',
+          WebkitTouchCallout: 'none',
+        }}
+        className={`group relative flex items-end gap-1.5 select-none [&_*]:select-none ${mine ? 'justify-end' : 'justify-start'}`}
       >
         {dragX > 2 && (
           <span
@@ -2083,8 +2099,10 @@ const ChatBubble: React.FC<ChatBubbleProps> = ({
             transform: dragX > 0 ? `translate3d(${dragX}px, 0, 0)` : undefined,
             transition: dragX === 0 ? 'transform 220ms cubic-bezier(0.22, 1, 0.36, 1)' : 'none',
             WebkitTouchCallout: 'none',
+            WebkitUserSelect: 'none',
+            userSelect: 'none',
           }}
-          className={`max-w-[82%] rounded-2xl border px-3.5 py-2 space-y-1 select-none ${
+          className={`max-w-[82%] rounded-2xl border px-3.5 py-2 space-y-1 select-none [&_*]:select-none ${
             mine ? `rounded-br-sm ${theme.mineBubbleClass}` : 'rounded-bl-sm bg-[#111118] border-white/[0.08] text-zinc-100'
           } ${isTarget ? 'ring-2 ring-white/50' : ''} ${menuOpen ? 'ring-2 ring-white/35 scale-[0.98]' : ''}`}
         >
