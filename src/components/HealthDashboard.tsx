@@ -639,7 +639,7 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
                   onClick={() => setLocalOpenCycleToken((n) => n + 1)}
                   aria-label="Open full-screen Period & Cycle Tracker"
                   title="Period & Cycle Tracker"
-                  className="min-w-[34px] h-[34px] rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-400/35 text-rose-400 flex items-center justify-center transition-colors cursor-pointer active:scale-95"
+                  className="w-10 h-10 min-w-[40px] min-h-[40px] rounded-2xl border border-white/10 bg-zinc-900 text-accent-400 hover:border-white/20 hover:bg-zinc-800 hover:text-accent-300 flex items-center justify-center transition-all outline-none active:scale-95 cursor-pointer"
                 >
                   <svg viewBox="0 0 24 24" className="w-4 h-4 fill-current" aria-hidden="true">
                     <path d="M12 2.2C9.2 6.4 5.5 10.6 5.5 14.8a6.5 6.5 0 0 0 13 0C18.5 10.6 14.8 6.4 12 2.2z" />
@@ -653,10 +653,10 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
                   aria-pressed={previewSummary}
                   aria-label={previewSummary ? 'Exit summary view' : 'Preview your 7-day summary view'}
                   title={previewSummary ? 'Back to edit view' : 'Preview summary view'}
-                  className={`min-w-[34px] h-[34px] rounded-xl border flex items-center justify-center transition-colors cursor-pointer active:scale-95 ${
+                  className={`w-10 h-10 min-w-[40px] min-h-[40px] rounded-2xl border flex items-center justify-center transition-all outline-none active:scale-95 cursor-pointer ${
                     previewSummary
-                      ? 'bg-white text-zinc-950 border-white shadow-sm'
-                      : 'bg-white/[0.04] border-white/10 text-zinc-300 hover:text-white hover:bg-white/[0.08]'
+                      ? 'border-accent-500/50 bg-accent-500/15 text-accent-300 ring-1 ring-accent-500/30'
+                      : 'border-white/10 bg-zinc-900 text-accent-400 hover:border-white/20 hover:bg-zinc-800 hover:text-accent-300'
                   }`}
                 >
                   {previewSummary ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}

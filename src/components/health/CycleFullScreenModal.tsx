@@ -549,7 +549,7 @@ export const CycleFullScreenModal: React.FC<CycleFullScreenModalProps> = ({
                   <button
                     type="button"
                     onClick={() => {
-                      setTab('analysis');
+                      setTab('calendar');
                       setShowPastForm(true);
                     }}
                     aria-label="Add old period dates"
@@ -997,7 +997,7 @@ export const CycleFullScreenModal: React.FC<CycleFullScreenModalProps> = ({
                   <button
                     type="button"
                     onClick={() => {
-                      setTab('analysis');
+                      setTab('calendar');
                       setShowPastForm(true);
                     }}
                     className="h-11 rounded-2xl bg-[#141416] hover:bg-zinc-900 border border-white/10 text-xs font-semibold text-zinc-200 flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
@@ -1219,7 +1219,33 @@ export const CycleFullScreenModal: React.FC<CycleFullScreenModalProps> = ({
                 </div>
               </div>
 
-              {/* Selected Date Inspector & Old Period Quick Add */}
+              {/* Add Old Period Section (shifted from Analysis) */}
+              {!readOnly && (
+                <div className="space-y-2.5">
+                  {!showPastForm ? (
+                    <button
+                      type="button"
+                      onClick={() => setShowPastForm(true)}
+                      className="w-full h-12 rounded-2xl bg-[#141416] hover:bg-zinc-900 border border-dashed border-[#fb7185]/45 text-xs font-semibold text-[#fda4af] flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                    >
+                      <CalendarPlus className="w-4 h-4" />
+                      <span>Add an older period date range</span>
+                    </button>
+                  ) : (
+                    <CyclePastPeriodForm
+                      periods={periods}
+                      defaultStartDate={selectedDate <= todayDate ? selectedDate : todayDate}
+                      defaultPeriodLength={settings.averagePeriodLength}
+                      todayDate={todayDate}
+                      onStartPeriod={onStartPeriod}
+                      onSaved={() => setShowPastForm(false)}
+                      onCancel={() => setShowPastForm(false)}
+                    />
+                  )}
+                </div>
+              )}
+
+              {/* Selected Date Inspector */}
               <div className="rounded-3xl bg-[#0A0A0F] border border-white/[0.08] p-4 space-y-3">
                 <div className="flex items-center justify-between gap-2">
                   <div>
@@ -1253,18 +1279,8 @@ export const CycleFullScreenModal: React.FC<CycleFullScreenModalProps> = ({
                   </div>
                 )}
 
-                {!readOnly && selectedDate <= todayDate && (
+                {!readOnly && selectedDate <= todayDate && (isOngoingActive || Boolean(selectedDayPeriod)) && (
                   <div className="pt-1 space-y-2.5">
-                    {!selectedDayPeriod && (
-                      <CyclePastPeriodForm
-                        compact
-                        periods={periods}
-                        defaultStartDate={selectedDate}
-                        defaultPeriodLength={settings.averagePeriodLength}
-                        todayDate={todayDate}
-                        onStartPeriod={onStartPeriod}
-                      />
-                    )}
                     {isOngoingActive && activePeriod && (
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                         <Button
@@ -1937,32 +1953,6 @@ export const CycleFullScreenModal: React.FC<CycleFullScreenModalProps> = ({
                 </div>
               )}
 
-              {/* Add Old Period Section */}
-              {!readOnly && (
-                <div className="space-y-2.5">
-                  {!showPastForm ? (
-                    <button
-                      type="button"
-                      onClick={() => setShowPastForm(true)}
-                      className="w-full h-12 rounded-2xl bg-[#141416] hover:bg-zinc-900 border border-dashed border-[#fb7185]/45 text-xs font-semibold text-[#fda4af] flex items-center justify-center gap-2 transition-colors cursor-pointer"
-                    >
-                      <CalendarPlus className="w-4 h-4" />
-                      <span>Add an older period date range</span>
-                    </button>
-                  ) : (
-                    <CyclePastPeriodForm
-                      periods={periods}
-                      defaultStartDate={selectedDate <= todayDate ? selectedDate : todayDate}
-                      defaultPeriodLength={settings.averagePeriodLength}
-                      todayDate={todayDate}
-                      onStartPeriod={onStartPeriod}
-                      onSaved={() => setShowPastForm(false)}
-                      onCancel={() => setShowPastForm(false)}
-                    />
-                  )}
-                </div>
-              )}
-
               {/* Cycle History List */}
               <div className="space-y-2.5">
                 <div className="flex items-center justify-between">
@@ -1974,7 +1964,7 @@ export const CycleFullScreenModal: React.FC<CycleFullScreenModalProps> = ({
 
                 {summary.cycleHistory.length === 0 ? (
                   <p className="rounded-2xl border border-white/[0.06] bg-[#0A0A0F] p-5 text-xs text-zinc-500 text-center">
-                    No periods logged yet. Tap &ldquo;Add an older period date range&rdquo; above or start tracking from Cycle.
+                    No periods logged yet. Head to Calendar to add older dates or start tracking from Cycle.
                   </p>
                 ) : (
                   <div className="space-y-2">
