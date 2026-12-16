@@ -41,19 +41,20 @@
   :root[data-font='system'] {
     --font-display: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
     --font-sans: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-    --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    --font-mono: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
     --display-tracking: -0.015em;
   }
   :root[data-font='native'] {
     --font-display: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Inter', 'Google Sans', sans-serif;
     --font-sans: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', 'Roboto', sans-serif;
-    --font-mono: ui-monospace, 'SF Mono', 'JetBrains Mono', Menlo, monospace;
+    --font-mono: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', 'Roboto', sans-serif;
     --display-tracking: -0.025em;
+    font-weight: 460;
   }
   :root[data-font='editorial'] {
     --font-display: 'Playfair Display', Georgia, serif;
-    --font-sans: 'Outfit', 'DM Sans', sans-serif;
-    --font-mono: 'JetBrains Mono', monospace;
+    --font-sans: 'Lora', Georgia, serif;
+    --font-mono: 'Lora', Georgia, serif;
     --display-tracking: -0.01em;
   }
 
@@ -66,6 +67,10 @@
     text-rendering: optimizeLegibility;
     -webkit-tap-highlight-color: transparent;
     overflow-x: clip;
+  }
+
+  body, button, input, select, textarea {
+    font-family: inherit;
   }
 
   body {
@@ -90,6 +95,14 @@
   .font-mono, .tabular-nums {
     font-family: var(--font-mono);
     font-variant-numeric: tabular-nums;
+  }
+
+  :root[data-font='native'] h1,
+  :root[data-font='native'] h2,
+  :root[data-font='native'] h3,
+  :root[data-font='native'] h4,
+  :root[data-font='native'] .font-display {
+    font-weight: 760;
   }
 
   /* Prevent iOS Safari auto-zoom on input focus: enforce 16px minimum on mobile */
@@ -246,3 +259,20 @@ button:not(:disabled):active {
   height: max(100%, 44px);
   transform: translate(-50%, -50%);
 }
+
+/* Force Tailwind font utilities & iOS-modern ~15% weight lift across every section */
+:root[data-font] .font-sans {
+  font-family: var(--font-sans) !important;
+}
+:root[data-font] .font-mono {
+  font-family: var(--font-mono) !important;
+  font-variant-numeric: tabular-nums;
+}
+:root[data-font] .font-display {
+  font-family: var(--font-display) !important;
+  letter-spacing: var(--display-tracking, -0.02em);
+}
+:root[data-font='native'] .font-normal { font-weight: 460; }
+:root[data-font='native'] .font-medium { font-weight: 575; }
+:root[data-font='native'] .font-semibold { font-weight: 690; }
+:root[data-font='native'] .font-bold { font-weight: 800; }

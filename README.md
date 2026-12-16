@@ -1,6 +1,6 @@
 # DuoSync
 
-A mobile-first PWA for two people (`v3.6.0`): each partner has their own account and dashboard for daily health, adaptive cycle tracking (MAD outlier filtering, shift detection, personal luteal learning & uncertainty windows), a personal care shelf with per-bottle inventory and per-weekday Day/Night routine checklists (inline Search/Sort/Filter/Reorder toolbars and highlighted-product alerts), a closet & Fits studio, per-device 4-font typography switching, and WhatsApp/Telegram-inspired two-way notifications and themed chats.
+A mobile-first PWA for two people (`v3.6.1`): each partner has their own account and dashboard for daily health, adaptive cycle tracking (MAD outlier filtering, shift detection, personal luteal learning & uncertainty windows), a personal care shelf with per-bottle inventory and per-weekday Day/Night routine checklists (inline Search/Sort/Filter/Reorder toolbars and highlighted-product alerts), a closet & Fits studio, per-device 4-font typography switching, and WhatsApp/Telegram-inspired two-way notifications and themed chats.
 
 ## What it does
 
@@ -17,7 +17,7 @@ A mobile-first PWA for two people (`v3.6.0`): each partner has their own account
 - **Care inventory (Skin).** Each product tracks every physical bottle: sealed backups, the one in use, finished, and discarded bottles. Records purchase history, lifecycle timelines, low-stock and expiry reminders, real usage durations, AM/PM & weekly routines, plus search, filters, sorting, and drag-to-reorder.
 - **Fits (Closet & Outfits).** Multi-photo seamless carousels, custom workspace colour palettes, search/occasion/colour filtering, drag-to-reorder, and *suggest an outfit to your partner* with reactions and a persistent notification inbox.
 - **Security.** Email verification, scrypt passwords (12+ characters), HttpOnly rotating refresh tokens with theft detection, verified logout-all/logout, password reset, strict Content-Security-Policy & proxy-aware IP rate limiting, re-authentication + exact-name confirmation before account deletion, and membership checks on every private endpoint.
-- **Preferences.** Scheduled Day/Night routine & health reminders, 1-tap Settings test notification, plus a per-device 4-option App Font selector (`Default`, `System`, `Modern`, `Serif`).
+- **Preferences.** Scheduled Day/Night routine & health reminders plus a per-device 4-option App Font dropdown (`Default`, `System`, `Modern`, `Serif`).
 
 ## Stack
 

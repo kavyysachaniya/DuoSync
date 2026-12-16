@@ -190,6 +190,7 @@ export const NotificationInbox: React.FC<Props> = ({
   const prevThreadIdRef = useRef<string | null>(null);
   const prevMsgCountRef = useRef<number>(0);
   const stickyBottomRef = useRef<boolean>(true);
+  const smoothScrollLockRef = useRef<number>(0);
   const seenMsgIdsRef = useRef<Set<string>>(new Set());
   const handledDeepLinkRef = useRef<string | null>(null);
   const [showScrollBottom, setShowScrollBottom] = useState(false);
@@ -274,7 +275,23 @@ export const NotificationInbox: React.FC<Props> = ({
     el.style.height = `${Math.min(112, Math.max(44, el.scrollHeight))}px`;
   }, [replyDraft, activeThread?.id]);
 
-  // Continuously pin scroll to the newest message during initial open, keyboard resize, and reply quote toggles
+  const scrollSmoothToBottom = useCallback(() => {
+    const scroller = messagesScrollRef.current;
+    if (!scroller) return;
+    stickyBottomRef.current = true;
+    setShowScrollBottom(false);
+    smoothScrollLockRef.current = Date.now() + 500;
+    window.requestAnimationFrame(() => {
+      window.requestAnimationFrame(() => {
+        const el = messagesScrollRef.current;
+        if (!el) return;
+        el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
+      });
+    });
+  }, []);
+
+  // Continuously pin scroll to bottom when the scroll viewport resizes (keyboard opening/closing),
+  // without interrupting an active smooth message-arrival scroll.
   useEffect(() => {
     if (!open || !activeThread || threadLoading) return;
     const scroller = messagesScrollRef.current;
@@ -283,6 +300,7 @@ export const NotificationInbox: React.FC<Props> = ({
 
     const snapIfSticky = () => {
       if (!stickyBottomRef.current) return;
+      if (Date.now() < smoothScrollLockRef.current) return;
       scroller.scrollTop = scroller.scrollHeight;
       setShowScrollBottom(false);
     };
@@ -294,7 +312,6 @@ export const NotificationInbox: React.FC<Props> = ({
 
     const ro = new ResizeObserver(snapIfSticky);
     ro.observe(scroller);
-    ro.observe(inner);
     return () => ro.disconnect();
   }, [open, activeThread?.id, threadLoading]);
 
@@ -431,10 +448,10 @@ export const NotificationInbox: React.FC<Props> = ({
         window.cancelAnimationFrame(r1);
         window.cancelAnimationFrame(r2);
       };
-    } else if (countChanged && stickyBottomRef.current) {
-      scroller.scrollTo({ top: scroller.scrollHeight, behavior: 'smooth' });
+    } else if (countChanged && threadMessages.length > 0) {
+      scrollSmoothToBottom();
     }
-  }, [activeThread, threadLoading, threadMessages.length, viewportMetrics.height]);
+  }, [activeThread, threadLoading, threadMessages.length, viewportMetrics.height, scrollSmoothToBottom]);
 
   const unread = useMemo(() => items?.filter((n) => !n.read).length ?? 0, [items]);
   const chatUnread = useMemo(() => (threads ?? []).reduce((s, t) => s + t.unreadCount, 0), [threads]);
@@ -673,6 +690,8 @@ export const NotificationInbox: React.FC<Props> = ({
     setReplyDraft('');
     setReplyTarget(null);
     setReplySending(true);
+    stickyBottomRef.current = true;
+    smoothScrollLockRef.current = Date.now() + 500;
     // Keep mobile keyboard open & focused seamlessly after send
     window.requestAnimationFrame(() => composerRef.current?.focus({ preventScroll: true }));
 
@@ -680,6 +699,7 @@ export const NotificationInbox: React.FC<Props> = ({
       if (activeThread?.id) {
         const res = await api.notifications.sendThreadMessage(activeThread.id, text, quoteId);
         setThreadMessages((prev) => [...prev, res.message]);
+        scrollSmoothToBottom();
       } else if (cycleAlertNotif) {
         const p = cycleAlertNotif.payload || {};
         const who = cycleAlertNotif.sender?.displayName || p.senderName || defaultPartnerName || 'Your partner';

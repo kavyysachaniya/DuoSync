@@ -1,6 +1,6 @@
 // The daily check-in & outfit reminder settings: push notifications and/or email reminders.
 import React, { useCallback, useEffect, useState } from 'react';
-import { Bell, BellOff, Mail, Send } from 'lucide-react';
+import { Bell, BellOff, Mail } from 'lucide-react';
 import { api } from '../services/apiClient';
 import { PROBLEM_HELP, deviceSubscribed, disablePush, enablePush, localTimezone } from '../services/push';
 import { EmailReminderStatus, ReminderPreferences } from '../types';
@@ -18,8 +18,6 @@ type ReminderAction =
   | 'toggleEmail'
   | 'setEmail'
   | 'setTime'
-  | 'testPush'
-  | 'testEmail'
   | 'forget';
 
 function useReminders(userId: string, active: boolean) {
@@ -106,27 +104,6 @@ function useReminders(userId: string, active: boolean) {
       }),
     setEmail: (enabled: boolean) => run('setEmail', 'email', () => save({ emailEnabled: enabled })),
     setTime: (vitalsTime: string) => run('setTime', 'push', () => save({ vitalsTime })),
-    test: () =>
-      run('testPush', 'push', async () => {
-        if (!here) {
-          const result = await enablePush(userId);
-          if (result.ok === false) {
-            setPushMessage(PROBLEM_HELP[result.reason]);
-            return;
-          }
-          setHere(true);
-          await api.push.test();
-          setPushMessage('Push enabled & test notification sent.');
-          return;
-        }
-        await api.push.test();
-        setPushMessage('Test sent. It should appear in a few seconds.');
-      }),
-    testEmail: () =>
-      run('testEmail', 'email', async () => {
-        await api.push.testEmail();
-        setEmailMessage('Test email sent. Check your inbox (and spam folder).');
-      }),
     forgetDevice: () =>
       run('forget', 'push', async () => {
         await disablePush({ tellServer: true });
@@ -239,36 +216,34 @@ export const ReminderSetting: React.FC<{ userId: string; email?: string; active:
         </button>
       </div>
 
-      <div className="space-y-2.5 border-t border-white/[0.06] px-4 py-3">
-        <Button
-          size="sm"
-          block
-          variant="secondary"
-          className="!rounded-xl !min-h-[44px]"
-          loading={r.busyAction === 'testPush'}
-          disabled={r.busy}
-          leading={<Send className="h-3.5 w-3.5" />}
-          onClick={r.test}
-        >
-          {r.here ? 'Send Test Notification' : 'Enable & Send Test Notification'}
-        </Button>
-        {r.here && (
-          <button
-            type="button"
-            disabled={r.busy}
-            onClick={r.forgetDevice}
-            className="flex min-h-[36px] w-full items-center justify-center gap-1.5 text-xs font-medium text-zinc-500 transition-colors hover:text-zinc-200 disabled:opacity-50 cursor-pointer"
-          >
-            <BellOff className="h-3.5 w-3.5" aria-hidden />
-            Stop notifications on this device
-          </button>
-        )}
-        <Note text={r.pushMessage} />
-      </div>
+      {(on || r.pushMessage) && (
+        <div className="space-y-2.5 border-t border-white/[0.06] px-4 py-3">
+          {on && !r.here && (
+            <div className="space-y-2">
+              <p className="text-xs leading-relaxed text-amber-200">This device is not receiving push notifications yet.</p>
+              <Button size="sm" block variant="secondary" loading={r.busyAction === 'enable'} disabled={r.busy} onClick={r.enable}>
+                Enable push on this device
+              </Button>
+            </div>
+          )}
+          {on && r.here && (
+            <button
+              type="button"
+              disabled={r.busy}
+              onClick={r.forgetDevice}
+              className="flex min-h-[36px] w-full items-center justify-center gap-1.5 text-xs font-medium text-zinc-500 transition-colors hover:text-zinc-200 disabled:opacity-50 cursor-pointer"
+            >
+              <BellOff className="h-3.5 w-3.5" aria-hidden />
+              Stop notifications on this device
+            </button>
+          )}
+          <Note text={r.pushMessage} />
+        </div>
+      )}
 
       {/* Email Reminders switch row */}
       <div className={`${rowClass} border-t border-white/[0.06]`}>
-        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white/[0.06] text-zinc-300" aria-hidden>
+        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-white/[0.06] text-zinc-300" aria-hidden>
           <Mail className="h-4 w-4" />
         </span>
         <span className="min-w-0 flex-1">
@@ -292,22 +267,8 @@ export const ReminderSetting: React.FC<{ userId: string; email?: string; active:
         </button>
       </div>
 
-      {(emailOn || r.emailMessage) && (
-        <div className="space-y-3 border-t border-white/[0.06] p-3">
-          {emailOn && (
-            <Button
-              size="sm"
-              block
-              variant="secondary"
-              className="!rounded-2xl !min-h-[48px]"
-              loading={r.busyAction === 'testEmail'}
-              disabled={r.busy}
-              leading={<Mail className="h-4 w-4" />}
-              onClick={r.testEmail}
-            >
-              Send test email
-            </Button>
-          )}
+      {r.emailMessage && (
+        <div className="border-t border-white/[0.06] px-4 py-3">
           <Note text={r.emailMessage} />
         </div>
       )}

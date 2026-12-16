@@ -3,6 +3,7 @@ import {
   Bell,
   Camera,
   Check,
+  ChevronDown,
   ChevronRight,
   Copy,
   Database,
@@ -157,6 +158,17 @@ export const AccountModal: React.FC<AccountModalProps> = ({
   const [deletingData, setDeletingData] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [fontChoice, setFontChoice] = useState<FontChoice>(() => getFontPreference());
+  const [fontMenuOpen, setFontMenuOpen] = useState(false);
+  const fontMenuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!fontMenuOpen) return;
+    const onDown = (e: PointerEvent) => {
+      if (!fontMenuRef.current?.contains(e.target as Node)) setFontMenuOpen(false);
+    };
+    window.addEventListener('pointerdown', onDown);
+    return () => window.removeEventListener('pointerdown', onDown);
+  }, [fontMenuOpen]);
 
   const expectedDeleteName = (me.profile?.displayName || '').trim() || me.user.email;
   const deleteNameMatches = deleteConfirmName.trim() === expectedDeleteName;
@@ -181,6 +193,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
     setDeletePassword('');
     setDeleteError(null);
     setFontChoice(getFontPreference());
+    setFontMenuOpen(false);
   }, [isOpen]);
 
   // Drafts follow the *saved* values only, so a background sync never wipes what is being typed.
@@ -486,19 +499,43 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                 <div className={rowClass}>
                   <UserAvatar name={me.partner.displayName || 'Partner'} photoUrl={me.partner.avatarUrl} size="lg" />
                   <RowText title={me.partner.displayName || 'Partner'} note="Health, skincare and fits stay in sync between your two accounts." />
-                </div>
-                <button type="button" onClick={handleUnlink} disabled={unlinking} className={`${tappableRow} disabled:opacity-50`}>
-                  <RowIcon>
-                    {unlinking ? <Loader2 className="h-4 w-4 animate-spin" /> : <Unlink className="h-4 w-4 text-rose-400" />}
-                  </RowIcon>
-                  <span className="min-w-0 flex-1 text-sm font-medium text-rose-400" aria-live="polite">
-                    {unlinking ? 'Unlinking…' : confirmUnlink ? 'Tap again to unlink (both accounts and data are kept)' : 'Unlink Partner'}
-                  </span>
-                </button>
-                {confirmUnlink && !unlinking && (
-                  <button type="button" onClick={() => setConfirmUnlink(false)} className={`${tappableRow} justify-center text-sm font-medium text-zinc-300`}>
-                    Keep connected
+                  <button
+                    type="button"
+                    onClick={() => setConfirmUnlink((v) => !v)}
+                    disabled={unlinking}
+                    aria-label="Unlink partner"
+                    title="Unlink partner"
+                    className={`hit-44 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl transition-colors cursor-pointer disabled:opacity-50 ${
+                      confirmUnlink
+                        ? 'bg-rose-500/20 text-rose-300'
+                        : 'bg-white/[0.06] text-rose-400 hover:bg-rose-500/15 hover:text-rose-300'
+                    }`}
+                  >
+                    {unlinking ? <Loader2 className="h-4 w-4 animate-spin" /> : <Unlink className="h-4 w-4" />}
                   </button>
+                </div>
+                {confirmUnlink && (
+                  <div className="flex items-center justify-between gap-3 px-4 py-2.5 bg-rose-500/[0.05]">
+                    <p className="text-xs text-zinc-300 leading-snug">Unlink partner? Both accounts stay untouched.</p>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        disabled={unlinking}
+                        onClick={() => setConfirmUnlink(false)}
+                        className="px-2.5 py-1.5 rounded-lg text-xs font-medium text-zinc-300 hover:bg-white/[0.08] cursor-pointer"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="button"
+                        disabled={unlinking}
+                        onClick={handleUnlink}
+                        className="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-xs font-semibold text-white cursor-pointer disabled:opacity-50"
+                      >
+                        {unlinking ? 'Unlinking…' : 'Unlink'}
+                      </button>
+                    </div>
+                  </div>
                 )}
               </div>
             ) : (
@@ -647,39 +684,56 @@ export const AccountModal: React.FC<AccountModalProps> = ({
           {/* Preferences */}
           <Section title="App Preferences">
             <div className="space-y-3">
-              <div className={`${surface} px-4 py-3.5 space-y-3`}>
-                <div className="flex items-center gap-3">
-                  <RowIcon>
-                    <Type className="h-4 w-4" />
-                  </RowIcon>
-                  <span className="text-sm font-medium text-zinc-100">App Font</span>
-                </div>
-                <div role="radiogroup" aria-label="App Font" className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                  {FONT_OPTIONS.map((opt) => {
-                    const active = fontChoice === opt.id;
-                    return (
-                      <button
-                        key={opt.id}
-                        type="button"
-                        role="radio"
-                        aria-checked={active}
-                        onClick={() => {
-                          setFontChoice(opt.id);
-                          setFontPreference(opt.id);
-                        }}
-                        className={`min-h-[42px] rounded-xl border px-3 py-2 text-center transition-all cursor-pointer active:scale-[0.97] ${
-                          active
-                            ? 'border-white/35 bg-white/[0.14] text-white shadow-sm'
-                            : 'border-white/[0.08] bg-black/45 text-zinc-400 hover:text-zinc-200 hover:bg-white/[0.05]'
-                        }`}
-                      >
-                        <span className="block text-[13px] font-semibold leading-none" style={{ fontFamily: opt.previewFont }}>
-                          {opt.label}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
+              <div ref={fontMenuRef} className={`${surface} ${rowClass} relative`}>
+                <RowIcon>
+                  <Type className="h-4 w-4" />
+                </RowIcon>
+                <span className="min-w-0 flex-1 text-sm font-medium text-zinc-100">App Font</span>
+                <button
+                  type="button"
+                  aria-haspopup="listbox"
+                  aria-expanded={fontMenuOpen}
+                  onClick={() => setFontMenuOpen((v) => !v)}
+                  className="min-h-[38px] rounded-xl border border-white/[0.12] bg-black/50 px-3 py-1.5 flex items-center gap-2 text-xs font-semibold text-white hover:bg-white/[0.07] transition-colors cursor-pointer active:scale-[0.98]"
+                >
+                  <span style={{ fontFamily: FONT_OPTIONS.find((f) => f.id === fontChoice)?.previewFont }}>
+                    {FONT_OPTIONS.find((f) => f.id === fontChoice)?.label ?? 'Default'}
+                  </span>
+                  <ChevronDown className={`h-3.5 w-3.5 text-zinc-400 transition-transform duration-200 ${fontMenuOpen ? 'rotate-180' : ''}`} />
+                </button>
+
+                {fontMenuOpen && (
+                  <div
+                    role="listbox"
+                    aria-label="App Font"
+                    className="absolute right-3 top-full mt-1.5 z-40 w-44 rounded-2xl border border-white/[0.14] bg-[#12121A] p-1.5 shadow-2xl space-y-0.5"
+                  >
+                    {FONT_OPTIONS.map((opt) => {
+                      const active = fontChoice === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          role="option"
+                          aria-selected={active}
+                          onClick={() => {
+                            setFontChoice(opt.id);
+                            setFontPreference(opt.id);
+                            setFontMenuOpen(false);
+                          }}
+                          className={`w-full flex items-center justify-between gap-2 rounded-xl px-3 py-2 text-left text-[13px] transition-colors cursor-pointer ${
+                            active
+                              ? 'bg-white/[0.12] text-white font-semibold'
+                              : 'text-zinc-300 hover:bg-white/[0.06] hover:text-white'
+                          }`}
+                        >
+                          <span style={{ fontFamily: opt.previewFont }}>{opt.label}</span>
+                          {active && <Check className="h-3.5 w-3.5 text-accent-400 shrink-0" />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
 
               <div className={`${surface} divide-y divide-white/[0.06] overflow-hidden`}>

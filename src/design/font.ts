@@ -25,7 +25,7 @@ export const FONT_OPTIONS: ReadonlyArray<{
   {
     id: 'editorial',
     label: 'Serif',
-    previewFont: "'Playfair Display', Georgia, serif",
+    previewFont: "'Playfair Display', 'Lora', Georgia, serif",
   },
 ];
 
