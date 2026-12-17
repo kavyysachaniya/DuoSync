@@ -1,0 +1,65 @@
+// Renders a private Date photo: uses fast signed Neon S3 thumbnail when present, and streams full-resolution
+// bytes from Google Drive via authenticated Bearer fetch when `preferOriginal` is requested or thumbnail is missing.
+import React, { useEffect, useState } from 'react';
+import { Image as ImageIcon } from 'lucide-react';
+import { api } from '../../services/apiClient';
+
+interface DrivePhotoImgProps {
+  photoId: string;
+  thumbnailUrl?: string | null;
+  preferOriginal?: boolean;
+  alt: string;
+  className?: string;
+}
+
+export const DrivePhotoImg: React.FC<DrivePhotoImgProps> = ({
+  photoId,
+  thumbnailUrl,
+  preferOriginal = false,
+  alt,
+  className = '',
+}) => {
+  const [blobUrl, setBlobUrl] = useState<string | null>(null);
+  const [loadingOriginal, setLoadingOriginal] = useState(false);
+
+  useEffect(() => {
+    const needsOriginal = preferOriginal || !thumbnailUrl;
+    if (!needsOriginal || !photoId) {
+      setBlobUrl(null);
+      return;
+    }
+    let cancelled = false;
+    let createdUrl: string | null = null;
+    setLoadingOriginal(true);
+    api.dates
+      .fetchOriginalBlob(photoId)
+      .then((blob) => {
+        if (cancelled) return;
+        createdUrl = URL.createObjectURL(blob);
+        setBlobUrl(createdUrl);
+      })
+      .catch(() => {
+        // Fallback to thumbnailUrl if available
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingOriginal(false);
+      });
+
+    return () => {
+      cancelled = true;
+      if (createdUrl) URL.revokeObjectURL(createdUrl);
+    };
+  }, [photoId, thumbnailUrl, preferOriginal]);
+
+  const src = preferOriginal ? blobUrl || thumbnailUrl : thumbnailUrl || blobUrl;
+
+  if (!src) {
+    return (
+      <div className={`flex items-center justify-center bg-zinc-900/80 text-zinc-600 ${className}`}>
+        <ImageIcon className={`w-6 h-6 ${loadingOriginal ? 'animate-pulse text-zinc-400' : ''}`} />
+      </div>
+    );
+  }
+
+  return <img src={src} alt={alt} className={className} loading="lazy" />;
+};

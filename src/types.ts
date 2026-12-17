@@ -22,7 +22,22 @@ export type ProductOwnerSlot = 'self' | 'partner' | 'shared';
 export type CareSegment = 'skincare' | 'haircare' | 'bodycare';
 export type UnitStatus = 'sealed' | 'in_use' | 'finished' | 'discarded';
 export type RoutineTime = 'am' | 'pm' | 'both' | 'weekly';
-export type TopNavSection = 'health' | 'skin' | 'wardrobe';
+export type TopNavSection = 'health' | 'skin' | 'wardrobe' | 'dates';
+export type {
+  DatesSubTab,
+  UpcomingDateStatus,
+  DateIdeaStatus,
+  DateRequestStatus,
+  DateRequestAction,
+  DriveConnectionStatus,
+  WorkspaceDriveInfo,
+  DateMemoryPhotoDoc,
+  DateMemoryDoc,
+  UpcomingDateDoc,
+  DateIdeaDoc,
+  DateIdeaRequestDoc,
+  DatesBundle,
+} from '../shared/dates';
 export type FitnessAppId = 'manual';
 
 export interface FitnessAppOption {
@@ -379,7 +394,10 @@ export type NotificationType =
   | 'outfit_reminder'
   | 'partner_cycle_alert'
   | 'cycle_care_checkin'
-  | 'thread_message';
+  | 'thread_message'
+  | 'date_request'
+  | 'date_request_reply'
+  | 'date_reminder';
 
 export type SuggestionResponse = 'love' | 'maybe_later' | 'not_this_one' | 'remind_me';
 
@@ -429,7 +447,7 @@ export interface ApiNotification {
 
 export interface ChatThreadSummary {
   id: string;
-  topicType: 'care_checkin' | 'general';
+  topicType: 'care_checkin' | 'general' | 'date_request';
   title: string;
   contextRef: string;
   lastMessageAt: string;

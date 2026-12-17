@@ -10,6 +10,7 @@ import { mediaRouter } from './media.js';
 import { adminRouter } from './admin.js';
 import { pushRouter } from './push.js';
 import { cronRouter } from './cron.js';
+import { datesRouter } from './dates.js';
 import { HttpError } from './security.js';
 
 const app = express();
@@ -59,6 +60,7 @@ mount('media', mediaRouter);
 mount('admin', adminRouter);
 mount('push', pushRouter);
 mount('cron', cronRouter);
+mount('dates', datesRouter);
 
 app.get(['/api', '/api/index'], (_req, res) => {
   res.json({ app: 'DuoSync API', status: 'online', version: pkg.version });

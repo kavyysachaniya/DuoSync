@@ -19,7 +19,7 @@ self.addEventListener('activate', (event) => {
 // Only the app's own screens can be opened, whatever a message says.
 function safePath(url) {
   return typeof url === 'string' &&
-    /^\/(\?open=(notifications(&(thread|notif)=[0-9a-f-]{36})?|health|skin(&routine=(day|night))?))?$/i.test(url)
+    /^\/(\?open=(notifications(&(thread|notif)=[0-9a-f-]{36})?|health|dates|skin(&routine=(day|night))?))?$/i.test(url)
     ? url
     : '/';
 }

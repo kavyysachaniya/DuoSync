@@ -8,6 +8,7 @@ import {
   ArrowLeft,
   Bell,
   BellOff,
+  Calendar,
   Check,
   ChevronRight,
   Copy,
@@ -112,6 +113,7 @@ interface Props {
   onOpenHealth?: (whose?: 'self' | 'partner') => void;
   onOpenPartnerCycle?: () => void;
   onOpenSkinProduct?: (productId?: string) => void;
+  onOpenDates?: (subTab?: 'memories' | 'upcoming' | 'ideas') => void;
   initialThreadId?: string | null;
   initialNotifId?: string | null;
   onClearDeepLink?: () => void;
@@ -139,6 +141,7 @@ export const NotificationInbox: React.FC<Props> = ({
   onOpenHealth,
   onOpenPartnerCycle,
   onOpenSkinProduct,
+  onOpenDates,
   initialThreadId = null,
   initialNotifId = null,
   onClearDeepLink,
@@ -587,6 +590,24 @@ export const NotificationInbox: React.FC<Props> = ({
     if (n.type === 'outfit_suggestion' || n.type === 'outfit_reminder' || n.type === 'outfit_response') {
       onClose();
       onOpenFits('self');
+      return;
+    }
+
+    if (n.type === 'date_request') {
+      onClose();
+      onOpenDates?.('ideas');
+      return;
+    }
+
+    if (n.type === 'date_request_reply') {
+      onClose();
+      onOpenDates?.(n.payload?.action === 'accepted' ? 'upcoming' : 'ideas');
+      return;
+    }
+
+    if (n.type === 'date_reminder') {
+      onClose();
+      onOpenDates?.('upcoming');
     }
   };
 
@@ -2261,7 +2282,7 @@ const Row: React.FC<{ n: ApiNotification; partnerPhotoUrl?: string | null; onCli
       className="flex w-full min-h-[72px] items-center gap-3 rounded-2xl px-2 py-3 text-left transition-colors hover:bg-white/[0.04] active:bg-white/[0.07] cursor-pointer"
     >
       <span className="relative shrink-0">
-        {n.sender && (n.type.startsWith('outfit_') || n.type === 'cycle_care_checkin' || n.type === 'thread_message') ? (
+        {n.sender && (n.type.startsWith('outfit_') || n.type === 'cycle_care_checkin' || n.type === 'thread_message' || n.type === 'date_request' || n.type === 'date_request_reply') ? (
           <UserAvatar name={n.sender.displayName} photoUrl={partnerPhotoUrl} size="lg" />
         ) : (
           <span className={`flex h-12 w-12 items-center justify-center rounded-full ${tone}`}>{icon}</span>
@@ -2371,6 +2392,30 @@ function describe(n: ApiNotification): {
         icon: <MessageCircle className="h-5 w-5" />,
         title: who,
         body: p.message || 'New message',
+        tone: 'bg-rose-500/15 text-rose-300',
+      };
+    case 'date_request':
+      return {
+        icon: <Heart className="h-5 w-5" />,
+        title: p.action === 'countered' ? `${who} suggested a new date` : `${who} sent a date invite`,
+        body: [p.ideaTitle, p.proposedDate, p.message].filter(Boolean).join(' · '),
+        tone: 'bg-rose-500/15 text-rose-300',
+      };
+    case 'date_request_reply':
+      return {
+        icon: <Calendar className="h-5 w-5" />,
+        title:
+          p.action === 'accepted'
+            ? `${who} said yes to "${p.ideaTitle || 'your date'}" ❤️`
+            : `${who} replied to "${p.ideaTitle || 'your date'}"`,
+        body: p.action === 'accepted' ? `Confirmed for ${p.proposedDate || 'soon'}` : p.note || 'Tap to view Dates',
+        tone: p.action === 'accepted' ? 'bg-emerald-500/15 text-emerald-300' : 'bg-white/10 text-white',
+      };
+    case 'date_reminder':
+      return {
+        icon: <Calendar className="h-5 w-5" />,
+        title: p.when === 'today' ? `Today’s Date: ${p.title || 'Date'}` : `Tomorrow’s Date: ${p.title || 'Date'}`,
+        body: [p.plannedDate, p.plannedTime, p.venue].filter(Boolean).join(' · '),
         tone: 'bg-rose-500/15 text-rose-300',
       };
     default:

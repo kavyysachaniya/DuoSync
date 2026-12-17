@@ -9,7 +9,7 @@ import { MAX_MEDIA_BYTES, MediaKind, buildObjectKey, sniffImageType, storage, st
 export const mediaRouter = Router();
 mediaRouter.use(requireAuth);
 
-const KINDS = ['profile', 'wardrobe', 'outfit', 'skincare'] as const;
+const KINDS = ['profile', 'wardrobe', 'outfit', 'skincare', 'date_thumb'] as const;
 
 // ── Helpers used by other routers ──────────────────────────────────────────
 /** A media id may only be attached by the account that uploaded it, and only to the matching kind of record. */

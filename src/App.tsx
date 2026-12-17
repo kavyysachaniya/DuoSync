@@ -1,6 +1,6 @@
 import React, { Suspense, startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { motion, MotionConfig } from 'motion/react';
-import { Activity, AlertCircle, Bell, RotateCcw } from 'lucide-react';
+import { Activity, AlertCircle, Bell, Heart, RotateCcw } from 'lucide-react';
 import { AppErrorBoundary } from './components/AppErrorBoundary';
 import { lazyWithRetry } from './utils/lazyWithRetry';
 import {
@@ -22,6 +22,7 @@ import {
 import { api, onSessionEnded } from './services/apiClient';
 import { categoryError, normalizeCategory } from '../shared/careProduct';
 import { useWorkspace } from './state/useWorkspace';
+import { useDates } from './state/useDates';
 import { spring } from './design/motion';
 import { setJoinIntent } from './utils/joinIntent';
 import { UserAvatar } from './components/UserAvatar';
@@ -35,6 +36,7 @@ import { ToastProvider, useToast } from './components/ui';
 const HealthDashboard = lazyWithRetry(() => import('./components/HealthDashboard').then((m) => ({ default: React.memo(m.HealthDashboard) })));
 const SkinDashboard = lazyWithRetry(() => import('./components/SkinDashboard').then((m) => ({ default: React.memo(m.SkinDashboard) })));
 const WardrobeDashboard = lazyWithRetry(() => import('./components/WardrobeDashboard').then((m) => ({ default: React.memo(m.WardrobeDashboard) })));
+const DatesDashboard = lazyWithRetry(() => import('./components/dates/DatesDashboard').then((m) => ({ default: React.memo(m.DatesDashboard) })));
 const AccountModal = lazyWithRetry(() => import('./components/AccountModal').then((m) => ({ default: m.AccountModal })));
 const OnboardingFlow = lazyWithRetry(() => import('./components/OnboardingFlow').then((m) => ({ default: m.OnboardingFlow })));
 const LandingPage = lazyWithRetry(() => import('./components/landing/LandingPage').then((m) => ({ default: m.LandingPage })));
@@ -90,6 +92,7 @@ const UI_PREF_KEYS = new Set([
   'duosync_wardrobe_selected_category',
   'duosync_wardrobe_closet_sort',
   'duosync_wardrobe_fits_sort',
+  'duosync_dates_active_tab',
 ]);
 const LAST_USER_KEY = 'duosync_last_user';
 
@@ -351,7 +354,7 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
   const [activeSection, setActiveSection] = useState<TopNavSection>(() => {
     try {
       const saved = localStorage.getItem('duosync_active_section');
-      if (saved === 'health' || saved === 'skin' || saved === 'wardrobe') return saved;
+      if (saved === 'health' || saved === 'skin' || saved === 'wardrobe' || saved === 'dates') return saved;
     } catch {
       /* ignore */
     }
@@ -383,6 +386,7 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
   const [inboxDeepLinkThreadId, setInboxDeepLinkThreadId] = useState<string | null>(null);
   const [inboxDeepLinkNotifId, setInboxDeepLinkNotifId] = useState<string | null>(null);
   const [selectedDate, setSelectedDate] = useState<string>(todayDate);
+  const [datesSubTabNav, setDatesSubTabNav] = useState<{ tab: 'memories' | 'upcoming' | 'ideas'; token: number } | null>(null);
   // Someone looking at "today" keeps looking at today when the date changes; a chosen past day stays.
   const lastToday = useRef(todayDate);
   useEffect(() => {
@@ -435,12 +439,21 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
         return 0;
       }
     })(),
+    dates: (() => {
+      try {
+        return Number(sessionStorage.getItem('duosync_scroll_dates')) || 0;
+      } catch {
+        return 0;
+      }
+    })(),
   });
   const [visitedSections, setVisitedSections] = useState<Record<TopNavSection, boolean>>(() => ({
     health: activeSection === 'health',
     skin: activeSection === 'skin',
     wardrobe: activeSection === 'wardrobe',
+    dates: activeSection === 'dates',
   }));
+  const datesState = useDates(me, snapshot?.version, visitedSections.dates || activeSection === 'dates', toastError);
 
   const selectSection = useCallback(
     (next: TopNavSection) => {
@@ -464,6 +477,7 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
       void import('./components/HealthDashboard');
       void import('./components/SkinDashboard');
       void import('./components/WardrobeDashboard');
+      void import('./components/dates/DatesDashboard');
     };
     const w = window as unknown as {
       requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
@@ -518,7 +532,7 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
     const goTo = (path: string) => {
       const parsedUrl = new URL(path, window.location.origin);
       const target = parsedUrl.searchParams.get('open');
-      if (target !== 'notifications' && target !== 'health' && target !== 'skin') return;
+      if (target !== 'notifications' && target !== 'health' && target !== 'skin' && target !== 'dates') return;
       // Whatever was open is closed first, so the destination is the only thing on screen.
       setIsAccountModalOpen(false);
       setSuggestOpen(false);
@@ -544,9 +558,13 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
         setActiveSection('skin');
         setActiveSlot('self');
         setOpenChecklistSignal((n) => n + 1);
+      } else if (target === 'dates') {
+        setVisitedSections((prev) => (prev.dates ? prev : { ...prev, dates: true }));
+        setActiveSection('dates');
       }
     };
-    if (new URLSearchParams(window.location.search).has('open')) {
+    const qs = new URLSearchParams(window.location.search);
+    if (qs.has('open') || qs.has('drive')) {
       goTo(window.location.href);
       window.history.replaceState(window.history.state, '', window.location.pathname);
     }
@@ -740,17 +758,24 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
         {/* Top Navbar Pill: Hidden on mobile, visible on tablet/desktop */}
         <nav
           aria-label="Primary View Switcher"
-          className="hidden sm:grid grid-cols-3 relative items-center p-1 rounded-full bg-[#0A0A0F] border border-white/10 overflow-hidden"
+          className="hidden sm:grid grid-cols-4 relative items-center p-1 rounded-full bg-[#0A0A0F] border border-white/10 overflow-hidden"
         >
           <motion.div
             initial={false}
             className="absolute top-1 bottom-1 rounded-full bg-white shadow-sm pointer-events-none"
             style={{
-              width: 'calc((100% - 8px) / 3)',
+              width: 'calc((100% - 8px) / 4)',
               left: '4px',
             }}
             animate={{
-              x: activeSection === 'health' ? '0%' : activeSection === 'skin' ? '100%' : '200%',
+              x:
+                activeSection === 'health'
+                  ? '0%'
+                  : activeSection === 'skin'
+                    ? '100%'
+                    : activeSection === 'wardrobe'
+                      ? '200%'
+                      : '300%',
             }}
             transition={spring.pill}
           />
@@ -758,7 +783,7 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
           <button
             type="button"
             onClick={() => selectSection('health')}
-            className={`relative min-h-[34px] sm:min-h-[36px] px-3.5 sm:px-5 py-1 rounded-full text-xs font-semibold transition-colors whitespace-nowrap flex items-center justify-center gap-1.5 z-10 ${
+            className={`relative min-h-[34px] sm:min-h-[36px] px-3 sm:px-4 py-1 rounded-full text-xs font-semibold transition-colors whitespace-nowrap flex items-center justify-center gap-1.5 z-10 ${
               activeSection === 'health' ? 'text-zinc-950 font-bold' : 'text-white/60 hover:text-white'
             }`}
           >
@@ -769,7 +794,7 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
           <button
             type="button"
             onClick={() => selectSection('skin')}
-            className={`relative min-h-[34px] sm:min-h-[36px] px-3.5 sm:px-5 py-1 rounded-full text-xs font-semibold transition-colors whitespace-nowrap flex items-center justify-center gap-1.5 z-10 ${
+            className={`relative min-h-[34px] sm:min-h-[36px] px-3 sm:px-4 py-1 rounded-full text-xs font-semibold transition-colors whitespace-nowrap flex items-center justify-center gap-1.5 z-10 ${
               activeSection === 'skin' ? 'text-zinc-950 font-bold' : 'text-white/60 hover:text-white'
             }`}
           >
@@ -780,57 +805,85 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
           <button
             type="button"
             onClick={() => selectSection('wardrobe')}
-            className={`relative min-h-[34px] sm:min-h-[36px] px-3.5 sm:px-5 py-1 rounded-full text-xs font-semibold transition-colors whitespace-nowrap flex items-center justify-center gap-1.5 z-10 ${
+            className={`relative min-h-[34px] sm:min-h-[36px] px-3 sm:px-4 py-1 rounded-full text-xs font-semibold transition-colors whitespace-nowrap flex items-center justify-center gap-1.5 z-10 ${
               activeSection === 'wardrobe' ? 'text-zinc-950 font-bold' : 'text-white/60 hover:text-white'
             }`}
           >
             <CollaredShirtNavIcon className="w-3.5 h-3.5" />
             <span>Fits</span>
           </button>
+
+          <button
+            type="button"
+            onClick={() => selectSection('dates')}
+            className={`relative min-h-[34px] sm:min-h-[36px] px-3 sm:px-4 py-1 rounded-full text-xs font-semibold transition-colors whitespace-nowrap flex items-center justify-center gap-1.5 z-10 ${
+              activeSection === 'dates' ? 'text-zinc-950 font-bold' : 'text-white/60 hover:text-white'
+            }`}
+          >
+            <Heart className="w-3.5 h-3.5" strokeWidth={1.7} />
+            <span>Dates</span>
+          </button>
         </nav>
 
-        {/* Partner Switcher & Actions */}
+        {/* Partner Switcher (or "Both of Us" pill on Shared Dates tab) & Actions */}
         <div className="flex items-center gap-1 sm:gap-2 shrink-0">
-          <div className="relative grid grid-cols-2 items-center p-0.5 rounded-full bg-[#0A0A0F] border border-white/10 overflow-hidden">
-            <motion.div
-              initial={false}
-              className={`absolute top-0.5 bottom-0.5 rounded-full shadow-sm pointer-events-none transition-colors duration-300 ${
-                activeSlot === 'partner' && partnerProfile
-                  ? pillTone(partnerProfile.gender)
-                  : pillTone(selfProfile.gender)
-              }`}
-              style={{
-                width: 'calc((100% - 4px) / 2)',
-                left: '2px',
-              }}
-              animate={{
-                x: activeSlot === 'partner' && partnerProfile ? '100%' : '0%',
-              }}
-              transition={spring.pill}
-            />
-            <button
-              type="button"
-              onClick={() => switchTo('self')}
-              className={`relative z-10 min-h-[34px] px-2 sm:px-3.5 rounded-full text-[11px] sm:text-xs font-medium flex items-center justify-center transition-colors max-w-[60px] sm:max-w-[116px] cursor-pointer ${
-                activeSlot === 'self' ? 'text-zinc-950 font-semibold' : 'text-zinc-400 hover:text-white'
-              }`}
-              title={`View ${dashboardLabel(selfProfile.gender)} (${selfProfile.name})`}
-              aria-label={`View ${dashboardLabel(selfProfile.gender)}`}
+          {activeSection === 'dates' ? (
+            <div
+              className="h-[38px] px-2.5 sm:px-3.5 rounded-full bg-[#0A0A0F] border border-white/12 flex items-center gap-2 shrink-0"
+              title={partnerProfile ? `Shared between ${selfProfile.name} & ${partnerProfile.name}` : 'Shared Couple Space'}
             >
-              <span className="truncate">{selfProfile.name}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => switchTo('partner')}
-              className={`relative z-10 min-h-[34px] px-2 sm:px-3.5 rounded-full text-[11px] sm:text-xs font-medium flex items-center justify-center transition-colors max-w-[60px] sm:max-w-[116px] cursor-pointer ${
-                activeSlot === 'partner' && partnerProfile ? 'text-zinc-950 font-semibold' : 'text-zinc-400 hover:text-white'
-              }`}
-              title={partnerProfile ? `View ${dashboardLabel(partnerProfile.gender)} (${partnerProfile.name})` : 'Invite your partner'}
-              aria-label={partnerProfile ? `View ${dashboardLabel(partnerProfile.gender)}` : 'Invite your partner'}
-            >
-              <span className="truncate">{partnerProfile ? partnerProfile.name : 'Partner'}</span>
-            </button>
-          </div>
+              <div className="flex -space-x-2 shrink-0">
+                <UserAvatar name={selfProfile.name} photoUrl={me.profile?.avatarUrl ?? null} size="sm" />
+                {partnerProfile && (
+                  <UserAvatar name={partnerProfile.name} photoUrl={me.partner?.avatarUrl ?? null} size="sm" />
+                )}
+              </div>
+              <span className="text-[11px] sm:text-xs font-semibold text-white whitespace-nowrap">
+                Both of Us
+              </span>
+            </div>
+          ) : (
+            <div className="relative grid grid-cols-2 items-center p-0.5 rounded-full bg-[#0A0A0F] border border-white/10 overflow-hidden">
+              <motion.div
+                initial={false}
+                className={`absolute top-0.5 bottom-0.5 rounded-full shadow-sm pointer-events-none transition-colors duration-300 ${
+                  activeSlot === 'partner' && partnerProfile
+                    ? pillTone(partnerProfile.gender)
+                    : pillTone(selfProfile.gender)
+                }`}
+                style={{
+                  width: 'calc((100% - 4px) / 2)',
+                  left: '2px',
+                }}
+                animate={{
+                  x: activeSlot === 'partner' && partnerProfile ? '100%' : '0%',
+                }}
+                transition={spring.pill}
+              />
+              <button
+                type="button"
+                onClick={() => switchTo('self')}
+                className={`relative z-10 min-h-[34px] px-2 sm:px-3.5 rounded-full text-[11px] sm:text-xs font-medium flex items-center justify-center transition-colors max-w-[60px] sm:max-w-[116px] cursor-pointer ${
+                  activeSlot === 'self' ? 'text-zinc-950 font-semibold' : 'text-zinc-400 hover:text-white'
+                }`}
+                title={`View ${dashboardLabel(selfProfile.gender)} (${selfProfile.name})`}
+                aria-label={`View ${dashboardLabel(selfProfile.gender)}`}
+              >
+                <span className="truncate">{selfProfile.name}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => switchTo('partner')}
+                className={`relative z-10 min-h-[34px] px-2 sm:px-3.5 rounded-full text-[11px] sm:text-xs font-medium flex items-center justify-center transition-colors max-w-[60px] sm:max-w-[116px] cursor-pointer ${
+                  activeSlot === 'partner' && partnerProfile ? 'text-zinc-950 font-semibold' : 'text-zinc-400 hover:text-white'
+                }`}
+                title={partnerProfile ? `View ${dashboardLabel(partnerProfile.gender)} (${partnerProfile.name})` : 'Invite your partner'}
+                aria-label={partnerProfile ? `View ${dashboardLabel(partnerProfile.gender)}` : 'Invite your partner'}
+              >
+                <span className="truncate">{partnerProfile ? partnerProfile.name : 'Partner'}</span>
+              </button>
+            </div>
+          )}
 
           {/* Activity / notifications */}
           <button
@@ -998,25 +1051,67 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
             </AppErrorBoundary>
           </motion.div>
         )}
+
+        {visitedSections.dates && (
+          <motion.div
+            hidden={activeSection !== 'dates'}
+            initial={false}
+            style={
+              activeSection === 'dates' && slotPhase === 'idle'
+                ? { animation: 'sectionEnter 460ms var(--ease-ios) both' }
+                : undefined
+            }
+          >
+            <AppErrorBoundary compact key="boundary-dates">
+              <Suspense fallback={<DashboardFallback section="wardrobe" />}>
+                <DatesDashboard
+                  currentUserId={me.user.id}
+                  partnerName={partnerProfile?.name ?? me.partner?.displayName ?? null}
+                  todayDate={todayDate}
+                  bundle={datesState.bundle}
+                  loading={datesState.loading}
+                  requestedSubTab={datesSubTabNav}
+                  onBundleChange={datesState.applyBundle}
+                  onOpenSettings={() => {
+                    setAccountMounted(true);
+                    setIsAccountModalOpen(true);
+                  }}
+                  onOpenChatThread={(threadId) => {
+                    setInboxDeepLinkThreadId(threadId);
+                    setInboxMounted(true);
+                    setInboxOpen(true);
+                  }}
+                />
+              </Suspense>
+            </AppErrorBoundary>
+          </motion.div>
+        )}
       </main>
 
       {/* Top & bottom gradient scrims without stacked backdrop-filter + mask-image (prevents Android PWA resume blackouts) */}
       <div className="fixed top-0 inset-x-0 h-20 bg-gradient-to-b from-black via-black/80 to-transparent pointer-events-none z-30" aria-hidden="true" />
       <div className="fixed bottom-0 inset-x-0 h-28 bg-gradient-to-t from-black via-black/90 to-transparent pointer-events-none z-30" aria-hidden="true" />
 
-      {/* Mobile-Only Floating Bottom Navbar Pill [ Health | Skin | Fits ] */}
-      <div className="sm:hidden fixed bottom-[max(0.75rem,env(safe-area-inset-bottom,0px))] inset-x-0 mx-auto w-[min(92%,360px)] z-40">
-        <div className="relative bg-[#0A0A0F]/95 backdrop-blur-2xl border border-white/12 shadow-2xl shadow-black rounded-full p-1.5 grid grid-cols-3 items-center overflow-hidden">
+      {/* Mobile-Only Floating Bottom Navbar Pill [ Health | Skin | Fits | Dates ] */}
+      <div className="sm:hidden fixed bottom-[max(0.75rem,env(safe-area-inset-bottom,0px))] inset-x-0 mx-auto w-[min(94%,390px)] z-40">
+        <div className="relative bg-[#0A0A0F]/95 backdrop-blur-2xl border border-white/12 shadow-2xl shadow-black rounded-full p-1.5 grid grid-cols-4 items-center overflow-hidden">
           {/* Smooth hardware-accelerated horizontal sliding indicator (purely horizontal, zero vertical bounce) */}
           <motion.div
             initial={false}
             className="absolute top-1.5 bottom-1.5 rounded-full bg-white shadow-md pointer-events-none"
             style={{
-              width: 'calc((100% - 12px) / 3)',
+              width: 'calc((100% - 12px) / 4)',
               left: '6px',
             }}
             animate={{
-              x: activeSection === 'health' ? '0%' : activeSection === 'skin' ? '100%' : '200%',
+              x:
+                activeSection === 'health'
+                  ? '0%'
+                  : activeSection === 'skin'
+                    ? '100%'
+                    : activeSection === 'wardrobe'
+                      ? '200%'
+                      : '300%',
             }}
             transition={spring.pill}
           />
@@ -1024,34 +1119,45 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
           <button
             type="button"
             onClick={() => selectSection('health')}
-            className={`relative min-h-[46px] rounded-full text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors z-10 ${
+            className={`relative min-h-[46px] rounded-full text-xs font-semibold flex items-center justify-center gap-1 transition-colors z-10 ${
               activeSection === 'health' ? 'text-zinc-950 font-bold' : 'text-white/60 hover:text-white'
             }`}
           >
-            <Activity className="w-4 h-4" strokeWidth={1.5} />
-            <span className="text-xs">Health</span>
+            <Activity className="w-3.5 h-3.5 shrink-0" strokeWidth={1.6} />
+            <span className="text-[11px]">Health</span>
           </button>
 
           <button
             type="button"
             onClick={() => selectSection('skin')}
-            className={`relative min-h-[46px] rounded-full text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors z-10 ${
+            className={`relative min-h-[46px] rounded-full text-xs font-semibold flex items-center justify-center gap-1 transition-colors z-10 ${
               activeSection === 'skin' ? 'text-zinc-950 font-bold' : 'text-white/60 hover:text-white'
             }`}
           >
-            <ShampooBottleNavIcon className="w-4 h-4" />
-            <span className="text-xs">Skin</span>
+            <ShampooBottleNavIcon className="w-3.5 h-3.5 shrink-0" />
+            <span className="text-[11px]">Skin</span>
           </button>
 
           <button
             type="button"
             onClick={() => selectSection('wardrobe')}
-            className={`relative min-h-[46px] rounded-full text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors z-10 ${
+            className={`relative min-h-[46px] rounded-full text-xs font-semibold flex items-center justify-center gap-1 transition-colors z-10 ${
               activeSection === 'wardrobe' ? 'text-zinc-950 font-bold' : 'text-white/60 hover:text-white'
             }`}
           >
-            <CollaredShirtNavIcon className="w-4 h-4" />
-            <span className="text-xs">Fits</span>
+            <CollaredShirtNavIcon className="w-3.5 h-3.5 shrink-0" />
+            <span className="text-[11px]">Fits</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => selectSection('dates')}
+            className={`relative min-h-[46px] rounded-full text-xs font-semibold flex items-center justify-center gap-1 transition-colors z-10 ${
+              activeSection === 'dates' ? 'text-zinc-950 font-bold' : 'text-white/60 hover:text-white'
+            }`}
+          >
+            <Heart className="w-3.5 h-3.5 shrink-0" strokeWidth={1.7} />
+            <span className="text-[11px]">Dates</span>
           </button>
         </div>
       </div>
@@ -1134,6 +1240,12 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
               selectSection('skin');
               setActiveSlot('self');
               if (productId) setSkinFocusProductId(productId);
+            }}
+            onOpenDates={(sub) => {
+              if (sub) {
+                setDatesSubTabNav((prev) => ({ tab: sub, token: (prev?.token ?? 0) + 1 }));
+              }
+              selectSection('dates');
             }}
             initialThreadId={inboxDeepLinkThreadId}
             initialNotifId={inboxDeepLinkNotifId}

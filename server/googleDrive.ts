@@ -1,0 +1,453 @@
+// Google Drive v3 API driver, encrypted per-workspace refresh tokens, and folder hierarchy management.
+// Keeps OAuth tokens strictly server-side; tests inject an offline fake via `setTestDriveDriver`.
+import crypto from 'crypto';
+import { getAppUrl, getJwtSecret } from './config.js';
+import { Sql, sql } from './db.js';
+import { HttpError } from './security.js';
+
+const GOOGLE_AUTH_ENDPOINT = 'https://accounts.google.com/o/oauth2/v2/auth';
+const GOOGLE_TOKEN_ENDPOINT = 'https://oauth2.googleapis.com/token';
+const DRIVE_API_BASE = 'https://www.googleapis.com/drive/v3';
+const DRIVE_UPLOAD_BASE = 'https://www.googleapis.com/upload/drive/v3';
+const DRIVE_FOLDER_MIME = 'application/vnd.google-apps.folder';
+const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.file';
+const OAUTH_STATE_TTL_MS = 10 * 60 * 1000;
+
+export interface DriveFileMeta {
+  id: string;
+  name: string;
+  mimeType: string;
+  size: number;
+  parents: string[];
+  trashed: boolean;
+}
+
+export interface DriveStorageDriver {
+  exchangeCode(code: string, redirectUri: string): Promise<{ refreshToken: string; accessToken: string; email: string }>;
+  refreshAccessToken(refreshToken: string): Promise<{ accessToken: string; expiresIn: number }>;
+  ensureFolder(accessToken: string, name: string, parentId: string | null): Promise<string>;
+  renameOrMoveFolder(
+    accessToken: string,
+    folderId: string,
+    opts: { name?: string; addParentId?: string; removeParentId?: string }
+  ): Promise<void>;
+  trashItem(accessToken: string, fileOrFolderId: string): Promise<void>;
+  initResumableUpload(
+    accessToken: string,
+    opts: { folderId: string; fileName: string; mimeType: string; origin?: string }
+  ): Promise<string>;
+  getFileMeta(accessToken: string, fileId: string): Promise<DriveFileMeta | null>;
+  streamFileMedia(
+    accessToken: string,
+    fileId: string,
+    rangeHeader?: string
+  ): Promise<{ status: number; contentType: string; contentLength?: string; contentRange?: string; body: Buffer }>;
+}
+
+let testDriveDriver: DriveStorageDriver | null = null;
+const accessTokenCache = new Map<string, { token: string; expiresAt: number }>();
+
+export function setTestDriveDriver(driver: DriveStorageDriver | null): void {
+  testDriveDriver = driver;
+  accessTokenCache.clear();
+}
+
+export function driveOAuthConfigured(): boolean {
+  if (testDriveDriver) return true;
+  return Boolean((process.env.GOOGLE_CLIENT_ID || '').trim() && (process.env.GOOGLE_CLIENT_SECRET || '').trim());
+}
+
+function getOAuthCredentials(): { clientId: string; clientSecret: string } {
+  const clientId = (process.env.GOOGLE_CLIENT_ID || '').trim();
+  const clientSecret = (process.env.GOOGLE_CLIENT_SECRET || '').trim();
+  if (!clientId || !clientSecret) {
+    throw new HttpError(503, 'Google Drive OAuth is not configured on this server.', 'drive_not_configured');
+  }
+  return { clientId, clientSecret };
+}
+
+export function getDriveRedirectUri(): string {
+  return `${getAppUrl()}/api/dates/drive/callback`;
+}
+
+function getTokenEncryptionKey(): Buffer {
+  const raw = (process.env.DATES_DRIVE_TOKEN_KEY || '').trim();
+  if (raw) {
+    const buf = /^[0-9a-fA-F]{64}$/.test(raw) ? Buffer.from(raw, 'hex') : Buffer.from(raw, 'base64');
+    if (buf.length === 32) return buf;
+    return crypto.createHash('sha256').update(raw, 'utf8').digest();
+  }
+  return Buffer.from(crypto.hkdfSync('sha256', getJwtSecret(), 'duosync-drive-salt', 'duosync-drive-tokens-v1', 32));
+}
+
+export function encryptRefreshToken(plain: string): string {
+  const key = getTokenEncryptionKey();
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
+  const encrypted = Buffer.concat([cipher.update(plain, 'utf8'), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return `v1:${iv.toString('base64url')}:${tag.toString('base64url')}:${encrypted.toString('base64url')}`;
+}
+
+export function decryptRefreshToken(stored: string): string {
+  const parts = stored.split(':');
+  if (parts.length !== 4 || parts[0] !== 'v1') {
+    throw new HttpError(409, 'Google Drive authorization needs to be reconnected.', 'drive_reauth_required');
+  }
+  const key = getTokenEncryptionKey();
+  const iv = Buffer.from(parts[1], 'base64url');
+  const tag = Buffer.from(parts[2], 'base64url');
+  const encrypted = Buffer.from(parts[3], 'base64url');
+  const decipher = crypto.createDecipheriv('aes-256-gcm', key, iv);
+  decipher.setAuthTag(tag);
+  return Buffer.concat([decipher.update(encrypted), decipher.final()]).toString('utf8');
+}
+
+export interface DriveOAuthStatePayload {
+  userId: string;
+  workspaceId: string;
+  exp: number;
+}
+
+export function createDriveOAuthState(userId: string, workspaceId: string): string {
+  const payload: DriveOAuthStatePayload = { userId, workspaceId, exp: Date.now() + OAUTH_STATE_TTL_MS };
+  const encoded = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+  const sig = crypto.createHmac('sha256', getTokenEncryptionKey()).update(encoded).digest('base64url');
+  return `${encoded}.${sig}`;
+}
+
+export function verifyDriveOAuthState(state: string): DriveOAuthStatePayload {
+  const [encoded, sig] = state.split('.');
+  if (!encoded || !sig) throw new HttpError(400, 'Invalid Google Drive callback state.', 'invalid_oauth_state');
+  const expected = crypto.createHmac('sha256', getTokenEncryptionKey()).update(encoded).digest('base64url');
+  const a = Buffer.from(sig);
+  const b = Buffer.from(expected);
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+    throw new HttpError(400, 'Invalid Google Drive callback state.', 'invalid_oauth_state');
+  }
+  const parsed = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8')) as DriveOAuthStatePayload;
+  if (!parsed?.userId || !parsed?.workspaceId || Date.now() > Number(parsed.exp)) {
+    throw new HttpError(400, 'Google Drive authorization expired. Try again.', 'expired_oauth_state');
+  }
+  return parsed;
+}
+
+export function buildDriveConnectUrl(state: string): string {
+  const { clientId } = getOAuthCredentials();
+  const params = new URLSearchParams({
+    client_id: clientId,
+    redirect_uri: getDriveRedirectUri(),
+    response_type: 'code',
+    scope: `${DRIVE_SCOPE} https://www.googleapis.com/auth/userinfo.email`,
+    access_type: 'offline',
+    prompt: 'consent',
+    include_granted_scopes: 'true',
+    state,
+  });
+  return `${GOOGLE_AUTH_ENDPOINT}?${params.toString()}`;
+}
+
+async function fetchJson(url: string, init: RequestInit): Promise<any> {
+  const resp = await fetch(url, init);
+  const text = await resp.text();
+  let json: any = null;
+  try {
+    json = text ? JSON.parse(text) : null;
+  } catch {
+    json = null;
+  }
+  if (!resp.ok) {
+    const errCode = json?.error;
+    const msg = json?.error?.message || json?.error_description || `Google Drive request failed (${resp.status})`;
+    const isAuthErr = resp.status === 401 || errCode === 'invalid_grant' || errCode === 'unauthorized_client';
+    throw Object.assign(new Error(msg), { status: resp.status, isAuthErr });
+  }
+  return json;
+}
+
+const realDriveDriver: DriveStorageDriver = {
+  async exchangeCode(code, redirectUri) {
+    const { clientId, clientSecret } = getOAuthCredentials();
+    const tokenResp = await fetchJson(GOOGLE_TOKEN_ENDPOINT, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        code,
+        client_id: clientId,
+        client_secret: clientSecret,
+        redirect_uri: redirectUri,
+        grant_type: 'authorization_code',
+      }),
+    });
+    const accessToken = String(tokenResp.access_token || '');
+    const refreshToken = String(tokenResp.refresh_token || '');
+    if (!accessToken || !refreshToken) {
+      throw new HttpError(400, 'Google did not return offline Drive access. Please try connecting again.', 'missing_refresh_token');
+    }
+    let email = '';
+    try {
+      const about = await fetchJson(`${DRIVE_API_BASE}/about?fields=user(emailAddress)`, {
+        headers: { Authorization: `Bearer ${accessToken}` },
+      });
+      email = String(about?.user?.emailAddress || '');
+    } catch {
+      email = '';
+    }
+    return { refreshToken, accessToken, email };
+  },
+
+  async refreshAccessToken(refreshToken) {
+    const { clientId, clientSecret } = getOAuthCredentials();
+    const tokenResp = await fetchJson(GOOGLE_TOKEN_ENDPOINT, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        refresh_token: refreshToken,
+        client_id: clientId,
+        client_secret: clientSecret,
+        grant_type: 'refresh_token',
+      }),
+    });
+    return {
+      accessToken: String(tokenResp.access_token || ''),
+      expiresIn: Number(tokenResp.expires_in || 3600),
+    };
+  },
+
+  async ensureFolder(accessToken, name, parentId) {
+    const safeName = name.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+    const qParts = [
+      `mimeType='${DRIVE_FOLDER_MIME}'`,
+      'trashed=false',
+      `name='${safeName}'`,
+      parentId ? `'${parentId}' in parents` : `'root' in parents`,
+    ];
+    const searchUrl = `${DRIVE_API_BASE}/files?${new URLSearchParams({
+      q: qParts.join(' and '),
+      fields: 'files(id,name)',
+      pageSize: '1',
+    }).toString()}`;
+    const found = await fetchJson(searchUrl, {
+      headers: { Authorization: `Bearer ${accessToken}` },
+    });
+    if (found?.files?.[0]?.id) return String(found.files[0].id);
+
+    const created = await fetchJson(`${DRIVE_API_BASE}/files?fields=id`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        name,
+        mimeType: DRIVE_FOLDER_MIME,
+        ...(parentId ? { parents: [parentId] } : {}),
+      }),
+    });
+    return String(created.id);
+  },
+
+  async renameOrMoveFolder(accessToken, folderId, opts) {
+    const params = new URLSearchParams({ fields: 'id' });
+    if (opts.addParentId) params.set('addParents', opts.addParentId);
+    if (opts.removeParentId) params.set('removeParents', opts.removeParentId);
+    await fetchJson(`${DRIVE_API_BASE}/files/${encodeURIComponent(folderId)}?${params.toString()}`, {
+      method: 'PATCH',
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(opts.name ? { name: opts.name } : {}),
+    });
+  },
+
+  async trashItem(accessToken, fileOrFolderId) {
+    await fetchJson(`${DRIVE_API_BASE}/files/${encodeURIComponent(fileOrFolderId)}?fields=id,trashed`, {
+      method: 'PATCH',
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ trashed: true }),
+    });
+  },
+
+  async initResumableUpload(accessToken, opts) {
+    const headers: Record<string, string> = {
+      Authorization: `Bearer ${accessToken}`,
+      'Content-Type': 'application/json; charset=UTF-8',
+      'X-Upload-Content-Type': opts.mimeType,
+    };
+    if (opts.origin) headers.Origin = opts.origin;
+    const resp = await fetch(`${DRIVE_UPLOAD_BASE}/files?uploadType=resumable&fields=id,name,mimeType,size,parents`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        name: opts.fileName,
+        parents: [opts.folderId],
+      }),
+    });
+    if (!resp.ok) {
+      const text = await resp.text();
+      throw Object.assign(new Error(text || `Resumable upload init failed (${resp.status})`), {
+        status: resp.status,
+        isAuthErr: resp.status === 401,
+      });
+    }
+    const location = resp.headers.get('location');
+    if (!location) throw new Error('Google Drive did not return a resumable upload URI.');
+    return location;
+  },
+
+  async getFileMeta(accessToken, fileId) {
+    try {
+      const f = await fetchJson(
+        `${DRIVE_API_BASE}/files/${encodeURIComponent(fileId)}?fields=id,name,mimeType,size,parents,trashed`,
+        { headers: { Authorization: `Bearer ${accessToken}` } }
+      );
+      return {
+        id: String(f.id),
+        name: String(f.name || ''),
+        mimeType: String(f.mimeType || 'image/jpeg'),
+        size: Number(f.size || 0),
+        parents: Array.isArray(f.parents) ? f.parents.map(String) : [],
+        trashed: Boolean(f.trashed),
+      };
+    } catch (err: any) {
+      if (err?.status === 404) return null;
+      throw err;
+    }
+  },
+
+  async streamFileMedia(accessToken, fileId, rangeHeader) {
+    const headers: Record<string, string> = { Authorization: `Bearer ${accessToken}` };
+    if (rangeHeader) headers.Range = rangeHeader;
+    const resp = await fetch(`${DRIVE_API_BASE}/files/${encodeURIComponent(fileId)}?alt=media`, { headers });
+    if (!resp.ok && resp.status !== 206) {
+      throw Object.assign(new Error(`Google Drive download failed (${resp.status})`), {
+        status: resp.status,
+        isAuthErr: resp.status === 401,
+      });
+    }
+    const buf = Buffer.from(await resp.arrayBuffer());
+    return {
+      status: resp.status,
+      contentType: resp.headers.get('content-type') || 'application/octet-stream',
+      contentLength: resp.headers.get('content-length') || undefined,
+      contentRange: resp.headers.get('content-range') || undefined,
+      body: buf,
+    };
+  },
+};
+
+export function driveDriver(): DriveStorageDriver {
+  return testDriveDriver ?? realDriveDriver;
+}
+
+export async function getWorkspaceDriveSession(
+  workspaceId: string,
+  q: Sql = sql
+): Promise<{
+  accessToken: string;
+  rootFolderId: string;
+  ideasFolderId: string | null;
+  yearFolderIds: Record<string, string>;
+} | null> {
+  const [row] = await q`
+    SELECT encrypted_refresh_token, root_folder_id, ideas_folder_id, year_folder_ids, status
+    FROM workspace_google_drive
+    WHERE workspace_id = ${workspaceId}`;
+  if (!row || row.status === 'disconnected') return null;
+  if (row.status === 'needs_reauth') {
+    throw new HttpError(409, 'Google Drive needs to be reconnected in Settings.', 'drive_reauth_required');
+  }
+
+  const cached = accessTokenCache.get(workspaceId);
+  if (cached && cached.expiresAt > Date.now() + 60_000) {
+    return {
+      accessToken: cached.token,
+      rootFolderId: row.root_folder_id as string,
+      ideasFolderId: (row.ideas_folder_id as string | null) ?? null,
+      yearFolderIds: (row.year_folder_ids as Record<string, string>) || {},
+    };
+  }
+
+  let refreshToken: string;
+  try {
+    refreshToken = decryptRefreshToken(row.encrypted_refresh_token as string);
+  } catch (err) {
+    await q`
+      UPDATE workspace_google_drive
+      SET status = 'needs_reauth', last_error = 'Saved authorization could not be decrypted.', updated_at = now()
+      WHERE workspace_id = ${workspaceId}`;
+    throw err;
+  }
+
+  try {
+    const refreshed = await driveDriver().refreshAccessToken(refreshToken);
+    accessTokenCache.set(workspaceId, {
+      token: refreshed.accessToken,
+      expiresAt: Date.now() + refreshed.expiresIn * 1000,
+    });
+    return {
+      accessToken: refreshed.accessToken,
+      rootFolderId: row.root_folder_id as string,
+      ideasFolderId: (row.ideas_folder_id as string | null) ?? null,
+      yearFolderIds: (row.year_folder_ids as Record<string, string>) || {},
+    };
+  } catch (err: any) {
+    if (err?.isAuthErr) {
+      accessTokenCache.delete(workspaceId);
+      await q`
+        UPDATE workspace_google_drive
+        SET status = 'needs_reauth', last_error = ${String(err.message || 'Authorization revoked')}, updated_at = now()
+        WHERE workspace_id = ${workspaceId}`;
+      throw new HttpError(409, 'Google Drive access expired or was revoked. Reconnect in Settings.', 'drive_reauth_required');
+    }
+    throw err;
+  }
+}
+
+export async function ensureYearFolder(
+  workspaceId: string,
+  year: string,
+  q: Sql = sql
+): Promise<{ accessToken: string; yearFolderId: string; rootFolderId: string }> {
+  const session = await getWorkspaceDriveSession(workspaceId, q);
+  if (!session) {
+    throw new HttpError(409, 'Connect your shared Google Drive in Settings first.', 'drive_not_connected');
+  }
+  if (session.yearFolderIds[year]) {
+    return { accessToken: session.accessToken, yearFolderId: session.yearFolderIds[year], rootFolderId: session.rootFolderId };
+  }
+  const yearFolderId = await driveDriver().ensureFolder(session.accessToken, year, session.rootFolderId);
+  const merged = { ...session.yearFolderIds, [year]: yearFolderId };
+  await q`
+    UPDATE workspace_google_drive
+    SET year_folder_ids = ${JSON.stringify(merged)}::jsonb, updated_at = now()
+    WHERE workspace_id = ${workspaceId}`;
+  return { accessToken: session.accessToken, yearFolderId, rootFolderId: session.rootFolderId };
+}
+
+export async function ensureIdeasFolder(
+  workspaceId: string,
+  q: Sql = sql
+): Promise<{ accessToken: string; ideasFolderId: string }> {
+  const session = await getWorkspaceDriveSession(workspaceId, q);
+  if (!session) {
+    throw new HttpError(409, 'Connect your shared Google Drive in Settings first.', 'drive_not_connected');
+  }
+  if (session.ideasFolderId) {
+    return { accessToken: session.accessToken, ideasFolderId: session.ideasFolderId };
+  }
+  const ideasFolderId = await driveDriver().ensureFolder(session.accessToken, '_Ideas', session.rootFolderId);
+  await q`
+    UPDATE workspace_google_drive
+    SET ideas_folder_id = ${ideasFolderId}, updated_at = now()
+    WHERE workspace_id = ${workspaceId}`;
+  return { accessToken: session.accessToken, ideasFolderId };
+}
+
+export function clearDriveTokenCache(workspaceId: string): void {
+  accessTokenCache.delete(workspaceId);
+}

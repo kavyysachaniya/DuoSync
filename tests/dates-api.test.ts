@@ -1,0 +1,319 @@
+import { after, before, describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import { memoryBucket, pairedCouple, signUp, startServer } from './helpers.ts';
+import { solidPng } from './png.ts';
+
+const { setTestDriveDriver } = await import('../server/googleDrive.js');
+const { sendDueUpcomingDateReminders } = await import('../server/dateReminders.js');
+const { setTestPushTransport } = await import('../server/pushDelivery.js');
+
+describe('Dates section API (v4.0.0)', () => {
+  let srv: Awaited<ReturnType<typeof startServer>>;
+
+  // Offline in-memory mock standing in for Google Drive v3 API
+  const driveFolders = new Map<string, { id: string; name: string; parentId: string | null; trashed: boolean }>();
+  const driveFiles = new Map<string, { id: string; name: string; mimeType: string; parents: string[]; trashed: boolean; body: Buffer }>();
+  const driveCalls: string[] = [];
+
+  before(async () => {
+    process.env.GOOGLE_CLIENT_ID = 'test-google-client-id';
+    process.env.GOOGLE_CLIENT_SECRET = 'test-google-client-secret';
+    srv = await startServer();
+
+    setTestDriveDriver({
+      async exchangeCode(code) {
+        driveCalls.push(`exchange:${code}`);
+        return {
+          refreshToken: `rt-${code}-secret`,
+          accessToken: `at-${code}`,
+          email: 'couplememories@gmail.com',
+        };
+      },
+      async refreshAccessToken(refreshToken) {
+        return { accessToken: `at-from-${refreshToken}`, expiresIn: 3600 };
+      },
+      async ensureFolder(_at, name, parentId) {
+        for (const f of driveFolders.values()) {
+          if (!f.trashed && f.name === name && f.parentId === parentId) return f.id;
+        }
+        const id = `fld-${driveFolders.size + 1}`;
+        driveFolders.set(id, { id, name, parentId, trashed: false });
+        driveCalls.push(`ensureFolder:${name}`);
+        return id;
+      },
+      async renameOrMoveFolder(_at, folderId, opts) {
+        const f = driveFolders.get(folderId);
+        if (f) {
+          if (opts.name) f.name = opts.name;
+          if (opts.addParentId !== undefined) f.parentId = opts.addParentId;
+        }
+        driveCalls.push(`renameFolder:${folderId}:${opts.name ?? ''}`);
+      },
+      async trashItem(_at, fileOrFolderId) {
+        const f = driveFolders.get(fileOrFolderId);
+        if (f) f.trashed = true;
+        const file = driveFiles.get(fileOrFolderId);
+        if (file) file.trashed = true;
+        driveCalls.push(`trash:${fileOrFolderId}`);
+      },
+      async initResumableUpload(_at, opts) {
+        return `https://mock-drive.local/upload/${encodeURIComponent(opts.folderId)}/${encodeURIComponent(opts.fileName)}`;
+      },
+      async getFileMeta(_at, fileId) {
+        const f = driveFiles.get(fileId);
+        if (!f) return null;
+        return { id: f.id, name: f.name, mimeType: f.mimeType, size: f.body.length, parents: f.parents, trashed: f.trashed };
+      },
+      async streamFileMedia(_at, fileId) {
+        const f = driveFiles.get(fileId);
+        if (!f) throw Object.assign(new Error('not found'), { status: 404 });
+        return { status: 200, contentType: f.mimeType, contentLength: String(f.body.length), body: f.body };
+      },
+    });
+  });
+
+  after(async () => {
+    setTestDriveDriver(null);
+    setTestPushTransport(null);
+    delete process.env.GOOGLE_CLIENT_ID;
+    delete process.env.GOOGLE_CLIENT_SECRET;
+    await srv.close();
+  });
+
+  it('connects couple Google Drive cleanly with encrypted refresh token, blocks outsiders, and handles memories & Drive Trash', async () => {
+    const { a, b } = await pairedCouple(
+      srv.base,
+      { email: 'her.dates@example.com', name: 'Sneha', gender: 'female' },
+      { email: 'him.dates@example.com', name: 'Kavya', gender: 'male' }
+    );
+    const outsider = await signUp(srv.base, 'stranger.dates@example.com', 'Stranger', 'male');
+    await outsider.post('/api/workspace/create');
+
+    // Connect Google Drive via authenticated /drive/connect + signed state callback
+    const connRes = await a.get('/api/dates/drive/connect');
+    assert.equal(connRes.status, 200);
+    const authUrl = new URL(connRes.body.authUrl);
+    const state = authUrl.searchParams.get('state')!;
+    assert.ok(state);
+
+    const cbRes = await fetch(`${srv.base}/api/dates/drive/callback?code=sample-auth-code&state=${encodeURIComponent(state)}`, {
+      redirect: 'manual',
+    });
+    assert.equal(cbRes.status, 302);
+    assert.match(cbRes.headers.get('location') || '', /open=dates&drive=connected/);
+
+    // Verify encrypted_refresh_token in DB is never stored in plain text & bundle hides it
+    const dbDrive = await srv.pg.query('SELECT google_email, encrypted_refresh_token, status FROM workspace_google_drive');
+    assert.equal(dbDrive.rows.length, 1);
+    const driveRow = dbDrive.rows[0] as { google_email: string; encrypted_refresh_token: string; status: string };
+    assert.equal(driveRow.google_email, 'couplememories@gmail.com');
+    assert.ok(!driveRow.encrypted_refresh_token.includes('sample-auth-code'));
+    assert.ok(driveRow.encrypted_refresh_token.startsWith('v1:'));
+
+    // Both partners see connected Drive; outsider sees disconnected
+    const bundleB = await b.get('/api/dates/bundle');
+    assert.equal(bundleB.status, 200);
+    assert.equal(bundleB.body.drive.status, 'connected');
+    assert.equal(bundleB.body.drive.googleEmail, 'couplememories@gmail.com');
+
+    // Create memory by Partner A -> readable/editable by Partner B
+    const memRes = await a.post('/api/dates/memories', {
+      title: 'Marine Drive Sunset',
+      memoryDate: '2026-08-14',
+      venue: 'Marine Drive',
+      moments: 'Best iced latte',
+    });
+    assert.equal(memRes.status, 201);
+    const memoryId = memRes.body.id as string;
+    const mem = memRes.body.bundle.memories.find((m: any) => m.id === memoryId);
+    assert.ok(mem.driveFolderId);
+
+    // Resumable upload init + complete
+    const initRes = await b.post('/api/dates/photos/upload-init', {
+      targetType: 'memory',
+      targetId: memoryId,
+      fileName: 'sunset.png',
+      mimeType: 'image/png',
+    });
+    assert.equal(initRes.status, 200);
+    assert.ok(initRes.body.uploadUrl.includes(initRes.body.folderId));
+
+    const pngBuf = solidPng(8, 8, [244, 160, 193]);
+    driveFiles.set('drive-file-1', {
+      id: 'drive-file-1',
+      name: 'sunset.png',
+      mimeType: 'image/png',
+      parents: [initRes.body.folderId],
+      trashed: false,
+      body: pngBuf,
+    });
+    // Foreign file ID check
+    driveFiles.set('foreign-file', {
+      id: 'foreign-file',
+      name: 'wrong.png',
+      mimeType: 'image/png',
+      parents: ['some-other-folder'],
+      trashed: false,
+      body: pngBuf,
+    });
+    const badComplete = await b.post('/api/dates/photos/upload-complete', {
+      targetType: 'memory',
+      targetId: memoryId,
+      driveFileId: 'foreign-file',
+      fileName: 'wrong.png',
+      mimeType: 'image/png',
+      byteSize: pngBuf.length,
+    });
+    assert.equal(badComplete.status, 403);
+
+    const completeRes = await b.post('/api/dates/photos/upload-complete', {
+      targetType: 'memory',
+      targetId: memoryId,
+      driveFileId: 'drive-file-1',
+      fileName: 'sunset.png',
+      mimeType: 'image/png',
+      byteSize: pngBuf.length,
+      width: 8,
+      height: 8,
+      thumbnailData: `data:image/png;base64,${pngBuf.toString('base64')}`,
+    });
+    assert.equal(completeRes.status, 201);
+    const updatedMem = completeRes.body.bundle.memories.find((m: any) => m.id === memoryId);
+    assert.equal(updatedMem.photos.length, 1);
+    const photoId = updatedMem.photos[0].id as string;
+    assert.equal(updatedMem.coverPhotoId, photoId);
+    assert.ok(updatedMem.photos[0].thumbnailUrl);
+
+    // Outsider cannot read original photo stream; partner can
+    const outsiderStream = await outsider.get(`/api/dates/photos/${photoId}/original`);
+    assert.equal(outsiderStream.status, 404);
+    const rawResp = await fetch(`${srv.base}/api/dates/photos/${photoId}/original`, {
+      headers: { Authorization: `Bearer ${a.accessToken}` },
+    });
+    assert.equal(rawResp.status, 200);
+    assert.equal(Buffer.from(await rawResp.arrayBuffer()).length, pngBuf.length);
+
+    // Rename & year change syncs Drive folder
+    const patchRes = await a.patch(`/api/dates/memories/${memoryId}`, {
+      title: 'Bandra Sunset Walk',
+      memoryDate: '2027-01-05',
+    });
+    assert.equal(patchRes.status, 200);
+    assert.ok(driveCalls.some((c) => c.startsWith(`renameFolder:${mem.driveFolderId}:Bandra Sunset Walk`)));
+
+    // Delete memory trashes Drive folder & purges S3 thumbnail
+    const thumbCountBefore = memoryBucket.size;
+    const delRes = await a.del(`/api/dates/memories/${memoryId}`);
+    assert.equal(delRes.status, 200);
+    assert.equal(delRes.body.bundle.memories.length, 0);
+    assert.equal(driveFolders.get(mem.driveFolderId)?.trashed, true);
+    assert.ok(memoryBucket.size < thumbCountBefore);
+  });
+
+  it('supports Idea -> Invite -> Counter-proposal -> Accept -> Upcoming -> Completed -> Memory + Reminders', async () => {
+    const { a, b } = await pairedCouple(
+      srv.base,
+      { email: 'her.flow@example.com', name: 'Riya', gender: 'female' },
+      { email: 'him.flow@example.com', name: 'Aarav', gender: 'male' }
+    );
+
+    const pushes: { userId: string; title: string }[] = [];
+    // Register fake push subscription for both users (using allowlisted FCM endpoint format)
+    const { default: webpush } = await import('web-push');
+    const vapid = webpush.generateVAPIDKeys();
+    process.env.VAPID_PUBLIC_KEY = vapid.publicKey;
+    process.env.VAPID_PRIVATE_KEY = vapid.privateKey;
+    process.env.VAPID_SUBJECT = 'mailto:test@duosync.test';
+    setTestPushTransport(async (target, payload) => {
+      const p = JSON.parse(payload);
+      pushes.push({ userId: target.endpoint, title: p.title });
+    });
+
+    const pushKeys = {
+      p256dh: 'BNcRdreALRFXTkOOUHK1EtK2wtaz5Ry4YfYCA_0QTpQtUbVlUls0VJXg7A8u-Ts1XbjhazAkj7I99e8QcYP7DkM',
+      auth: 'tBHItJI5svbpez7KI4CCXg',
+    };
+    const subA = await a.post('/api/push/subscriptions', {
+      endpoint: 'https://fcm.googleapis.com/fcm/send/riya-date-test',
+      keys: pushKeys,
+      device: 'test',
+    });
+    assert.ok(subA.status === 200 || subA.status === 201);
+    const subB = await b.post('/api/push/subscriptions', {
+      endpoint: 'https://fcm.googleapis.com/fcm/send/aarav-date-test',
+      keys: pushKeys,
+      device: 'test',
+    });
+    assert.ok(subB.status === 200 || subB.status === 201);
+
+    // Partner A saves a Date Idea & sends Invite
+    const ideaRes = await a.post('/api/dates/ideas', {
+      title: 'Rooftop Pottery',
+      description: 'Clay + matcha date',
+      estimatedBudget: '₹1,800',
+      vibeTags: ['Creative', 'Cozy'],
+    });
+    assert.equal(ideaRes.status, 201);
+    const ideaId = ideaRes.body.id as string;
+
+    const reqRes = await a.post(`/api/dates/ideas/${ideaId}/request`, {
+      proposedDate: '2026-12-20',
+      proposedTime: '17:30',
+      message: 'Let us make mugs together ❤️',
+    });
+    assert.equal(reqRes.status, 201);
+    const requestId = reqRes.body.bundle.requests[0].id as string;
+    assert.equal(reqRes.body.bundle.ideas[0].status, 'requested');
+
+    // A cannot respond when waiting on B
+    const earlyAccept = await a.post(`/api/dates/requests/${requestId}/respond`, { action: 'accept' });
+    assert.equal(earlyAccept.status, 409);
+
+    // B counters with another date
+    const counterRes = await b.post(`/api/dates/requests/${requestId}/respond`, {
+      action: 'counter',
+      proposedDate: '2026-12-22',
+      proposedTime: '18:00',
+      note: 'Free on Tuesday evening!',
+    });
+    assert.equal(counterRes.status, 200);
+    assert.equal(counterRes.body.bundle.requests[0].status, 'countered');
+
+    // Now A accepts -> creates Confirmed Upcoming Date & sets Idea to 'scheduled'
+    const acceptRes = await a.post(`/api/dates/requests/${requestId}/respond`, { action: 'accept' });
+    assert.equal(acceptRes.status, 200);
+    assert.equal(acceptRes.body.bundle.requests[0].status, 'accepted');
+    assert.equal(acceptRes.body.bundle.ideas[0].status, 'scheduled');
+    assert.equal(acceptRes.body.bundle.upcoming.length, 1);
+    const upcoming = acceptRes.body.bundle.upcoming[0];
+    assert.equal(upcoming.status, 'confirmed');
+    assert.equal(upcoming.plannedDate, '2026-12-22');
+
+    // Open contextual Chat thread about this Date Request
+    const chatRes = await a.post(`/api/dates/requests/${requestId}/chat`, {});
+    assert.equal(chatRes.status, 200);
+    assert.ok(chatRes.body.threadId);
+    const chatResAgain = await b.post(`/api/dates/requests/${requestId}/chat`, {});
+    assert.equal(chatResAgain.body.threadId, chatRes.body.threadId);
+
+    // Scheduled reminder 1 day before (2026-12-21T10:00:00Z -> UTC timezone)
+    const remFirst = await sendDueUpcomingDateReminders(new Date('2026-12-21T10:00:00Z'));
+    assert.equal(remFirst.due, 1);
+    assert.equal(remFirst.sent, 1);
+    // Running cron again immediately does not duplicate
+    const remSecond = await sendDueUpcomingDateReminders(new Date('2026-12-21T10:15:00Z'));
+    assert.equal(remSecond.due, 0);
+
+    // 1-tap Upcoming -> Journal Memory conversion
+    const memConv = await b.post(`/api/dates/upcoming/${upcoming.id}/to-memory`, {});
+    assert.equal(memConv.status, 201);
+    assert.equal(memConv.body.bundle.memories.length, 1);
+    assert.equal(memConv.body.bundle.memories[0].title, 'Rooftop Pottery');
+    assert.equal(memConv.body.bundle.upcoming[0].status, 'completed');
+    assert.equal(memConv.body.bundle.upcoming[0].linkedMemoryId, memConv.body.memoryId);
+
+    delete process.env.VAPID_PUBLIC_KEY;
+    delete process.env.VAPID_PRIVATE_KEY;
+    delete process.env.VAPID_SUBJECT;
+  });
+});

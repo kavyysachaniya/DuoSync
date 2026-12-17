@@ -758,7 +758,7 @@ notificationsRouter.post(
 );
 
 const createThreadSchema = z.object({
-  topicType: z.enum(['care_checkin', 'general']).default('general'),
+  topicType: z.enum(['care_checkin', 'general', 'date_request']).default('general'),
   title: z.string().trim().max(120).optional(),
   contextRef: z.string().trim().max(80).optional(),
   seedMessage: z.string().trim().max(500).optional(),

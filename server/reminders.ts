@@ -11,6 +11,7 @@ import {
 } from './email.js';
 import { createDueOutfitReminders, pushOutfitReminders } from './outfitReminders.js';
 import { sendPush, vapidConfig } from './pushDelivery.js';
+import { sendDueUpcomingDateReminders } from './dateReminders.js';
 import { toCareRoutineSchedule, toCyclePeriod, toCycleSettings, ymd } from './serialize.js';
 import { resolveCareDayPlan } from '../shared/careRoutines.js';
 import { computeCycleSummary } from '../shared/cycle.js';
@@ -411,5 +412,6 @@ export async function runScheduledReminders(now: Date = new Date()) {
   await pushOutfitReminders(outfit);
   const cycle = await sendDueCycleReminders(now);
   const care = await sendDueCareRoutineReminders(now);
-  return { vitals, outfitReminders: outfit.length, cycle, care };
+  const dates = await sendDueUpcomingDateReminders(now);
+  return { vitals, outfitReminders: outfit.length, cycle, care, dates };
 }

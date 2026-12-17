@@ -5,6 +5,7 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
+  Cloud,
   Copy,
   Database,
   Download,
@@ -196,6 +197,46 @@ export const AccountModal: React.FC<AccountModalProps> = ({
   const [pwBusy, setPwBusy] = useState(false);
   const [pwError, setPwError] = useState<string | null>(null);
   const [pwDone, setPwDone] = useState(false);
+
+  const [driveInfo, setDriveInfo] = useState<{ oauthConfigured: boolean; status: string; googleEmail: string } | null>(null);
+  const [driveBusy, setDriveBusy] = useState(false);
+  const [driveError, setDriveError] = useState<string | null>(null);
+  const [driveConfirmDisconnect, setDriveConfirmDisconnect] = useState(false);
+
+  useEffect(() => {
+    if (!isOpen || !me.workspace) return;
+    setDriveError(null);
+    api.dates
+      .bundle()
+      .then((b) => setDriveInfo(b.drive))
+      .catch(() => undefined);
+  }, [isOpen, me.workspace?.id]);
+
+  const handleConnectDrive = async () => {
+    setDriveBusy(true);
+    setDriveError(null);
+    try {
+      const { authUrl } = await api.dates.getDriveConnectUrl();
+      window.location.assign(authUrl);
+    } catch (err) {
+      setDriveError(err instanceof Error ? err.message : 'Could not start Google Drive sign-in.');
+      setDriveBusy(false);
+    }
+  };
+
+  const handleDisconnectDrive = async () => {
+    setDriveBusy(true);
+    setDriveError(null);
+    try {
+      await api.dates.disconnectDrive();
+      setDriveInfo((prev) => (prev ? { ...prev, status: 'disconnected', googleEmail: '' } : prev));
+      setDriveConfirmDisconnect(false);
+    } catch (err) {
+      setDriveError(err instanceof Error ? err.message : 'Could not disconnect Google Drive.');
+    } finally {
+      setDriveBusy(false);
+    }
+  };
 
   const [sessionsOpen, setSessionsOpen] = useState(false);
   const [sessions, setSessions] = useState<AuthSessionInfo[] | null>(null);
@@ -923,7 +964,54 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                   </RowIcon>
                   <RowText title="Daily Reminders" note="Vitals check-ins, routines & partner alerts" />
                 </ReminderSetting>
+
+                {me.workspace && (
+                  <div className={rowClass}>
+                    <RowIcon>
+                      <Cloud className="h-4 w-4" />
+                    </RowIcon>
+                    <RowText
+                      title="Shared Google Drive (Dates)"
+                      note={
+                        driveInfo?.status === 'connected'
+                          ? `Connected${driveInfo.googleEmail ? ` · ${driveInfo.googleEmail}` : ' · DuoSync Memories/'}`
+                          : driveInfo?.status === 'needs_reauth'
+                            ? 'Reconnect your shared Google Drive account'
+                            : driveInfo && !driveInfo.oauthConfigured
+                              ? 'Add GOOGLE_CLIENT_ID & GOOGLE_CLIENT_SECRET in server env to enable'
+                              : 'Connect one shared Google Drive for Date photos'
+                      }
+                    />
+                    {driveInfo?.status === 'connected' ? (
+                      driveConfirmDisconnect ? (
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <Button size="sm" variant="secondary" onClick={() => setDriveConfirmDisconnect(false)}>
+                            Keep
+                          </Button>
+                          <Button size="sm" loading={driveBusy} onClick={() => void handleDisconnectDrive()}>
+                            Disconnect
+                          </Button>
+                        </div>
+                      ) : (
+                        <Button size="sm" variant="secondary" onClick={() => setDriveConfirmDisconnect(true)}>
+                          Disconnect
+                        </Button>
+                      )
+                    ) : (
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        disabled={driveBusy || Boolean(driveInfo && !driveInfo.oauthConfigured)}
+                        loading={driveBusy}
+                        onClick={() => void handleConnectDrive()}
+                      >
+                        {driveInfo?.status === 'needs_reauth' ? 'Reconnect' : 'Connect'}
+                      </Button>
+                    )}
+                  </div>
+                )}
               </div>
+              <InlineError message={driveError} />
             </div>
           </Section>
 

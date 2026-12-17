@@ -88,7 +88,7 @@ export function storage(): StorageDriver {
 
 // ── Validation ─────────────────────────────────────────────────────────────
 export const MAX_MEDIA_BYTES = 2_500_000;
-export type MediaKind = 'profile' | 'wardrobe' | 'outfit' | 'skincare';
+export type MediaKind = 'profile' | 'wardrobe' | 'outfit' | 'skincare' | 'date_thumb';
 
 /** Detects the real type from magic bytes; the declared type is never trusted on its own. */
 export function sniffImageType(buf: Buffer): 'image/jpeg' | 'image/png' | 'image/webp' | null {
