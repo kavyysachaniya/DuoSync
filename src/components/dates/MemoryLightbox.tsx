@@ -2,7 +2,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'motion/react';
-import { ChevronLeft, ChevronRight, ExternalLink, Star, Trash2, X } from 'lucide-react';
+import { Check, ChevronLeft, ChevronRight, ExternalLink, Trash2, X } from 'lucide-react';
 import { useBackLayer } from '../../design/backStack';
 import { spring } from '../../design/motion';
 import type { DateMemoryPhotoDoc } from '../../types';
@@ -159,11 +159,11 @@ export const MemoryLightbox: React.FC<MemoryLightboxProps> = ({
               disabled={coverPhotoId === current.id}
               className={`h-10 px-4 rounded-full text-xs font-semibold flex items-center gap-1.5 border transition-colors cursor-pointer ${
                 coverPhotoId === current.id
-                  ? 'bg-rose-400/20 border-rose-400/45 text-rose-200 cursor-default'
+                  ? 'bg-accent-500/20 border-accent-400/45 text-accent-200 cursor-default'
                   : 'bg-white/[0.07] hover:bg-white/[0.14] border-white/10 text-zinc-100'
               }`}
             >
-              <Star className={`w-3.5 h-3.5 ${coverPhotoId === current.id ? 'fill-current' : ''}`} />
+              {coverPhotoId === current.id && <Check className="w-3.5 h-3.5" />}
               <span>{coverPhotoId === current.id ? 'Cover Photo' : 'Set as Cover'}</span>
             </button>
 

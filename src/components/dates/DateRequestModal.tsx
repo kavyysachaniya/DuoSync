@@ -1,6 +1,5 @@
-// Modal sheet for sending a cute Date Invite from an Idea OR countering an existing invite with an alternate date.
+// Clean Date Request modal for proposing a date or suggesting an alternate date.
 import React, { useEffect, useState } from 'react';
-import { Heart } from 'lucide-react';
 import { api } from '../../services/apiClient';
 import type { DatesBundle } from '../../types';
 import { Button, Field, Sheet, TextArea, TextInput, useToast } from '../ui';
@@ -19,7 +18,7 @@ interface DateRequestModalProps {
   onSuccess?: () => void;
 }
 
-const DEFAULT_NOTE = "I've been wanting to visit this place with you. Can we make this our next date? ❤️";
+const DEFAULT_NOTE = "I've been wanting to visit this place with you. Can we make this our next date?";
 
 export const DateRequestModal: React.FC<DateRequestModalProps> = ({
   open,
@@ -61,7 +60,7 @@ export const DateRequestModal: React.FC<DateRequestModalProps> = ({
           proposedTime: time.trim() ? time.trim() : null,
           message: note.trim() || DEFAULT_NOTE,
         });
-        toast('Date invite sent ❤️');
+        toast('Date invite sent');
       } else if (mode === 'counter' && requestId) {
         next = await api.dates.respondToRequest(requestId, {
           action: 'counter',
@@ -87,7 +86,7 @@ export const DateRequestModal: React.FC<DateRequestModalProps> = ({
     <Sheet
       open={open}
       onClose={onClose}
-      title={mode === 'send' ? 'Ask Your Partner Out' : 'Suggest Another Date'}
+      title={mode === 'send' ? 'Invite Partner' : 'Suggest Another Date'}
       description={ideaTitle}
     >
       <form onSubmit={handleSubmit} className="space-y-4 pb-2">
@@ -105,7 +104,7 @@ export const DateRequestModal: React.FC<DateRequestModalProps> = ({
           </Field>
         </div>
 
-        <Field label={mode === 'send' ? 'Personal Note' : 'Message'} optional={mode === 'counter'}>
+        <Field label={mode === 'send' ? 'Note' : 'Message'} optional={mode === 'counter'}>
           {(props) => (
             <TextArea
               {...props}
@@ -115,19 +114,14 @@ export const DateRequestModal: React.FC<DateRequestModalProps> = ({
               placeholder={
                 mode === 'send'
                   ? DEFAULT_NOTE
-                  : 'How about this day instead? I am free after 5!'
+                  : 'How about this day instead? Free after 5!'
               }
               maxLength={500}
             />
           )}
         </Field>
 
-        <Button
-          type="submit"
-          block
-          loading={sending}
-          leading={<Heart className="w-4 h-4 fill-current" />}
-        >
+        <Button type="submit" block loading={sending}>
           {mode === 'send' ? 'Send Date Invite' : 'Send New Date'}
         </Button>
       </form>

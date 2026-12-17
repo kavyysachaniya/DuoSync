@@ -25,6 +25,7 @@ import type {
   SyncSnapshot,
   WardrobeItemDoc,
   HealthLogDoc,
+  DateCustomField,
   DateMemoryDoc,
   UpcomingDateDoc,
   UpcomingDateStatus,
@@ -484,11 +485,12 @@ export const api = {
     bundle: () => request<DatesBundle>('GET', '/api/dates/bundle'),
     getDriveConnectUrl: () => request<{ authUrl: string }>('GET', '/api/dates/drive/connect'),
     disconnectDrive: () => request<{ ok: true }>('POST', '/api/dates/drive/disconnect', {}),
-    createMemory: (d: Partial<Pick<DateMemoryDoc, 'title' | 'memoryDate' | 'memoryTime' | 'venue' | 'whereWent' | 'description' | 'moments'>>) =>
-      request<{ id: string; bundle: DatesBundle }>('POST', '/api/dates/memories', d),
+    createMemory: (
+      d: Partial<Pick<DateMemoryDoc, 'title' | 'memoryDate' | 'memoryTime' | 'venue' | 'whereWent' | 'description' | 'moments' | 'customFields'>>
+    ) => request<{ id: string; bundle: DatesBundle }>('POST', '/api/dates/memories', d),
     updateMemory: (
       id: string,
-      d: Partial<Pick<DateMemoryDoc, 'title' | 'memoryDate' | 'memoryTime' | 'venue' | 'whereWent' | 'description' | 'moments'>>
+      d: Partial<Pick<DateMemoryDoc, 'title' | 'memoryDate' | 'memoryTime' | 'venue' | 'whereWent' | 'description' | 'moments' | 'customFields'>>
     ) => request<{ bundle: DatesBundle }>('PATCH', `/api/dates/memories/${id}`, d).then((r) => r.bundle),
     deleteMemory: (id: string) => request<{ bundle: DatesBundle }>('DELETE', `/api/dates/memories/${id}`).then((r) => r.bundle),
     initPhotoUpload: (d: { targetType: 'memory' | 'idea'; targetId: string; fileName: string; mimeType: string }) =>
@@ -579,20 +581,21 @@ export const api = {
       status?: UpcomingDateStatus;
       remindDayBefore?: boolean;
       remindSameDay?: boolean;
+      customFields?: DateCustomField[];
     }) => request<{ bundle: DatesBundle }>('POST', '/api/dates/upcoming', d).then((r) => r.bundle),
     updateUpcoming: (
       id: string,
-      d: Partial<Pick<UpcomingDateDoc, 'title' | 'plannedDate' | 'plannedTime' | 'venue' | 'description' | 'status' | 'remindDayBefore' | 'remindSameDay'>>
+      d: Partial<Pick<UpcomingDateDoc, 'title' | 'plannedDate' | 'plannedTime' | 'venue' | 'description' | 'status' | 'remindDayBefore' | 'remindSameDay' | 'customFields'>>
     ) => request<{ bundle: DatesBundle }>('PATCH', `/api/dates/upcoming/${id}`, d).then((r) => r.bundle),
     deleteUpcoming: (id: string) =>
       request<{ bundle: DatesBundle }>('DELETE', `/api/dates/upcoming/${id}`).then((r) => r.bundle),
     upcomingToMemory: (id: string) =>
       request<{ memoryId: string; bundle: DatesBundle }>('POST', `/api/dates/upcoming/${id}/to-memory`, {}),
-    createIdea: (d: Partial<Pick<DateIdeaDoc, 'title' | 'description' | 'estimatedBudget' | 'notes' | 'vibeTags'>> & { title: string }) =>
+    createIdea: (d: Partial<Pick<DateIdeaDoc, 'title' | 'description' | 'estimatedBudget' | 'notes' | 'vibeTags' | 'customFields'>> & { title: string }) =>
       request<{ id: string; bundle: DatesBundle }>('POST', '/api/dates/ideas', d),
     updateIdea: (
       id: string,
-      d: Partial<Pick<DateIdeaDoc, 'title' | 'description' | 'estimatedBudget' | 'notes' | 'vibeTags'>>
+      d: Partial<Pick<DateIdeaDoc, 'title' | 'description' | 'estimatedBudget' | 'notes' | 'vibeTags' | 'customFields'>>
     ) => request<{ bundle: DatesBundle }>('PATCH', `/api/dates/ideas/${id}`, d).then((r) => r.bundle),
     deleteIdea: (id: string) =>
       request<{ bundle: DatesBundle }>('DELETE', `/api/dates/ideas/${id}`).then((r) => r.bundle),

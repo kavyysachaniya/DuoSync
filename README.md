@@ -1,6 +1,6 @@
 # DuoSync
 
-A mobile-first PWA for two people (`v4.0.2`): each partner has their own account and dashboard for daily health, adaptive cycle tracking (MAD outlier filtering, shift detection, personal luteal learning & uncertainty windows), a personal care shelf with per-bottle inventory and per-weekday Day/Night routine checklists, a closet & Fits studio, a shared **Dates** scrapbook & planner backed by Google Drive, per-device 4-font typography switching, and WhatsApp/Telegram-inspired two-way notifications and themed chats.
+A mobile-first PWA for two people (`v4.0.3`): each partner has their own account and dashboard for daily health, adaptive cycle tracking (MAD outlier filtering, shift detection, personal luteal learning & uncertainty windows), a personal care shelf with per-bottle inventory and per-weekday Day/Night routine checklists, a closet & Fits studio, a shared **Dates** scrapbook & planner backed by Google Drive, per-device 4-font typography switching, and WhatsApp/Telegram-inspired two-way notifications and themed chats.
 
 ## What it does
 
@@ -16,10 +16,10 @@ A mobile-first PWA for two people (`v4.0.2`): each partner has their own account
 - **Full-Screen Notification Centre & Chats.** Swipeable Instagram-style `Activity` & `Chats` screen where every notification is actionable — start direct partner chats (`+ New Chat`), search messages, hold messages to reply, copy, or delete, reply with WhatsApp swipe-right & Telegram quotes (with stacked multi-message pushes and seen-chat Activity cleanup), respond to outfit suggestions, open period alerts in Activity straight to her full-screen Cycle Studio, or jump directly to expiring/low-stock products. Non-recovery emails stay off by default (account verification and password reset always stay active).
 - **Care inventory (Skin).** Each product tracks every physical bottle: sealed backups, the one in use, finished, and discarded bottles. Records purchase history, lifecycle timelines, low-stock and expiry reminders, real usage durations, AM/PM & weekly routines, plus search, filters, sorting, and drag-to-reorder.
 - **Fits (Closet & Outfits).** Multi-photo seamless carousels, custom workspace colour palettes, search/occasion/colour filtering, drag-to-reorder, and *suggest an outfit to your partner* with reactions and a persistent notification inbox.
-- **Dates (Shared Couple Space).** Fourth shared tab (`Memories | Upcoming | Ideas`) with a **"Both of Us"** header pill:
-  - **Journal / Memories:** Scrapbook cards grouped by year with minimal optional forms, multi-photo direct-to-Drive resumable uploads (full-resolution originals kept privately under `DuoSync Memories/<Year>/<Memory>/` + fast cached Neon S3 thumbnails), full-screen lightbox, cover photo selection, Drive folder fallback link, and Drive Trash delete sync.
-  - **Upcoming Dates:** Shared planner (`Planned` / `Confirmed` / `Completed`) with optional 1-day-before and same-day push reminders and 1-tap **"Preserve as Memory"** conversion.
-  - **Future Date Ideas & Requests:** Shared wishlist with optional Drive reference images (`_Ideas/`), **"Invite Partner ❤️"** proposals, turn-based **Suggest Another Date** counter-proposals inside Activity Inbox + Dates + Web Push, contextual Chat thread links, and auto-conversion to Confirmed Upcoming Dates.
+- **Dates (Shared Couple Space).** Fourth shared tab (`Memories | Upcoming | Ideas`) with an editable shared Space Name pill (`Self & Partner` by default or custom synced name), unified `+ Add` quick-action menu, arbitrary custom detail fields (`customFields`) across Memories, Upcoming Dates, and Ideas, and consistent Monochrome Obsidian + dynamic theme accent styling:
+  - **Journal / Memories:** Scrapbook cards grouped by year with minimal optional forms, pre-save multi-photo drag-and-drop & cover selection inside New Memory, inline grid photo upload with per-tile live progress bars (full-resolution originals kept privately under `DuoSync Memories/<Year>/<Memory>/` + fast cached Neon S3 thumbnails), full-screen lightbox, Drive folder fallback link, and Drive Trash delete sync.
+  - **Upcoming Dates:** Shared planner (`Planned` / `Confirmed` / `Completed`) with custom fields, optional 1-day-before and same-day push reminders, and 1-tap **"Preserve as Memory"** conversion (preserving custom details).
+  - **Future Date Ideas & Requests:** Shared wishlist with optional Drive reference images (`_Ideas/`), custom fields, **"Invite Partner"** proposals, turn-based **Suggest Another Date** counter-proposals inside Activity Inbox + Dates + Web Push, contextual Chat thread links, and auto-conversion to Confirmed Upcoming Dates.
 - **Security & Account Controls.** Email verification, scrypt passwords (12+ characters), in-app Change Password, active session/device list with single-device revocation & logout-all, HttpOnly rotating refresh tokens with theft detection, strict Content-Security-Policy & proxy-aware IP rate limiting, CSV/JSON personal data export, re-authentication + exact-name confirmation before account deletion, and membership checks on every private endpoint.
 - **Preferences.** Scheduled Day/Night routine & health reminders plus a per-device 4-option App Font dropdown (`Default`, `System`, `Modern`, `Serif`).
 
@@ -48,7 +48,7 @@ DUOSYNC_API_PROXY=http://localhost:3101 npx vite --port 3100
 | Command | What it does |
 |---|---|
 | `npm run lint` | Type-check (`tsc --noEmit`) |
-| `npm test` | 256 unit & API integration tests across 51 suites (identity, pairing, sessions, health, cycle math v2/alerts, per-weekday Day/Night care checklists & inventory, Fits, media rules) on PGlite |
+| `npm test` | 259 unit & API integration tests across 52 suites (identity, pairing, sessions, health, cycle math v2/alerts, per-weekday Day/Night care checklists & inventory, Fits, Dates UI/Drive/requests, media rules) on PGlite |
 | `npx tsx scripts/e2e-neon.ts` | Real API against the real dev database (needs `DUOSYNC_E2E_TARGET_HOST`) |
 | `npx tsx scripts/storage-check.ts` | Upload/read/delete against the real private bucket |
 | `npm run build` | Production build (`vite build`) |

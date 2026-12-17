@@ -25,6 +25,7 @@ export type RoutineTime = 'am' | 'pm' | 'both' | 'weekly';
 export type TopNavSection = 'health' | 'skin' | 'wardrobe' | 'dates';
 export type {
   DatesSubTab,
+  DateCustomField,
   UpcomingDateStatus,
   DateIdeaStatus,
   DateRequestStatus,
@@ -93,6 +94,7 @@ export interface WardrobeColorOption {
 export interface MeWorkspace {
   id: string;
   role: 'owner' | 'member';
+  coupleName?: string;
   skincareCategories: string[];
   haircareCategories: string[];
   bodycareCategories: string[];

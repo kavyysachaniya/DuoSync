@@ -1,29 +1,31 @@
-// Planner for Upcoming & Confirmed Dates, reminder toggles, and 1-tap "Preserve as Memory" conversion.
-import React, { useState } from 'react';
-import { Bell, BellOff, Calendar, CheckCircle2, Clock, Edit3, MapPin, Plus, Sparkles, Trash2 } from 'lucide-react';
+// Minimal planner for Upcoming & Confirmed Dates, reminder toggles, custom details, and Memory conversion.
+import React, { useEffect, useState } from 'react';
+import { Bell, BellOff, Check, Pencil, Plus, Trash2 } from 'lucide-react';
 import { api } from '../../services/apiClient';
 import { formatShortDateLabel, formatTime12h } from '../../../shared/dates';
-import type { DatesBundle, UpcomingDateDoc, UpcomingDateStatus } from '../../types';
+import type { DateCustomField, DatesBundle, UpcomingDateDoc, UpcomingDateStatus } from '../../types';
 import { Button, Field, Sheet, TextArea, TextInput, useToast } from '../ui';
 import { DuoDatePicker } from '../ui/DuoDatePicker';
+import { CustomFieldsEditor } from './CustomFieldsEditor';
 
 interface UpcomingDatesViewProps {
   upcoming: UpcomingDateDoc[];
   todayDate: string;
+  openCreateToken?: number;
   onBundleChange: (bundle: DatesBundle) => void;
   onOpenMemoryById: (memoryId: string) => void;
 }
 
 const STATUS_BADGE: Record<UpcomingDateStatus, { label: string; cls: string }> = {
-  planned: { label: 'Planned', cls: 'bg-white/[0.07] border-white/15 text-zinc-200' },
-  confirmed: { label: 'Confirmed', cls: 'bg-emerald-500/15 border-emerald-400/35 text-emerald-300' },
-  completed: { label: 'Completed', cls: 'bg-rose-500/15 border-rose-400/35 text-rose-200' },
+  planned: { label: 'Planned', cls: 'bg-white/[0.06] border-white/12 text-zinc-300' },
+  confirmed: { label: 'Confirmed', cls: 'bg-accent-500/15 border-accent-400/35 text-accent-300' },
+  completed: { label: 'Completed', cls: 'bg-white/[0.1] border-white/20 text-white' },
 };
 
 function countdownLabel(plannedDate: string, todayDate: string): string {
   const ms = Date.parse(`${plannedDate}T12:00:00Z`) - Date.parse(`${todayDate}T12:00:00Z`);
   const days = Math.round(ms / 86_400_000);
-  if (days === 0) return 'Today ✨';
+  if (days === 0) return 'Today';
   if (days === 1) return 'Tomorrow';
   if (days > 1) return `In ${days}d`;
   if (days === -1) return 'Yesterday';
@@ -33,6 +35,7 @@ function countdownLabel(plannedDate: string, todayDate: string): string {
 export const UpcomingDatesView: React.FC<UpcomingDatesViewProps> = ({
   upcoming,
   todayDate,
+  openCreateToken = 0,
   onBundleChange,
   onOpenMemoryById,
 }) => {
@@ -47,6 +50,7 @@ export const UpcomingDatesView: React.FC<UpcomingDatesViewProps> = ({
   const [status, setStatus] = useState<UpcomingDateStatus>('planned');
   const [remindDayBefore, setRemindDayBefore] = useState(true);
   const [remindSameDay, setRemindSameDay] = useState(true);
+  const [customFields, setCustomFields] = useState<DateCustomField[]>([]);
   const [saving, setSaving] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
 
@@ -60,8 +64,13 @@ export const UpcomingDatesView: React.FC<UpcomingDatesViewProps> = ({
     setStatus('planned');
     setRemindDayBefore(true);
     setRemindSameDay(true);
+    setCustomFields([]);
     setSheetOpen(true);
   };
+
+  useEffect(() => {
+    if (openCreateToken > 0) openCreate();
+  }, [openCreateToken]);
 
   const openEdit = (d: UpcomingDateDoc) => {
     setEditingItem(d);
@@ -73,6 +82,7 @@ export const UpcomingDatesView: React.FC<UpcomingDatesViewProps> = ({
     setStatus(d.status);
     setRemindDayBefore(d.remindDayBefore);
     setRemindSameDay(d.remindSameDay);
+    setCustomFields(d.customFields ?? []);
     setSheetOpen(true);
   };
 
@@ -84,6 +94,9 @@ export const UpcomingDatesView: React.FC<UpcomingDatesViewProps> = ({
     }
     setSaving(true);
     try {
+      const cleanCustom = customFields
+        .map((f) => ({ label: f.label.trim() || 'Detail', value: f.value.trim() }))
+        .filter((f) => f.value.length > 0);
       const payload = {
         title: title.trim(),
         plannedDate: plannedDate || todayDate,
@@ -93,12 +106,13 @@ export const UpcomingDatesView: React.FC<UpcomingDatesViewProps> = ({
         status,
         remindDayBefore,
         remindSameDay,
+        customFields: cleanCustom,
       };
       const next = editingItem
         ? await api.dates.updateUpcoming(editingItem.id, payload)
         : await api.dates.createUpcoming(payload);
       onBundleChange(next);
-      toast(editingItem ? 'Date updated' : 'Date added to calendar');
+      toast(editingItem ? 'Date updated' : 'Date added');
       setSheetOpen(false);
     } catch (err) {
       toast(err instanceof Error ? err.message : 'Could not save planned date.', 'error');
@@ -145,7 +159,7 @@ export const UpcomingDatesView: React.FC<UpcomingDatesViewProps> = ({
     try {
       const res = await api.dates.upcomingToMemory(d.id);
       onBundleChange(res.bundle);
-      toast('Turned into a Memory ✨ — add your photos!');
+      toast('Saved as Memory — add photos anytime');
       onOpenMemoryById(res.memoryId);
     } catch (err) {
       toast(err instanceof Error ? err.message : 'Could not convert to memory.', 'error');
@@ -170,36 +184,27 @@ export const UpcomingDatesView: React.FC<UpcomingDatesViewProps> = ({
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between gap-2">
-        <div>
-          <h3 className="text-sm font-bold font-display text-white">Upcoming Plans</h3>
-          <p className="text-[11px] text-zinc-400">Scheduled moments & automatic gentle reminders</p>
-        </div>
-        <button
-          type="button"
-          onClick={openCreate}
-          className="h-10 px-4 rounded-2xl bg-white text-zinc-950 hover:bg-zinc-200 text-xs font-bold flex items-center gap-1.5 shrink-0 transition-colors cursor-pointer active:scale-95"
-        >
-          <Plus className="w-4 h-4" />
-          <span>Plan Date</span>
-        </button>
-      </div>
-
       {upcoming.length === 0 ? (
-        <div className="rounded-3xl bg-[#0A0A0F] border border-white/[0.08] p-8 text-center space-y-3">
-          <div className="w-12 h-12 rounded-2xl bg-white/[0.05] border border-white/10 text-zinc-300 flex items-center justify-center mx-auto">
-            <Calendar className="w-5 h-5" />
-          </div>
+        <div className="rounded-3xl bg-[#0A0A0F] border border-white/[0.08] p-8 text-center space-y-4">
+          <svg
+            viewBox="0 0 24 24"
+            fill="none"
+            className="w-8 h-8 mx-auto text-accent-400"
+            aria-hidden="true"
+          >
+            <rect x="3" y="5" width="18" height="16" rx="3" stroke="currentColor" strokeWidth="1.6" />
+            <path d="M3 10h18M8 3v4M16 3v4" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+          </svg>
           <div className="space-y-1">
-            <h4 className="text-base font-bold text-white">Nothing scheduled yet</h4>
+            <h4 className="text-base font-bold font-display text-white">No upcoming dates yet</h4>
             <p className="text-xs text-zinc-400 max-w-sm mx-auto">
-              Plan a weekend outing directly, or invite your partner on an idea from the wishlist.
+              Schedule a date directly or invite your partner on a saved idea.
             </p>
           </div>
           <button
             type="button"
             onClick={openCreate}
-            className="h-10 px-5 rounded-full bg-white text-zinc-950 hover:bg-zinc-200 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+            className="h-10 px-5 rounded-full bg-white text-zinc-950 hover:bg-zinc-200 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer active:scale-95 transition-transform"
           >
             <Plus className="w-3.5 h-3.5" />
             Plan a Date
@@ -227,22 +232,9 @@ export const UpcomingDatesView: React.FC<UpcomingDatesViewProps> = ({
                     </div>
                     <h4 className="text-base font-bold font-display text-white">{d.title}</h4>
                     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-zinc-400">
-                      <span className="flex items-center gap-1">
-                        <Calendar className="w-3.5 h-3.5 text-rose-300" />
-                        {formatShortDateLabel(d.plannedDate)}
-                      </span>
-                      {d.plannedTime && (
-                        <span className="flex items-center gap-1">
-                          <Clock className="w-3.5 h-3.5 text-zinc-500" />
-                          {formatTime12h(d.plannedTime)}
-                        </span>
-                      )}
-                      {d.venue && (
-                        <span className="flex items-center gap-1">
-                          <MapPin className="w-3.5 h-3.5 text-amber-300" />
-                          {d.venue}
-                        </span>
-                      )}
+                      <span className="font-mono text-accent-300">{formatShortDateLabel(d.plannedDate)}</span>
+                      {d.plannedTime && <span className="font-mono">{formatTime12h(d.plannedTime)}</span>}
+                      {d.venue && <span className="text-zinc-300">{d.venue}</span>}
                     </div>
                   </div>
 
@@ -256,7 +248,7 @@ export const UpcomingDatesView: React.FC<UpcomingDatesViewProps> = ({
                         aria-label={remOn ? 'Disable reminders' : 'Enable reminders'}
                         className={`w-9 h-9 rounded-xl border flex items-center justify-center transition-colors cursor-pointer ${
                           remOn
-                            ? 'bg-rose-500/15 border-rose-400/35 text-rose-300'
+                            ? 'bg-accent-500/15 border-accent-400/35 text-accent-300'
                             : 'bg-white/[0.04] border-white/10 text-zinc-500 hover:text-zinc-300'
                         }`}
                       >
@@ -269,13 +261,26 @@ export const UpcomingDatesView: React.FC<UpcomingDatesViewProps> = ({
                       aria-label="Edit date"
                       className="w-9 h-9 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] border border-white/10 text-zinc-300 flex items-center justify-center cursor-pointer"
                     >
-                      <Edit3 className="w-4 h-4" />
+                      <Pencil className="w-3.5 h-3.5" />
                     </button>
                   </div>
                 </div>
 
                 {d.description && (
                   <p className="text-xs text-zinc-300 leading-relaxed whitespace-pre-wrap">{d.description}</p>
+                )}
+
+                {d.customFields.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {d.customFields.map((cf, i) => (
+                      <span
+                        key={i}
+                        className="px-2.5 py-0.5 rounded-full bg-white/[0.04] border border-white/[0.08] text-[10px] text-zinc-300"
+                      >
+                        {cf.label}: {cf.value}
+                      </span>
+                    ))}
+                  </div>
                 )}
 
                 <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-white/[0.06]">
@@ -302,10 +307,10 @@ export const UpcomingDatesView: React.FC<UpcomingDatesViewProps> = ({
                       type="button"
                       disabled={busyId === d.id}
                       onClick={() => void handleToMemory(d)}
-                      className="h-8 px-3.5 rounded-full bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/40 text-[11px] font-semibold text-rose-200 flex items-center gap-1.5 transition-colors cursor-pointer"
+                      className="h-8 px-3.5 rounded-full bg-accent-500/20 hover:bg-accent-500/30 border border-accent-400/40 text-[11px] font-semibold text-accent-200 flex items-center gap-1.5 transition-colors cursor-pointer"
                     >
-                      {d.linkedMemoryId ? <CheckCircle2 className="w-3.5 h-3.5" /> : <Sparkles className="w-3.5 h-3.5" />}
-                      <span>{d.linkedMemoryId ? 'Open Memory' : 'Preserve as Memory'}</span>
+                      {d.linkedMemoryId && <Check className="w-3.5 h-3.5" />}
+                      <span>{d.linkedMemoryId ? 'Open Memory' : 'Save as Memory'}</span>
                     </button>
                   )}
                 </div>
@@ -319,10 +324,10 @@ export const UpcomingDatesView: React.FC<UpcomingDatesViewProps> = ({
         open={sheetOpen}
         onClose={() => setSheetOpen(false)}
         title={editingItem ? 'Edit Planned Date' : 'Plan a Date'}
-        description="Keep plans relaxed & easy to adjust"
+        description="Schedule details & optional reminders"
       >
         <form onSubmit={handleSave} className="space-y-4 pb-2">
-          <Field label="What's the plan?">
+          <Field label="Title">
             {(props) => (
               <TextInput
                 {...props}
@@ -379,6 +384,12 @@ export const UpcomingDatesView: React.FC<UpcomingDatesViewProps> = ({
             )}
           </Field>
 
+          <CustomFieldsEditor
+            fields={customFields}
+            onChange={setCustomFields}
+            suggestions={['Dress code', 'Budget', 'Booking', 'Bring']}
+          />
+
           <div className="space-y-1.5">
             <span className="block text-xs font-medium text-zinc-400">Status</span>
             <div className="grid grid-cols-3 gap-2">
@@ -406,7 +417,7 @@ export const UpcomingDatesView: React.FC<UpcomingDatesViewProps> = ({
                 type="checkbox"
                 checked={remindDayBefore}
                 onChange={(e) => setRemindDayBefore(e.target.checked)}
-                className="accent-rose-400 w-4 h-4"
+                className="accent-accent-500 w-4 h-4"
               />
             </label>
             <label className="flex items-center justify-between text-xs text-zinc-200 cursor-pointer">
@@ -415,7 +426,7 @@ export const UpcomingDatesView: React.FC<UpcomingDatesViewProps> = ({
                 type="checkbox"
                 checked={remindSameDay}
                 onChange={(e) => setRemindSameDay(e.target.checked)}
-                className="accent-rose-400 w-4 h-4"
+                className="accent-accent-500 w-4 h-4"
               />
             </label>
           </div>

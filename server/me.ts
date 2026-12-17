@@ -57,11 +57,12 @@ export async function buildMe(userId: string) {
   let partner: (PublicProfile & { present: true }) | null = null;
   if (membership) {
     const [ws] = await sql`
-      SELECT id, skincare_categories, haircare_categories, bodycare_categories, wardrobe_categories, wardrobe_colors
+      SELECT id, couple_name, skincare_categories, haircare_categories, bodycare_categories, wardrobe_categories, wardrobe_colors
       FROM workspaces WHERE id = ${membership.workspaceId}`;
     workspace = {
       id: ws.id,
       role: membership.role,
+      coupleName: (ws.couple_name as string) || '',
       skincareCategories: ws.skincare_categories,
       haircareCategories: ws.haircare_categories,
       bodycareCategories: ws.bodycare_categories,

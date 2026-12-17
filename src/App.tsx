@@ -418,6 +418,7 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
   const [inboxDeepLinkNotifId, setInboxDeepLinkNotifId] = useState<string | null>(null);
   const [selectedDate, setSelectedDate] = useState<string>(todayDate);
   const [datesSubTabNav, setDatesSubTabNav] = useState<{ tab: 'memories' | 'upcoming' | 'ideas'; token: number } | null>(null);
+  const [renameCoupleSignal, setRenameCoupleSignal] = useState(0);
   // Someone looking at "today" keeps looking at today when the date changes; a chosen past day stays.
   const lastToday = useRef(todayDate);
   useEffect(() => {
@@ -621,6 +622,22 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
     ws.completionSet.forEach((k) => (map[k] = { completed: true }));
     return map;
   }, [ws.completionSet]);
+
+  const defaultCoupleName = partnerProfile ? `${selfProfile.name} & ${partnerProfile.name}` : 'Our Space';
+  const coupleDisplayName = workspace.coupleName?.trim() || defaultCoupleName;
+
+  const handleSaveCoupleName = useCallback(
+    async (nextName: string) => {
+      try {
+        const updated = await api.workspace.updateSettings({ coupleName: nextName.trim().slice(0, 50) });
+        setMe(updated);
+      } catch (err) {
+        toastError(err instanceof Error ? err.message : 'Could not update space name.');
+        throw err;
+      }
+    },
+    [setMe, toastError]
+  );
 
   const categoryKey = (segment: CareSegment) =>
     segment === 'skincare' ? 'skincareCategories' : segment === 'haircare' ? 'haircareCategories' : 'bodycareCategories';
@@ -856,12 +873,14 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
           </button>
         </nav>
 
-        {/* Partner Switcher (or "Both of Us" pill on Shared Dates tab) & Actions */}
+        {/* Partner Switcher (or editable Couple Space pill on Shared Dates tab) & Actions */}
         <div className="flex items-center gap-1 sm:gap-2 shrink-0">
           {activeSection === 'dates' ? (
-            <div
-              className="h-[38px] px-2.5 sm:px-3.5 rounded-full bg-[#0A0A0F] border border-white/12 flex items-center gap-2 shrink-0"
-              title={partnerProfile ? `Shared between ${selfProfile.name} & ${partnerProfile.name}` : 'Shared Couple Space'}
+            <button
+              type="button"
+              onClick={() => setRenameCoupleSignal((n) => n + 1)}
+              className="h-[38px] max-w-[190px] sm:max-w-[240px] px-2.5 sm:px-3.5 rounded-full bg-[#0A0A0F] border border-white/12 hover:border-white/25 flex items-center gap-2 shrink-0 transition-colors"
+              title="Tap to rename your shared space"
             >
               <div className="flex -space-x-2 shrink-0">
                 <UserAvatar name={selfProfile.name} photoUrl={me.profile?.avatarUrl ?? null} size="sm" />
@@ -869,10 +888,10 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
                   <UserAvatar name={partnerProfile.name} photoUrl={me.partner?.avatarUrl ?? null} size="sm" />
                 )}
               </div>
-              <span className="text-[11px] sm:text-xs font-semibold text-white whitespace-nowrap">
-                Both of Us
+              <span className="text-[11px] sm:text-xs font-semibold text-white truncate">
+                {coupleDisplayName}
               </span>
-            </div>
+            </button>
           ) : (
             <div className="relative grid grid-cols-2 items-center p-0.5 rounded-full bg-[#0A0A0F] border border-white/10 overflow-hidden">
               <motion.div
@@ -1098,10 +1117,14 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
                 <DatesDashboard
                   currentUserId={me.user.id}
                   partnerName={partnerProfile?.name ?? me.partner?.displayName ?? null}
+                  coupleName={workspace.coupleName ?? ''}
+                  defaultCoupleName={defaultCoupleName}
                   todayDate={todayDate}
                   bundle={datesState.bundle}
                   loading={datesState.loading}
                   requestedSubTab={datesSubTabNav}
+                  renameCoupleSignal={renameCoupleSignal}
+                  onSaveCoupleName={handleSaveCoupleName}
                   onBundleChange={datesState.applyBundle}
                   onOpenSettings={() => {
                     setAccountMounted(true);

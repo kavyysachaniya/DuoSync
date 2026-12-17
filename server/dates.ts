@@ -26,6 +26,7 @@ import {
 } from './googleDrive.js';
 import {
   driveFolderWebUrl,
+  type DateCustomField,
   type DateIdeaDoc,
   type DateIdeaRequestDoc,
   type DateMemoryDoc,
@@ -34,6 +35,25 @@ import {
   type DriveConnectionStatus,
   type UpcomingDateDoc,
 } from '../shared/dates.js';
+
+function normalizeCustomFields(raw: unknown): DateCustomField[] {
+  if (!Array.isArray(raw)) return [];
+  const out: DateCustomField[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const label = String((item as any).label ?? '').trim().slice(0, 40);
+    const value = String((item as any).value ?? '').trim().slice(0, 300);
+    if (label || value) out.push({ label: label || 'Note', value });
+    if (out.length >= 12) break;
+  }
+  return out;
+}
+
+const zCustomFieldsOpt = z
+  .array(z.object({ label: z.string().trim().max(40).default(''), value: z.string().trim().max(300).default('') }))
+  .max(12)
+  .transform((arr) => arr.filter((x) => x.label.trim() || x.value.trim()).map((x) => ({ label: x.label.trim() || 'Note', value: x.value.trim() })))
+  .optional();
 
 export const datesRouter = Router();
 const me = (req: unknown) => auth(req as AuthenticatedRequest).userId;
@@ -159,6 +179,7 @@ async function loadDatesBundle(q: Sql, workspaceId: string): Promise<DatesBundle
       driveFolderUrl: driveFolderWebUrl(folderId),
       coverPhotoId: (r.cover_photo_id as string | null) ?? null,
       sourceUpcomingId: (r.source_upcoming_id as string | null) ?? null,
+      customFields: normalizeCustomFields(r.custom_fields),
       photos: photosByMemory.get(r.id as string) ?? [],
       createdAt: iso(r.created_at)!,
       updatedAt: iso(r.updated_at)!,
@@ -179,6 +200,7 @@ async function loadDatesBundle(q: Sql, workspaceId: string): Promise<DatesBundle
     remindSameDay: Boolean(r.remind_same_day),
     sourceIdeaId: (r.source_idea_id as string | null) ?? null,
     linkedMemoryId: (r.linked_memory_id as string | null) ?? null,
+    customFields: normalizeCustomFields(r.custom_fields),
     createdAt: iso(r.created_at)!,
     updatedAt: iso(r.updated_at)!,
   }));
@@ -201,6 +223,7 @@ async function loadDatesBundle(q: Sql, workspaceId: string): Promise<DatesBundle
       refDriveFolderUrl: driveFolderWebUrl(refFolderId),
       refThumbMediaId: refThumbId,
       refThumbnailUrl: refThumbId ? signedUrls.get(refThumbId) ?? null : null,
+      customFields: normalizeCustomFields(r.custom_fields),
       createdAt: iso(r.created_at)!,
       updatedAt: iso(r.updated_at)!,
     };
@@ -285,6 +308,7 @@ const memoryCreateSchema = z.object({
   whereWent: z.string().trim().max(500).optional().default(''),
   description: z.string().trim().max(4000).optional().default(''),
   moments: z.string().trim().max(2000).optional().default(''),
+  customFields: zCustomFieldsOpt,
 });
 
 const memoryPatchSchema = memoryCreateSchema.partial();
@@ -320,11 +344,12 @@ datesRouter.post(
       const m = await requireMembership(userId, null, q);
       const [row] = await q`
         INSERT INTO date_memories (
-          workspace_id, created_by, title, memory_date, memory_time, venue, where_went, description, moments
+          workspace_id, created_by, title, memory_date, memory_time, venue, where_went, description, moments, custom_fields
         )
         VALUES (
           ${m.workspaceId}, ${userId}, ${title}, ${memoryDate}::date, ${b.memoryTime ?? null},
-          ${b.venue}, ${b.whereWent}, ${b.description}, ${b.moments}
+          ${b.venue}, ${b.whereWent}, ${b.description}, ${b.moments},
+          ${JSON.stringify(b.customFields ?? [])}::jsonb
         )
         RETURNING id`;
       await bumpWorkspace(q, m.workspaceId);
@@ -360,6 +385,7 @@ datesRouter.patch(
           where_went = ${b.whereWent !== undefined ? b.whereWent : (prev.where_went as string)},
           description = ${b.description !== undefined ? b.description : (prev.description as string)},
           moments = ${b.moments !== undefined ? b.moments : (prev.moments as string)},
+          custom_fields = coalesce(${b.customFields !== undefined ? JSON.stringify(b.customFields) : null}::jsonb, custom_fields),
           updated_at = now()
         WHERE id = ${id}`;
       await bumpWorkspace(q, m.workspaceId);
@@ -709,6 +735,7 @@ const upcomingSchema = z.object({
   status: z.enum(['planned', 'confirmed', 'completed']).optional().default('planned'),
   remindDayBefore: z.boolean().optional().default(true),
   remindSameDay: z.boolean().optional().default(true),
+  customFields: zCustomFieldsOpt,
 });
 
 datesRouter.post(
@@ -721,11 +748,12 @@ datesRouter.post(
       await q`
         INSERT INTO upcoming_dates (
           workspace_id, created_by, title, planned_date, planned_time, venue, description, status,
-          remind_day_before, remind_same_day
+          remind_day_before, remind_same_day, custom_fields
         )
         VALUES (
           ${m.workspaceId}, ${userId}, ${b.title}, ${b.plannedDate}::date, ${b.plannedTime ?? null},
-          ${b.venue}, ${b.description}, ${b.status}, ${b.remindDayBefore}, ${b.remindSameDay}
+          ${b.venue}, ${b.description}, ${b.status}, ${b.remindDayBefore}, ${b.remindSameDay},
+          ${JSON.stringify(b.customFields ?? [])}::jsonb
         )`;
       await bumpWorkspace(q, m.workspaceId);
       return m.workspaceId;
@@ -760,6 +788,7 @@ datesRouter.patch(
           status = ${b.status ?? (prev.status as string)},
           remind_day_before = ${b.remindDayBefore ?? Boolean(prev.remind_day_before)},
           remind_same_day = ${b.remindSameDay ?? Boolean(prev.remind_same_day)},
+          custom_fields = coalesce(${b.customFields !== undefined ? JSON.stringify(b.customFields) : null}::jsonb, custom_fields),
           day_before_notified_at = CASE WHEN ${dateChanged} THEN NULL ELSE day_before_notified_at END,
           same_day_notified_at = CASE WHEN ${dateChanged} THEN NULL ELSE same_day_notified_at END,
           updated_at = now()
@@ -814,11 +843,12 @@ datesRouter.post(
       const memDate = ymd(up.planned_date)!;
       const [created] = await q`
         INSERT INTO date_memories (
-          workspace_id, created_by, title, memory_date, memory_time, venue, where_went, description, source_upcoming_id
+          workspace_id, created_by, title, memory_date, memory_time, venue, where_went, description, source_upcoming_id, custom_fields
         )
         VALUES (
           ${m.workspaceId}, ${userId}, ${up.title}, ${memDate}::date, ${up.planned_time ?? null},
-          ${up.venue || ''}, ${up.venue || ''}, ${up.description || ''}, ${id}
+          ${up.venue || ''}, ${up.venue || ''}, ${up.description || ''}, ${id},
+          ${JSON.stringify(normalizeCustomFields(up.custom_fields))}::jsonb
         )
         RETURNING id`;
       await q`UPDATE upcoming_dates SET status = 'completed', updated_at = now() WHERE id = ${id}`;
@@ -844,6 +874,7 @@ const ideaSchema = z.object({
   estimatedBudget: z.string().trim().max(60).optional().default(''),
   notes: z.string().trim().max(1000).optional().default(''),
   vibeTags: z.array(z.string().trim().max(32)).max(8).optional().default([]),
+  customFields: zCustomFieldsOpt,
 });
 
 datesRouter.post(
@@ -854,8 +885,8 @@ datesRouter.post(
     const created = await tx(async (q) => {
       const m = await requireMembership(userId, null, q);
       const [row] = await q`
-        INSERT INTO date_ideas (workspace_id, created_by, title, description, estimated_budget, notes, vibe_tags)
-        VALUES (${m.workspaceId}, ${userId}, ${b.title}, ${b.description}, ${b.estimatedBudget}, ${b.notes}, ${b.vibeTags})
+        INSERT INTO date_ideas (workspace_id, created_by, title, description, estimated_budget, notes, vibe_tags, custom_fields)
+        VALUES (${m.workspaceId}, ${userId}, ${b.title}, ${b.description}, ${b.estimatedBudget}, ${b.notes}, ${b.vibeTags}, ${JSON.stringify(b.customFields ?? [])}::jsonb)
         RETURNING id`;
       await bumpWorkspace(q, m.workspaceId);
       return { id: row.id as string, workspaceId: m.workspaceId };
@@ -881,6 +912,7 @@ datesRouter.patch(
           estimated_budget = ${b.estimatedBudget !== undefined ? b.estimatedBudget : (prev.estimated_budget as string)},
           notes = ${b.notes !== undefined ? b.notes : (prev.notes as string)},
           vibe_tags = ${b.vibeTags ?? (prev.vibe_tags as string[])},
+          custom_fields = coalesce(${b.customFields !== undefined ? JSON.stringify(b.customFields) : null}::jsonb, custom_fields),
           updated_at = now()
         WHERE id = ${id}`;
       await bumpWorkspace(q, m.workspaceId);

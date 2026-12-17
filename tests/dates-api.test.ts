@@ -316,4 +316,48 @@ describe('Dates section API (v4.0.0)', () => {
     delete process.env.VAPID_PRIVATE_KEY;
     delete process.env.VAPID_SUBJECT;
   });
+
+  it('persists custom coupleName across both partners and preserves customFields on memories, ideas, and upcoming dates', async () => {
+    const { a, b } = await pairedCouple(
+      srv.base,
+      { email: 'her.polish@example.com', name: 'Sneha', gender: 'female' },
+      { email: 'him.polish@example.com', name: 'Kavy', gender: 'male' }
+    );
+
+    const patchRes = await a.patch('/api/workspace/settings', { coupleName: 'Moon & Sun' });
+    assert.equal(patchRes.status, 200);
+    assert.equal(patchRes.body.me.workspace.coupleName, 'Moon & Sun');
+
+    const bMe = await b.get('/api/auth/me');
+    assert.equal(bMe.status, 200);
+    assert.equal(bMe.body.me.workspace.coupleName, 'Moon & Sun');
+
+    const memRes = await a.post('/api/dates/memories', {
+      title: 'Late Night Walk',
+      memoryDate: '2026-12-10',
+      customFields: [
+        { label: 'Song', value: 'Golden Hour' },
+        { label: 'Outfit', value: 'Black hoodie' },
+      ],
+    });
+    assert.equal(memRes.status, 201);
+    assert.deepEqual(memRes.body.bundle.memories[0].customFields, [
+      { label: 'Song', value: 'Golden Hour' },
+      { label: 'Outfit', value: 'Black hoodie' },
+    ]);
+
+    const upRes = await b.post('/api/dates/upcoming', {
+      title: 'Beach Sunset',
+      plannedDate: '2026-12-28',
+      customFields: [{ label: 'Playlist', value: 'Acoustic' }],
+    });
+    assert.equal(upRes.status, 201);
+    const upId = upRes.body.bundle.upcoming[0].id as string;
+    assert.deepEqual(upRes.body.bundle.upcoming[0].customFields, [{ label: 'Playlist', value: 'Acoustic' }]);
+
+    const convRes = await a.post(`/api/dates/upcoming/${upId}/to-memory`, {});
+    assert.equal(convRes.status, 201);
+    const converted = convRes.body.bundle.memories.find((m: { id: string }) => m.id === convRes.body.memoryId);
+    assert.deepEqual(converted.customFields, [{ label: 'Playlist', value: 'Acoustic' }]);
+  });
 });

@@ -18,6 +18,11 @@ export const DATE_VIBE_TAGS = [
   'Movie Night',
 ] as const;
 
+export interface DateCustomField {
+  label: string;
+  value: string;
+}
+
 export interface WorkspaceDriveInfo {
   oauthConfigured: boolean;
   status: DriveConnectionStatus;
@@ -58,6 +63,7 @@ export interface DateMemoryDoc {
   driveFolderUrl: string | null;
   coverPhotoId: string | null;
   sourceUpcomingId: string | null;
+  customFields: DateCustomField[];
   photos: DateMemoryPhotoDoc[];
   createdAt: string;
   updatedAt: string;
@@ -77,6 +83,7 @@ export interface UpcomingDateDoc {
   remindSameDay: boolean;
   sourceIdeaId: string | null;
   linkedMemoryId: string | null;
+  customFields: DateCustomField[];
   createdAt: string;
   updatedAt: string;
 }
@@ -96,6 +103,7 @@ export interface DateIdeaDoc {
   refDriveFolderUrl: string | null;
   refThumbMediaId: string | null;
   refThumbnailUrl: string | null;
+  customFields: DateCustomField[];
   createdAt: string;
   updatedAt: string;
 }
