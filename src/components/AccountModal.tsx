@@ -206,10 +206,22 @@ export const AccountModal: React.FC<AccountModalProps> = ({
   useEffect(() => {
     if (!isOpen || !me.workspace) return;
     setDriveError(null);
+    setDriveBusy(false);
+    setDriveConfirmDisconnect(false);
     api.dates
       .bundle()
       .then((b) => setDriveInfo(b.drive))
-      .catch(() => undefined);
+      .catch(() => setDriveInfo({ oauthConfigured: true, status: 'disconnected', googleEmail: '' }));
+
+    const onReturn = () => {
+      if (document.visibilityState === 'visible') setDriveBusy(false);
+    };
+    window.addEventListener('pageshow', onReturn);
+    document.addEventListener('visibilitychange', onReturn);
+    return () => {
+      window.removeEventListener('pageshow', onReturn);
+      document.removeEventListener('visibilitychange', onReturn);
+    };
   }, [isOpen, me.workspace?.id]);
 
   const handleConnectDrive = async () => {
@@ -218,6 +230,8 @@ export const AccountModal: React.FC<AccountModalProps> = ({
     try {
       const { authUrl } = await api.dates.getDriveConnectUrl();
       window.location.assign(authUrl);
+      // Fallback: if browser blocks or user stays on page, release spinner after 8s
+      window.setTimeout(() => setDriveBusy(false), 8000);
     } catch (err) {
       setDriveError(err instanceof Error ? err.message : 'Could not start Google Drive sign-in.');
       setDriveBusy(false);
@@ -1001,11 +1015,11 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                       <Button
                         size="sm"
                         variant="secondary"
-                        disabled={driveBusy || Boolean(driveInfo && !driveInfo.oauthConfigured)}
-                        loading={driveBusy}
+                        disabled={driveBusy || driveInfo === null || !driveInfo.oauthConfigured}
+                        loading={driveBusy || driveInfo === null}
                         onClick={() => void handleConnectDrive()}
                       >
-                        {driveInfo?.status === 'needs_reauth' ? 'Reconnect' : 'Connect'}
+                        {driveInfo === null ? 'Checking' : driveInfo.status === 'needs_reauth' ? 'Reconnect' : 'Connect'}
                       </Button>
                     )}
                   </div>

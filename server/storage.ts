@@ -23,6 +23,10 @@ const URL_TTL_SECONDS = 2 * 60 * 60;
 let testDriver: StorageDriver | null = null;
 let s3Driver: StorageDriver | null = null;
 
+export function isTestStorage(): boolean {
+  return Boolean(testDriver);
+}
+
 export function setTestStorage(driver: StorageDriver | null): void {
   testDriver = driver;
 }

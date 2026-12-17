@@ -70,6 +70,16 @@ describe('media storage', () => {
     assert.equal((await stranger.get(`/api/media/${m.id}/url`)).status, 404, 'unrelated account cannot read it');
     assert.equal((await stranger.get('/api/sync/all')).body.wardrobeItems.length, 0);
     assert.equal((await b.del(`/api/media/${m.id}`)).status, 404, 'only the owner may delete');
+
+    // Verify signed same-origin proxy path (/api/media/:id/img)
+    const { createSignedMediaPath } = await import('../server/media.js');
+    const signedPath = createSignedMediaPath(m.id);
+    const imgRes = await fetch(`${srv.base}${signedPath}`);
+    assert.equal(imgRes.status, 200);
+    assert.equal(imgRes.headers.get('content-type'), 'image/png');
+    assert.ok((await imgRes.arrayBuffer()).byteLength > 0);
+    const badSig = await fetch(`${srv.base}${signedPath}tampered`);
+    assert.equal(badSig.status, 403);
   });
 
   it('replacing or deleting removes the old object from the bucket', async () => {

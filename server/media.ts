@@ -1,12 +1,72 @@
+import crypto from 'crypto';
 import { Router } from 'express';
 import { z } from 'zod';
+import { getJwtSecret } from './config.js';
 import { Sql, sql, tx } from './db.js';
 import { AuthenticatedRequest, auth, requireAuth } from './authn.js';
 import { bumpUser, canReadOwner, resolveWorkspaceMember } from './membership.js';
 import { HttpError, handler, parse, rateLimit, zUuid } from './security.js';
-import { MAX_MEDIA_BYTES, MediaKind, buildObjectKey, sniffImageType, storage, storageConfigured } from './storage.js';
+import {
+  MAX_MEDIA_BYTES,
+  MediaKind,
+  buildObjectKey,
+  isTestStorage,
+  sniffImageType,
+  storage,
+  storageConfigured,
+} from './storage.js';
+
+const MEDIA_URL_TTL_SECONDS = 2 * 60 * 60;
+
+export function createSignedMediaPath(id: string): string {
+  // Align expiry to the start of the current hour so URLs stay stable for 1h browser caching
+  const hourEpoch = Math.floor(Date.now() / 3_600_000) * 3600;
+  const exp = String(hourEpoch + MEDIA_URL_TTL_SECONDS);
+  const sig = crypto
+    .createHmac('sha256', getJwtSecret())
+    .update(`duosync-media-v1:${id}:${exp}`)
+    .digest('base64url');
+  return `/api/media/${id}/img?exp=${exp}&sig=${sig}`;
+}
+
+export function verifySignedMediaPath(id: string, exp: string, sig: string): boolean {
+  if (!/^\d+$/.test(exp) || !sig) return false;
+  if (Number(exp) <= Math.floor(Date.now() / 1000)) return false;
+  const expected = crypto
+    .createHmac('sha256', getJwtSecret())
+    .update(`duosync-media-v1:${id}:${exp}`)
+    .digest('base64url');
+  const a = Buffer.from(sig);
+  const b = Buffer.from(expected);
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
 
 export const mediaRouter = Router();
+
+// Same-origin signed image delivery: bypasses ISP DNS blocks on *.aws.neon.tech while enforcing 2h HMAC signatures.
+mediaRouter.get(
+  '/:id/img',
+  handler(async (req, res) => {
+    const id = parse(zUuid, req.params.id);
+    const exp = typeof req.query.exp === 'string' ? req.query.exp : '';
+    const sig = typeof req.query.sig === 'string' ? req.query.sig : '';
+    if (!verifySignedMediaPath(id, exp, sig)) {
+      throw new HttpError(403, 'Image link expired or invalid.', 'invalid_media_sig');
+    }
+    const [m] = await sql`SELECT object_key, content_type FROM media_objects WHERE id = ${id}`;
+    if (!m) throw new HttpError(404, 'Not found.', 'not_found');
+    if (!storageConfigured()) throw new HttpError(503, 'Photo storage is not configured.', 'storage_unavailable');
+    const drv = storage();
+    if (!drv.get) throw new HttpError(501, 'Direct media read is unavailable.', 'unsupported');
+    const file = await drv.get(m.object_key as string);
+    if (!file) throw new HttpError(404, 'This photo is no longer available.', 'missing_object');
+    res.setHeader('Content-Type', (m.content_type as string) || file.contentType);
+    res.setHeader('Cache-Control', 'private, max-age=3600, immutable');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.send(file.body);
+  })
+);
+
 mediaRouter.use(requireAuth);
 
 const KINDS = ['profile', 'wardrobe', 'outfit', 'skincare', 'date_thumb'] as const;
@@ -29,7 +89,10 @@ export async function signMedia(ids: (string | null | undefined)[]): Promise<Map
   await Promise.all(
     rows.map(async (r) => {
       try {
-        out.set(r.id, await storage().signedGetUrl(r.object_key));
+        const url = isTestStorage()
+          ? await storage().signedGetUrl(r.object_key)
+          : createSignedMediaPath(r.id as string);
+        out.set(r.id, url);
       } catch (err) {
         console.error('[media] could not sign URL', err);
       }
@@ -99,7 +162,7 @@ mediaRouter.post(
       await removeObjects([key]); // never leave an unreferenced object behind
       throw err;
     }
-    const url = await storage().signedGetUrl(key);
+    const url = isTestStorage() ? await storage().signedGetUrl(key) : createSignedMediaPath(id);
     res.status(201).json({ media: { id, url, contentType, byteSize: body.length } });
   })
 );
@@ -115,7 +178,8 @@ mediaRouter.get(
     if (!m || !canReadOwner(userId, m.owner_user_id, membership)) throw new HttpError(404, 'Not found.', 'not_found');
     if (!storageConfigured()) throw new HttpError(503, 'Photo storage is not configured.', 'storage_unavailable');
     if (!(await storage().exists(m.object_key))) throw new HttpError(404, 'This photo is no longer available.', 'missing_object');
-    res.json({ url: await storage().signedGetUrl(m.object_key) });
+    const url = isTestStorage() ? await storage().signedGetUrl(m.object_key) : createSignedMediaPath(id);
+    res.json({ url });
   })
 );
 
