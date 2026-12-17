@@ -26,6 +26,7 @@ import { useDates } from './state/useDates';
 import { spring } from './design/motion';
 import { setJoinIntent } from './utils/joinIntent';
 import { UserAvatar } from './components/UserAvatar';
+import { POLICIES, POLICIES_UPDATED } from './content/policies';
 import { InstallPrompt } from './components/InstallPrompt';
 import { useAccent } from './design/accent';
 import { useToday } from './design/hooks';
@@ -271,6 +272,36 @@ function Root() {
     setLink(null);
   };
 
+  if (typeof window !== 'undefined' && (window.location.pathname === '/privacy' || window.location.pathname === '/terms')) {
+    const kind = window.location.pathname === '/terms' ? 'terms' : 'privacy';
+    const policy = POLICIES[kind];
+    return (
+      <div className="min-h-screen bg-black text-zinc-100 px-5 py-10 sm:py-16">
+        <div className="mx-auto max-w-2xl space-y-6">
+          <div className="flex items-center justify-between gap-4 border-b border-white/[0.08] pb-4">
+            <div>
+              <p className="text-[11px] font-mono uppercase tracking-wider text-zinc-500">DuoSync · Updated {POLICIES_UPDATED}</p>
+              <h1 className="text-2xl font-bold font-display text-white mt-1">{policy.title}</h1>
+            </div>
+            <a
+              href="/"
+              className="px-4 h-9 rounded-full bg-white text-zinc-950 hover:bg-zinc-200 text-xs font-semibold flex items-center justify-center shrink-0"
+            >
+              Back to DuoSync
+            </a>
+          </div>
+          <div className="space-y-4">
+            {policy.sections.map((s) => (
+              <section key={s.heading} className="rounded-2xl bg-[#0A0A0F] border border-white/[0.08] p-4 space-y-1.5">
+                <h2 className="text-sm font-semibold text-white">{s.heading}</h2>
+                <p className="text-sm text-zinc-300 leading-relaxed">{s.body}</p>
+              </section>
+            ))}
+          </div>
+        </div>
+      </div>
+    );
+  }
   if (link?.kind === 'verify') {
     return (
       <Suspense fallback={<BootScreen />}>

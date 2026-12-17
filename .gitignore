@@ -2,6 +2,7 @@ node_modules/
 build/
 dist/
 coverage/
+.vercel/
 .DS_Store
 *.log
 .env*
@@ -11,3 +12,5 @@ coverage/
 audit-screenshots/
 audit-report.json
 audit-verification-matrix.json
+
+.vercel

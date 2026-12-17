@@ -6,7 +6,7 @@ export interface Policy {
   sections: { heading: string; body: string }[];
 }
 
-export const POLICIES_UPDATED = '30 November 2026';
+export const POLICIES_UPDATED = '17 December 2026';
 
 export const POLICIES: Record<'privacy' | 'terms', Policy> = {
   privacy: {
@@ -22,7 +22,7 @@ export const POLICIES: Record<'privacy' | 'terms', Policy> = {
       },
       {
         heading: 'Where it is kept',
-        body: 'The app is hosted on Vercel. Data is stored in a Neon Postgres database, and photos in private Neon Object Storage, shown through links that expire. Fonts load from Google Fonts. If email is switched on, Resend delivers account messages.',
+        body: 'The app is hosted on Vercel. Data is stored in a Neon Postgres database, and personal care / outfit photos in private Neon Object Storage, shown through links that expire. If you choose to connect a shared Google Drive for Dates memories, photos are stored privately inside a DuoSync Memories folder in that Google Drive (accessed using Google’s restricted drive.file permission, only for files created by DuoSync). Fonts load from Google Fonts. If email is switched on, Resend delivers account messages.',
       },
       {
         heading: 'Sign-in and security',

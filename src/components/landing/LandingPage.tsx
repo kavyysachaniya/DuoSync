@@ -115,9 +115,17 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onAuthSuccess }) => {
             </section>
           </div>
 
-          <footer className="mx-5 pt-5 border-t border-white/[0.06] flex items-center justify-between text-xs text-white/40">
+          <footer className="mx-5 pt-5 border-t border-white/[0.06] flex flex-wrap items-center justify-between gap-2 text-xs text-white/40">
             <span className="font-medium text-white/60">DuoSync</span>
-            <span>Lifestyle app for duos</span>
+            <div className="flex items-center gap-3">
+              <a href="/privacy" className="hover:text-white transition-colors">
+                Privacy Policy
+              </a>
+              <span>·</span>
+              <a href="/terms" className="hover:text-white transition-colors">
+                Terms
+              </a>
+            </div>
           </footer>
         </div>
       </div>
