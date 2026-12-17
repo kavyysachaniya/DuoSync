@@ -24,6 +24,7 @@ interface Props {
   selfName: string;
   partnerName?: string | null;
   initialTarget?: 'self' | 'partner';
+  dateContext?: { upcomingId: string; title: string; forPartner: boolean } | null;
   /** A piece added while this sheet was open: it is selected straight away. */
   newPieceId?: string | null;
   onAddPiece: () => void;
@@ -51,6 +52,7 @@ export const FitFormSheet: React.FC<Props> = ({
   selfName,
   partnerName,
   initialTarget = 'self',
+  dateContext = null,
   newPieceId,
   onAddPiece,
   onSubmit,
@@ -76,7 +78,7 @@ export const FitFormSheet: React.FC<Props> = ({
     setTarget(!outfit && initialTarget === 'partner' && partnerName && onCreatePartnerFit ? 'partner' : 'self');
     setPicked(outfit?.itemIds ?? []);
     setName(outfit?.name ?? '');
-    setOccasion(outfit?.occasion || 'Casual');
+    setOccasion(outfit?.occasion || (dateContext ? 'Date Night' : 'Casual'));
     setNotes(outfit?.notes ?? '');
     setMessage('');
     setShared(outfit?.shared ?? false);
@@ -150,6 +152,7 @@ export const FitFormSheet: React.FC<Props> = ({
           itemIds: chosen.map((i) => i.id),
           notes: notes.trim(),
           ...(trimmedMsg ? { message: trimmedMsg } : {}),
+          ...(dateContext ? { dateUpcomingId: dateContext.upcomingId } : {}),
         });
         if (!ok) return;
         coverUpload.cancel();
@@ -214,6 +217,12 @@ export const FitFormSheet: React.FC<Props> = ({
     >
       <form onSubmit={submit} autoComplete="off" className="space-y-5">
         <button type="submit" className="hidden" aria-hidden tabIndex={-1} />
+
+        {dateContext && !editing && (
+          <div className="rounded-2xl border border-accent-400/30 bg-accent-500/10 px-3.5 py-2.5 text-xs text-accent-200">
+            Linking this fit to <span className="font-semibold text-white">{dateContext.title}</span>
+          </div>
+        )}
 
         {canCreateForPartner && (
           <section className="space-y-2">

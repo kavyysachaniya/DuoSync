@@ -296,3 +296,26 @@ export function careRoutineReminderEmail(
     ),
   };
 }
+
+export function dateAlertEmail(opts: {
+  to: string;
+  subject: string;
+  headline: string;
+  bodyLine: string;
+  ctaLabel?: string;
+  path?: string;
+}): OutgoingEmail {
+  const url = `${getAppUrl()}${opts.path || '/?open=dates'}`;
+  const label = opts.ctaLabel || 'Open Dates';
+  return {
+    to: opts.to,
+    subject: opts.subject,
+    text: `${opts.headline}\n\n${opts.bodyLine}\n\n${label}:\n${url}`,
+    html: layout(
+      opts.headline,
+      escapeHtml(opts.bodyLine),
+      { label, url },
+      'Sent because Date email alerts are enabled in DuoSync Settings.'
+    ),
+  };
+}

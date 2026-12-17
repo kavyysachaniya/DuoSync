@@ -25,6 +25,7 @@ import type {
   SyncSnapshot,
   WardrobeItemDoc,
   HealthLogDoc,
+  DateChecklistItem,
   DateCustomField,
   DateMemoryDoc,
   UpcomingDateDoc,
@@ -465,7 +466,10 @@ export const api = {
     preferences: () =>
       request<{ preferences: ReminderPreferences; emailReminders?: EmailReminderStatus }>('GET', '/api/push/preferences'),
     savePreferences: (
-      d: Partial<Pick<ReminderPreferences, 'vitalsEnabled' | 'vitalsTime' | 'timezone'>> & { emailEnabled?: boolean }
+      d: Partial<Pick<ReminderPreferences, 'vitalsEnabled' | 'vitalsTime' | 'timezone'>> & {
+        emailEnabled?: boolean;
+        dateEmailsEnabled?: boolean;
+      }
     ) => request<{ preferences: ReminderPreferences; emailReminders?: EmailReminderStatus }>('PUT', '/api/push/preferences', d),
   },
 
@@ -581,12 +585,40 @@ export const api = {
       status?: UpcomingDateStatus;
       remindDayBefore?: boolean;
       remindSameDay?: boolean;
+      isSurprise?: boolean;
+      checklist?: DateChecklistItem[];
       customFields?: DateCustomField[];
     }) => request<{ bundle: DatesBundle }>('POST', '/api/dates/upcoming', d).then((r) => r.bundle),
     updateUpcoming: (
       id: string,
-      d: Partial<Pick<UpcomingDateDoc, 'title' | 'plannedDate' | 'plannedTime' | 'venue' | 'description' | 'status' | 'remindDayBefore' | 'remindSameDay' | 'customFields'>>
+      d: Partial<
+        Pick<
+          UpcomingDateDoc,
+          | 'title'
+          | 'plannedDate'
+          | 'plannedTime'
+          | 'venue'
+          | 'description'
+          | 'status'
+          | 'remindDayBefore'
+          | 'remindSameDay'
+          | 'isSurprise'
+          | 'checklist'
+          | 'customFields'
+        >
+      >
     ) => request<{ bundle: DatesBundle }>('PATCH', `/api/dates/upcoming/${id}`, d).then((r) => r.bundle),
+    requestDateFit: (upcomingId: string, note?: string) =>
+      request<{ bundle: DatesBundle }>('POST', `/api/dates/upcoming/${upcomingId}/request-fit`, { note }).then(
+        (r) => r.bundle
+      ),
+    linkDateOutfit: (upcomingId: string, outfitId: string | null, forUserId?: string) =>
+      request<{ bundle: DatesBundle }>('PUT', `/api/dates/upcoming/${upcomingId}/outfit`, {
+        outfitId,
+        forUserId,
+      }).then((r) => r.bundle),
+    openEntryChat: (entryType: 'upcoming' | 'memory' | 'idea', id: string) =>
+      request<{ threadId: string }>('POST', `/api/dates/chat/${entryType}/${id}`, {}),
     deleteUpcoming: (id: string) =>
       request<{ bundle: DatesBundle }>('DELETE', `/api/dates/upcoming/${id}`).then((r) => r.bundle),
     upcomingToMemory: (id: string) =>

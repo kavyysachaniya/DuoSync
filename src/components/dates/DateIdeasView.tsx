@@ -1,6 +1,6 @@
 // Shared Future Date Ideas wishlist with optional Drive reference image, custom details & Partner Invites.
 import React, { useEffect, useRef, useState } from 'react';
-import { Check, Pencil, Plus, Trash2, Upload } from 'lucide-react';
+import { Check, MessageCircle, Pencil, Plus, Trash2, Upload } from 'lucide-react';
 import { api } from '../../services/apiClient';
 import { DATE_VIBE_TAGS } from '../../../shared/dates';
 import type { DateCustomField, DateIdeaDoc, DatesBundle, WorkspaceDriveInfo } from '../../types';
@@ -16,6 +16,7 @@ interface DateIdeasViewProps {
   todayDate: string;
   openCreateToken?: number;
   onBundleChange: (bundle: DatesBundle) => void;
+  onOpenChatThread?: (threadId: string) => void;
 }
 
 export const DateIdeasView: React.FC<DateIdeasViewProps> = ({
@@ -25,6 +26,7 @@ export const DateIdeasView: React.FC<DateIdeasViewProps> = ({
   todayDate,
   openCreateToken = 0,
   onBundleChange,
+  onOpenChatThread,
 }) => {
   const toast = useToast();
   const fileRef = useRef<HTMLInputElement>(null);
@@ -267,23 +269,44 @@ export const DateIdeasView: React.FC<DateIdeasViewProps> = ({
                   )}
                 </div>
 
-                <div className="flex items-center justify-between gap-2 pt-2 border-t border-white/[0.06]">
-                  {drive.status === 'connected' ? (
-                    <button
-                      type="button"
-                      disabled={Boolean(uploading)}
-                      onClick={() => {
-                        setEditing(idea);
-                        fileRef.current?.click();
-                      }}
-                      className="h-9 px-3 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] border border-white/10 text-[11px] font-medium text-zinc-300 flex items-center gap-1.5 cursor-pointer disabled:opacity-45"
-                    >
-                      <Upload className="w-3.5 h-3.5" />
-                      <span>{idea.refDriveFileId ? 'Replace Image' : 'Attach Image'}</span>
-                    </button>
-                  ) : (
-                    <span className="text-[11px] text-zinc-500">Wishlist</span>
-                  )}
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-white/[0.06]">
+                  <div className="flex items-center gap-1.5">
+                    {drive.status === 'connected' && (
+                      <button
+                        type="button"
+                        disabled={Boolean(uploading)}
+                        onClick={() => {
+                          setEditing(idea);
+                          fileRef.current?.click();
+                        }}
+                        className="h-9 px-3 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] border border-white/10 text-[11px] font-medium text-zinc-300 flex items-center gap-1.5 cursor-pointer disabled:opacity-45"
+                      >
+                        <Upload className="w-3.5 h-3.5" />
+                        <span>{idea.refDriveFileId ? 'Replace Image' : 'Image'}</span>
+                      </button>
+                    )}
+                    {hasPartner && onOpenChatThread && (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          try {
+                            const { threadId } = await api.dates.openEntryChat('idea', idea.id);
+                            onOpenChatThread(threadId);
+                          } catch (err) {
+                            toast(err instanceof Error ? err.message : 'Could not open chat.', 'error');
+                          }
+                        }}
+                        aria-label="Discuss idea in Chat"
+                        className="h-9 px-3 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] border border-white/10 text-[11px] font-medium text-zinc-300 flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <MessageCircle className="w-3.5 h-3.5" />
+                        <span>Chat</span>
+                      </button>
+                    )}
+                    {drive.status !== 'connected' && (!hasPartner || !onOpenChatThread) && (
+                      <span className="text-[11px] text-zinc-500">Wishlist</span>
+                    )}
+                  </div>
 
                   {hasPartner && idea.status !== 'requested' && (
                     <button
@@ -326,7 +349,7 @@ export const DateIdeasView: React.FC<DateIdeasViewProps> = ({
                 required
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
-                placeholder="Stargazing picnic, Late-night ramen, Art museum..."
+                placeholder="Kankaria sunset walk, Sabarmati pottery, Manek Chowk midnight food..."
                 maxLength={120}
               />
             )}

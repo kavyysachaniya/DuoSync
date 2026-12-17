@@ -5,10 +5,12 @@ import { z } from 'zod';
 import { getAppUrl } from './config.js';
 import { sql, tx, Sql } from './db.js';
 import { AuthenticatedRequest, auth, requireAuth } from './authn.js';
-import { bumpUser, bumpWorkspace, requireMembership } from './membership.js';
+import { bumpUser, bumpWorkspace, canReadRow, OwnedRow, requireMembership } from './membership.js';
 import { purgeMedia, signMedia } from './media.js';
 import { buildObjectKey, MAX_MEDIA_BYTES, sniffImageType, storage, storageConfigured } from './storage.js';
 import { sendPush } from './pushDelivery.js';
+import { dateAlertEmail, emailProviderConfigured, sendEmail } from './email.js';
+import { localClock } from './reminders.js';
 import { HttpError, handler, parse, rateLimit, zDate, zUuid } from './security.js';
 import { iso, ymd } from './serialize.js';
 import {
@@ -26,11 +28,14 @@ import {
 } from './googleDrive.js';
 import {
   driveFolderWebUrl,
+  type DateChecklistItem,
   type DateCustomField,
+  type DateFitRequestDoc,
   type DateIdeaDoc,
   type DateIdeaRequestDoc,
   type DateMemoryDoc,
   type DateMemoryPhotoDoc,
+  type DatePlannedOutfitDoc,
   type DatesBundle,
   type DriveConnectionStatus,
   type UpcomingDateDoc,
@@ -49,10 +54,81 @@ function normalizeCustomFields(raw: unknown): DateCustomField[] {
   return out;
 }
 
+function normalizeChecklist(raw: unknown): DateChecklistItem[] {
+  if (!Array.isArray(raw)) return [];
+  const out: DateChecklistItem[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const text = String((item as any).text ?? '').trim().slice(0, 120);
+    if (!text) continue;
+    const id = String((item as any).id ?? '').trim().slice(0, 48) || `chk-${out.length + 1}`;
+    out.push({ id, text, done: Boolean((item as any).done) });
+    if (out.length >= 25) break;
+  }
+  return out;
+}
+
+function normalizeFitRequest(raw: unknown): DateFitRequestDoc | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const requestedBy = String((raw as any).requestedBy ?? '').trim();
+  const requestedAt = String((raw as any).requestedAt ?? '').trim();
+  const note = String((raw as any).note ?? '').trim().slice(0, 240);
+  if (!requestedBy) return null;
+  return { requestedBy, requestedAt: requestedAt || new Date().toISOString(), note };
+}
+
+function isSurpriseHiddenForViewer(
+  row: { is_surprise?: unknown; status?: unknown; created_by?: unknown; planned_date?: unknown; planned_time?: unknown },
+  viewerUserId: string | undefined,
+  clock: { date: string; minutes: number }
+): boolean {
+  if (!row.is_surprise || row.status === 'completed') return false;
+  if (!viewerUserId || row.created_by === viewerUserId) return false;
+  const pd = ymd(row.planned_date) || '';
+  if (!pd) return true;
+  if (clock.date < pd) return true;
+  if (clock.date > pd) return false;
+  const pt = (row.planned_time as string | null) ?? null;
+  if (!pt || !/^\d{2}:\d{2}$/.test(pt)) return false;
+  const [h, m] = pt.split(':').map(Number);
+  return clock.minutes < h * 60 + m;
+}
+
+async function sendDateEmailIfOptedIn(
+  q: Sql,
+  recipientId: string,
+  opts: { subject: string; headline: string; bodyLine: string; ctaLabel?: string; path?: string }
+): Promise<void> {
+  if (!emailProviderConfigured()) return;
+  try {
+    const [row] = await q`
+      SELECT u.email, coalesce(rp.date_email_alerts, false) AS enabled
+      FROM users u
+      LEFT JOIN reminder_preferences rp ON rp.user_id = u.id
+      WHERE u.id = ${recipientId}`;
+    if (!row?.enabled || !row?.email) return;
+    await sendEmail(dateAlertEmail({ to: row.email as string, ...opts }));
+  } catch (err) {
+    console.error('[dates] opt-in date email skipped:', err);
+  }
+}
+
 const zCustomFieldsOpt = z
   .array(z.object({ label: z.string().trim().max(40).default(''), value: z.string().trim().max(300).default('') }))
   .max(12)
   .transform((arr) => arr.filter((x) => x.label.trim() || x.value.trim()).map((x) => ({ label: x.label.trim() || 'Note', value: x.value.trim() })))
+  .optional();
+
+const zChecklistOpt = z
+  .array(z.object({ id: z.string().trim().max(48).optional(), text: z.string().trim().min(1).max(120), done: z.boolean().optional().default(false) }))
+  .max(25)
+  .transform((arr) =>
+    arr.map((x, idx) => ({
+      id: x.id?.trim() || `chk-${Date.now().toString(36)}-${idx}`,
+      text: x.text.trim(),
+      done: Boolean(x.done),
+    }))
+  )
   .optional();
 
 export const datesRouter = Router();
@@ -111,8 +187,8 @@ datesRouter.get(
 datesRouter.use(requireAuth);
 
 // ── Serializers & Bundle Builder ────────────────────────────────────────────
-async function loadDatesBundle(q: Sql, workspaceId: string): Promise<DatesBundle> {
-  const [driveRows, memRows, photoRows, upcomingRows, ideaRows, requestRows] = await Promise.all([
+async function loadDatesBundle(q: Sql, workspaceId: string, viewerUserId?: string): Promise<DatesBundle> {
+  const [driveRows, memRows, photoRows, upcomingRows, ideaRows, requestRows, tzRows] = await Promise.all([
     q`SELECT workspace_id, google_email, root_folder_id, status, last_error
       FROM workspace_google_drive WHERE workspace_id = ${workspaceId}`,
     q`SELECT * FROM date_memories WHERE workspace_id = ${workspaceId}
@@ -131,13 +207,65 @@ async function loadDatesBundle(q: Sql, workspaceId: string): Promise<DatesBundle
       JOIN date_ideas i ON i.id = r.idea_id
       WHERE r.workspace_id = ${workspaceId}
       ORDER BY r.updated_at DESC`,
+    viewerUserId
+      ? q`SELECT timezone FROM reminder_preferences WHERE user_id = ${viewerUserId}`
+      : q`SELECT timezone FROM reminder_preferences rp
+          JOIN workspace_members wm ON wm.user_id = rp.user_id
+          WHERE wm.workspace_id = ${workspaceId} ORDER BY wm.joined_at ASC LIMIT 1`,
   ]);
+
+  let viewerClock: { date: string; minutes: number };
+  try {
+    viewerClock = localClock(new Date(), (tzRows[0]?.timezone as string) || 'UTC');
+  } catch {
+    viewerClock = localClock(new Date(), 'UTC');
+  }
+
+  // Gather any linked outfit IDs across upcoming_dates.planned_outfits
+  const linkedOutfitIds = new Set<string>();
+  for (const r of upcomingRows) {
+    const po = r.planned_outfits;
+    if (po && typeof po === 'object' && !Array.isArray(po)) {
+      for (const oid of Object.values(po as Record<string, unknown>)) {
+        if (typeof oid === 'string' && oid.length > 0) linkedOutfitIds.add(oid);
+      }
+    }
+  }
+
+  const outfitRows = linkedOutfitIds.size
+    ? await q`
+        SELECT id, name, occasion, is_temporary, item_ids, cover_media_id
+        FROM outfits WHERE id = ANY(${[...linkedOutfitIds]}::uuid[])`
+    : [];
+  const outfitFirstItemIds = outfitRows
+    .map((o) => (Array.isArray(o.item_ids) && o.item_ids.length ? (o.item_ids[0] as string) : null))
+    .filter((id): id is string => Boolean(id));
+  const firstItems = outfitFirstItemIds.length
+    ? await q`SELECT id, image_media_id FROM wardrobe_items WHERE id = ANY(${outfitFirstItemIds}::uuid[])`
+    : [];
+  const firstItemMediaById = new Map(firstItems.map((i) => [i.id as string, i.image_media_id as string | null]));
 
   const mediaIds = [
     ...photoRows.map((p) => p.thumb_media_id as string | null),
     ...ideaRows.map((i) => i.ref_thumb_media_id as string | null),
+    ...outfitRows.map((o) => o.cover_media_id as string | null),
+    ...firstItems.map((i) => i.image_media_id as string | null),
   ];
   const signedUrls = await signMedia(mediaIds);
+  const outfitById = new Map<string, Omit<DatePlannedOutfitDoc, 'userId'>>();
+  for (const o of outfitRows) {
+    const firstPiece = Array.isArray(o.item_ids) && o.item_ids.length ? (o.item_ids[0] as string) : null;
+    const mediaId =
+      (o.cover_media_id as string | null) ?? (firstPiece ? firstItemMediaById.get(firstPiece) ?? null : null);
+    outfitById.set(o.id as string, {
+      outfitId: o.id as string,
+      outfitName: (o.name as string) || 'Outfit',
+      occasion: (o.occasion as string) || 'Casual',
+      coverUrl: mediaId ? signedUrls.get(mediaId) ?? null : null,
+      pieceCount: Array.isArray(o.item_ids) ? o.item_ids.length : 0,
+      isTemporary: Boolean(o.is_temporary),
+    });
+  }
 
   const photosByMemory = new Map<string, DateMemoryPhotoDoc[]>();
   for (const r of photoRows) {
@@ -179,6 +307,7 @@ async function loadDatesBundle(q: Sql, workspaceId: string): Promise<DatesBundle
       driveFolderUrl: driveFolderWebUrl(folderId),
       coverPhotoId: (r.cover_photo_id as string | null) ?? null,
       sourceUpcomingId: (r.source_upcoming_id as string | null) ?? null,
+      chatThreadId: (r.chat_thread_id as string | null) ?? null,
       customFields: normalizeCustomFields(r.custom_fields),
       photos: photosByMemory.get(r.id as string) ?? [],
       createdAt: iso(r.created_at)!,
@@ -186,24 +315,42 @@ async function loadDatesBundle(q: Sql, workspaceId: string): Promise<DatesBundle
     };
   });
 
-  const upcoming: UpcomingDateDoc[] = upcomingRows.map((r) => ({
-    id: r.id as string,
-    workspaceId: r.workspace_id as string,
-    createdBy: (r.created_by as string | null) ?? null,
-    title: r.title as string,
-    plannedDate: ymd(r.planned_date)!,
-    plannedTime: (r.planned_time as string | null) ?? null,
-    venue: (r.venue as string) || '',
-    description: (r.description as string) || '',
-    status: r.status as UpcomingDateDoc['status'],
-    remindDayBefore: Boolean(r.remind_day_before),
-    remindSameDay: Boolean(r.remind_same_day),
-    sourceIdeaId: (r.source_idea_id as string | null) ?? null,
-    linkedMemoryId: (r.linked_memory_id as string | null) ?? null,
-    customFields: normalizeCustomFields(r.custom_fields),
-    createdAt: iso(r.created_at)!,
-    updatedAt: iso(r.updated_at)!,
-  }));
+  const upcoming: UpcomingDateDoc[] = upcomingRows.map((r) => {
+    const hidden = isSurpriseHiddenForViewer(r, viewerUserId, viewerClock);
+    const rawOutfits =
+      r.planned_outfits && typeof r.planned_outfits === 'object' && !Array.isArray(r.planned_outfits)
+        ? (r.planned_outfits as Record<string, string>)
+        : {};
+    const plannedOutfits: Record<string, DatePlannedOutfitDoc> = {};
+    for (const [uid, oid] of Object.entries(rawOutfits)) {
+      const o = outfitById.get(oid);
+      if (o) plannedOutfits[uid] = { userId: uid, ...o };
+    }
+    return {
+      id: r.id as string,
+      workspaceId: r.workspace_id as string,
+      createdBy: (r.created_by as string | null) ?? null,
+      title: hidden ? 'Mystery Surprise Date' : (r.title as string),
+      plannedDate: ymd(r.planned_date)!,
+      plannedTime: (r.planned_time as string | null) ?? null,
+      venue: hidden ? '' : (r.venue as string) || '',
+      description: hidden ? '' : (r.description as string) || '',
+      status: r.status as UpcomingDateDoc['status'],
+      remindDayBefore: Boolean(r.remind_day_before),
+      remindSameDay: Boolean(r.remind_same_day),
+      isSurprise: Boolean(r.is_surprise),
+      surpriseHiddenForViewer: hidden,
+      checklist: hidden ? [] : normalizeChecklist(r.checklist),
+      plannedOutfits,
+      fitRequest: normalizeFitRequest(r.fit_request),
+      sourceIdeaId: (r.source_idea_id as string | null) ?? null,
+      linkedMemoryId: (r.linked_memory_id as string | null) ?? null,
+      chatThreadId: (r.chat_thread_id as string | null) ?? null,
+      customFields: hidden ? [] : normalizeCustomFields(r.custom_fields),
+      createdAt: iso(r.created_at)!,
+      updatedAt: iso(r.updated_at)!,
+    };
+  });
 
   const ideas: DateIdeaDoc[] = ideaRows.map((r) => {
     const refThumbId = (r.ref_thumb_media_id as string | null) ?? null;
@@ -223,6 +370,7 @@ async function loadDatesBundle(q: Sql, workspaceId: string): Promise<DatesBundle
       refDriveFolderUrl: driveFolderWebUrl(refFolderId),
       refThumbMediaId: refThumbId,
       refThumbnailUrl: refThumbId ? signedUrls.get(refThumbId) ?? null : null,
+      chatThreadId: (r.chat_thread_id as string | null) ?? null,
       customFields: normalizeCustomFields(r.custom_fields),
       createdAt: iso(r.created_at)!,
       updatedAt: iso(r.updated_at)!,
@@ -266,7 +414,7 @@ datesRouter.get(
   handler(async (req, res) => {
     const userId = me(req);
     const m = await requireMembership(userId);
-    const bundle = await loadDatesBundle(sql, m.workspaceId);
+    const bundle = await loadDatesBundle(sql, m.workspaceId, userId);
     res.json(bundle);
   })
 );
@@ -358,7 +506,7 @@ datesRouter.post(
 
     const m = await requireMembership(userId);
     await ensureMemoryDriveFolder(sql, m.workspaceId, id, title, memoryDate, null).catch(() => null);
-    res.status(201).json({ id, bundle: await loadDatesBundle(sql, m.workspaceId) });
+    res.status(201).json({ id, bundle: await loadDatesBundle(sql, m.workspaceId, userId) });
   })
 );
 
@@ -422,7 +570,7 @@ datesRouter.patch(
       }
     }
 
-    res.json({ bundle: await loadDatesBundle(sql, updated.workspaceId) });
+    res.json({ bundle: await loadDatesBundle(sql, updated.workspaceId, userId) });
   })
 );
 
@@ -458,7 +606,7 @@ datesRouter.delete(
       }
     }
 
-    res.json({ bundle: await loadDatesBundle(sql, outcome.workspaceId) });
+    res.json({ bundle: await loadDatesBundle(sql, outcome.workspaceId, userId) });
   })
 );
 
@@ -623,7 +771,7 @@ datesRouter.post(
       throw err;
     }
 
-    res.status(201).json({ bundle: await loadDatesBundle(sql, m.workspaceId) });
+    res.status(201).json({ bundle: await loadDatesBundle(sql, m.workspaceId, userId) });
   })
 );
 
@@ -645,7 +793,7 @@ datesRouter.patch(
       return m.workspaceId;
     });
 
-    res.json({ bundle: await loadDatesBundle(sql, workspaceId) });
+    res.json({ bundle: await loadDatesBundle(sql, workspaceId, userId) });
   })
 );
 
@@ -688,7 +836,7 @@ datesRouter.delete(
       });
     }
 
-    res.json({ bundle: await loadDatesBundle(sql, outcome.workspaceId) });
+    res.json({ bundle: await loadDatesBundle(sql, outcome.workspaceId, userId) });
   })
 );
 
@@ -735,6 +883,8 @@ const upcomingSchema = z.object({
   status: z.enum(['planned', 'confirmed', 'completed']).optional().default('planned'),
   remindDayBefore: z.boolean().optional().default(true),
   remindSameDay: z.boolean().optional().default(true),
+  isSurprise: z.boolean().optional().default(false),
+  checklist: zChecklistOpt,
   customFields: zCustomFieldsOpt,
 });
 
@@ -748,17 +898,18 @@ datesRouter.post(
       await q`
         INSERT INTO upcoming_dates (
           workspace_id, created_by, title, planned_date, planned_time, venue, description, status,
-          remind_day_before, remind_same_day, custom_fields
+          remind_day_before, remind_same_day, is_surprise, checklist, custom_fields
         )
         VALUES (
           ${m.workspaceId}, ${userId}, ${b.title}, ${b.plannedDate}::date, ${b.plannedTime ?? null},
           ${b.venue}, ${b.description}, ${b.status}, ${b.remindDayBefore}, ${b.remindSameDay},
+          ${b.isSurprise}, ${JSON.stringify(b.checklist ?? [])}::jsonb,
           ${JSON.stringify(b.customFields ?? [])}::jsonb
         )`;
       await bumpWorkspace(q, m.workspaceId);
       return m.workspaceId;
     });
-    res.status(201).json({ bundle: await loadDatesBundle(sql, workspaceId) });
+    res.status(201).json({ bundle: await loadDatesBundle(sql, workspaceId, userId) });
   })
 );
 
@@ -788,6 +939,8 @@ datesRouter.patch(
           status = ${b.status ?? (prev.status as string)},
           remind_day_before = ${b.remindDayBefore ?? Boolean(prev.remind_day_before)},
           remind_same_day = ${b.remindSameDay ?? Boolean(prev.remind_same_day)},
+          is_surprise = ${b.isSurprise ?? Boolean(prev.is_surprise)},
+          checklist = coalesce(${b.checklist !== undefined ? JSON.stringify(b.checklist) : null}::jsonb, checklist),
           custom_fields = coalesce(${b.customFields !== undefined ? JSON.stringify(b.customFields) : null}::jsonb, custom_fields),
           day_before_notified_at = CASE WHEN ${dateChanged} THEN NULL ELSE day_before_notified_at END,
           same_day_notified_at = CASE WHEN ${dateChanged} THEN NULL ELSE same_day_notified_at END,
@@ -796,7 +949,7 @@ datesRouter.patch(
       await bumpWorkspace(q, m.workspaceId);
       return m.workspaceId;
     });
-    res.json({ bundle: await loadDatesBundle(sql, workspaceId) });
+    res.json({ bundle: await loadDatesBundle(sql, workspaceId, userId) });
   })
 );
 
@@ -811,7 +964,256 @@ datesRouter.delete(
       await bumpWorkspace(q, m.workspaceId);
       return m.workspaceId;
     });
-    res.json({ bundle: await loadDatesBundle(sql, workspaceId) });
+    res.json({ bundle: await loadDatesBundle(sql, workspaceId, userId) });
+  })
+);
+
+datesRouter.post(
+  '/upcoming/:id/request-fit',
+  handler(async (req, res) => {
+    const userId = me(req);
+    const id = parse(zUuid, req.params.id);
+    const { note } = parse(z.object({ note: z.string().trim().max(240).optional().default('') }), req.body);
+
+    const outcome = await tx(async (q) => {
+      const m = await requireMembership(userId, null, q);
+      if (!m.partnerId) throw new HttpError(409, 'Connect with your partner first to ask for an outfit.', 'no_partner');
+      const [up] = await q`SELECT * FROM upcoming_dates WHERE id = ${id} AND workspace_id = ${m.workspaceId} FOR UPDATE`;
+      if (!up) throw new HttpError(404, 'Upcoming date not found.', 'not_found');
+
+      const [senderProfile] = await q`SELECT display_name FROM user_profiles WHERE user_id = ${userId}`;
+      const senderName = (senderProfile?.display_name as string) || 'Your partner';
+      const reqDoc: DateFitRequestDoc = {
+        requestedBy: userId,
+        requestedAt: new Date().toISOString(),
+        note,
+      };
+      await q`
+        UPDATE upcoming_dates SET fit_request = ${JSON.stringify(reqDoc)}::jsonb, updated_at = now()
+        WHERE id = ${id}`;
+
+      const hideSurprise = Boolean(up.is_surprise) && m.partnerId !== up.created_by && up.status !== 'completed';
+      const dateTitle = hideSurprise ? 'Mystery Surprise Date' : (up.title as string);
+      const plannedDate = ymd(up.planned_date)!;
+
+      const [notif] = await q`
+        INSERT INTO notifications (recipient_id, sender_id, type, payload, dedupe_key)
+        VALUES (
+          ${m.partnerId},
+          ${userId},
+          'date_fit_request',
+          ${JSON.stringify({
+            upcomingId: id,
+            title: dateTitle,
+            plannedDate,
+            plannedTime: up.planned_time ?? null,
+            venue: hideSurprise ? '' : (up.venue || ''),
+            note,
+            senderName,
+            action: 'requested',
+            isSurprise: hideSurprise,
+          })}::jsonb,
+          ${`date_fit_req:${id}:${Date.now()}`}
+        )
+        RETURNING id`;
+
+      await bumpWorkspace(q, m.workspaceId);
+      await bumpUser(q, m.partnerId);
+      return {
+        workspaceId: m.workspaceId,
+        partnerId: m.partnerId,
+        senderName,
+        dateTitle,
+        plannedDate,
+        notifId: notif.id as string,
+      };
+    });
+
+    const bodyLine = note.trim()
+      ? `${outcome.senderName} asked you to pick their outfit for ${outcome.dateTitle} (${outcome.plannedDate}): "${note.trim()}"`
+      : `${outcome.senderName} asked you to pick their outfit for ${outcome.dateTitle} (${outcome.plannedDate}).`;
+
+    await sendPush(outcome.partnerId, {
+      title: `${outcome.senderName} needs a fit for ${outcome.dateTitle}`,
+      body: note.trim() || `Pick or create an outfit for ${outcome.plannedDate}`,
+      url: '/?open=dates&sub=upcoming',
+      tag: `date-fit-req:${id}`,
+    }).catch(() => undefined);
+
+    await sendDateEmailIfOptedIn(sql, outcome.partnerId, {
+      subject: `Pick a fit for ${outcome.dateTitle} — DuoSync`,
+      headline: `${outcome.senderName} asked you to style a fit`,
+      bodyLine,
+      ctaLabel: 'Open Upcoming Date',
+      path: '/?open=dates&sub=upcoming',
+    });
+
+    res.json({ bundle: await loadDatesBundle(sql, outcome.workspaceId, userId) });
+  })
+);
+
+datesRouter.put(
+  '/upcoming/:id/outfit',
+  handler(async (req, res) => {
+    const userId = me(req);
+    const id = parse(zUuid, req.params.id);
+    const b = parse(
+      z.object({
+        outfitId: zUuid.nullable(),
+        forUserId: zUuid.optional(),
+      }),
+      req.body
+    );
+
+    const outcome = await tx(async (q) => {
+      const m = await requireMembership(userId, null, q);
+      const targetUserId = b.forUserId || userId;
+      if (targetUserId !== userId && targetUserId !== m.partnerId) {
+        throw new HttpError(403, 'Target user must be in this workspace.', 'forbidden');
+      }
+
+      const [up] = await q`SELECT * FROM upcoming_dates WHERE id = ${id} AND workspace_id = ${m.workspaceId} FOR UPDATE`;
+      if (!up) throw new HttpError(404, 'Upcoming date not found.', 'not_found');
+
+      const map =
+        up.planned_outfits && typeof up.planned_outfits === 'object' && !Array.isArray(up.planned_outfits)
+          ? { ...(up.planned_outfits as Record<string, string>) }
+          : {};
+
+      let outfitName = '';
+      if (b.outfitId) {
+        const [outfit] = await q`SELECT * FROM outfits WHERE id = ${b.outfitId}`;
+        if (!outfit || !canReadRow(userId, outfit as OwnedRow, m)) {
+          throw new HttpError(404, 'Selected fit not found.', 'not_found');
+        }
+        outfitName = outfit.name as string;
+        map[targetUserId] = b.outfitId;
+      } else {
+        delete map[targetUserId];
+      }
+
+      const reqObj = normalizeFitRequest(up.fit_request);
+      const clearReq = Boolean(b.outfitId && reqObj && reqObj.requestedBy === targetUserId);
+
+      await q`
+        UPDATE upcoming_dates
+        SET planned_outfits = ${JSON.stringify(map)}::jsonb,
+            fit_request = CASE WHEN ${clearReq} THEN NULL ELSE fit_request END,
+            updated_at = now()
+        WHERE id = ${id}`;
+
+      let notifyUser: string | null = null;
+      let senderName = 'Your partner';
+      if (b.outfitId && targetUserId !== userId && m.partnerId) {
+        notifyUser = targetUserId;
+        const [sp] = await q`SELECT display_name FROM user_profiles WHERE user_id = ${userId}`;
+        senderName = (sp?.display_name as string) || 'Your partner';
+        const hideSurprise = Boolean(up.is_surprise) && targetUserId !== up.created_by && up.status !== 'completed';
+        const dateTitle = hideSurprise ? 'Mystery Surprise Date' : (up.title as string);
+        await q`
+          INSERT INTO notifications (recipient_id, sender_id, type, payload, dedupe_key)
+          VALUES (
+            ${targetUserId},
+            ${userId},
+            'date_fit_request',
+            ${JSON.stringify({
+              upcomingId: id,
+              title: dateTitle,
+              plannedDate: ymd(up.planned_date),
+              outfitId: b.outfitId,
+              outfitName,
+              senderName,
+              action: 'linked',
+              isSurprise: hideSurprise,
+            })}::jsonb,
+            ${`date_fit_link:${id}:${b.outfitId}:${Date.now()}`}
+          )`;
+        await bumpUser(q, targetUserId);
+      }
+
+      await bumpWorkspace(q, m.workspaceId);
+      return {
+        workspaceId: m.workspaceId,
+        notifyUser,
+        senderName,
+        outfitName,
+        dateTitle: up.title as string,
+      };
+    });
+
+    if (outcome.notifyUser) {
+      await sendPush(outcome.notifyUser, {
+        title: `${outcome.senderName} picked "${outcome.outfitName}" for you`,
+        body: `Linked to ${outcome.dateTitle}`,
+        url: '/?open=dates&sub=upcoming',
+        tag: `date-fit-link:${id}`,
+      }).catch(() => undefined);
+    }
+
+    res.json({ bundle: await loadDatesBundle(sql, outcome.workspaceId, userId) });
+  })
+);
+
+datesRouter.post(
+  '/chat/:entryType/:id',
+  handler(async (req, res) => {
+    const userId = me(req);
+    const entryType = parse(z.enum(['upcoming', 'memory', 'idea']), req.params.entryType);
+    const id = parse(zUuid, req.params.id);
+
+    const threadId = await tx(async (q) => {
+      const m = await requireMembership(userId, null, q);
+      if (!m.partnerId) throw new HttpError(409, 'Connect with your partner first to start a chat.', 'no_partner');
+
+      if (entryType === 'upcoming') {
+        const [u] = await q`SELECT * FROM upcoming_dates WHERE id = ${id} AND workspace_id = ${m.workspaceId} FOR UPDATE`;
+        if (!u) throw new HttpError(404, 'Upcoming date not found.', 'not_found');
+        if (u.chat_thread_id) return u.chat_thread_id as string;
+        const hidden = Boolean(u.is_surprise) && u.status !== 'completed';
+        const title = hidden ? `Surprise Date · ${ymd(u.planned_date)}` : String(u.title).slice(0, 120);
+        const [thread] = await q`
+          INSERT INTO chat_threads (workspace_id, topic_type, title, context_ref, created_by)
+          VALUES (${m.workspaceId}, 'upcoming_date', ${title}, ${id}, ${userId})
+          RETURNING id`;
+        const seed = hidden
+          ? `Mystery Surprise Date scheduled for ${ymd(u.planned_date)}${u.planned_time ? ` at ${u.planned_time}` : ''}`
+          : `Planned Date: ${u.title} (${ymd(u.planned_date)}${u.planned_time ? ` · ${u.planned_time}` : ''})${u.venue ? ` at ${u.venue}` : ''}`;
+        await q`INSERT INTO chat_messages (thread_id, sender_id, body) VALUES (${thread.id}, ${userId}, ${seed.slice(0, 500)})`;
+        await q`UPDATE upcoming_dates SET chat_thread_id = ${thread.id}, updated_at = now() WHERE id = ${id}`;
+        await bumpWorkspace(q, m.workspaceId);
+        return thread.id as string;
+      }
+
+      if (entryType === 'memory') {
+        const [mem] = await q`SELECT * FROM date_memories WHERE id = ${id} AND workspace_id = ${m.workspaceId} FOR UPDATE`;
+        if (!mem) throw new HttpError(404, 'Memory not found.', 'not_found');
+        if (mem.chat_thread_id) return mem.chat_thread_id as string;
+        const [thread] = await q`
+          INSERT INTO chat_threads (workspace_id, topic_type, title, context_ref, created_by)
+          VALUES (${m.workspaceId}, 'date_memory', ${String(mem.title).slice(0, 120)}, ${id}, ${userId})
+          RETURNING id`;
+        const seed = `Memory: ${mem.title} (${ymd(mem.memory_date)})${mem.venue ? ` · ${mem.venue}` : ''}`;
+        await q`INSERT INTO chat_messages (thread_id, sender_id, body) VALUES (${thread.id}, ${userId}, ${seed.slice(0, 500)})`;
+        await q`UPDATE date_memories SET chat_thread_id = ${thread.id}, updated_at = now() WHERE id = ${id}`;
+        await bumpWorkspace(q, m.workspaceId);
+        return thread.id as string;
+      }
+
+      const [idea] = await q`SELECT * FROM date_ideas WHERE id = ${id} AND workspace_id = ${m.workspaceId} FOR UPDATE`;
+      if (!idea) throw new HttpError(404, 'Date idea not found.', 'not_found');
+      if (idea.chat_thread_id) return idea.chat_thread_id as string;
+      const [thread] = await q`
+        INSERT INTO chat_threads (workspace_id, topic_type, title, context_ref, created_by)
+        VALUES (${m.workspaceId}, 'date_idea', ${String(idea.title).slice(0, 120)}, ${id}, ${userId})
+        RETURNING id`;
+      const seed = `Date Idea: ${idea.title}${idea.estimated_budget ? ` (${idea.estimated_budget})` : ''}`;
+      await q`INSERT INTO chat_messages (thread_id, sender_id, body) VALUES (${thread.id}, ${userId}, ${seed.slice(0, 500)})`;
+      await q`UPDATE date_ideas SET chat_thread_id = ${thread.id}, updated_at = now() WHERE id = ${id}`;
+      await bumpWorkspace(q, m.workspaceId);
+      return thread.id as string;
+    });
+
+    res.json({ threadId });
   })
 );
 
@@ -863,7 +1265,7 @@ datesRouter.post(
     });
 
     await ensureMemoryDriveFolder(sql, outcome.workspaceId, outcome.memoryId, outcome.title, outcome.memoryDate, outcome.folderId).catch(() => null);
-    res.status(201).json({ memoryId: outcome.memoryId, bundle: await loadDatesBundle(sql, outcome.workspaceId) });
+    res.status(201).json({ memoryId: outcome.memoryId, bundle: await loadDatesBundle(sql, outcome.workspaceId, userId) });
   })
 );
 
@@ -891,7 +1293,7 @@ datesRouter.post(
       await bumpWorkspace(q, m.workspaceId);
       return { id: row.id as string, workspaceId: m.workspaceId };
     });
-    res.status(201).json({ id: created.id, bundle: await loadDatesBundle(sql, created.workspaceId) });
+    res.status(201).json({ id: created.id, bundle: await loadDatesBundle(sql, created.workspaceId, userId) });
   })
 );
 
@@ -918,7 +1320,7 @@ datesRouter.patch(
       await bumpWorkspace(q, m.workspaceId);
       return m.workspaceId;
     });
-    res.json({ bundle: await loadDatesBundle(sql, workspaceId) });
+    res.json({ bundle: await loadDatesBundle(sql, workspaceId, userId) });
   })
 );
 
@@ -947,7 +1349,7 @@ datesRouter.delete(
         await driveDriver().trashItem(session.accessToken, outcome.refFolderId).catch(() => undefined);
       }
     }
-    res.json({ bundle: await loadDatesBundle(sql, outcome.workspaceId) });
+    res.json({ bundle: await loadDatesBundle(sql, outcome.workspaceId, userId) });
   })
 );
 
@@ -1019,13 +1421,21 @@ datesRouter.post(
     });
 
     await sendPush(outcome.partnerId, {
-      title: `Date Invite from ${outcome.senderName} ❤️`,
+      title: `Date Invite from ${outcome.senderName}`,
       body: `${outcome.ideaTitle} · ${outcome.notifId ? b.proposedDate : ''}`.trim(),
       url: `/?open=notifications&notif=${outcome.notifId}`,
       tag: `date-request:${outcome.workspaceId}`,
     }).catch(() => undefined);
 
-    res.status(201).json({ bundle: await loadDatesBundle(sql, outcome.workspaceId) });
+    await sendDateEmailIfOptedIn(sql, outcome.partnerId, {
+      subject: `Date invite: ${outcome.ideaTitle} — DuoSync`,
+      headline: `${outcome.senderName} invited you on a date`,
+      bodyLine: `${outcome.ideaTitle} on ${b.proposedDate}${b.proposedTime ? ` at ${b.proposedTime}` : ''}. "${b.message}"`,
+      ctaLabel: 'Respond on DuoSync',
+      path: '/?open=dates&sub=ideas',
+    });
+
+    res.status(201).json({ bundle: await loadDatesBundle(sql, outcome.workspaceId, userId) });
   })
 );
 
@@ -1046,7 +1456,8 @@ datesRouter.post(
     const outcome = await tx(async (q) => {
       const m = await requireMembership(userId, null, q);
       const [r] = await q`
-        SELECT dr.*, i.title AS idea_title, i.description AS idea_description, i.notes AS idea_notes, i.status AS idea_status
+        SELECT dr.*, i.title AS idea_title, i.description AS idea_description, i.notes AS idea_notes, i.status AS idea_status,
+               i.custom_fields AS idea_custom_fields
         FROM date_idea_requests dr
         JOIN date_ideas i ON i.id = dr.idea_id
         WHERE dr.id = ${requestId} AND dr.workspace_id = ${m.workspaceId}
@@ -1081,11 +1492,12 @@ datesRouter.post(
 
         const [up] = await q`
           INSERT INTO upcoming_dates (
-            workspace_id, created_by, title, planned_date, planned_time, description, status, source_idea_id
+            workspace_id, created_by, title, planned_date, planned_time, description, status, source_idea_id, custom_fields
           )
           VALUES (
             ${m.workspaceId}, ${userId}, ${r.idea_title}, ${finalDate}::date, ${finalTime},
-            ${notesMerged.slice(0, 2000)}, 'confirmed', ${r.idea_id}
+            ${notesMerged.slice(0, 2000)}, 'confirmed', ${r.idea_id},
+            ${JSON.stringify(normalizeCustomFields(r.idea_custom_fields))}::jsonb
           )
           RETURNING id`;
 
@@ -1186,9 +1598,17 @@ datesRouter.post(
         url: outcome.notifId ? `/?open=notifications&notif=${outcome.notifId}` : '/?open=dates',
         tag: `date-reply:${requestId}`,
       }).catch(() => undefined);
+
+      await sendDateEmailIfOptedIn(sql, outcome.otherUserId, {
+        subject: `${outcome.pushTitle} — DuoSync`,
+        headline: outcome.pushTitle,
+        bodyLine: outcome.pushBody,
+        ctaLabel: 'Open Dates',
+        path: '/?open=dates&sub=upcoming',
+      });
     }
 
-    res.json({ bundle: await loadDatesBundle(sql, outcome.workspaceId) });
+    res.json({ bundle: await loadDatesBundle(sql, outcome.workspaceId, userId) });
   })
 );
 

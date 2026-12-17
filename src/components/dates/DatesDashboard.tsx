@@ -1,8 +1,8 @@
-// Main Shared Couple Dates Section: Custom Space Name, Unified "+ Add" Chooser,
-// Pending Requests, Drive Status, and consistent Obsidian + Dynamic Accent UI.
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { AnimatePresence, motion } from 'motion/react';
-import { CalendarClock, Check, Cloud, MessageCircle, Pencil, Plus, X } from 'lucide-react';
+// Main Shared Couple Dates Section: Clean Obsidian header, context-aware "+ Add",
+// Pending Partner Invites, Drive Status, and integrated Dates / Fits / Chat views.
+import React, { useEffect, useMemo, useState } from 'react';
+import { motion } from 'motion/react';
+import { CalendarClock, Check, Cloud, MessageCircle, Plus, X } from 'lucide-react';
 import { api } from '../../services/apiClient';
 import { spring } from '../../design/motion';
 import { formatShortDateLabel, formatTime12h } from '../../../shared/dates';
@@ -11,8 +11,11 @@ import type {
   DateMemoryDoc,
   DatesBundle,
   DatesSubTab,
+  OutfitDoc,
+  UpcomingDateDoc,
+  WardrobeItemDoc,
 } from '../../types';
-import { Button, Field, Sheet, Skeleton, TextInput, useToast } from '../ui';
+import { Skeleton, useToast } from '../ui';
 import { MemoriesGrid } from './MemoriesGrid';
 import { MemoryDetailSheet } from './MemoryDetailSheet';
 import { UpcomingDatesView } from './UpcomingDatesView';
@@ -23,34 +26,34 @@ const SUB_TAB_STORAGE_KEY = 'duosync_dates_active_tab';
 
 interface DatesDashboardProps {
   currentUserId: string;
+  partnerId: string | null;
   partnerName: string | null;
-  coupleName: string;
-  defaultCoupleName: string;
   todayDate: string;
   bundle: DatesBundle | null;
   loading: boolean;
+  outfits: OutfitDoc[];
+  wardrobeItems: WardrobeItemDoc[];
   requestedSubTab?: { tab: DatesSubTab; token: number } | null;
-  renameCoupleSignal?: number;
-  onSaveCoupleName: (name: string) => Promise<void>;
   onBundleChange: (bundle: DatesBundle) => void;
   onOpenSettings: () => void;
   onOpenChatThread?: (threadId: string) => void;
+  onOpenFitsForDate?: (date: UpcomingDateDoc, forPartner: boolean) => void;
 }
 
 export const DatesDashboard: React.FC<DatesDashboardProps> = ({
   currentUserId,
+  partnerId,
   partnerName,
-  coupleName,
-  defaultCoupleName,
   todayDate,
   bundle,
   loading,
+  outfits,
+  wardrobeItems,
   requestedSubTab = null,
-  renameCoupleSignal = 0,
-  onSaveCoupleName,
   onBundleChange,
   onOpenSettings,
   onOpenChatThread,
+  onOpenFitsForDate,
 }) => {
   const toast = useToast();
   const [subTab, setSubTab] = useState<DatesSubTab>(() => {
@@ -79,33 +82,8 @@ export const DatesDashboard: React.FC<DatesDashboardProps> = ({
   const [selectedMemoryId, setSelectedMemoryId] = useState<string | null>(null);
   const [counterRequest, setCounterRequest] = useState<DateIdeaRequestDoc | null>(null);
   const [busyReqId, setBusyReqId] = useState<string | null>(null);
-
-  // Unified "+ Add anything" chooser & sub-sheet triggers
-  const [addMenuOpen, setAddMenuOpen] = useState(false);
-  const addMenuRef = useRef<HTMLDivElement>(null);
   const [upcomingCreateToken, setUpcomingCreateToken] = useState(0);
   const [ideaCreateToken, setIdeaCreateToken] = useState(0);
-
-  // Couple / Space rename sheet
-  const [renameOpen, setRenameOpen] = useState(false);
-  const [nameDraft, setNameDraft] = useState(coupleName);
-  const [renaming, setRenaming] = useState(false);
-
-  useEffect(() => {
-    if (renameCoupleSignal > 0) {
-      setNameDraft(coupleName);
-      setRenameOpen(true);
-    }
-  }, [renameCoupleSignal]);
-
-  useEffect(() => {
-    if (!addMenuOpen) return;
-    const onDown = (e: PointerEvent) => {
-      if (!addMenuRef.current?.contains(e.target as Node)) setAddMenuOpen(false);
-    };
-    window.addEventListener('pointerdown', onDown);
-    return () => window.removeEventListener('pointerdown', onDown);
-  }, [addMenuOpen]);
 
   const selectedMemory: DateMemoryDoc | null = useMemo(
     () => (selectedMemoryId && bundle ? bundle.memories.find((m) => m.id === selectedMemoryId) ?? null : null),
@@ -116,6 +94,20 @@ export const DatesDashboard: React.FC<DatesDashboardProps> = ({
     () => (bundle?.requests ?? []).filter((r) => r.status === 'pending' || r.status === 'countered'),
     [bundle]
   );
+
+  const handleContextAdd = () => {
+    if (subTab === 'memories') {
+      setSelectedMemoryId(null);
+      setMemorySheetOpen(true);
+    } else if (subTab === 'upcoming') {
+      setUpcomingCreateToken((n) => n + 1);
+    } else {
+      setIdeaCreateToken((n) => n + 1);
+    }
+  };
+
+  const addButtonLabel =
+    subTab === 'memories' ? 'Add Memory' : subTab === 'upcoming' ? 'Plan Date' : 'Add Idea';
 
   const handleRequestAction = async (r: DateIdeaRequestDoc, action: 'accept' | 'decline' | 'cancel') => {
     setBusyReqId(r.id);
@@ -155,17 +147,6 @@ export const DatesDashboard: React.FC<DatesDashboardProps> = ({
     setMemorySheetOpen(true);
   };
 
-  const handleRenameSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setRenaming(true);
-    try {
-      await onSaveCoupleName(nameDraft.trim());
-      setRenameOpen(false);
-    } finally {
-      setRenaming(false);
-    }
-  };
-
   if (loading && !bundle) {
     return (
       <div className="space-y-4" aria-busy="true" aria-label="Loading Dates">
@@ -200,97 +181,30 @@ export const DatesDashboard: React.FC<DatesDashboardProps> = ({
     requests: [],
   };
 
-  const displayTitle = coupleName.trim() || defaultCoupleName;
   const tabIndex = subTab === 'memories' ? 0 : subTab === 'upcoming' ? 1 : 2;
 
   return (
     <div className="space-y-5">
-      {/* Editable Space Title + Unified "+ Add" Chooser */}
+      {/* Clean Heading + Context-Aware "+ Add" (mirrors Skin & Fits) */}
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <button
-            type="button"
-            onClick={() => {
-              setNameDraft(coupleName);
-              setRenameOpen(true);
-            }}
-            className="group inline-flex items-center gap-2 text-left cursor-pointer"
-            title="Edit shared space name"
-          >
-            <h1 className="text-xl sm:text-2xl font-bold font-display tracking-tight text-white truncate">
-              {displayTitle}
-            </h1>
-            <Pencil className="w-3.5 h-3.5 text-zinc-500 group-hover:text-accent-400 transition-colors shrink-0" />
-          </button>
+          <h1 className="text-xl sm:text-2xl font-bold font-display tracking-tight text-white">
+            Dates
+          </h1>
           <p className="text-xs text-zinc-400">Memories, upcoming dates &amp; shared ideas</p>
         </div>
 
-        <div ref={addMenuRef} className="relative shrink-0">
-          <button
-            type="button"
-            aria-haspopup="menu"
-            aria-expanded={addMenuOpen}
-            onClick={() => setAddMenuOpen((v) => !v)}
-            className="h-10 px-4 rounded-full bg-white text-zinc-950 hover:bg-zinc-200 text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer active:scale-95"
-          >
-            <Plus className="w-4 h-4" />
-            <span>Add</span>
-          </button>
-
-          <AnimatePresence>
-            {addMenuOpen && (
-              <motion.div
-                initial={{ opacity: 0, y: 6, scale: 0.96 }}
-                animate={{ opacity: 1, y: 0, scale: 1 }}
-                exit={{ opacity: 0, y: 4, scale: 0.96 }}
-                transition={{ duration: 0.16 }}
-                role="menu"
-                className="absolute right-0 top-full mt-2 z-40 w-48 rounded-2xl bg-[#12121A] border border-white/[0.12] p-1.5 shadow-2xl space-y-0.5"
-              >
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    setAddMenuOpen(false);
-                    setSelectedMemoryId(null);
-                    setSubTab('memories');
-                    setMemorySheetOpen(true);
-                  }}
-                  className="w-full px-3 py-2.5 rounded-xl text-left text-xs font-semibold text-zinc-100 hover:bg-white/[0.08] transition-colors cursor-pointer"
-                >
-                  New Memory &amp; Photos
-                </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    setAddMenuOpen(false);
-                    setSubTab('upcoming');
-                    setUpcomingCreateToken((n) => n + 1);
-                  }}
-                  className="w-full px-3 py-2.5 rounded-xl text-left text-xs font-semibold text-zinc-100 hover:bg-white/[0.08] transition-colors cursor-pointer"
-                >
-                  Plan Upcoming Date
-                </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    setAddMenuOpen(false);
-                    setSubTab('ideas');
-                    setIdeaCreateToken((n) => n + 1);
-                  }}
-                  className="w-full px-3 py-2.5 rounded-xl text-left text-xs font-semibold text-zinc-100 hover:bg-white/[0.08] transition-colors cursor-pointer"
-                >
-                  Add Date Idea
-                </button>
-              </motion.div>
-            )}
-          </AnimatePresence>
-        </div>
+        <button
+          type="button"
+          onClick={handleContextAdd}
+          className="h-10 px-4 rounded-full bg-white text-zinc-950 hover:bg-zinc-200 text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer active:scale-95 shrink-0"
+        >
+          <Plus className="w-4 h-4" />
+          <span>{addButtonLabel}</span>
+        </button>
       </div>
 
-      {/* Sub-Navigation Sliding Pill */}
+      {/* Sub-Navigation Sliding Pill (no count numbers beside tab labels) */}
       <div className="relative grid grid-cols-3 p-1 rounded-full bg-[#0A0A0F] border border-white/10 w-full sm:w-[360px]">
         <motion.div
           initial={false}
@@ -301,9 +215,9 @@ export const DatesDashboard: React.FC<DatesDashboardProps> = ({
         />
         {(
           [
-            { id: 'memories', label: 'Memories', count: data.memories.length },
-            { id: 'upcoming', label: 'Upcoming', count: data.upcoming.filter((u) => u.status !== 'completed').length },
-            { id: 'ideas', label: 'Ideas', count: data.ideas.length },
+            { id: 'memories', label: 'Memories' },
+            { id: 'upcoming', label: 'Upcoming' },
+            { id: 'ideas', label: 'Ideas' },
           ] as const
         ).map((t) => {
           const active = subTab === t.id;
@@ -312,16 +226,11 @@ export const DatesDashboard: React.FC<DatesDashboardProps> = ({
               key={t.id}
               type="button"
               onClick={() => setSubTab(t.id)}
-              className={`relative z-10 h-9 rounded-full text-xs font-semibold flex items-center justify-center gap-1 transition-colors cursor-pointer ${
+              className={`relative z-10 h-9 rounded-full text-xs font-semibold flex items-center justify-center transition-colors cursor-pointer ${
                 active ? 'text-zinc-950 font-bold' : 'text-zinc-400 hover:text-white'
               }`}
             >
               <span>{t.label}</span>
-              {t.count > 0 && (
-                <span className={`text-[10px] font-mono ${active ? 'text-zinc-700' : 'text-zinc-500'}`}>
-                  {t.count}
-                </span>
-              )}
             </button>
           );
         })}
@@ -470,10 +379,17 @@ export const DatesDashboard: React.FC<DatesDashboardProps> = ({
       {subTab === 'upcoming' && (
         <UpcomingDatesView
           upcoming={data.upcoming}
+          currentUserId={currentUserId}
+          partnerId={partnerId}
+          partnerName={partnerName}
           todayDate={todayDate}
+          outfits={outfits}
+          wardrobeItems={wardrobeItems}
           openCreateToken={upcomingCreateToken}
           onBundleChange={onBundleChange}
           onOpenMemoryById={handleOpenMemoryById}
+          onOpenChatThread={onOpenChatThread}
+          onOpenFitsForDate={onOpenFitsForDate}
         />
       )}
 
@@ -485,6 +401,7 @@ export const DatesDashboard: React.FC<DatesDashboardProps> = ({
           todayDate={todayDate}
           openCreateToken={ideaCreateToken}
           onBundleChange={onBundleChange}
+          onOpenChatThread={onOpenChatThread}
         />
       )}
 
@@ -493,9 +410,11 @@ export const DatesDashboard: React.FC<DatesDashboardProps> = ({
         memory={selectedMemory}
         drive={data.drive}
         todayDate={todayDate}
+        hasPartner={Boolean(partnerId)}
         onClose={() => setMemorySheetOpen(false)}
         onBundleChange={onBundleChange}
         onOpenSettings={onOpenSettings}
+        onOpenChatThread={onOpenChatThread}
       />
 
       <DateRequestModal
@@ -508,51 +427,6 @@ export const DatesDashboard: React.FC<DatesDashboardProps> = ({
         onClose={() => setCounterRequest(null)}
         onBundleChange={onBundleChange}
       />
-
-      {/* Shared Couple Space Name Sheet */}
-      <Sheet
-        open={renameOpen}
-        onClose={() => setRenameOpen(false)}
-        title="Space Name"
-        description="Shown on your Dates header for both partners"
-      >
-        <form onSubmit={handleRenameSubmit} className="space-y-4 pb-2">
-          <Field label="Name" hint={`Leave blank to default to "${defaultCoupleName}"`} optional>
-            {(props) => (
-              <TextInput
-                {...props}
-                value={nameDraft}
-                onChange={(e) => setNameDraft(e.target.value)}
-                placeholder={defaultCoupleName}
-                maxLength={50}
-              />
-            )}
-          </Field>
-          <div className="flex items-center gap-2">
-            {coupleName.trim() && (
-              <Button
-                type="button"
-                variant="secondary"
-                disabled={renaming}
-                onClick={async () => {
-                  setRenaming(true);
-                  try {
-                    await onSaveCoupleName('');
-                    setRenameOpen(false);
-                  } finally {
-                    setRenaming(false);
-                  }
-                }}
-              >
-                Reset
-              </Button>
-            )}
-            <Button type="submit" block loading={renaming}>
-              Save Name
-            </Button>
-          </div>
-        </form>
-      </Sheet>
     </div>
   );
 };

@@ -418,7 +418,12 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
   const [inboxDeepLinkNotifId, setInboxDeepLinkNotifId] = useState<string | null>(null);
   const [selectedDate, setSelectedDate] = useState<string>(todayDate);
   const [datesSubTabNav, setDatesSubTabNav] = useState<{ tab: 'memories' | 'upcoming' | 'ideas'; token: number } | null>(null);
-  const [renameCoupleSignal, setRenameCoupleSignal] = useState(0);
+  const [pendingDateStyle, setPendingDateStyle] = useState<{
+    upcomingId: string;
+    title: string;
+    forPartner: boolean;
+    token: number;
+  } | null>(null);
   // Someone looking at "today" keeps looking at today when the date changes; a chosen past day stays.
   const lastToday = useRef(todayDate);
   useEffect(() => {
@@ -591,6 +596,10 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
         setActiveSlot('self');
         setOpenChecklistSignal((n) => n + 1);
       } else if (target === 'dates') {
+        const sub = parsedUrl.searchParams.get('sub');
+        if (sub === 'memories' || sub === 'upcoming' || sub === 'ideas') {
+          setDatesSubTabNav({ tab: sub, token: Date.now() });
+        }
         setVisitedSections((prev) => (prev.dates ? prev : { ...prev, dates: true }));
         setActiveSection('dates');
       }
@@ -623,22 +632,6 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
     return map;
   }, [ws.completionSet]);
 
-  const defaultCoupleName = partnerProfile ? `${selfProfile.name} & ${partnerProfile.name}` : 'Our Space';
-  const coupleDisplayName = workspace.coupleName?.trim() || defaultCoupleName;
-
-  const handleSaveCoupleName = useCallback(
-    async (nextName: string) => {
-      try {
-        const updated = await api.workspace.updateSettings({ coupleName: nextName.trim().slice(0, 50) });
-        setMe(updated);
-      } catch (err) {
-        toastError(err instanceof Error ? err.message : 'Could not update space name.');
-        throw err;
-      }
-    },
-    [setMe, toastError]
-  );
-
   const categoryKey = (segment: CareSegment) =>
     segment === 'skincare' ? 'skincareCategories' : segment === 'haircare' ? 'haircareCategories' : 'bodycareCategories';
 
@@ -665,11 +658,32 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
   };
 
   const handleSaveWardrobeItem = (input: WardrobeItemInput, id?: string) => actions.saveWardrobeItem({ ...input }, id);
-  const handleSaveOutfit = (input: OutfitInput, id?: string) => actions.saveOutfit({ ...input }, id);
+  const handleSaveOutfit = async (input: OutfitInput, id?: string) => {
+    const saved = await actions.saveOutfit({ ...input }, id);
+    if (saved && pendingDateStyle && !pendingDateStyle.forPartner && !id) {
+      try {
+        const nextBundle = await api.dates.linkDateOutfit(pendingDateStyle.upcomingId, saved.id, me.user.id);
+        datesState.applyBundle(nextBundle);
+        setPendingDateStyle(null);
+        setDatesSubTabNav({ tab: 'upcoming', token: Date.now() });
+        setVisitedSections((prev) => (prev.dates ? prev : { ...prev, dates: true }));
+        setActiveSection('dates');
+      } catch {
+        /* ignore non-critical link failure */
+      }
+    }
+    return saved;
+  };
   const handleCreatePartnerFit = async (input: PartnerFitInput): Promise<boolean> => {
     try {
       await api.notifications.createPartnerFit(input);
       void ws.refresh();
+      if (input.dateUpcomingId) {
+        setPendingDateStyle(null);
+        setDatesSubTabNav({ tab: 'upcoming', token: Date.now() });
+        setVisitedSections((prev) => (prev.dates ? prev : { ...prev, dates: true }));
+        setActiveSection('dates');
+      }
       return true;
     } catch (err) {
       toastError(err instanceof Error ? err.message : 'Could not send that fit.');
@@ -873,26 +887,9 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
           </button>
         </nav>
 
-        {/* Partner Switcher (or editable Couple Space pill on Shared Dates tab) & Actions */}
+        {/* Partner Switcher (hidden cleanly on Shared Dates tab) & Actions */}
         <div className="flex items-center gap-1 sm:gap-2 shrink-0">
-          {activeSection === 'dates' ? (
-            <button
-              type="button"
-              onClick={() => setRenameCoupleSignal((n) => n + 1)}
-              className="h-[38px] max-w-[190px] sm:max-w-[240px] px-2.5 sm:px-3.5 rounded-full bg-[#0A0A0F] border border-white/12 hover:border-white/25 flex items-center gap-2 shrink-0 transition-colors"
-              title="Tap to rename your shared space"
-            >
-              <div className="flex -space-x-2 shrink-0">
-                <UserAvatar name={selfProfile.name} photoUrl={me.profile?.avatarUrl ?? null} size="sm" />
-                {partnerProfile && (
-                  <UserAvatar name={partnerProfile.name} photoUrl={me.partner?.avatarUrl ?? null} size="sm" />
-                )}
-              </div>
-              <span className="text-[11px] sm:text-xs font-semibold text-white truncate">
-                {coupleDisplayName}
-              </span>
-            </button>
-          ) : (
+          {activeSection !== 'dates' && (
             <div className="relative grid grid-cols-2 items-center p-0.5 rounded-full bg-[#0A0A0F] border border-white/10 overflow-hidden">
               <motion.div
                 initial={false}
@@ -1089,6 +1086,8 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
                   onReorderItems={(ids) => actions.reorderItems('wardrobe_items', ids)}
                   onReorderOutfits={(ids) => actions.reorderItems('outfits', ids)}
                   onCreatePartnerFit={me.partner ? handleCreatePartnerFit : undefined}
+                  pendingDateStyle={pendingDateStyle}
+                  onClearDateStyle={() => setPendingDateStyle(null)}
                   onSuggestOutfit={(id) => {
                     setSuggestOutfitId(id);
                     // On my own fits I say what I'm wearing; on my partner's I suggest one.
@@ -1116,15 +1115,14 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
               <Suspense fallback={<DashboardFallback section="wardrobe" />}>
                 <DatesDashboard
                   currentUserId={me.user.id}
+                  partnerId={me.partner?.userId ?? null}
                   partnerName={partnerProfile?.name ?? me.partner?.displayName ?? null}
-                  coupleName={workspace.coupleName ?? ''}
-                  defaultCoupleName={defaultCoupleName}
                   todayDate={todayDate}
                   bundle={datesState.bundle}
                   loading={datesState.loading}
+                  outfits={ws.outfits}
+                  wardrobeItems={ws.wardrobeItems}
                   requestedSubTab={datesSubTabNav}
-                  renameCoupleSignal={renameCoupleSignal}
-                  onSaveCoupleName={handleSaveCoupleName}
                   onBundleChange={datesState.applyBundle}
                   onOpenSettings={() => {
                     setAccountMounted(true);
@@ -1134,6 +1132,17 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
                     setInboxDeepLinkThreadId(threadId);
                     setInboxMounted(true);
                     setInboxOpen(true);
+                  }}
+                  onOpenFitsForDate={(date, forPartner) => {
+                    setPendingDateStyle({
+                      upcomingId: date.id,
+                      title: date.title,
+                      forPartner,
+                      token: Date.now(),
+                    });
+                    setVisitedSections((prev) => (prev.wardrobe ? prev : { ...prev, wardrobe: true }));
+                    setActiveSlot(forPartner ? 'partner' : 'self');
+                    setActiveSection('wardrobe');
                   }}
                 />
               </Suspense>

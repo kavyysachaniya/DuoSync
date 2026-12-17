@@ -90,7 +90,7 @@ export const DateRequestModal: React.FC<DateRequestModalProps> = ({
       description={ideaTitle}
     >
       <form onSubmit={handleSubmit} className="space-y-4 pb-2">
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div className="grid grid-cols-2 gap-3">
           <DuoDatePicker
             label="Proposed Date"
             value={date}

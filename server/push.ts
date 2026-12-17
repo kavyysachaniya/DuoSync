@@ -115,7 +115,10 @@ pushRouter.post(
 
 // ── Reminder preference ────────────────────────────────────────────────────
 async function preferencesRow(userId: string) {
-  const [row] = await sql`SELECT vitals_enabled, email_enabled, vitals_time, timezone FROM reminder_preferences WHERE user_id = ${userId}`;
+  const [row] = await sql`
+    SELECT vitals_enabled, email_enabled, date_email_alerts, vitals_time, timezone
+    FROM reminder_preferences
+    WHERE user_id = ${userId}`;
   return row;
 }
 
@@ -132,6 +135,7 @@ function toPreferences(row: Awaited<ReturnType<typeof preferencesRow>>) {
 function toEmailReminders(row: Awaited<ReturnType<typeof preferencesRow>>) {
   return {
     enabled: Boolean(row?.email_enabled),
+    dateEmailsEnabled: Boolean(row?.date_email_alerts),
     configured: emailProviderConfigured(),
   };
 }
@@ -164,6 +168,7 @@ pushRouter.put(
       z.object({
         vitalsEnabled: z.boolean().optional(),
         emailEnabled: z.boolean().optional(),
+        dateEmailsEnabled: z.boolean().optional(),
         vitalsTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'expected HH:MM').optional(),
         timezone: timezone.optional(),
       }),
@@ -172,9 +177,11 @@ pushRouter.put(
     const row = await preferencesRow(userId);
     const current = toPreferences(row);
     const currentEmail = Boolean(row?.email_enabled);
+    const currentDateEmails = Boolean(row?.date_email_alerts);
     const next = {
       enabled: b.vitalsEnabled ?? current.vitalsEnabled,
       emailEnabled: b.emailEnabled ?? currentEmail,
+      dateEmailsEnabled: b.dateEmailsEnabled ?? currentDateEmails,
       time: b.vitalsTime ?? current.vitalsTime,
       zone: b.timezone ?? current.timezone,
     };
@@ -188,13 +195,20 @@ pushRouter.put(
     const switched =
       next.enabled !== current.vitalsEnabled ||
       next.emailEnabled !== currentEmail ||
+      next.dateEmailsEnabled !== currentDateEmails ||
       next.time !== current.vitalsTime ||
       next.zone !== current.timezone;
     await sql`
-      INSERT INTO reminder_preferences (user_id, vitals_enabled, email_enabled, vitals_time, timezone, last_vitals_sent_on)
-      VALUES (${userId}, ${next.enabled}, ${next.emailEnabled}, ${next.time}, ${next.zone}, ${switched ? passed : null})
+      INSERT INTO reminder_preferences (
+        user_id, vitals_enabled, email_enabled, date_email_alerts, vitals_time, timezone, last_vitals_sent_on
+      )
+      VALUES (
+        ${userId}, ${next.enabled}, ${next.emailEnabled}, ${next.dateEmailsEnabled},
+        ${next.time}, ${next.zone}, ${switched ? passed : null}
+      )
       ON CONFLICT (user_id) DO UPDATE SET vitals_enabled = excluded.vitals_enabled,
         email_enabled = excluded.email_enabled,
+        date_email_alerts = excluded.date_email_alerts,
         vitals_time = excluded.vitals_time,
         timezone = excluded.timezone,
         last_vitals_sent_on = CASE WHEN ${rearm} THEN NULL ELSE greatest(reminder_preferences.last_vitals_sent_on, excluded.last_vitals_sent_on) END,

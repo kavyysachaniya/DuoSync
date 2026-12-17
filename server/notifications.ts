@@ -3,7 +3,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { Sql, sql, tx } from './db.js';
 import { AuthenticatedRequest, auth, requireAuth } from './authn.js';
-import { OwnedRow, bumpUser, canReadOwner, canReadRow, canWriteRow, requireMembership, resolveWorkspaceMember } from './membership.js';
+import { OwnedRow, bumpUser, bumpWorkspace, canReadOwner, canReadRow, canWriteRow, requireMembership, resolveWorkspaceMember } from './membership.js';
 import { HttpError, handler, parse, rateLimit, zUuid } from './security.js';
 import { iso } from './serialize.js';
 import { signMedia } from './media.js';
@@ -87,6 +87,7 @@ const partnerFitSchema = z.object({
   notes: z.string().trim().max(1000).default(''),
   message: z.string().trim().max(240).optional(),
   templateId: zUuid.optional(),
+  dateUpcomingId: zUuid.optional(),
 });
 
 async function resolveSuggestionMessage(
@@ -269,6 +270,27 @@ notificationsRouter.post(
         source: resolved.source,
         templateId: resolved.templateId,
       });
+      if (b.dateUpcomingId) {
+        const [up] = await q`
+          SELECT id, planned_outfits, fit_request FROM upcoming_dates
+          WHERE id = ${b.dateUpcomingId} AND workspace_id = ${m.workspaceId} FOR UPDATE`;
+        if (up) {
+          const outfitsMap =
+            up.planned_outfits && typeof up.planned_outfits === 'object' && !Array.isArray(up.planned_outfits)
+              ? { ...(up.planned_outfits as Record<string, string>) }
+              : {};
+          outfitsMap[recipientId] = outfit.id as string;
+          const clearReq =
+            up.fit_request && typeof up.fit_request === 'object' && (up.fit_request as any).requestedBy === recipientId;
+          await q`
+            UPDATE upcoming_dates
+            SET planned_outfits = ${JSON.stringify(outfitsMap)}::jsonb,
+                fit_request = CASE WHEN ${Boolean(clearReq)} THEN NULL ELSE fit_request END,
+                updated_at = now()
+            WHERE id = ${b.dateUpcomingId}`;
+          await bumpWorkspace(q, m.workspaceId);
+        }
+      }
       return { id: created.id, outfitId: outfit.id as string, duplicate: false, message: resolved.message, push: created.push };
     });
     const { push, ...reply } = result;

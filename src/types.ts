@@ -26,6 +26,9 @@ export type TopNavSection = 'health' | 'skin' | 'wardrobe' | 'dates';
 export type {
   DatesSubTab,
   DateCustomField,
+  DateChecklistItem,
+  DatePlannedOutfitDoc,
+  DateFitRequestDoc,
   UpcomingDateStatus,
   DateIdeaStatus,
   DateRequestStatus,
@@ -399,7 +402,8 @@ export type NotificationType =
   | 'thread_message'
   | 'date_request'
   | 'date_request_reply'
-  | 'date_reminder';
+  | 'date_reminder'
+  | 'date_fit_request';
 
 export type SuggestionResponse = 'love' | 'maybe_later' | 'not_this_one' | 'remind_me';
 
@@ -417,6 +421,7 @@ export interface ReminderPreferences {
 
 export interface EmailReminderStatus {
   enabled: boolean;
+  dateEmailsEnabled?: boolean;
   configured: boolean;
 }
 
@@ -627,4 +632,5 @@ export interface PartnerFitInput {
   itemIds: string[];
   notes: string;
   message?: string;
+  dateUpcomingId?: string;
 }

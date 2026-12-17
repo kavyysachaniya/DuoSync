@@ -1,9 +1,9 @@
 // Memory scrapbook sheet with integrated drag/drop photo uploader, queued preview grid,
 // per-tile progress bars, custom detail fields ("add anything"), and Google Drive sync.
 import React, { useEffect, useRef, useState } from 'react';
-import { Check, ExternalLink, Plus, Trash2, Upload, X } from 'lucide-react';
+import { Check, ExternalLink, MapPin, MessageCircle, Plus, Trash2, Upload, X } from 'lucide-react';
 import { api } from '../../services/apiClient';
-import { formatShortDateLabel, formatTime12h } from '../../../shared/dates';
+import { formatShortDateLabel, formatTime12h, googleMapsSearchUrl } from '../../../shared/dates';
 import type { DateCustomField, DateMemoryDoc, DatesBundle, WorkspaceDriveInfo } from '../../types';
 import { Button, Field, Sheet, TextArea, TextInput, useToast } from '../ui';
 import { DuoDatePicker } from '../ui/DuoDatePicker';
@@ -24,9 +24,11 @@ interface MemoryDetailSheetProps {
   memory: DateMemoryDoc | null;
   drive: WorkspaceDriveInfo;
   todayDate: string;
+  hasPartner?: boolean;
   onClose: () => void;
   onBundleChange: (bundle: DatesBundle) => void;
   onOpenSettings: () => void;
+  onOpenChatThread?: (threadId: string) => void;
 }
 
 export const MemoryDetailSheet: React.FC<MemoryDetailSheetProps> = ({
@@ -34,9 +36,11 @@ export const MemoryDetailSheet: React.FC<MemoryDetailSheetProps> = ({
   memory,
   drive,
   todayDate,
+  hasPartner = false,
   onClose,
   onBundleChange,
   onOpenSettings,
+  onOpenChatThread,
 }) => {
   const toast = useToast();
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -281,6 +285,25 @@ export const MemoryDetailSheet: React.FC<MemoryDetailSheetProps> = ({
       headerAction={
         memory && !editing ? (
           <div className="flex items-center gap-1.5">
+            {hasPartner && onOpenChatThread && (
+              <button
+                type="button"
+                onClick={async () => {
+                  try {
+                    const { threadId } = await api.dates.openEntryChat('memory', memory.id);
+                    onClose();
+                    onOpenChatThread(threadId);
+                  } catch (err) {
+                    toast(err instanceof Error ? err.message : 'Could not open chat.', 'error');
+                  }
+                }}
+                title="Discuss this memory in Chat"
+                className="h-9 px-2.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-[11px] font-semibold text-zinc-200 flex items-center gap-1.5 cursor-pointer"
+              >
+                <MessageCircle className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Chat</span>
+              </button>
+            )}
             {memory.driveFolderUrl && (
               <a
                 href={memory.driveFolderUrl}
@@ -426,13 +449,13 @@ export const MemoryDetailSheet: React.FC<MemoryDetailSheetProps> = ({
                 {...props}
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
-                placeholder="Marine Drive Sunset, Coffee Run..."
+                placeholder="Sabarmati Riverfront Walk, Evening Chai..."
                 maxLength={120}
               />
             )}
           </Field>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="grid grid-cols-2 gap-3">
             <DuoDatePicker
               label="Date"
               value={memoryDate}
@@ -457,7 +480,7 @@ export const MemoryDetailSheet: React.FC<MemoryDetailSheetProps> = ({
                 {...props}
                 value={venue}
                 onChange={(e) => setVenue(e.target.value)}
-                placeholder="Carter Road, Favorite Bakery..."
+                placeholder="Sindhu Bhavan Road, Manek Chowk..."
                 maxLength={160}
               />
             )}
@@ -469,7 +492,7 @@ export const MemoryDetailSheet: React.FC<MemoryDetailSheetProps> = ({
                 {...props}
                 value={whereWent}
                 onChange={(e) => setWhereWent(e.target.value)}
-                placeholder="Walked along the boardwalk then got gelato..."
+                placeholder="Strolled the riverfront promenade then got kulfi..."
                 maxLength={500}
               />
             )}
@@ -532,9 +555,16 @@ export const MemoryDetailSheet: React.FC<MemoryDetailSheetProps> = ({
               </span>
             )}
             {memory.venue && (
-              <span className="px-3 py-1 rounded-full bg-white/[0.05] border border-white/[0.08] text-xs text-zinc-200">
-                {memory.venue}
-              </span>
+              <a
+                href={googleMapsSearchUrl(memory.venue)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="px-3 py-1 rounded-full bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.08] text-xs text-zinc-200 inline-flex items-center gap-1.5 transition-colors"
+                title="Open in Google Maps"
+              >
+                <MapPin className="w-3 h-3 text-accent-400" />
+                <span>{memory.venue}</span>
+              </a>
             )}
           </div>
 

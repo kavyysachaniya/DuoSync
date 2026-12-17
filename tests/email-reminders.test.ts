@@ -36,12 +36,12 @@ describe('email reminders & gmail config', () => {
     const initial = await him.get('/api/push/preferences');
     assert.equal(initial.status, 200);
     assert.deepEqual(initial.body.preferences, { chosen: false, vitalsEnabled: false, vitalsTime: '20:00', timezone: 'UTC' });
-    assert.deepEqual(initial.body.emailReminders, { enabled: false, configured: true });
+    assert.deepEqual(initial.body.emailReminders, { enabled: false, dateEmailsEnabled: false, configured: true });
 
     const saved = await him.put('/api/push/preferences', { emailEnabled: true, vitalsTime: '08:30', timezone: 'Asia/Kolkata' });
     assert.equal(saved.status, 200);
     assert.deepEqual(saved.body.preferences, { chosen: true, vitalsEnabled: false, vitalsTime: '08:30', timezone: 'Asia/Kolkata' });
-    assert.deepEqual(saved.body.emailReminders, { enabled: true, configured: true });
+    assert.deepEqual(saved.body.emailReminders, { enabled: true, dateEmailsEnabled: false, configured: true });
   });
 
   it('sends a daily check-in reminder email even when push is disabled, at most once per day', async () => {

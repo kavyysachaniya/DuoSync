@@ -73,6 +73,8 @@ interface WardrobeDashboardProps {
   onDeleteOutfit: (outfitId: string) => Promise<unknown>;
   onReorderItems?: (orderedIds: string[]) => Promise<void>;
   onReorderOutfits?: (orderedIds: string[]) => Promise<void>;
+  pendingDateStyle?: { upcomingId: string; title: string; forPartner: boolean; token: number } | null;
+  onClearDateStyle?: () => void;
 }
 
 const CLOSET_SORT_OPTIONS: ReadonlyArray<SortOption<ClosetSortKey>> = [
@@ -112,6 +114,8 @@ export const WardrobeDashboard: React.FC<WardrobeDashboardProps> = ({
   onDeleteOutfit,
   onReorderItems,
   onReorderOutfits,
+  pendingDateStyle = null,
+  onClearDateStyle,
 }) => {
   const toast = useToast();
 
@@ -229,6 +233,13 @@ export const WardrobeDashboard: React.FC<WardrobeDashboardProps> = ({
       setFitsReordering(false);
     }
   }, [readOnly, activeTab, profile.slot]);
+
+  useEffect(() => {
+    if (pendingDateStyle && pendingDateStyle.token > 0) {
+      setActiveTab('fits');
+      setFitSheet({ open: true, id: null });
+    }
+  }, [pendingDateStyle?.token]);
 
   // Filtered wardrobe items
   const ownClosetItems = useMemo(
@@ -816,13 +827,17 @@ export const WardrobeDashboard: React.FC<WardrobeDashboardProps> = ({
 
       <FitFormSheet
         open={fitSheet.open}
-        onClose={() => setFitSheet((s) => ({ ...s, open: false }))}
+        onClose={() => {
+          setFitSheet((s) => ({ ...s, open: false }));
+          if (pendingDateStyle) onClearDateStyle?.();
+        }}
         outfit={editingFit}
         items={items}
         canShare={canShare && (!editingFit || editingFit.ownerUserId === profile.userId)}
         selfName={selfName}
         partnerName={(readOnly ? profile.name : partnerProfile?.name) ?? null}
-        initialTarget={readOnly ? 'partner' : 'self'}
+        initialTarget={pendingDateStyle ? (pendingDateStyle.forPartner ? 'partner' : 'self') : readOnly ? 'partner' : 'self'}
+        dateContext={pendingDateStyle}
         newPieceId={newPieceId}
         onAddPiece={() => setItemSheet({ open: true, id: null })}
         onSubmit={onSaveOutfit}

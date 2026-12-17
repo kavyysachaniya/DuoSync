@@ -1,5 +1,6 @@
 // Scheduled push reminders for upcoming planned & confirmed couple dates (runs inside existing /api/cron/reminders).
 import { sql } from './db.js';
+import { dateAlertEmail, emailProviderConfigured, sendEmail } from './email.js';
 import { bumpUser } from './membership.js';
 import { sendPush, vapidConfig } from './pushDelivery.js';
 import { localClock } from './reminders.js';
@@ -16,9 +17,11 @@ export async function sendDueUpcomingDateReminders(now: Date = new Date()): Prom
   const result = { due: 0, sent: 0 };
   const pushReady = Boolean(vapidConfig());
 
+  const emailReady = emailProviderConfigured();
+
   const rows = await sql`
-    SELECT u.id, u.workspace_id, u.title, u.planned_date, u.planned_time, u.venue, u.status,
-           u.remind_day_before, u.remind_same_day,
+    SELECT u.id, u.workspace_id, u.created_by, u.title, u.planned_date, u.planned_time, u.venue, u.status,
+           u.is_surprise, u.remind_day_before, u.remind_same_day,
            u.day_before_notified_at, u.same_day_notified_at,
            coalesce((
              SELECT rp.timezone FROM workspace_members wm
@@ -45,7 +48,11 @@ export async function sendDueUpcomingDateReminders(now: Date = new Date()): Prom
     const plannedDate = ymd(row.planned_date)!;
     const tomorrow = addDaysYmd(clock.date, 1);
     const members = await sql`
-      SELECT user_id FROM workspace_members WHERE workspace_id = ${row.workspace_id}`;
+      SELECT wm.user_id, u.email, coalesce(rp.date_email_alerts, false) AS date_email_alerts
+      FROM workspace_members wm
+      JOIN users u ON u.id = wm.user_id
+      LEFT JOIN reminder_preferences rp ON rp.user_id = wm.user_id
+      WHERE wm.workspace_id = ${row.workspace_id}`;
     if (!members.length) continue;
 
     // 1. 1-day-before reminder (after 09:00 local)
@@ -56,12 +63,18 @@ export async function sendDueUpcomingDateReminders(now: Date = new Date()): Prom
         RETURNING id`;
       if (claimed) {
         result.due++;
-        const venueSuffix = row.venue ? ` · ${row.venue}` : '';
-        const timeSuffix = row.planned_time ? ` at ${row.planned_time}` : '';
-        const body = `Tomorrow: ${row.title}${timeSuffix}${venueSuffix} ❤️`;
         let deliveredAny = false;
         for (const m of members) {
           const uid = m.user_id as string;
+          const hideSurprise = Boolean(row.is_surprise) && uid !== row.created_by;
+          const titleLabel = hideSurprise ? 'Mystery Surprise Date' : String(row.title);
+          const venueVal = hideSurprise ? '' : String(row.venue || '');
+          const venueSuffix = venueVal ? ` · ${venueVal}` : '';
+          const timeSuffix = row.planned_time ? ` at ${row.planned_time}` : '';
+          const body = hideSurprise
+            ? `Tomorrow${timeSuffix}: You have a surprise date waiting!`
+            : `Tomorrow: ${titleLabel}${timeSuffix}${venueSuffix}`;
+
           await sql`
             INSERT INTO notifications (recipient_id, type, payload, dedupe_key)
             VALUES (
@@ -69,11 +82,12 @@ export async function sendDueUpcomingDateReminders(now: Date = new Date()): Prom
               'date_reminder',
               ${JSON.stringify({
                 upcomingId: row.id,
-                title: row.title,
+                title: titleLabel,
                 plannedDate,
                 plannedTime: row.planned_time ?? null,
-                venue: row.venue || '',
+                venue: venueVal,
                 when: 'tomorrow',
+                isSurprise: hideSurprise,
               })}::jsonb,
               ${`date_rem_prev:${row.id}:${uid}`}
             )
@@ -83,10 +97,23 @@ export async function sendDueUpcomingDateReminders(now: Date = new Date()): Prom
             const p = await sendPush(uid, {
               title: 'DuoSync · Date Tomorrow',
               body,
-              url: '/?open=dates',
+              url: '/?open=dates&sub=upcoming',
               tag: `date-rem-prev:${row.id}`,
             });
             if (p.sent > 0) deliveredAny = true;
+          }
+          if (emailReady && m.date_email_alerts && m.email) {
+            const er = await sendEmail(
+              dateAlertEmail({
+                to: m.email as string,
+                subject: `Tomorrow: ${titleLabel} — DuoSync`,
+                headline: hideSurprise ? 'Your surprise date is tomorrow' : `Tomorrow: ${titleLabel}`,
+                bodyLine: body,
+                ctaLabel: 'Open Upcoming Dates',
+                path: '/?open=dates&sub=upcoming',
+              })
+            );
+            if (er.delivered) deliveredAny = true;
           }
         }
         if (deliveredAny || !pushReady) result.sent++;
@@ -109,12 +136,18 @@ export async function sendDueUpcomingDateReminders(now: Date = new Date()): Prom
           RETURNING id`;
         if (claimed) {
           result.due++;
-          const venueSuffix = row.venue ? ` at ${row.venue}` : '';
-          const timeSuffix = row.planned_time ? ` (${row.planned_time})` : '';
-          const body = `Today is your date: ${row.title}${timeSuffix}${venueSuffix} ✨`;
           let deliveredAny = false;
           for (const m of members) {
             const uid = m.user_id as string;
+            const hideSurprise = Boolean(row.is_surprise) && uid !== row.created_by;
+            const titleLabel = hideSurprise ? 'Mystery Surprise Date' : String(row.title);
+            const venueVal = hideSurprise ? '' : String(row.venue || '');
+            const venueSuffix = venueVal ? ` at ${venueVal}` : '';
+            const timeSuffix = row.planned_time ? ` (${row.planned_time})` : '';
+            const body = hideSurprise
+              ? `Today is your surprise date${timeSuffix}!`
+              : `Today is your date: ${titleLabel}${timeSuffix}${venueSuffix}`;
+
             await sql`
               INSERT INTO notifications (recipient_id, type, payload, dedupe_key)
               VALUES (
@@ -122,11 +155,12 @@ export async function sendDueUpcomingDateReminders(now: Date = new Date()): Prom
                 'date_reminder',
                 ${JSON.stringify({
                   upcomingId: row.id,
-                  title: row.title,
+                  title: titleLabel,
                   plannedDate,
                   plannedTime: row.planned_time ?? null,
-                  venue: row.venue || '',
+                  venue: venueVal,
                   when: 'today',
+                  isSurprise: hideSurprise,
                 })}::jsonb,
                 ${`date_rem_day:${row.id}:${uid}`}
               )
@@ -134,12 +168,25 @@ export async function sendDueUpcomingDateReminders(now: Date = new Date()): Prom
             await bumpUser(sql, uid);
             if (pushReady) {
               const p = await sendPush(uid, {
-                title: 'DuoSync · Date Day ❤️',
+                title: 'DuoSync · Date Day',
                 body,
-                url: '/?open=dates',
+                url: '/?open=dates&sub=upcoming',
                 tag: `date-rem-day:${row.id}`,
               });
               if (p.sent > 0) deliveredAny = true;
+            }
+            if (emailReady && m.date_email_alerts && m.email) {
+              const er = await sendEmail(
+                dateAlertEmail({
+                  to: m.email as string,
+                  subject: `Today: ${titleLabel} — DuoSync`,
+                  headline: hideSurprise ? 'Today is your surprise date' : `Today: ${titleLabel}`,
+                  bodyLine: body,
+                  ctaLabel: 'Open Upcoming Dates',
+                  path: '/?open=dates&sub=upcoming',
+                })
+              );
+              if (er.delivered) deliveredAny = true;
             }
           }
           if (deliveredAny || !pushReady) result.sent++;

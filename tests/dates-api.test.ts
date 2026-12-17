@@ -6,6 +6,8 @@ import { solidPng } from './png.ts';
 const { setTestDriveDriver } = await import('../server/googleDrive.js');
 const { sendDueUpcomingDateReminders } = await import('../server/dateReminders.js');
 const { setTestPushTransport } = await import('../server/pushDelivery.js');
+const { setTestEmailTransport } = await import('../server/email.js');
+const { buildDateIcsContent, googleMapsSearchUrl } = await import('../shared/dates.js');
 
 describe('Dates section API (v4.0.0)', () => {
   let srv: Awaited<ReturnType<typeof startServer>>;
@@ -75,6 +77,7 @@ describe('Dates section API (v4.0.0)', () => {
   after(async () => {
     setTestDriveDriver(null);
     setTestPushTransport(null);
+    setTestEmailTransport(null);
     delete process.env.GOOGLE_CLIENT_ID;
     delete process.env.GOOGLE_CLIENT_SECRET;
     await srv.close();
@@ -359,5 +362,117 @@ describe('Dates section API (v4.0.0)', () => {
     assert.equal(convRes.status, 201);
     const converted = convRes.body.bundle.memories.find((m: { id: string }) => m.id === convRes.body.memoryId);
     assert.deepEqual(converted.customFields, [{ label: 'Playlist', value: 'Acoustic' }]);
+  });
+
+  it('supports Surprise Mode masking, shared checklist, Fits styling link, context chats, Maps/.ics helpers, and opt-in Date emails', async () => {
+    const { a, b } = await pairedCouple(
+      srv.base,
+      { email: 'her.int@example.com', name: 'Sneha', gender: 'female' },
+      { email: 'him.int@example.com', name: 'Kavy', gender: 'male' }
+    );
+    const aMe = await a.get('/api/auth/me');
+    const aId = aMe.body.me.user.id as string;
+
+    const sentEmails: Array<{ to: string; subject: string }> = [];
+    setTestEmailTransport(async (msg) => {
+      sentEmails.push({ to: msg.to, subject: msg.subject });
+      return { delivered: true, provider: 'memory' };
+    });
+
+    // Partner opts into Date Email Alerts (off by default)
+    const prefDefault = await b.get('/api/push/preferences');
+    assert.equal(prefDefault.body.emailReminders.dateEmailsEnabled, false);
+    const prefOpt = await b.put('/api/push/preferences', { dateEmailsEnabled: true, timezone: 'Asia/Kolkata' });
+    assert.equal(prefOpt.body.emailReminders.dateEmailsEnabled, true);
+
+    // A creates a Surprise Upcoming Date for 2099 with a prep checklist
+    const upRes = await a.post('/api/dates/upcoming', {
+      title: 'Sabarmati Secret Boat Ride',
+      plannedDate: '2099-01-10',
+      plannedTime: '19:30',
+      venue: 'Sabarmati Riverfront, Ahmedabad',
+      description: 'Bring Polaroid camera',
+      isSurprise: true,
+      checklist: [{ id: 'c1', text: 'Book sunset boat', done: false }],
+    });
+    assert.equal(upRes.status, 201);
+    assert.equal(upRes.body.bundle.upcoming[0].title, 'Sabarmati Secret Boat Ride');
+    assert.equal(upRes.body.bundle.upcoming[0].surpriseHiddenForViewer, false);
+    const upId = upRes.body.bundle.upcoming[0].id as string;
+
+    // Partner B fetches bundle -> Surprise Date hides title, venue, description, and checklist
+    const bBundle = await b.get('/api/dates/bundle');
+    assert.equal(bBundle.status, 200);
+    const bUp = bBundle.body.upcoming.find((u: { id: string }) => u.id === upId);
+    assert.equal(bUp.surpriseHiddenForViewer, true);
+    assert.equal(bUp.title, 'Mystery Surprise Date');
+    assert.equal(bUp.venue, '');
+    assert.deepEqual(bUp.checklist, []);
+
+    // A requests an outfit from B -> sends notification + opt-in email
+    const fitReqRes = await a.post(`/api/dates/upcoming/${upId}/request-fit`, {
+      note: 'Warm cozy beige tones',
+    });
+    assert.equal(fitReqRes.status, 200);
+    assert.equal(fitReqRes.body.bundle.upcoming[0].fitRequest.note, 'Warm cozy beige tones');
+    assert.ok(sentEmails.some((e) => e.to === 'him.int@example.com' && e.subject.includes('Pick a fit')));
+
+    // Partner B creates a wardrobe item for A & sends a partner fit linked straight to upId
+    const itemRes = await a.post('/api/data/wardrobe-items', {
+      name: 'Cream Linen Kurta',
+      category: 'Shirts',
+      brand: 'Fabindia',
+      color: 'Cream',
+      size: 'M',
+      season: 'All Season',
+      occasion: 'Date Night',
+      notes: '',
+      shared: false,
+    });
+    assert.equal(itemRes.status, 201);
+    const itemId = itemRes.body.item.id as string;
+
+    const pFitRes = await b.post('/api/notifications/partner-fit-suggestions', {
+      name: 'Riverfront Glow Fit',
+      occasion: 'Date Night',
+      itemIds: [itemId],
+      notes: 'Pairs well with jhumkas',
+      message: 'Picked this for our surprise evening!',
+      dateUpcomingId: upId,
+    });
+    assert.equal(pFitRes.status, 201);
+
+    // Now A's bundle shows plannedOutfits[aId] populated and fitRequest cleared
+    const aAfter = await a.get('/api/dates/bundle');
+    const aUp = aAfter.body.upcoming.find((u: { id: string }) => u.id === upId);
+    assert.equal(aUp.fitRequest, null);
+    assert.equal(aUp.plannedOutfits[aId].outfitName, 'Riverfront Glow Fit');
+
+    // A checks off checklist item and opens contextual Chat thread
+    const chkRes = await a.patch(`/api/dates/upcoming/${upId}`, {
+      checklist: [{ id: 'c1', text: 'Book sunset boat', done: true }],
+    });
+    assert.equal(chkRes.body.bundle.upcoming[0].checklist[0].done, true);
+
+    const chatRes = await a.post(`/api/dates/chat/upcoming/${upId}`, {});
+    assert.equal(chatRes.status, 200);
+    assert.ok(chatRes.body.threadId);
+    const chatAgain = await b.post(`/api/dates/chat/upcoming/${upId}`, {});
+    assert.equal(chatAgain.body.threadId, chatRes.body.threadId);
+
+    // Shared helpers: Google Maps URL + .ics export
+    assert.ok(googleMapsSearchUrl('Sabarmati Riverfront, Ahmedabad').includes('Sabarmati%20Riverfront'));
+    const ics = buildDateIcsContent({
+      id: upId,
+      title: 'Sabarmati Boat',
+      plannedDate: '2099-01-10',
+      plannedTime: '19:30',
+      venue: 'Sabarmati Riverfront, Ahmedabad',
+    });
+    assert.ok(ics.includes('BEGIN:VCALENDAR'));
+    assert.ok(ics.includes('DTSTART:20990110T193000'));
+    assert.ok(ics.includes('LOCATION:Sabarmati Riverfront\\, Ahmedabad'));
+
+    setTestEmailTransport(null);
   });
 });

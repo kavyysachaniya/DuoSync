@@ -16,13 +16,18 @@ type ReminderAction =
   | 'enable'
   | 'disable'
   | 'toggleEmail'
+  | 'toggleDateEmail'
   | 'setEmail'
   | 'setTime'
   | 'forget';
 
 function useReminders(userId: string, active: boolean) {
   const [prefs, setPrefs] = useState<ReminderPreferences | null>(null);
-  const [emailPrefs, setEmailPrefs] = useState<EmailReminderStatus>({ enabled: false, configured: false });
+  const [emailPrefs, setEmailPrefs] = useState<EmailReminderStatus>({
+    enabled: false,
+    dateEmailsEnabled: false,
+    configured: false,
+  });
   const [here, setHere] = useState(false);
   const [busyAction, setBusyAction] = useState<ReminderAction | null>(null);
   const [pushMessage, setPushMessage] = useState<string | null>(null);
@@ -67,7 +72,10 @@ function useReminders(userId: string, active: boolean) {
   }, []);
 
   const save = async (
-    change: Partial<Pick<ReminderPreferences, 'vitalsEnabled' | 'vitalsTime'>> & { emailEnabled?: boolean }
+    change: Partial<Pick<ReminderPreferences, 'vitalsEnabled' | 'vitalsTime'>> & {
+      emailEnabled?: boolean;
+      dateEmailsEnabled?: boolean;
+    }
   ) => {
     const res = await api.push.savePreferences({ ...change, timezone: localTimezone() });
     setPrefs(res.preferences);
@@ -98,6 +106,14 @@ function useReminders(userId: string, active: boolean) {
       run('toggleEmail', 'email', async () => {
         const next = !emailPrefs.enabled;
         await save({ emailEnabled: next });
+        if (next && !emailPrefs.configured) {
+          setEmailMessage('Saved. Note: email delivery is not configured on this server yet.');
+        }
+      }),
+    toggleDateEmail: () =>
+      run('toggleDateEmail', 'email', async () => {
+        const next = !emailPrefs.dateEmailsEnabled;
+        await save({ dateEmailsEnabled: next });
         if (next && !emailPrefs.configured) {
           setEmailMessage('Saved. Note: email delivery is not configured on this server yet.');
         }
@@ -199,6 +215,7 @@ export const ReminderSetting: React.FC<{ userId: string; email?: string; active:
   const r = useReminders(userId, active);
   const on = Boolean(r.prefs?.vitalsEnabled);
   const emailOn = r.emailPrefs.enabled;
+  const dateEmailsOn = Boolean(r.emailPrefs.dateEmailsEnabled);
   return (
     <>
       <div className={rowClass}>
@@ -264,6 +281,30 @@ export const ReminderSetting: React.FC<{ userId: string; email?: string; active:
           className={`hit-44 h-[31px] w-[51px] shrink-0 rounded-full p-0.5 transition-colors duration-200 disabled:opacity-60 ${emailOn ? 'bg-accent-500' : 'bg-white/15'}`}
         >
           <span className={`block h-[27px] w-[27px] rounded-full bg-white shadow transition-transform duration-200 ${emailOn ? 'translate-x-5' : 'translate-x-0'}`} />
+        </button>
+      </div>
+
+      {/* Date Alerts by Email switch row */}
+      <div className={`${rowClass} border-t border-white/[0.06]`}>
+        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-white/[0.06] text-zinc-300" aria-hidden>
+          <Mail className="h-4 w-4" />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block text-sm font-medium text-zinc-100">Date Email Alerts</span>
+          <span className="mt-0.5 block text-xs leading-relaxed text-zinc-500">
+            Off by default — receive emails for date invites, outfit requests, and reminders.
+          </span>
+        </span>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={dateEmailsOn}
+          aria-label="Date Email Alerts"
+          disabled={!r.prefs || r.busy}
+          onClick={r.toggleDateEmail}
+          className={`hit-44 h-[31px] w-[51px] shrink-0 rounded-full p-0.5 transition-colors duration-200 disabled:opacity-60 ${dateEmailsOn ? 'bg-accent-500' : 'bg-white/15'}`}
+        >
+          <span className={`block h-[27px] w-[27px] rounded-full bg-white shadow transition-transform duration-200 ${dateEmailsOn ? 'translate-x-5' : 'translate-x-0'}`} />
         </button>
       </div>
 

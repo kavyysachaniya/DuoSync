@@ -23,6 +23,28 @@ export interface DateCustomField {
   value: string;
 }
 
+export interface DateChecklistItem {
+  id: string;
+  text: string;
+  done: boolean;
+}
+
+export interface DatePlannedOutfitDoc {
+  userId: string;
+  outfitId: string;
+  outfitName: string;
+  occasion: string;
+  coverUrl: string | null;
+  pieceCount: number;
+  isTemporary: boolean;
+}
+
+export interface DateFitRequestDoc {
+  requestedBy: string;
+  requestedAt: string;
+  note: string;
+}
+
 export interface WorkspaceDriveInfo {
   oauthConfigured: boolean;
   status: DriveConnectionStatus;
@@ -63,6 +85,7 @@ export interface DateMemoryDoc {
   driveFolderUrl: string | null;
   coverPhotoId: string | null;
   sourceUpcomingId: string | null;
+  chatThreadId: string | null;
   customFields: DateCustomField[];
   photos: DateMemoryPhotoDoc[];
   createdAt: string;
@@ -81,8 +104,14 @@ export interface UpcomingDateDoc {
   status: UpcomingDateStatus;
   remindDayBefore: boolean;
   remindSameDay: boolean;
+  isSurprise: boolean;
+  surpriseHiddenForViewer?: boolean;
+  checklist: DateChecklistItem[];
+  plannedOutfits: Record<string, DatePlannedOutfitDoc>;
+  fitRequest: DateFitRequestDoc | null;
   sourceIdeaId: string | null;
   linkedMemoryId: string | null;
+  chatThreadId: string | null;
   customFields: DateCustomField[];
   createdAt: string;
   updatedAt: string;
@@ -103,6 +132,7 @@ export interface DateIdeaDoc {
   refDriveFolderUrl: string | null;
   refThumbMediaId: string | null;
   refThumbnailUrl: string | null;
+  chatThreadId: string | null;
   customFields: DateCustomField[];
   createdAt: string;
   updatedAt: string;
@@ -157,4 +187,61 @@ export function formatTime12h(hhmm: string | null | undefined): string {
   const period = h >= 12 ? 'PM' : 'AM';
   const hour12 = h % 12 === 0 ? 12 : h % 12;
   return `${hour12}:${String(m).padStart(2, '0')} ${period}`;
+}
+
+export function googleMapsSearchUrl(venue: string): string {
+  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(venue.trim())}`;
+}
+
+function escapeIcsText(value: string): string {
+  return value.replace(/\\/g, '\\\\').replace(/\n/g, '\\n').replace(/;/g, '\\;').replace(/,/g, '\\,');
+}
+
+export function buildDateIcsContent(opts: {
+  id: string;
+  title: string;
+  plannedDate: string; // YYYY-MM-DD
+  plannedTime?: string | null;
+  venue?: string;
+  description?: string;
+}): string {
+  const yyyymmdd = opts.plannedDate.replace(/-/g, '');
+  const nowStamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d{3}Z$/, 'Z');
+  const lines = [
+    'BEGIN:VCALENDAR',
+    'VERSION:2.0',
+    'PRODID:-//DuoSync//Dates//EN',
+    'CALSCALE:GREGORIAN',
+    'METHOD:PUBLISH',
+    'BEGIN:VEVENT',
+    `UID:duosync-date-${opts.id}@duosync`,
+    `DTSTAMP:${nowStamp}`,
+  ];
+  if (opts.plannedTime && /^\d{2}:\d{2}$/.test(opts.plannedTime)) {
+    const [h, m] = opts.plannedTime.split(':').map(Number);
+    const startHhmmss = `${String(h).padStart(2, '0')}${String(m).padStart(2, '0')}00`;
+    const endHour = (h + 2) % 24;
+    const endDate =
+      h + 2 >= 24
+        ? new Date(Date.parse(`${opts.plannedDate}T12:00:00Z`) + 86_400_000)
+            .toISOString()
+            .slice(0, 10)
+            .replace(/-/g, '')
+        : yyyymmdd;
+    const endHhmmss = `${String(endHour).padStart(2, '0')}${String(m).padStart(2, '0')}00`;
+    lines.push(`DTSTART:${yyyymmdd}T${startHhmmss}`);
+    lines.push(`DTEND:${endDate}T${endHhmmss}`);
+  } else {
+    const nextDay = new Date(Date.parse(`${opts.plannedDate}T12:00:00Z`) + 86_400_000)
+      .toISOString()
+      .slice(0, 10)
+      .replace(/-/g, '');
+    lines.push(`DTSTART;VALUE=DATE:${yyyymmdd}`);
+    lines.push(`DTEND;VALUE=DATE:${nextDay}`);
+  }
+  lines.push(`SUMMARY:${escapeIcsText(opts.title || 'DuoSync Date')}`);
+  if (opts.venue?.trim()) lines.push(`LOCATION:${escapeIcsText(opts.venue.trim())}`);
+  if (opts.description?.trim()) lines.push(`DESCRIPTION:${escapeIcsText(opts.description.trim())}`);
+  lines.push('END:VEVENT', 'END:VCALENDAR', '');
+  return lines.join('\r\n');
 }
