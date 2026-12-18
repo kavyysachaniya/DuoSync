@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { ArrowLeft, Bell, Check, Moon, RotateCcw, Settings2, Star, Sun } from 'lucide-react';
-import { motion } from 'motion/react';
+import { AnimatePresence, motion } from 'motion/react';
 import {
   CARE_WEEKDAY_NAMES,
   getDefaultProductIdsForDay,
@@ -14,10 +15,12 @@ import type {
   CareSegment,
   ProfileSlot,
 } from '../../types';
+import { useBackLayer } from '../../design/backStack';
+import { useReduced, useScrollLock } from '../../design/hooks';
 import { spring } from '../../design/motion';
 import { deviceSubscribed, enablePush, PROBLEM_HELP } from '../../services/push';
 import { TimePicker } from '../forms/TimePicker';
-import { Button, Sheet, useToast } from '../ui';
+import { Button, useToast } from '../ui';
 
 interface CareChecklistSheetProps {
   open: boolean;
@@ -109,6 +112,7 @@ export const CareChecklistSheet: React.FC<CareChecklistSheetProps> = ({
   onSaveSchedule,
 }) => {
   const toast = useToast();
+  const reduced = useReduced();
   const todayJsDay = useMemo(() => new Date(`${todayDate}T12:00:00Z`).getUTCDay(), [todayDate]);
 
   const [view, setView] = useState<'checklist' | 'settings'>('checklist');
@@ -118,6 +122,12 @@ export const CareChecklistSheet: React.FC<CareChecklistSheetProps> = ({
 
   const [draft, setDraft] = useState<CareRoutineSchedule>(() => fallbackSchedule('night'));
   const [saving, setSaving] = useState(false);
+
+  useScrollLock(open);
+  useBackLayer(open && !saving, () => {
+    if (view === 'settings') setView('checklist');
+    else onClose();
+  });
   const [pushSubscribed, setPushSubscribed] = useState(true);
   const [enablingPush, setEnablingPush] = useState(false);
 
@@ -308,56 +318,78 @@ export const CareChecklistSheet: React.FC<CareChecklistSheetProps> = ({
     [activeProducts, slot, settingsDay]
   );
 
-  return (
-    <Sheet
-      open={open}
-      onClose={onClose}
-      dismissible={!saving}
-      size="lg"
-      eyebrow={view === 'checklist' ? `${todayMeta.full} Checklist` : 'Per-Day Routine Settings'}
-      title={view === 'checklist' ? `${profileName}’s Routine` : 'Customize Day & Night Routines'}
-      description={
-        view === 'checklist'
-          ? `${todayDoneCount}/${todayScheduledProducts.length} completed for ${todayMeta.short} ${slot === 'night' ? 'Night' : 'Day'}.`
-          : `Choose products, highlights, and reminder times for each day of the week.`
-      }
-      headerAction={
-        view === 'checklist' ? (
-          !readOnly && (
-            <button
-              type="button"
-              onClick={() => setView('settings')}
-              aria-label="Routine reminder settings"
-              title="Customize per-day routine & reminders"
-              className="h-10 px-3 rounded-full inline-flex items-center gap-1.5 bg-white/[0.06] hover:bg-white/[0.12] border border-white/12 text-xs font-semibold text-zinc-200 hover:text-white transition-colors cursor-pointer"
-            >
-              <Settings2 className="w-3.5 h-3.5" />
-              <span>Settings</span>
-            </button>
-          )
-        ) : (
-          <button
-            type="button"
-            onClick={() => setView('checklist')}
-            aria-label="Back to checklist"
-            className="h-10 px-3 rounded-full inline-flex items-center gap-1.5 bg-white/[0.06] hover:bg-white/[0.12] border border-white/12 text-xs font-semibold text-zinc-200 hover:text-white transition-colors cursor-pointer"
-          >
-            <ArrowLeft className="w-3.5 h-3.5" />
-            <span>Checklist</span>
-          </button>
-        )
-      }
-      footer={
-        view === 'settings' && !readOnly && isDirty ? (
-          <Button block loading={saving} onClick={() => void handleSaveSettings()}>
-            Save {slot === 'night' ? 'Night' : 'Day'} Settings
-          </Button>
-        ) : undefined
-      }
-    >
-      <div className="space-y-4">
-        {/* Shared Day | Night Segmented Switcher */}
-        <div className="relative grid grid-cols-2 items-center p-1 rounded-full bg-black border border-white/10">
+  const handleHeaderBack = () => {
+    if (saving) return;
+    if (view === 'settings') setView('checklist');
+    else onClose();
+  };
+
+  if (typeof document === 'undefined') return null;
+
+  const titleText = view === 'checklist' ? `${profileName}’s Routine` : 'Customize Day & Night Routines';
+  const eyebrowText = view === 'checklist' ? `${todayMeta.full} Checklist` : 'Per-Day Routine Settings';
+  const subtitleText =
+    view === 'checklist'
+      ? `${todayDoneCount}/${todayScheduledProducts.length} completed for ${todayMeta.short} ${slot === 'night' ? 'Night' : 'Day'}.`
+      : 'Choose products, highlights, and reminder times for each day of the week.';
+
+  return createPortal(
+    <AnimatePresence>
+      {open && (
+        <motion.div
+          role="dialog"
+          aria-modal="true"
+          aria-label={titleText}
+          initial={reduced ? { opacity: 0 } : { opacity: 0, x: 28 }}
+          animate={{ opacity: 1, x: 0 }}
+          exit={reduced ? { opacity: 0 } : { opacity: 0, x: 24 }}
+          transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+          className="fixed inset-0 z-50 bg-black text-zinc-100 flex flex-col"
+        >
+          {/* Sticky Top Bar */}
+          <header className="shrink-0 sticky top-0 z-20 border-b border-white/[0.08] bg-black/90 backdrop-blur-xl pt-[env(safe-area-inset-top,0px)]">
+            <div className="max-w-2xl mx-auto px-3 sm:px-5 h-16 flex items-center justify-between gap-2.5">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={handleHeaderBack}
+                  aria-label={view === 'settings' ? 'Back to checklist' : 'Close checklist'}
+                  className="w-10 h-10 rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-white flex items-center justify-center shrink-0 transition-colors active:scale-95 cursor-pointer disabled:opacity-45"
+                >
+                  <ArrowLeft className="w-4 h-4" />
+                </button>
+                <div className="min-w-0">
+                  <span className="block text-[10px] font-semibold uppercase tracking-wider text-accent-400 truncate">
+                    {eyebrowText}
+                  </span>
+                  <h2 className="text-base sm:text-lg font-bold font-display text-white truncate">
+                    {titleText}
+                  </h2>
+                  <p className="text-[11px] text-zinc-400 truncate">{subtitleText}</p>
+                </div>
+              </div>
+
+              {view === 'checklist' && !readOnly && (
+                <button
+                  type="button"
+                  onClick={() => setView('settings')}
+                  aria-label="Routine reminder settings"
+                  title="Customize per-day routine & reminders"
+                  className="h-10 px-3 rounded-full inline-flex items-center gap-1.5 bg-white/[0.06] hover:bg-white/[0.12] border border-white/12 text-xs font-semibold text-zinc-200 hover:text-white transition-colors shrink-0 cursor-pointer"
+                >
+                  <Settings2 className="w-3.5 h-3.5" />
+                  <span>Settings</span>
+                </button>
+              )}
+            </div>
+          </header>
+
+          {/* Scrollable Full-Screen Body */}
+          <div className="flex-1 overflow-y-auto overscroll-contain">
+            <div className="max-w-2xl mx-auto px-4 sm:px-6 pt-5 pb-[calc(3.5rem+env(safe-area-inset-bottom,0px))] space-y-4">
+              {/* Shared Day | Night Segmented Switcher */}
+              <div className="relative grid grid-cols-2 items-center p-1 rounded-full bg-[#0A0A0F] border border-white/10">
           <motion.div
             initial={false}
             className="absolute top-1 bottom-1 rounded-full bg-white pointer-events-none"
@@ -792,7 +824,21 @@ export const CareChecklistSheet: React.FC<CareChecklistSheetProps> = ({
             )}
           </>
         )}
-      </div>
-    </Sheet>
+            </div>
+          </div>
+
+          {view === 'settings' && !readOnly && isDirty && (
+            <footer className="shrink-0 border-t border-white/[0.08] bg-black/95 backdrop-blur-xl px-4 sm:px-6 py-3 pb-[calc(0.75rem+env(safe-area-inset-bottom,0px))]">
+              <div className="max-w-2xl mx-auto">
+                <Button block loading={saving} onClick={() => void handleSaveSettings()}>
+                  Save {slot === 'night' ? 'Night' : 'Day'} Settings
+                </Button>
+              </div>
+            </footer>
+          )}
+        </motion.div>
+      )}
+    </AnimatePresence>,
+    document.body
   );
 };
