@@ -1,6 +1,6 @@
 // Compact Upcoming Date tiles on grid + FullScreenDateModal for full Prep Checklist,
 // Fits integration, Surprise Mystery Mode, Google Maps, .ics export, Chat, and Memory conversion.
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Bell,
   BellOff,
@@ -206,12 +206,17 @@ export const UpcomingDatesView: React.FC<UpcomingDatesViewProps> = ({
     if (openCreateToken > 0) openCreate();
   }, [openCreateToken]);
 
+  const lastOpenTokenRef = useRef<number>(0);
+
   useEffect(() => {
-    if (openDateIdToken?.id) {
+    if (openDateIdToken?.id && openDateIdToken.token !== lastOpenTokenRef.current) {
       const target = upcoming.find((u) => u.id === openDateIdToken.id);
-      if (target) openDetail(target);
+      if (target) {
+        lastOpenTokenRef.current = openDateIdToken.token;
+        openDetail(target);
+      }
     }
-  }, [openDateIdToken?.token, openDateIdToken?.id]);
+  }, [openDateIdToken?.token, openDateIdToken?.id, upcoming]);
 
   useEffect(() => {
     if (selectedDate && !editing) populateForm(selectedDate);

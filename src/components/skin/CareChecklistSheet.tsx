@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ArrowLeft, Bell, Check, Moon, RotateCcw, Settings2, Star, Sun } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
@@ -145,17 +145,6 @@ export const CareChecklistSheet: React.FC<CareChecklistSheetProps> = ({
     setSettingsDay(todayJsDay);
   }, [open, defaultSlot, todayJsDay]);
 
-  useEffect(() => {
-    if (!open) return;
-    setDraft({
-      ...serverSchedule,
-      dayPlans: { ...(serverSchedule.dayPlans ?? {}) },
-    });
-    if (!readOnly) {
-      void deviceSubscribed(userId).then(setPushSubscribed).catch(() => setPushSubscribed(true));
-    }
-  }, [open, serverSchedule, readOnly, userId]);
-
   const activeProducts = useMemo(
     () => products.filter((p) => !p.archivedAt && (p.profileSlot === profileSlot || p.profileSlot === 'shared')),
     [products, profileSlot]
@@ -199,6 +188,35 @@ export const CareChecklistSheet: React.FC<CareChecklistSheetProps> = ({
       JSON.stringify(draft.dayPlans ?? {}) !== JSON.stringify(serverSchedule.dayPlans ?? {})
     );
   }, [draft, serverSchedule]);
+
+  const lastDraftInitKey = useRef<string>('');
+
+  useEffect(() => {
+    if (!open) {
+      lastDraftInitKey.current = '';
+      return;
+    }
+    const serverKey = JSON.stringify({
+      slot,
+      remindEnabled: serverSchedule.remindEnabled,
+      timeHhmm: serverSchedule.timeHhmm,
+      daysOfWeek: serverSchedule.daysOfWeek,
+      highlightedProductId: serverSchedule.highlightedProductId,
+      dayPlans: serverSchedule.dayPlans ?? {},
+    });
+    const prevKey = lastDraftInitKey.current;
+    // Reset draft only on first open, slot switch, or if server schedule actually changed and user hasn't modified draft
+    if (!prevKey || prevKey.split('|')[0] !== slot || (!isDirty && prevKey.slice(slot.length + 1) !== serverKey)) {
+      lastDraftInitKey.current = `${slot}|${serverKey}`;
+      setDraft({
+        ...serverSchedule,
+        dayPlans: { ...(serverSchedule.dayPlans ?? {}) },
+      });
+    }
+    if (!readOnly) {
+      void deviceSubscribed(userId).then(setPushSubscribed).catch(() => setPushSubscribed(true));
+    }
+  }, [open, slot, serverSchedule, readOnly, userId, isDirty]);
 
   const updateDayPlan = (day: number, updater: (current: CareRoutineDayPlan) => CareRoutineDayPlan) => {
     setDraft((d) => {
