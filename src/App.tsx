@@ -417,7 +417,7 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
   const [inboxDeepLinkThreadId, setInboxDeepLinkThreadId] = useState<string | null>(null);
   const [inboxDeepLinkNotifId, setInboxDeepLinkNotifId] = useState<string | null>(null);
   const [selectedDate, setSelectedDate] = useState<string>(todayDate);
-  const [datesSubTabNav, setDatesSubTabNav] = useState<{ tab: 'memories' | 'upcoming' | 'ideas'; token: number } | null>(null);
+  const [datesSubTabNav, setDatesSubTabNav] = useState<{ tab: 'memories' | 'upcoming' | 'ideas'; upcomingId?: string | null; token: number } | null>(null);
   const [pendingDateStyle, setPendingDateStyle] = useState<{
     upcomingId: string;
     title: string;
@@ -672,12 +672,13 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
   const handleSaveWardrobeItem = (input: WardrobeItemInput, id?: string) => actions.saveWardrobeItem({ ...input }, id);
   const handleSaveOutfit = async (input: OutfitInput, id?: string) => {
     const saved = await actions.saveOutfit({ ...input }, id);
-    if (saved && pendingDateStyle && !pendingDateStyle.forPartner && !id) {
+    if (saved && pendingDateStyle && !id) {
       try {
-        const nextBundle = await api.dates.linkDateOutfit(pendingDateStyle.upcomingId, saved.id, me.user.id);
+        const upcomingId = pendingDateStyle.upcomingId;
+        const nextBundle = await api.dates.linkDateOutfit(upcomingId, saved.id, me.user.id);
         datesState.applyBundle(nextBundle);
         setPendingDateStyle(null);
-        setDatesSubTabNav({ tab: 'upcoming', token: Date.now() });
+        setDatesSubTabNav({ tab: 'upcoming', upcomingId, token: Date.now() });
         setVisitedSections((prev) => (prev.dates ? prev : { ...prev, dates: true }));
         setActiveSection('dates');
       } catch {
@@ -691,8 +692,10 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
       await api.notifications.createPartnerFit(input);
       void ws.refresh();
       if (input.dateUpcomingId) {
+        const upcomingId = input.dateUpcomingId;
+        await datesState.refresh(true).catch(() => undefined);
         setPendingDateStyle(null);
-        setDatesSubTabNav({ tab: 'upcoming', token: Date.now() });
+        setDatesSubTabNav({ tab: 'upcoming', upcomingId, token: Date.now() });
         setVisitedSections((prev) => (prev.dates ? prev : { ...prev, dates: true }));
         setActiveSection('dates');
       }
@@ -1319,9 +1322,13 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
               setActiveSlot('self');
               if (productId) setSkinFocusProductId(productId);
             }}
-            onOpenDates={(sub) => {
-              if (sub) {
-                setDatesSubTabNav((prev) => ({ tab: sub, token: (prev?.token ?? 0) + 1 }));
+            onOpenDates={(sub, upcomingId) => {
+              if (sub || upcomingId) {
+                setDatesSubTabNav((prev) => ({
+                  tab: sub ?? 'upcoming',
+                  upcomingId: upcomingId ?? null,
+                  token: (prev?.token ?? 0) + 1,
+                }));
               }
               selectSection('dates');
             }}

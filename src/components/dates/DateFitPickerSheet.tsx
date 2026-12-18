@@ -1,9 +1,10 @@
-// Quick obsidian sheet for linking an existing Fit to an Upcoming Date or jumping into Fits Studio.
+// Quick obsidian sheet for linking an existing Fit (showing all pieces via FitCardCarousel) or jumping into Fits Studio.
 import React, { useMemo, useState } from 'react';
 import { Check, Layers, Plus } from 'lucide-react';
 import { api } from '../../services/apiClient';
 import type { DatesBundle, OutfitDoc, UpcomingDateDoc, WardrobeItemDoc } from '../../types';
 import { Button, Sheet, useToast } from '../ui';
+import { DateFitCard } from './DateFitCard';
 
 interface DateFitPickerSheetProps {
   open: boolean;
@@ -60,6 +61,7 @@ export const DateFitPickerSheet: React.FC<DateFitPickerSheetProps> = ({
     <Sheet
       open={open}
       onClose={onClose}
+      size="lg"
       title={isForPartner ? `Style ${targetName}` : 'Choose Your Fit'}
       description={upcomingDate ? `For ${upcomingDate.title}` : undefined}
     >
@@ -87,42 +89,48 @@ export const DateFitPickerSheet: React.FC<DateFitPickerSheetProps> = ({
             </p>
           </div>
         ) : (
-          <div className="grid grid-cols-2 gap-2.5 max-h-[55vh] overflow-y-auto pr-0.5">
+          <div className="grid grid-cols-2 gap-2.5 max-h-[60vh] overflow-y-auto pr-0.5">
             {relevantOutfits.map((fit) => {
               const selected = fit.id === currentOutfitId;
-              const firstPiece = fit.itemIds.length ? itemById.get(fit.itemIds[0]) : null;
-              const previewUrl = fit.coverUrl || firstPiece?.thumbnailUrl || firstPiece?.imageUrl || null;
+              const fitItems = fit.itemIds
+                .map((id) => itemById.get(id))
+                .filter((x): x is WardrobeItemDoc => Boolean(x));
+              const picking = busyId === fit.id;
               return (
-                <button
+                <DateFitCard
                   key={fit.id}
-                  type="button"
+                  fitName={fit.name}
+                  occasion={fit.occasion || 'Casual'}
+                  coverUrl={fit.coverUrl}
+                  items={fitItems}
+                  selected={selected}
                   disabled={busyId !== null}
-                  onClick={() => void handleSelect(fit.id)}
-                  className={`text-left rounded-2xl overflow-hidden border transition-all cursor-pointer bg-[#0A0A0F] ${
-                    selected
-                      ? 'border-accent-400 ring-1 ring-accent-400/50'
-                      : 'border-white/10 hover:border-white/25'
-                  }`}
-                >
-                  <div className="relative aspect-[4/3] bg-zinc-950 flex items-center justify-center overflow-hidden">
-                    {previewUrl ? (
-                      <img src={previewUrl} alt={fit.name} className="w-full h-full object-cover" />
-                    ) : (
-                      <Layers className="w-6 h-6 text-zinc-600" />
-                    )}
-                    {selected && (
-                      <span className="absolute top-2 right-2 w-6 h-6 rounded-full bg-accent-500 text-zinc-950 flex items-center justify-center">
+                  compactPieces
+                  headerAction={
+                    selected ? (
+                      <span className="w-6 h-6 rounded-full bg-accent-500 text-zinc-950 flex items-center justify-center shadow">
                         <Check className="w-3.5 h-3.5 stroke-[2.5]" />
                       </span>
-                    )}
-                  </div>
-                  <div className="p-2.5 space-y-0.5">
-                    <p className="text-xs font-semibold text-white truncate">{fit.name}</p>
-                    <p className="text-[10px] text-zinc-400 truncate">
-                      {fit.occasion || 'Casual'} · {fit.itemIds.length} pieces
-                    </p>
-                  </div>
-                </button>
+                    ) : undefined
+                  }
+                  onTapFit={() => {
+                    if (busyId === null) void handleSelect(fit.id);
+                  }}
+                  footerAction={
+                    <button
+                      type="button"
+                      disabled={busyId !== null}
+                      onClick={() => void handleSelect(fit.id)}
+                      className={`w-full h-8 rounded-full text-[11px] font-semibold flex items-center justify-center gap-1 transition-colors cursor-pointer disabled:opacity-50 ${
+                        selected
+                          ? 'bg-accent-500 text-zinc-950'
+                          : 'bg-white text-zinc-950 hover:bg-zinc-200'
+                      }`}
+                    >
+                      {picking ? 'Linking...' : selected ? 'Selected' : 'Pick Fit'}
+                    </button>
+                  }
+                />
               );
             })}
           </div>

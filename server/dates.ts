@@ -237,33 +237,62 @@ async function loadDatesBundle(q: Sql, workspaceId: string, viewerUserId?: strin
         SELECT id, name, occasion, is_temporary, item_ids, cover_media_id
         FROM outfits WHERE id = ANY(${[...linkedOutfitIds]}::uuid[])`
     : [];
-  const outfitFirstItemIds = outfitRows
-    .map((o) => (Array.isArray(o.item_ids) && o.item_ids.length ? (o.item_ids[0] as string) : null))
-    .filter((id): id is string => Boolean(id));
-  const firstItems = outfitFirstItemIds.length
-    ? await q`SELECT id, image_media_id FROM wardrobe_items WHERE id = ANY(${outfitFirstItemIds}::uuid[])`
+  const allOutfitItemIds = [
+    ...new Set(
+      outfitRows.flatMap((o) =>
+        Array.isArray(o.item_ids) ? (o.item_ids as unknown[]).filter((x): x is string => typeof x === 'string' && x.length > 0) : []
+      )
+    ),
+  ];
+  const pieceRows = allOutfitItemIds.length
+    ? await q`SELECT id, name, category, image_media_id FROM wardrobe_items WHERE id = ANY(${allOutfitItemIds}::uuid[])`
     : [];
-  const firstItemMediaById = new Map(firstItems.map((i) => [i.id as string, i.image_media_id as string | null]));
+  const pieceMetaById = new Map(
+    pieceRows.map((i) => [
+      i.id as string,
+      {
+        id: i.id as string,
+        name: (i.name as string) || 'Piece',
+        category: (i.category as string) || 'Other',
+        mediaId: (i.image_media_id as string | null) ?? null,
+      },
+    ])
+  );
 
   const mediaIds = [
     ...photoRows.map((p) => p.thumb_media_id as string | null),
     ...ideaRows.map((i) => i.ref_thumb_media_id as string | null),
     ...outfitRows.map((o) => o.cover_media_id as string | null),
-    ...firstItems.map((i) => i.image_media_id as string | null),
+    ...pieceRows.map((i) => i.image_media_id as string | null),
   ];
   const signedUrls = await signMedia(mediaIds);
   const outfitById = new Map<string, Omit<DatePlannedOutfitDoc, 'userId'>>();
   for (const o of outfitRows) {
-    const firstPiece = Array.isArray(o.item_ids) && o.item_ids.length ? (o.item_ids[0] as string) : null;
-    const mediaId =
-      (o.cover_media_id as string | null) ?? (firstPiece ? firstItemMediaById.get(firstPiece) ?? null : null);
+    const itemIds = Array.isArray(o.item_ids)
+      ? (o.item_ids as unknown[]).filter((x): x is string => typeof x === 'string')
+      : [];
+    const pieces = itemIds
+      .map((pid) => pieceMetaById.get(pid))
+      .filter((p): p is NonNullable<typeof p> => Boolean(p))
+      .map((p) => ({
+        id: p.id,
+        name: p.name,
+        category: p.category,
+        imageUrl: p.mediaId ? signedUrls.get(p.mediaId) ?? null : null,
+      }));
+    const coverMediaId = (o.cover_media_id as string | null) ?? null;
+    const coverUrl =
+      (coverMediaId ? signedUrls.get(coverMediaId) ?? null : null) ??
+      pieces.find((p) => Boolean(p.imageUrl))?.imageUrl ??
+      null;
     outfitById.set(o.id as string, {
       outfitId: o.id as string,
       outfitName: (o.name as string) || 'Outfit',
       occasion: (o.occasion as string) || 'Casual',
-      coverUrl: mediaId ? signedUrls.get(mediaId) ?? null : null,
-      pieceCount: Array.isArray(o.item_ids) ? o.item_ids.length : 0,
+      coverUrl,
+      pieceCount: itemIds.length,
       isTemporary: Boolean(o.is_temporary),
+      pieces,
     });
   }
 
@@ -459,7 +488,16 @@ const memoryCreateSchema = z.object({
   customFields: zCustomFieldsOpt,
 });
 
-const memoryPatchSchema = memoryCreateSchema.partial();
+const memoryPatchSchema = z.object({
+  title: z.string().trim().max(120).optional(),
+  memoryDate: zDate.optional(),
+  memoryTime: zTimeOpt,
+  venue: z.string().trim().max(160).optional(),
+  whereWent: z.string().trim().max(500).optional(),
+  description: z.string().trim().max(4000).optional(),
+  moments: z.string().trim().max(2000).optional(),
+  customFields: zCustomFieldsOpt,
+});
 
 async function ensureMemoryDriveFolder(
   q: Sql,
@@ -913,12 +951,26 @@ datesRouter.post(
   })
 );
 
+const upcomingPatchSchema = z.object({
+  title: z.string().trim().min(1).max(120).optional(),
+  plannedDate: zDate.optional(),
+  plannedTime: zTimeOpt,
+  venue: z.string().trim().max(160).optional(),
+  description: z.string().trim().max(2000).optional(),
+  status: z.enum(['planned', 'confirmed', 'completed']).optional(),
+  remindDayBefore: z.boolean().optional(),
+  remindSameDay: z.boolean().optional(),
+  isSurprise: z.boolean().optional(),
+  checklist: zChecklistOpt,
+  customFields: zCustomFieldsOpt,
+});
+
 datesRouter.patch(
   '/upcoming/:id',
   handler(async (req, res) => {
     const userId = me(req);
     const id = parse(zUuid, req.params.id);
-    const b = parse(upcomingSchema.partial(), req.body);
+    const b = parse(upcomingPatchSchema, req.body);
 
     const workspaceId = await tx(async (q) => {
       const m = await requireMembership(userId, null, q);
@@ -1297,12 +1349,21 @@ datesRouter.post(
   })
 );
 
+const ideaPatchSchema = z.object({
+  title: z.string().trim().min(1).max(120).optional(),
+  description: z.string().trim().max(2000).optional(),
+  estimatedBudget: z.string().trim().max(60).optional(),
+  notes: z.string().trim().max(1000).optional(),
+  vibeTags: z.array(z.string().trim().max(32)).max(8).optional(),
+  customFields: zCustomFieldsOpt,
+});
+
 datesRouter.patch(
   '/ideas/:id',
   handler(async (req, res) => {
     const userId = me(req);
     const id = parse(zUuid, req.params.id);
-    const b = parse(ideaSchema.partial(), req.body);
+    const b = parse(ideaPatchSchema, req.body);
     const workspaceId = await tx(async (q) => {
       const m = await requireMembership(userId, null, q);
       const [prev] = await q`SELECT * FROM date_ideas WHERE id = ${id} AND workspace_id = ${m.workspaceId}`;

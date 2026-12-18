@@ -37,8 +37,10 @@ import { Button, Field, Sheet, TextArea, TextInput, useToast } from '../ui';
 import { DuoDatePicker } from '../ui/DuoDatePicker';
 import { DuoTimeField } from '../ui/DuoTimeField';
 import { CustomFieldsEditor } from './CustomFieldsEditor';
+import { DateFitCard, resolveDateFitPieces } from './DateFitCard';
 import { DateFitPickerSheet } from './DateFitPickerSheet';
 import { FullScreenDateModal } from './FullScreenDateModal';
+import { ClothingViewSheet } from '../wardrobe/ClothingViewSheet';
 
 interface UpcomingDatesViewProps {
   upcoming: UpcomingDateDoc[];
@@ -51,6 +53,7 @@ interface UpcomingDatesViewProps {
   searchQuery: string;
   statusFilter: 'all' | UpcomingDateStatus;
   openCreateToken?: number;
+  openDateIdToken?: { id: string; token: number } | null;
   onBundleChange: (bundle: DatesBundle) => void;
   onOpenMemoryById: (memoryId: string) => void;
   onOpenChatThread?: (threadId: string) => void;
@@ -106,6 +109,7 @@ export const UpcomingDatesView: React.FC<UpcomingDatesViewProps> = ({
   searchQuery,
   statusFilter,
   openCreateToken = 0,
+  openDateIdToken = null,
   onBundleChange,
   onOpenMemoryById,
   onOpenChatThread,
@@ -137,6 +141,13 @@ export const UpcomingDatesView: React.FC<UpcomingDatesViewProps> = ({
   const [fitAskNote, setFitAskNote] = useState('');
   const [sendingFitReq, setSendingFitReq] = useState(false);
   const [fitPicker, setFitPicker] = useState<{ date: UpcomingDateDoc; targetUserId: string } | null>(null);
+  const [viewedPiece, setViewedPiece] = useState<{ item: WardrobeItemDoc; ownerName: string } | null>(null);
+
+  const outfitsById = useMemo(
+    () => new Map(outfits.map((o) => [o.id, { itemIds: o.itemIds, coverUrl: o.coverUrl }])),
+    [outfits]
+  );
+  const itemsById = useMemo(() => new Map(wardrobeItems.map((i) => [i.id, i])), [wardrobeItems]);
 
   const selectedDate: UpcomingDateDoc | null = useMemo(
     () => (selectedId ? upcoming.find((u) => u.id === selectedId) ?? null : null),
@@ -194,6 +205,13 @@ export const UpcomingDatesView: React.FC<UpcomingDatesViewProps> = ({
   useEffect(() => {
     if (openCreateToken > 0) openCreate();
   }, [openCreateToken]);
+
+  useEffect(() => {
+    if (openDateIdToken?.id) {
+      const target = upcoming.find((u) => u.id === openDateIdToken.id);
+      if (target) openDetail(target);
+    }
+  }, [openDateIdToken?.token, openDateIdToken?.id]);
 
   useEffect(() => {
     if (selectedDate && !editing) populateForm(selectedDate);
@@ -924,53 +942,78 @@ export const UpcomingDatesView: React.FC<UpcomingDatesViewProps> = ({
               )}
 
               {(myOutfit || partnerOutfit) && (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  {myOutfit && (
-                    <button
-                      type="button"
-                      onClick={() => setFitPicker({ date: active, targetUserId: currentUserId })}
-                      className="rounded-2xl bg-black border border-white/[0.08] hover:border-white/25 p-2.5 flex items-center gap-3 text-left cursor-pointer"
-                    >
-                      <div className="w-12 h-12 rounded-xl bg-zinc-900 border border-white/10 overflow-hidden shrink-0 flex items-center justify-center">
-                        {myOutfit.coverUrl ? (
-                          <img src={myOutfit.coverUrl} alt={myOutfit.outfitName} className="w-full h-full object-cover" />
-                        ) : (
-                          <Layers className="w-4 h-4 text-zinc-500" />
-                        )}
-                      </div>
-                      <div className="min-w-0 flex-1">
-                        <p className="text-[10px] font-medium uppercase tracking-wider text-zinc-500">Your Fit</p>
-                        <p className="text-xs font-semibold text-white truncate">{myOutfit.outfitName}</p>
-                        <p className="text-[10px] text-zinc-400">{myOutfit.occasion}</p>
-                      </div>
-                    </button>
-                  )}
-                  {partnerOutfit && partnerId && (
-                    <button
-                      type="button"
-                      onClick={() => setFitPicker({ date: active, targetUserId: partnerId })}
-                      className="rounded-2xl bg-black border border-white/[0.08] hover:border-white/25 p-2.5 flex items-center gap-3 text-left cursor-pointer"
-                    >
-                      <div className="w-12 h-12 rounded-xl bg-zinc-900 border border-white/10 overflow-hidden shrink-0 flex items-center justify-center">
-                        {partnerOutfit.coverUrl ? (
-                          <img
-                            src={partnerOutfit.coverUrl}
-                            alt={partnerOutfit.outfitName}
-                            className="w-full h-full object-cover"
-                          />
-                        ) : (
-                          <Layers className="w-4 h-4 text-zinc-500" />
-                        )}
-                      </div>
-                      <div className="min-w-0 flex-1">
-                        <p className="text-[10px] font-medium uppercase tracking-wider text-zinc-500">
-                          {partnerName || 'Partner'}&apos;s Fit
-                        </p>
-                        <p className="text-xs font-semibold text-white truncate">{partnerOutfit.outfitName}</p>
-                        <p className="text-[10px] text-zinc-400">{partnerOutfit.occasion}</p>
-                      </div>
-                    </button>
-                  )}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {myOutfit && (() => {
+                    const resolved = resolveDateFitPieces(myOutfit, outfitsById, itemsById);
+                    return (
+                      <DateFitCard
+                        fitName={myOutfit.outfitName}
+                        occasion={myOutfit.occasion}
+                        coverUrl={resolved.coverUrl}
+                        items={resolved.items}
+                        ownerLabel="Your Fit"
+                        onTapFit={() => setFitPicker({ date: active, targetUserId: currentUserId })}
+                        onTapPiece={(item) => setViewedPiece({ item, ownerName: 'You' })}
+                        footerAction={
+                          active.status !== 'completed' ? (
+                            <div className="flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => setFitPicker({ date: active, targetUserId: currentUserId })}
+                                className="flex-1 h-8 rounded-full bg-white/[0.07] hover:bg-white/[0.14] text-[11px] font-semibold text-white cursor-pointer"
+                              >
+                                Change Fit
+                              </button>
+                              <button
+                                type="button"
+                                disabled={busyId === active.id}
+                                onClick={async () => {
+                                  setBusyId(active.id);
+                                  try {
+                                    const next = await api.dates.linkDateOutfit(active.id, null, currentUserId);
+                                    onBundleChange(next);
+                                    toast('Removed linked fit');
+                                  } catch (err) {
+                                    toast(err instanceof Error ? err.message : 'Could not remove fit.', 'error');
+                                  } finally {
+                                    setBusyId(null);
+                                  }
+                                }}
+                                className="h-8 px-3 rounded-full bg-white/[0.04] hover:bg-white/[0.1] text-[11px] text-zinc-400 hover:text-white cursor-pointer"
+                              >
+                                Remove
+                              </button>
+                            </div>
+                          ) : undefined
+                        }
+                      />
+                    );
+                  })()}
+                  {partnerOutfit && partnerId && (() => {
+                    const resolved = resolveDateFitPieces(partnerOutfit, outfitsById, itemsById);
+                    return (
+                      <DateFitCard
+                        fitName={partnerOutfit.outfitName}
+                        occasion={partnerOutfit.occasion}
+                        coverUrl={resolved.coverUrl}
+                        items={resolved.items}
+                        ownerLabel={`${partnerName || 'Partner'}'s Fit`}
+                        onTapFit={() => setFitPicker({ date: active, targetUserId: partnerId })}
+                        onTapPiece={(item) => setViewedPiece({ item, ownerName: partnerName || 'Partner' })}
+                        footerAction={
+                          active.status !== 'completed' ? (
+                            <button
+                              type="button"
+                              onClick={() => setFitPicker({ date: active, targetUserId: partnerId })}
+                              className="w-full h-8 rounded-full bg-white/[0.07] hover:bg-white/[0.14] text-[11px] font-semibold text-white cursor-pointer"
+                            >
+                              Restyle {partnerName || 'Partner'}
+                            </button>
+                          ) : undefined
+                        }
+                      />
+                    );
+                  })()}
                 </div>
               )}
 
@@ -1184,6 +1227,12 @@ export const UpcomingDatesView: React.FC<UpcomingDatesViewProps> = ({
           setModalOpen(false);
           onOpenFitsForDate?.(d, forPartner);
         }}
+      />
+
+      <ClothingViewSheet
+        item={viewedPiece?.item ?? null}
+        ownerName={viewedPiece?.ownerName ?? ''}
+        onClose={() => setViewedPiece(null)}
       />
     </div>
   );

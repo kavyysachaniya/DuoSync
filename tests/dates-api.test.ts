@@ -503,4 +503,147 @@ describe('Dates section API (v4.0.0)', () => {
     assert.ok(stats.totalDays >= 485);
     assert.equal(stats.nextMilestoneLabel, '500 Days');
   });
+
+  it('preserves venue, description, status, surprise, and customFields on partial PATCH updates across upcoming, memories, and ideas', async () => {
+    const { a } = await pairedCouple(
+      srv.base,
+      { email: 'her.partial@example.com', name: 'Sneha', gender: 'female' },
+      { email: 'him.partial@example.com', name: 'Kavy', gender: 'male' }
+    );
+
+    const upCreate = await a.post('/api/dates/upcoming', {
+      title: 'Sunset Terrace Dinner',
+      plannedDate: '2099-02-14',
+      plannedTime: '19:30',
+      venue: 'Agashiye Terrace',
+      description: 'Heritage thali under warm lanterns',
+      status: 'confirmed',
+      remindDayBefore: false,
+      remindSameDay: true,
+      isSurprise: true,
+      checklist: [{ id: 'c1', text: 'Reserve table', done: false }],
+      customFields: [{ label: 'Parking spot', value: 'Valet gate' }],
+    });
+    assert.equal(upCreate.status, 201);
+    const upId = upCreate.body.bundle.upcoming[0].id as string;
+
+    // 1) Toggle checklist item on a confirmed date: MUST stay confirmed and keep venue/description/surprise/customFields
+    const chkPatch = await a.patch(`/api/dates/upcoming/${upId}`, {
+      checklist: [{ id: 'c1', text: 'Reserve table', done: true }],
+    });
+    assert.equal(chkPatch.status, 200);
+    let up = chkPatch.body.bundle.upcoming[0];
+    assert.equal(up.status, 'confirmed');
+    assert.equal(up.venue, 'Agashiye Terrace');
+    assert.equal(up.description, 'Heritage thali under warm lanterns');
+    assert.equal(up.isSurprise, true);
+    assert.equal(up.remindDayBefore, false);
+    assert.deepEqual(up.customFields, [{ label: 'Parking spot', value: 'Valet gate' }]);
+    assert.equal(up.checklist[0].done, true);
+
+    // 2) Switch status confirmed -> planned -> confirmed: MUST preserve venue, description, customFields
+    const stPatch = await a.patch(`/api/dates/upcoming/${upId}`, { status: 'planned' });
+    assert.equal(stPatch.status, 200);
+    up = stPatch.body.bundle.upcoming[0];
+    assert.equal(up.status, 'planned');
+    assert.equal(up.venue, 'Agashiye Terrace');
+    assert.equal(up.description, 'Heritage thali under warm lanterns');
+    assert.equal(up.isSurprise, true);
+    assert.deepEqual(up.customFields, [{ label: 'Parking spot', value: 'Valet gate' }]);
+
+    // Verify persistence after fresh GET /api/dates/bundle
+    const freshBundle = await a.get('/api/dates/bundle');
+    assert.equal(freshBundle.status, 200);
+    const reloaded = freshBundle.body.upcoming[0];
+    assert.equal(reloaded.venue, 'Agashiye Terrace');
+    assert.equal(reloaded.description, 'Heritage thali under warm lanterns');
+    assert.deepEqual(reloaded.customFields, [{ label: 'Parking spot', value: 'Valet gate' }]);
+
+    // 3) Partial PATCH on memory & idea preserves omitted fields
+    const memCreate = await a.post('/api/dates/memories', {
+      title: 'Original Title',
+      memoryDate: '2026-08-01',
+      venue: 'Manek Chowk',
+      description: 'Kulfi night',
+      moments: 'Laughing in the lane',
+    });
+    const memId = memCreate.body.id as string;
+    const memPatch = await a.patch(`/api/dates/memories/${memId}`, { title: 'Renamed Title' });
+    assert.equal(memPatch.status, 200);
+    assert.equal(memPatch.body.bundle.memories[0].venue, 'Manek Chowk');
+    assert.equal(memPatch.body.bundle.memories[0].description, 'Kulfi night');
+    assert.equal(memPatch.body.bundle.memories[0].moments, 'Laughing in the lane');
+
+    const ideaCreate = await a.post('/api/dates/ideas', {
+      title: 'Polo Forest',
+      description: 'Cabin weekend',
+      estimatedBudget: '₹6,000',
+      notes: 'Go in winter',
+      vibeTags: ['Cozy', 'Road Trip'],
+    });
+    const ideaId = ideaCreate.body.id as string;
+    const ideaPatch = await a.patch(`/api/dates/ideas/${ideaId}`, { title: 'Polo Forest Roadtrip' });
+    assert.equal(ideaPatch.status, 200);
+    assert.equal(ideaPatch.body.bundle.ideas[0].description, 'Cabin weekend');
+    assert.equal(ideaPatch.body.bundle.ideas[0].estimatedBudget, '₹6,000');
+    assert.deepEqual(ideaPatch.body.bundle.ideas[0].vibeTags, ['Cozy', 'Road Trip']);
+  });
+
+  it('returns all 4 ordered pieces on plannedOutfits including temporary partner-created fits', async () => {
+    const { a, b } = await pairedCouple(
+      srv.base,
+      { email: 'her.pieces@example.com', name: 'Sneha', gender: 'female' },
+      { email: 'him.pieces@example.com', name: 'Kavy', gender: 'male' }
+    );
+    const aMe = await a.get('/api/auth/me');
+    const aId = aMe.body.me.user.id as string;
+
+    const itemIds: string[] = [];
+    for (const [name, cat] of [
+      ['Ivory Kurta', 'Tops'],
+      ['Beige Palazzo', 'Bottoms'],
+      ['Gold Juttis', 'Footwear'],
+      ['Pearl Earrings', 'Accessories'],
+    ]) {
+      const r = await a.post('/api/data/wardrobe-items', {
+        name,
+        category: cat,
+        brand: '',
+        color: 'Ivory',
+        size: 'M',
+        occasion: 'Date Night',
+        season: 'All',
+        notes: '',
+        shared: false,
+      });
+      assert.equal(r.status, 201);
+      itemIds.push(r.body.item.id as string);
+    }
+
+    const upRes = await a.post('/api/dates/upcoming', {
+      title: 'Heritage Dinner',
+      plannedDate: '2099-03-01',
+    });
+    const upId = upRes.body.bundle.upcoming[0].id as string;
+
+    // Partner B creates a 4-item temporary fit specifically for A's date
+    const tempRes = await b.post('/api/notifications/partner-fit-suggestions', {
+      name: 'Heritage Elegance',
+      occasion: 'Date Night',
+      itemIds,
+      dateUpcomingId: upId,
+    });
+    assert.equal(tempRes.status, 201);
+
+    const bundleRes = await a.get('/api/dates/bundle');
+    assert.equal(bundleRes.status, 200);
+    const plannedFit = bundleRes.body.upcoming[0].plannedOutfits[aId];
+    assert.ok(plannedFit);
+    assert.equal(plannedFit.isTemporary, true);
+    assert.equal(plannedFit.pieceCount, 4);
+    assert.deepEqual(
+      plannedFit.pieces.map((p: { name: string }) => p.name),
+      ['Ivory Kurta', 'Beige Palazzo', 'Gold Juttis', 'Pearl Earrings']
+    );
+  });
 });

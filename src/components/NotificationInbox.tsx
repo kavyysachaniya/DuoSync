@@ -113,7 +113,7 @@ interface Props {
   onOpenHealth?: (whose?: 'self' | 'partner') => void;
   onOpenPartnerCycle?: () => void;
   onOpenSkinProduct?: (productId?: string) => void;
-  onOpenDates?: (subTab?: 'memories' | 'upcoming' | 'ideas') => void;
+  onOpenDates?: (subTab?: 'memories' | 'upcoming' | 'ideas', upcomingId?: string | null) => void;
   initialThreadId?: string | null;
   initialNotifId?: string | null;
   onClearDeepLink?: () => void;
@@ -607,7 +607,8 @@ export const NotificationInbox: React.FC<Props> = ({
 
     if (n.type === 'date_reminder' || n.type === 'date_fit_request') {
       onClose();
-      onOpenDates?.('upcoming');
+      const uid = typeof n.payload?.upcomingId === 'string' ? n.payload.upcomingId : null;
+      onOpenDates?.('upcoming', uid);
     }
   };
 

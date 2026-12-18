@@ -84,17 +84,7 @@ export const MemoryDetailSheet: React.FC<MemoryDetailSheetProps> = ({
       return [];
     });
     setQueuedCoverIdx(0);
-    if (memory) {
-      setEditing(false);
-      setTitle(memory.title);
-      setMemoryDate(memory.memoryDate);
-      setMemoryTime(memory.memoryTime || '');
-      setVenue(memory.venue);
-      setWhereWent(memory.whereWent);
-      setDescription(memory.description);
-      setMoments(memory.moments);
-      setCustomFields(memory.customFields ?? []);
-    } else {
+    if (!memory) {
       setEditing(true);
       setTitle('');
       setMemoryDate(todayDate);
@@ -106,6 +96,19 @@ export const MemoryDetailSheet: React.FC<MemoryDetailSheetProps> = ({
       setCustomFields([]);
     }
   }, [open, memory?.id, todayDate]);
+
+  useEffect(() => {
+    if (open && memory && !editing) {
+      setTitle(memory.title);
+      setMemoryDate(memory.memoryDate);
+      setMemoryTime(memory.memoryTime || '');
+      setVenue(memory.venue);
+      setWhereWent(memory.whereWent);
+      setDescription(memory.description);
+      setMoments(memory.moments);
+      setCustomFields(memory.customFields ?? []);
+    }
+  }, [open, memory, editing]);
 
   const enqueueFiles = async (fileList: FileList | File[]) => {
     const incoming = Array.from(fileList).filter((f) => f.type.startsWith('image/') || !f.type).slice(0, 10);

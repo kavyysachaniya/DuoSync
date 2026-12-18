@@ -29,6 +29,13 @@ export interface DateChecklistItem {
   done: boolean;
 }
 
+export interface DatePlannedOutfitPieceDoc {
+  id: string;
+  name: string;
+  category: string;
+  imageUrl: string | null;
+}
+
 export interface DatePlannedOutfitDoc {
   userId: string;
   outfitId: string;
@@ -37,6 +44,7 @@ export interface DatePlannedOutfitDoc {
   coverUrl: string | null;
   pieceCount: number;
   isTemporary: boolean;
+  pieces: DatePlannedOutfitPieceDoc[];
 }
 
 export interface DateFitRequestDoc {
