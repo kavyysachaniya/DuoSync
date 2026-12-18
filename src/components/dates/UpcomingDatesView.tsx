@@ -21,6 +21,7 @@ import {
   buildDateIcsContent,
   formatShortDateLabel,
   formatTime12h,
+  formatYmdCalendarParts,
   googleMapsSearchUrl,
 } from '../../../shared/dates';
 import type {
@@ -428,74 +429,113 @@ export const UpcomingDatesView: React.FC<UpcomingDatesViewProps> = ({
           No upcoming dates match your current search or filter.
         </p>
       ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
           {filtered.map((d) => {
             const badge = STATUS_BADGE[d.status];
             const masked = Boolean(d.surpriseHiddenForViewer);
             const fitCount = Object.keys(d.plannedOutfits || {}).length;
             const checkDone = d.checklist.filter((c) => c.done).length;
             const hasFitAsk = d.fitRequest && d.fitRequest.requestedBy !== currentUserId;
+            const dp = formatYmdCalendarParts(d.plannedDate);
+            const linkedList = Object.values(d.plannedOutfits || {});
             return (
               <button
                 key={d.id}
                 type="button"
                 onClick={() => openDetail(d)}
-                className="group text-left rounded-[24px] bg-[#0A0A0F] border border-white/[0.08] hover:border-white/25 p-4 space-y-3 transition-all cursor-pointer active:scale-[0.99] flex flex-col justify-between"
+                className="group w-full text-left rounded-[24px] bg-[#0A0A0F] border border-white/[0.08] hover:border-white/25 overflow-hidden transition-all cursor-pointer active:scale-[0.99] grid grid-cols-[104px_1fr] sm:grid-cols-[120px_1fr] min-h-[126px]"
               >
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span className={`px-2.5 py-0.5 rounded-full border text-[10px] font-semibold ${badge.cls}`}>
-                        {badge.label}
-                      </span>
-                      {d.isSurprise && (
-                        <span className="px-2 py-0.5 rounded-full bg-accent-500/15 border border-accent-400/35 text-[10px] font-semibold text-accent-300 inline-flex items-center gap-1">
-                          <EyeOff className="w-2.5 h-2.5" />
-                          <span>Surprise</span>
-                        </span>
-                      )}
-                    </div>
-                    <span className="text-[11px] font-mono text-zinc-400 shrink-0">
-                      {countdownLabel(d.plannedDate, todayDate)}
+                {/* Left Bento Calendar Tile */}
+                <div className="relative h-full bg-gradient-to-br from-accent-500/15 via-white/[0.03] to-black border-r border-white/[0.07] p-3 flex flex-col justify-between">
+                  <div className="flex items-center justify-between text-[10px] font-mono text-zinc-400">
+                    <span>{dp.weekday}</span>
+                    <span>{dp.year}</span>
+                  </div>
+                  <div className="my-auto">
+                    <span className="block text-[10px] font-semibold tracking-widest text-accent-400">
+                      {dp.monthShort}
+                    </span>
+                    <span className="block text-3xl font-bold font-mono leading-none text-white">
+                      {dp.day}
                     </span>
                   </div>
-
-                  <h4 className="text-base font-bold font-display text-white truncate">
-                    {masked ? 'Mystery Surprise Date' : d.title}
-                  </h4>
-
-                  <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-zinc-400">
-                    <span className="font-mono text-accent-300">{formatShortDateLabel(d.plannedDate)}</span>
-                    {d.plannedTime && <span className="font-mono">{formatTime12h(d.plannedTime)}</span>}
+                  <div className="text-[10px] font-mono text-zinc-300 truncate">
+                    {d.plannedTime ? formatTime12h(d.plannedTime) : 'Flexible'}
                   </div>
-                  {!masked && d.venue && (
-                    <p className="text-xs text-zinc-400 truncate flex items-center gap-1">
-                      <MapPin className="w-3 h-3 text-accent-400 shrink-0" />
-                      <span className="truncate">{d.venue}</span>
-                    </p>
-                  )}
                 </div>
 
-                <div className="flex items-center justify-between gap-2 pt-2 border-t border-white/[0.06] text-[11px] text-zinc-400">
-                  <div className="flex flex-wrap items-center gap-2">
-                    {hasFitAsk && (
-                      <span className="text-accent-300 font-semibold">Fit requested</span>
-                    )}
-                    {!masked && d.checklist.length > 0 && (
-                      <span>
-                        {checkDone}/{d.checklist.length} tasks
+                {/* Right Bento Details Cell */}
+                <div className="p-3.5 sm:p-4 flex flex-col justify-between gap-2.5 min-w-0">
+                  <div className="space-y-1.5 min-w-0">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className={`px-2 py-0.5 rounded-full border text-[10px] font-semibold ${badge.cls}`}>
+                          {badge.label}
+                        </span>
+                        {d.isSurprise && (
+                          <span className="px-2 py-0.5 rounded-full bg-accent-500/15 border border-accent-400/35 text-[10px] font-semibold text-accent-300 inline-flex items-center gap-1">
+                            <EyeOff className="w-2.5 h-2.5" />
+                            <span>Surprise</span>
+                          </span>
+                        )}
+                      </div>
+                      <span className="text-[11px] font-mono text-zinc-400 shrink-0">
+                        {countdownLabel(d.plannedDate, todayDate)}
                       </span>
+                    </div>
+
+                    <h4 className="text-base font-bold font-display text-white truncate">
+                      {masked ? 'Mystery Surprise Date' : d.title}
+                    </h4>
+
+                    {!masked && d.venue && (
+                      <p className="text-xs text-zinc-300 truncate flex items-center gap-1">
+                        <MapPin className="w-3 h-3 text-accent-400 shrink-0" />
+                        <span className="truncate">{d.venue}</span>
+                      </p>
                     )}
-                    {fitCount > 0 && (
-                      <span>
-                        {fitCount} {fitCount === 1 ? 'fit' : 'fits'} linked
-                      </span>
-                    )}
-                    {!hasFitAsk && (masked || d.checklist.length === 0) && fitCount === 0 && (
-                      <span className="text-zinc-500">Tap to view</span>
+                    {!masked && d.description && (
+                      <p className="text-xs text-zinc-400 line-clamp-1">{d.description}</p>
                     )}
                   </div>
-                  <ChevronRight className="w-4 h-4 text-zinc-500 group-hover:text-white transition-colors shrink-0" />
+
+                  <div className="flex items-center justify-between gap-2 pt-2 border-t border-white/[0.06] text-[11px] text-zinc-400">
+                    <div className="flex flex-wrap items-center gap-2 min-w-0">
+                      {hasFitAsk && (
+                        <span className="text-accent-300 font-semibold">Fit requested</span>
+                      )}
+                      {!masked && d.checklist.length > 0 && (
+                        <span>
+                          {checkDone}/{d.checklist.length} tasks
+                        </span>
+                      )}
+                      {fitCount > 0 && (
+                        <span className="inline-flex items-center gap-1.5">
+                          <span className="flex -space-x-1.5">
+                            {linkedList.slice(0, 2).map((o) => (
+                              <span
+                                key={o.userId}
+                                className="w-4 h-4 rounded-full bg-zinc-900 border border-white/25 overflow-hidden inline-flex items-center justify-center"
+                              >
+                                {o.coverUrl ? (
+                                  <img src={o.coverUrl} alt="" className="w-full h-full object-cover" />
+                                ) : (
+                                  <Layers className="w-2.5 h-2.5 text-zinc-400" />
+                                )}
+                              </span>
+                            ))}
+                          </span>
+                          <span>
+                            {fitCount} {fitCount === 1 ? 'fit' : 'fits'}
+                          </span>
+                        </span>
+                      )}
+                      {!hasFitAsk && (masked || d.checklist.length === 0) && fitCount === 0 && (
+                        <span className="text-zinc-500">Tap for details</span>
+                      )}
+                    </div>
+                    <ChevronRight className="w-4 h-4 text-zinc-500 group-hover:text-white transition-colors shrink-0" />
+                  </div>
                 </div>
               </button>
             );

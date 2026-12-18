@@ -1,7 +1,7 @@
 // Shared Future Date Ideas 2-col tiles + FullScreenDateModal for gallery preview,
 // Custom Fields, random idea pick, Chat, and Partner Date Invites.
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, MessageCircle, Plus, Trash2, Upload } from 'lucide-react';
+import { Check, ChevronRight, MessageCircle, Plus, Trash2, Upload } from 'lucide-react';
 import { api } from '../../services/apiClient';
 import { DATE_VIBE_TAGS } from '../../../shared/dates';
 import type { DateCustomField, DateIdeaDoc, DatesBundle, WorkspaceDriveInfo } from '../../types';
@@ -237,7 +237,7 @@ export const DateIdeasView: React.FC<DateIdeasViewProps> = ({
           No ideas match your current search or filter.
         </p>
       ) : (
-        <div className="grid grid-cols-2 lg:grid-cols-3 gap-3">
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
           {filtered.map((idea) => {
             const hasImage = Boolean(idea.refDriveFileId || idea.refThumbnailUrl);
             return (
@@ -245,66 +245,88 @@ export const DateIdeasView: React.FC<DateIdeasViewProps> = ({
                 key={idea.id}
                 type="button"
                 onClick={() => openDetail(idea)}
-                className="group text-left rounded-[22px] bg-[#0A0A0F] border border-white/[0.08] hover:border-white/25 overflow-hidden transition-all cursor-pointer active:scale-[0.99] flex flex-col justify-between"
+                className="group w-full text-left rounded-[24px] bg-[#0A0A0F] border border-white/[0.08] hover:border-white/25 overflow-hidden transition-all cursor-pointer active:scale-[0.99] grid grid-cols-[112px_1fr] sm:grid-cols-[136px_1fr] min-h-[118px]"
               >
-                <div className="relative aspect-[4/3] w-full bg-zinc-950 overflow-hidden">
-                  {hasImage ? (
+                {/* Left Bento Reference Photo or Editorial Wishlist Cover */}
+                {hasImage ? (
+                  <div className="relative h-full bg-zinc-950 overflow-hidden">
                     <DrivePhotoImg
                       photoId={idea.id}
                       thumbnailUrl={idea.refThumbnailUrl}
                       alt={idea.title}
-                      className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-[1.03]"
+                      className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-[1.04]"
                     />
-                  ) : (
-                    <div className="w-full h-full bg-gradient-to-br from-white/[0.04] via-zinc-950 to-black flex items-center justify-center px-3 text-center">
-                      <span className="text-[11px] font-medium text-zinc-500">
-                        {idea.vibeTags[0] || 'Date idea'}
-                      </span>
-                    </div>
-                  )}
-                  <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/20 to-transparent pointer-events-none" />
-                  <div className="absolute top-2.5 left-2.5 right-2.5 flex items-center justify-between gap-1">
-                    {idea.status === 'scheduled' ? (
-                      <span className="px-2 py-0.5 rounded-full bg-black/80 border border-accent-400/40 text-[10px] font-semibold text-accent-300 inline-flex items-center gap-1">
-                        <Check className="w-2.5 h-2.5" /> Scheduled
-                      </span>
-                    ) : idea.status === 'requested' ? (
-                      <span className="px-2 py-0.5 rounded-full bg-black/80 border border-white/20 text-[10px] font-semibold text-white">
-                        Invite Open
-                      </span>
-                    ) : (
-                      <span />
-                    )}
-                    {idea.estimatedBudget && (
-                      <span className="px-2 py-0.5 rounded-full bg-black/80 border border-white/15 text-[10px] font-mono text-zinc-200 truncate max-w-[90px]">
-                        {idea.estimatedBudget}
-                      </span>
-                    )}
                   </div>
-                  <div className="absolute bottom-2.5 left-3 right-3">
-                    <h4 className="text-sm font-bold font-display text-white truncate">{idea.title}</h4>
-                  </div>
-                </div>
-
-                {(idea.description || idea.vibeTags.length > 0) && (
-                  <div className="p-3 space-y-1.5">
-                    {idea.description && (
-                      <p className="text-[11px] text-zinc-400 line-clamp-1">{idea.description}</p>
-                    )}
-                    {idea.vibeTags.length > 0 && (
-                      <div className="flex flex-wrap gap-1">
-                        {idea.vibeTags.slice(0, 2).map((t) => (
-                          <span
-                            key={t}
-                            className="px-2 py-0.5 rounded-full bg-white/[0.04] border border-white/[0.08] text-[10px] text-zinc-300"
-                          >
-                            {t}
-                          </span>
-                        ))}
-                      </div>
-                    )}
+                ) : (
+                  <div className="relative h-full bg-gradient-to-br from-accent-500/15 via-white/[0.03] to-black border-r border-white/[0.07] p-3 flex flex-col justify-between">
+                    <span className="text-[10px] font-semibold uppercase tracking-wider text-accent-400 truncate">
+                      {idea.vibeTags[0] || 'Wishlist'}
+                    </span>
+                    <svg
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      className="w-6 h-6 text-accent-300/80 my-auto"
+                      aria-hidden="true"
+                    >
+                      <path
+                        d="M12 20.2C7.2 16.4 4 12.9 4 8.9A4.4 4.4 0 0 1 8.4 4.5c1.6 0 2.9.8 3.6 2 .7-1.2 2-2 3.6-2A4.4 4.4 0 0 1 20 8.9c0 4-3.2 7.5-8 11.3Z"
+                        stroke="currentColor"
+                        strokeWidth="1.6"
+                        strokeLinejoin="round"
+                      />
+                    </svg>
+                    <span className="text-[10px] font-mono text-zinc-400 truncate">
+                      {idea.estimatedBudget || 'Any budget'}
+                    </span>
                   </div>
                 )}
+
+                {/* Right Bento Details Cell */}
+                <div className="p-3.5 sm:p-4 flex flex-col justify-between gap-2 min-w-0">
+                  <div className="space-y-1 min-w-0">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {idea.status === 'scheduled' ? (
+                          <span className="px-2 py-0.5 rounded-full bg-accent-500/15 border border-accent-400/35 text-[10px] font-semibold text-accent-300 inline-flex items-center gap-1">
+                            <Check className="w-2.5 h-2.5" /> Scheduled
+                          </span>
+                        ) : idea.status === 'requested' ? (
+                          <span className="px-2 py-0.5 rounded-full bg-white/[0.1] border border-white/20 text-[10px] font-semibold text-white">
+                            Invite Open
+                          </span>
+                        ) : (
+                          <span className="px-2 py-0.5 rounded-full bg-white/[0.05] border border-white/10 text-[10px] font-medium text-zinc-300">
+                            Wishlist
+                          </span>
+                        )}
+                        {hasImage && idea.estimatedBudget && (
+                          <span className="px-2 py-0.5 rounded-full bg-white/[0.05] border border-white/10 text-[10px] font-mono text-zinc-300">
+                            {idea.estimatedBudget}
+                          </span>
+                        )}
+                      </div>
+                      <ChevronRight className="w-4 h-4 text-zinc-500 group-hover:text-white transition-colors shrink-0" />
+                    </div>
+
+                    <h4 className="text-base font-bold font-display text-white truncate">{idea.title}</h4>
+                    {idea.description && (
+                      <p className="text-xs text-zinc-400 line-clamp-2 leading-relaxed">{idea.description}</p>
+                    )}
+                  </div>
+
+                  {idea.vibeTags.length > 0 && (
+                    <div className="flex flex-wrap gap-1 pt-0.5">
+                      {idea.vibeTags.slice(0, 3).map((t) => (
+                        <span
+                          key={t}
+                          className="px-2 py-0.5 rounded-full bg-white/[0.04] border border-white/[0.08] text-[10px] text-zinc-300"
+                        >
+                          {t}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
               </button>
             );
           })}

@@ -189,6 +189,25 @@ export function formatTime12h(hhmm: string | null | undefined): string {
   return `${hour12}:${String(m).padStart(2, '0')} ${period}`;
 }
 
+export function formatYmdCalendarParts(ymd: string): {
+  monthShort: string;
+  day: string;
+  weekday: string;
+  year: string;
+} {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(ymd)) {
+    return { monthShort: 'DATE', day: '—', weekday: '', year: '' };
+  }
+  const [y, m, d] = ymd.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  return {
+    monthShort: dt.toLocaleDateString('en-US', { month: 'short', timeZone: 'UTC' }).toUpperCase(),
+    day: String(d).padStart(2, '0'),
+    weekday: dt.toLocaleDateString('en-US', { weekday: 'short', timeZone: 'UTC' }),
+    year: String(y),
+  };
+}
+
 export function googleMapsSearchUrl(venue: string): string {
   return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(venue.trim())}`;
 }
