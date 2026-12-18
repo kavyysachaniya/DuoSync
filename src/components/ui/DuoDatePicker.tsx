@@ -18,6 +18,7 @@ export interface DuoDatePickerProps {
   align?: 'left' | 'right';
   required?: boolean;
   iconOnly?: boolean;
+  hideRawValue?: boolean;
 }
 
 const MONTH_NAMES = [
@@ -71,6 +72,7 @@ export const DuoDatePicker: React.FC<DuoDatePickerProps> = ({
   align = 'left',
   required = false,
   iconOnly = false,
+  hideRawValue = false,
 }) => {
   const [isOpen, setIsOpen] = useState(false);
   useBackLayer(isOpen, () => setIsOpen(false));
@@ -242,7 +244,7 @@ export const DuoDatePicker: React.FC<DuoDatePickerProps> = ({
             {label}
             {required && <span className="text-accent-400 ml-1">*</span>}
           </span>
-          {value && (
+          {value && !hideRawValue && (
             <span className="text-[10px] text-zinc-500 font-mono">
               {value}
             </span>

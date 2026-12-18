@@ -14,6 +14,7 @@ import {
   hashInviteCode,
   parse,
   rateLimit,
+  zDate,
 } from './security.js';
 
 export const workspaceRouter = Router();
@@ -132,6 +133,7 @@ function dedupeWardrobeColors(list: Array<{ name: string; hex: string }>) {
 const categoryList = (max: number) => z.array(z.string().trim().min(1).max(40)).max(max).transform(dedupeCategories);
 const categoriesSchema = z.object({
   coupleName: z.string().trim().max(50).optional(),
+  anniversaryDate: zDate.nullable().optional(),
   skincareCategories: categoryList(50).optional(),
   haircareCategories: categoryList(50).optional(),
   bodycareCategories: categoryList(50).optional(),
@@ -145,10 +147,12 @@ workspaceRouter.patch(
     const { userId } = auth(req as AuthenticatedRequest);
     const m = await requireMembership(userId);
     const c = parse(categoriesSchema, req.body);
+    const setAnniversary = c.anniversaryDate !== undefined;
     await tx(async (q) => {
       await q`
         UPDATE workspaces SET
           couple_name = coalesce(${c.coupleName ?? null}, couple_name),
+          anniversary_date = CASE WHEN ${setAnniversary} THEN ${c.anniversaryDate ?? null}::date ELSE anniversary_date END,
           skincare_categories = coalesce(${c.skincareCategories ?? null}, skincare_categories),
           haircare_categories = coalesce(${c.haircareCategories ?? null}, haircare_categories),
           bodycare_categories = coalesce(${c.bodycareCategories ?? null}, bodycare_categories),

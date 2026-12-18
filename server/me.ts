@@ -2,6 +2,7 @@ import { sql } from './db.js';
 import { resolveWorkspaceMember } from './membership.js';
 import { HttpError } from './security.js';
 import { signMedia } from './media.js';
+import { ymd } from './serialize.js';
 import { splitHoodies } from '../shared/categories.js';
 
 export interface PublicProfile {
@@ -57,12 +58,13 @@ export async function buildMe(userId: string) {
   let partner: (PublicProfile & { present: true }) | null = null;
   if (membership) {
     const [ws] = await sql`
-      SELECT id, couple_name, skincare_categories, haircare_categories, bodycare_categories, wardrobe_categories, wardrobe_colors
+      SELECT id, couple_name, anniversary_date, skincare_categories, haircare_categories, bodycare_categories, wardrobe_categories, wardrobe_colors
       FROM workspaces WHERE id = ${membership.workspaceId}`;
     workspace = {
       id: ws.id,
       role: membership.role,
       coupleName: (ws.couple_name as string) || '',
+      anniversaryDate: ymd(ws.anniversary_date) ?? null,
       skincareCategories: ws.skincare_categories,
       haircareCategories: ws.haircare_categories,
       bodycareCategories: ws.bodycare_categories,

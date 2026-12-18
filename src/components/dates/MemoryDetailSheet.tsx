@@ -5,11 +5,13 @@ import { Check, ExternalLink, MapPin, MessageCircle, Plus, Trash2, Upload, X } f
 import { api } from '../../services/apiClient';
 import { formatShortDateLabel, formatTime12h, googleMapsSearchUrl } from '../../../shared/dates';
 import type { DateCustomField, DateMemoryDoc, DatesBundle, WorkspaceDriveInfo } from '../../types';
-import { Button, Field, Sheet, TextArea, TextInput, useToast } from '../ui';
+import { Button, Field, TextArea, TextInput, useToast } from '../ui';
 import { DuoDatePicker } from '../ui/DuoDatePicker';
+import { DuoTimeField } from '../ui/DuoTimeField';
 import { DrivePhotoImg } from './DrivePhotoImg';
 import { MemoryLightbox } from './MemoryLightbox';
 import { CustomFieldsEditor } from './CustomFieldsEditor';
+import { FullScreenDateModal } from './FullScreenDateModal';
 
 interface QueuedPhoto {
   localId: string;
@@ -270,17 +272,18 @@ export const MemoryDetailSheet: React.FC<MemoryDetailSheetProps> = ({
   const isUploadingAny = queuedPhotos.some((p) => p.status === 'uploading');
 
   return (
-    <Sheet
+    <FullScreenDateModal
       open={open}
       onClose={onClose}
-      dismissible={!saving && !isUploadingAny}
+      dismissible={!saving && !isUploadingAny && lightboxIdx === null}
+      eyebrow={memory ? (editing ? 'EDIT MEMORY' : 'MEMORY') : 'NEW MEMORY'}
       title={memory ? (editing ? 'Edit Memory' : memory.title) : 'New Memory'}
-      description={
+      subtitle={
         memory && !editing
           ? [formatShortDateLabel(memory.memoryDate), memory.memoryTime ? formatTime12h(memory.memoryTime) : '', memory.venue]
               .filter(Boolean)
               .join(' · ')
-          : 'Add photos, notes, or any custom details'
+          : 'Photos stay private in Google Drive'
       }
       headerAction={
         memory && !editing ? (
@@ -461,17 +464,14 @@ export const MemoryDetailSheet: React.FC<MemoryDetailSheetProps> = ({
               value={memoryDate}
               onChange={(val) => setMemoryDate(val || todayDate)}
               clearable={false}
+              hideRawValue
             />
-            <Field label="Time" optional>
-              {(props) => (
-                <TextInput
-                  {...props}
-                  type="time"
-                  value={memoryTime}
-                  onChange={(e) => setMemoryTime(e.target.value)}
-                />
-              )}
-            </Field>
+            <DuoTimeField
+              label="Time"
+              value={memoryTime}
+              onChange={setMemoryTime}
+              optional
+            />
           </div>
 
           <Field label="Venue / Location" optional>
@@ -759,6 +759,6 @@ export const MemoryDetailSheet: React.FC<MemoryDetailSheetProps> = ({
         onSetCover={(pid) => void handleSetCover(pid)}
         onDeletePhoto={(pid) => void handleDeletePhoto(pid)}
       />
-    </Sheet>
+    </FullScreenDateModal>
   );
 };

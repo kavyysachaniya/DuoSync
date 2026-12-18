@@ -1,11 +1,17 @@
-// Main Shared Couple Dates Section: Clean Obsidian header, context-aware "+ Add",
-// Pending Partner Invites, Drive Status, and integrated Dates / Fits / Chat views.
+// Main Shared Couple Dates Section: 1:1 visual parity with Skin & Fits
+// (ScreenHeader, full-width segmented pill + circular "+", TodayRow Anniversary/Search/Filter).
 import React, { useEffect, useMemo, useState } from 'react';
 import { motion } from 'motion/react';
-import { CalendarClock, Check, Cloud, MessageCircle, Plus, X } from 'lucide-react';
+import { CalendarClock, Check, Cloud, Heart, MessageCircle, Plus, Shuffle, X } from 'lucide-react';
 import { api } from '../../services/apiClient';
 import { spring } from '../../design/motion';
-import { formatShortDateLabel, formatTime12h } from '../../../shared/dates';
+import { useBackLayer } from '../../design/backStack';
+import {
+  DATE_VIBE_TAGS,
+  computeRelationshipMilestones,
+  formatShortDateLabel,
+  formatTime12h,
+} from '../../../shared/dates';
 import type {
   DateIdeaRequestDoc,
   DateMemoryDoc,
@@ -13,27 +19,33 @@ import type {
   DatesSubTab,
   OutfitDoc,
   UpcomingDateDoc,
+  UpcomingDateStatus,
   WardrobeItemDoc,
 } from '../../types';
-import { Skeleton, useToast } from '../ui';
+import { ScreenHeader, TodayRow } from '../shared';
+import { Button, Sheet, Skeleton, useToast } from '../ui';
 import { MemoriesGrid } from './MemoriesGrid';
 import { MemoryDetailSheet } from './MemoryDetailSheet';
 import { UpcomingDatesView } from './UpcomingDatesView';
 import { DateIdeasView } from './DateIdeasView';
 import { DateRequestModal } from './DateRequestModal';
+import { AnniversarySheet } from './AnniversarySheet';
 
 const SUB_TAB_STORAGE_KEY = 'duosync_dates_active_tab';
 
 interface DatesDashboardProps {
   currentUserId: string;
+  selfName: string;
   partnerId: string | null;
   partnerName: string | null;
+  anniversaryDate: string | null;
   todayDate: string;
   bundle: DatesBundle | null;
   loading: boolean;
   outfits: OutfitDoc[];
   wardrobeItems: WardrobeItemDoc[];
   requestedSubTab?: { tab: DatesSubTab; token: number } | null;
+  onSaveAnniversaryDate: (date: string | null) => Promise<void>;
   onBundleChange: (bundle: DatesBundle) => void;
   onOpenSettings: () => void;
   onOpenChatThread?: (threadId: string) => void;
@@ -42,14 +54,17 @@ interface DatesDashboardProps {
 
 export const DatesDashboard: React.FC<DatesDashboardProps> = ({
   currentUserId,
+  selfName,
   partnerId,
   partnerName,
+  anniversaryDate,
   todayDate,
   bundle,
   loading,
   outfits,
   wardrobeItems,
   requestedSubTab = null,
+  onSaveAnniversaryDate,
   onBundleChange,
   onOpenSettings,
   onOpenChatThread,
@@ -78,12 +93,26 @@ export const DatesDashboard: React.FC<DatesDashboardProps> = ({
     }
   }, [subTab]);
 
+  // Shared TodayRow search & filter state
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [filterOpen, setFilterOpen] = useState(false);
+  const [yearFilter, setYearFilter] = useState<string>('all');
+  const [statusFilter, setStatusFilter] = useState<'all' | UpcomingDateStatus>('all');
+  const [vibeFilter, setVibeFilter] = useState<string>('all');
+  useBackLayer(searchOpen, () => {
+    setSearchOpen(false);
+    setSearchQuery('');
+  });
+
+  const [anniversaryOpen, setAnniversaryOpen] = useState(false);
   const [memorySheetOpen, setMemorySheetOpen] = useState(false);
   const [selectedMemoryId, setSelectedMemoryId] = useState<string | null>(null);
   const [counterRequest, setCounterRequest] = useState<DateIdeaRequestDoc | null>(null);
   const [busyReqId, setBusyReqId] = useState<string | null>(null);
   const [upcomingCreateToken, setUpcomingCreateToken] = useState(0);
   const [ideaCreateToken, setIdeaCreateToken] = useState(0);
+  const [randomIdeaToken, setRandomIdeaToken] = useState(0);
 
   const selectedMemory: DateMemoryDoc | null = useMemo(
     () => (selectedMemoryId && bundle ? bundle.memories.find((m) => m.id === selectedMemoryId) ?? null : null),
@@ -94,6 +123,16 @@ export const DatesDashboard: React.FC<DatesDashboardProps> = ({
     () => (bundle?.requests ?? []).filter((r) => r.status === 'pending' || r.status === 'countered'),
     [bundle]
   );
+
+  const milestoneInfo = useMemo(
+    () => (anniversaryDate ? computeRelationshipMilestones(anniversaryDate, todayDate) : null),
+    [anniversaryDate, todayDate]
+  );
+
+  const memoryYears = useMemo(() => {
+    const set = new Set((bundle?.memories ?? []).map((m) => m.memoryDate.slice(0, 4)));
+    return Array.from(set).sort((a, b) => b.localeCompare(a));
+  }, [bundle?.memories]);
 
   const handleContextAdd = () => {
     if (subTab === 'memories') {
@@ -108,6 +147,13 @@ export const DatesDashboard: React.FC<DatesDashboardProps> = ({
 
   const addButtonLabel =
     subTab === 'memories' ? 'Add Memory' : subTab === 'upcoming' ? 'Plan Date' : 'Add Idea';
+
+  const hasActiveFilters =
+    subTab === 'memories'
+      ? yearFilter !== 'all'
+      : subTab === 'upcoming'
+        ? statusFilter !== 'all'
+        : vibeFilter !== 'all';
 
   const handleRequestAction = async (r: DateIdeaRequestDoc, action: 'accept' | 'decline' | 'cancel') => {
     setBusyReqId(r.id);
@@ -149,15 +195,20 @@ export const DatesDashboard: React.FC<DatesDashboardProps> = ({
 
   if (loading && !bundle) {
     return (
-      <div className="space-y-4" aria-busy="true" aria-label="Loading Dates">
+      <div className="space-y-4 pb-28 sm:pb-16" aria-busy="true" aria-label="Loading Dates">
+        <div className="space-y-2">
+          <Skeleton className="h-3.5 w-32 rounded" />
+          <Skeleton className="h-8 w-64 rounded" />
+          <Skeleton className="h-4 w-72 rounded" />
+        </div>
         <div className="h-12 rounded-full bg-[#0A0A0F] border border-white/[0.06]" />
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
-          {[0, 1, 2].map((k) => (
-            <div key={k} className="rounded-[24px] bg-[#0A0A0F] border border-white/[0.06] overflow-hidden">
+        <div className="grid grid-cols-2 lg:grid-cols-3 gap-3">
+          {[0, 1, 2, 3].map((k) => (
+            <div key={k} className="rounded-[22px] bg-[#0A0A0F] border border-white/[0.06] overflow-hidden">
               <Skeleton className="aspect-[4/3] w-full" />
-              <div className="p-3.5 space-y-2">
-                <Skeleton className="h-4 w-36 rounded" />
-                <Skeleton className="h-3 w-48 rounded" />
+              <div className="p-3 space-y-2">
+                <Skeleton className="h-3.5 w-28 rounded" />
+                <Skeleton className="h-3 w-20 rounded" />
               </div>
             </div>
           ))}
@@ -181,60 +232,115 @@ export const DatesDashboard: React.FC<DatesDashboardProps> = ({
     requests: [],
   };
 
-  const tabIndex = subTab === 'memories' ? 0 : subTab === 'upcoming' ? 1 : 2;
+  const headerTitle = partnerName ? `${selfName} & ${partnerName}’s Dates` : `${selfName}’s Dates`;
+  const statusText =
+    subTab === 'memories'
+      ? `${data.memories.length} ${data.memories.length === 1 ? 'memory' : 'memories'}`
+      : subTab === 'upcoming'
+        ? `${data.upcoming.filter((u) => u.status !== 'completed').length} upcoming`
+        : `${data.ideas.length} ${data.ideas.length === 1 ? 'idea' : 'ideas'}`;
 
   return (
-    <div className="space-y-5">
-      {/* Clean Heading + Context-Aware "+ Add" (mirrors Skin & Fits) */}
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <h1 className="text-xl sm:text-2xl font-bold font-display tracking-tight text-white">
-            Dates
-          </h1>
-          <p className="text-xs text-zinc-400">Memories, upcoming dates &amp; shared ideas</p>
+    <div className="space-y-4 pb-28 sm:pb-16 text-zinc-100 min-w-0">
+      {/* 1. SHARED STUDIO HEADER (exact parity with Skin & Fits) */}
+      <ScreenHeader
+        eyebrow="SHARED DATE STUDIO"
+        title={headerTitle}
+        subtitle="Memories, upcoming plans, and shared ideas together."
+      />
+
+      {/* 2. NAVIGATION ROW (Memories / Upcoming / Ideas) + Round White "+" Button */}
+      <div className="flex items-center justify-between gap-2.5">
+        <div className="flex-1 flex items-center p-1 rounded-full bg-[#0A0A0F] border border-white/10 shadow-lg">
+          {(
+            [
+              { id: 'memories', label: 'Memories' },
+              { id: 'upcoming', label: 'Upcoming' },
+              { id: 'ideas', label: 'Ideas' },
+            ] as const
+          ).map((t) => {
+            const active = subTab === t.id;
+            return (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setSubTab(t.id)}
+                className={`relative flex-1 min-h-[40px] px-2 sm:px-4 rounded-full text-xs font-semibold flex items-center justify-center transition-colors cursor-pointer ${
+                  active ? 'text-zinc-950 font-bold' : 'text-zinc-400 hover:text-white'
+                }`}
+              >
+                {active && (
+                  <motion.span
+                    layoutId="datesSegmentPill"
+                    transition={spring.pill}
+                    className="absolute inset-0 rounded-full bg-white shadow-md"
+                  />
+                )}
+                <span className="relative z-10">{t.label}</span>
+              </button>
+            );
+          })}
         </div>
 
         <button
           type="button"
           onClick={handleContextAdd}
-          className="h-10 px-4 rounded-full bg-white text-zinc-950 hover:bg-zinc-200 text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer active:scale-95 shrink-0"
+          className="w-11 h-11 rounded-full bg-white hover:bg-zinc-200 text-zinc-950 flex items-center justify-center shadow-lg transition-transform active:scale-95 shrink-0 cursor-pointer"
+          title={addButtonLabel}
+          aria-label={addButtonLabel}
         >
-          <Plus className="w-4 h-4" />
-          <span>{addButtonLabel}</span>
+          <Plus className="w-4 h-4 stroke-[2.5]" />
         </button>
       </div>
 
-      {/* Sub-Navigation Sliding Pill (no count numbers beside tab labels) */}
-      <div className="relative grid grid-cols-3 p-1 rounded-full bg-[#0A0A0F] border border-white/10 w-full sm:w-[360px]">
-        <motion.div
-          initial={false}
-          className="absolute top-1 bottom-1 rounded-full bg-white shadow-sm pointer-events-none"
-          style={{ width: 'calc((100% - 8px) / 3)', left: '4px' }}
-          animate={{ x: `${tabIndex * 100}%` }}
-          transition={spring.pill}
-        />
-        {(
-          [
-            { id: 'memories', label: 'Memories' },
-            { id: 'upcoming', label: 'Upcoming' },
-            { id: 'ideas', label: 'Ideas' },
-          ] as const
-        ).map((t) => {
-          const active = subTab === t.id;
-          return (
+      {/* 3. TODAYROW: Together Anniversary Pill + Search + Filter (+ Random Idea on Ideas) */}
+      <TodayRow
+        title="Together"
+        leftAction={
+          <button
+            type="button"
+            onClick={() => setAnniversaryOpen(true)}
+            className="hit-44 inline-flex items-center gap-2 h-9 px-3.5 rounded-full bg-[#0A0A0F] hover:bg-white/[0.08] border border-white/12 text-xs font-semibold text-white transition-colors active:scale-95 cursor-pointer"
+            title="View & edit couple anniversary milestones"
+          >
+            <Heart className="w-3.5 h-3.5 text-accent-400 shrink-0" />
+            <span className="truncate">
+              {milestoneInfo ? `Together · ${milestoneInfo.label}` : 'Set Anniversary'}
+            </span>
+          </button>
+        }
+        statusText={statusText}
+        showSearchFilter
+        isSearchOpen={searchOpen}
+        onToggleSearch={() => {
+          if (searchOpen) setSearchQuery('');
+          setSearchOpen((v) => !v);
+        }}
+        searchValue={searchQuery}
+        searchPlaceholder={
+          subTab === 'memories'
+            ? 'Search memories, venues, notes...'
+            : subTab === 'upcoming'
+              ? 'Search upcoming dates...'
+              : 'Search ideas, tags...'
+        }
+        onSearchChange={setSearchQuery}
+        sortAction={
+          subTab === 'ideas' && data.ideas.length > 1 ? (
             <button
-              key={t.id}
               type="button"
-              onClick={() => setSubTab(t.id)}
-              className={`relative z-10 h-9 rounded-full text-xs font-semibold flex items-center justify-center transition-colors cursor-pointer ${
-                active ? 'text-zinc-950 font-bold' : 'text-zinc-400 hover:text-white'
-              }`}
+              onClick={() => setRandomIdeaToken((n) => n + 1)}
+              className="hit-44 w-8 h-8 rounded-full bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] text-accent-300 flex items-center justify-center transition-colors active:scale-95 cursor-pointer"
+              title="Pick a random date idea"
+              aria-label="Pick a random date idea"
             >
-              <span>{t.label}</span>
+              <Shuffle className="w-3.5 h-3.5" strokeWidth={1.75} />
             </button>
-          );
-        })}
-      </div>
+          ) : undefined
+        }
+        onOpenFilter={() => setFilterOpen(true)}
+        hasActiveFilters={hasActiveFilters}
+      />
 
       {/* Shared Google Drive Prompt when disconnected */}
       {data.drive.status !== 'connected' && (
@@ -365,6 +471,8 @@ export const DatesDashboard: React.FC<DatesDashboardProps> = ({
       {subTab === 'memories' && (
         <MemoriesGrid
           memories={data.memories}
+          searchQuery={searchQuery}
+          yearFilter={yearFilter}
           onAddMemory={() => {
             setSelectedMemoryId(null);
             setMemorySheetOpen(true);
@@ -385,6 +493,8 @@ export const DatesDashboard: React.FC<DatesDashboardProps> = ({
           todayDate={todayDate}
           outfits={outfits}
           wardrobeItems={wardrobeItems}
+          searchQuery={searchQuery}
+          statusFilter={statusFilter}
           openCreateToken={upcomingCreateToken}
           onBundleChange={onBundleChange}
           onOpenMemoryById={handleOpenMemoryById}
@@ -399,7 +509,10 @@ export const DatesDashboard: React.FC<DatesDashboardProps> = ({
           drive={data.drive}
           hasPartner={Boolean(partnerName)}
           todayDate={todayDate}
+          searchQuery={searchQuery}
+          vibeFilter={vibeFilter}
           openCreateToken={ideaCreateToken}
+          randomSignal={randomIdeaToken}
           onBundleChange={onBundleChange}
           onOpenChatThread={onOpenChatThread}
         />
@@ -427,6 +540,112 @@ export const DatesDashboard: React.FC<DatesDashboardProps> = ({
         onClose={() => setCounterRequest(null)}
         onBundleChange={onBundleChange}
       />
+
+      <AnniversarySheet
+        open={anniversaryOpen}
+        onClose={() => setAnniversaryOpen(false)}
+        anniversaryDate={anniversaryDate}
+        todayDate={todayDate}
+        onSave={onSaveAnniversaryDate}
+      />
+
+      {/* Context Filter Sheet */}
+      <Sheet
+        open={filterOpen}
+        onClose={() => setFilterOpen(false)}
+        eyebrow="FILTER"
+        title={
+          subTab === 'memories'
+            ? 'Filter Memories'
+            : subTab === 'upcoming'
+              ? 'Filter Upcoming Dates'
+              : 'Filter Ideas'
+        }
+      >
+        <div className="space-y-4 pb-2">
+          {subTab === 'memories' && (
+            <div className="flex flex-wrap gap-2">
+              {['all', ...memoryYears].map((yr) => (
+                <button
+                  key={yr}
+                  type="button"
+                  onClick={() => {
+                    setYearFilter(yr);
+                    setFilterOpen(false);
+                  }}
+                  className={`h-9 px-4 rounded-full text-xs font-semibold border cursor-pointer ${
+                    yearFilter === yr
+                      ? 'bg-white text-zinc-950 border-white'
+                      : 'bg-white/[0.04] text-zinc-300 border-white/10 hover:text-white'
+                  }`}
+                >
+                  {yr === 'all' ? 'All Years' : yr}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {subTab === 'upcoming' && (
+            <div className="flex flex-wrap gap-2">
+              {(['all', 'planned', 'confirmed', 'completed'] as const).map((st) => (
+                <button
+                  key={st}
+                  type="button"
+                  onClick={() => {
+                    setStatusFilter(st);
+                    setFilterOpen(false);
+                  }}
+                  className={`h-9 px-4 rounded-full text-xs font-semibold border capitalize cursor-pointer ${
+                    statusFilter === st
+                      ? 'bg-white text-zinc-950 border-white'
+                      : 'bg-white/[0.04] text-zinc-300 border-white/10 hover:text-white'
+                  }`}
+                >
+                  {st === 'all' ? 'All Dates' : st}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {subTab === 'ideas' && (
+            <div className="flex flex-wrap gap-2">
+              {['all', ...DATE_VIBE_TAGS].map((tag) => (
+                <button
+                  key={tag}
+                  type="button"
+                  onClick={() => {
+                    setVibeFilter(tag);
+                    setFilterOpen(false);
+                  }}
+                  className={`h-9 px-4 rounded-full text-xs font-semibold border cursor-pointer ${
+                    vibeFilter === tag
+                      ? 'bg-white text-zinc-950 border-white'
+                      : 'bg-white/[0.04] text-zinc-300 border-white/10 hover:text-white'
+                  }`}
+                >
+                  {tag === 'all' ? 'All Vibes' : tag}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {hasActiveFilters && (
+            <Button
+              type="button"
+              variant="secondary"
+              block
+              onClick={() => {
+                setYearFilter('all');
+                setStatusFilter('all');
+                setVibeFilter('all');
+                setFilterOpen(false);
+              }}
+            >
+              Reset Filter
+            </Button>
+          )}
+        </div>
+      </Sheet>
     </div>
   );
 };

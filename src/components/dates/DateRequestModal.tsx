@@ -2,8 +2,9 @@
 import React, { useEffect, useState } from 'react';
 import { api } from '../../services/apiClient';
 import type { DatesBundle } from '../../types';
-import { Button, Field, Sheet, TextArea, TextInput, useToast } from '../ui';
+import { Button, Field, Sheet, TextArea, useToast } from '../ui';
 import { DuoDatePicker } from '../ui/DuoDatePicker';
+import { DuoTimeField } from '../ui/DuoTimeField';
 
 interface DateRequestModalProps {
   open: boolean;
@@ -96,12 +97,14 @@ export const DateRequestModal: React.FC<DateRequestModalProps> = ({
             value={date}
             onChange={(val) => setDate(val || defaultDate)}
             clearable={false}
+            hideRawValue
           />
-          <Field label="Time" optional>
-            {(props) => (
-              <TextInput {...props} type="time" value={time} onChange={(e) => setTime(e.target.value)} />
-            )}
-          </Field>
+          <DuoTimeField
+            label="Time"
+            value={time}
+            onChange={setTime}
+            optional
+          />
         </div>
 
         <Field label={mode === 'send' ? 'Note' : 'Message'} optional={mode === 'counter'}>

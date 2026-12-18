@@ -29,6 +29,7 @@ export type {
   DateChecklistItem,
   DatePlannedOutfitDoc,
   DateFitRequestDoc,
+  RelationshipMilestoneInfo,
   UpcomingDateStatus,
   DateIdeaStatus,
   DateRequestStatus,
@@ -98,6 +99,7 @@ export interface MeWorkspace {
   id: string;
   role: 'owner' | 'member';
   coupleName?: string;
+  anniversaryDate?: string | null;
   skincareCategories: string[];
   haircareCategories: string[];
   bodycareCategories: string[];

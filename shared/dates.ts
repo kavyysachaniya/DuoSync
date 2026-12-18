@@ -245,3 +245,113 @@ export function buildDateIcsContent(opts: {
   lines.push('END:VEVENT', 'END:VCALENDAR', '');
   return lines.join('\r\n');
 }
+
+export interface RelationshipMilestoneInfo {
+  totalDays: number;
+  years: number;
+  months: number;
+  days: number;
+  label: string;
+  nextMilestoneLabel: string;
+  nextMilestoneDate: string;
+  daysUntilNext: number;
+}
+
+function ordinal(n: number): string {
+  const mod100 = n % 100;
+  if (mod100 >= 11 && mod100 <= 13) return `${n}th`;
+  switch (n % 10) {
+    case 1:
+      return `${n}st`;
+    case 2:
+      return `${n}nd`;
+    case 3:
+      return `${n}rd`;
+    default:
+      return `${n}th`;
+  }
+}
+
+export function computeRelationshipMilestones(
+  anniversaryDate: string,
+  todayDate: string
+): RelationshipMilestoneInfo | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(anniversaryDate) || !/^\d{4}-\d{2}-\d{2}$/.test(todayDate)) {
+    return null;
+  }
+  const startMs = Date.parse(`${anniversaryDate}T12:00:00Z`);
+  const todayMs = Date.parse(`${todayDate}T12:00:00Z`);
+  const totalDays = Math.max(0, Math.round((todayMs - startMs) / 86_400_000));
+
+  const [sy, sm, sd] = anniversaryDate.split('-').map(Number);
+  const [ty, tm, td] = todayDate.split('-').map(Number);
+
+  let years = ty - sy;
+  let months = tm - sm;
+  let days = td - sd;
+  if (days < 0) {
+    months -= 1;
+    const prevMonthDays = new Date(Date.UTC(ty, tm - 1, 0)).getUTCDate();
+    days += prevMonthDays;
+  }
+  if (months < 0) {
+    years -= 1;
+    months += 12;
+  }
+  if (years < 0) {
+    years = 0;
+    months = 0;
+    days = 0;
+  }
+
+  const label =
+    years > 0
+      ? months > 0
+        ? `${years}y ${months}m`
+        : `${years} ${years === 1 ? 'year' : 'years'}`
+      : months > 0
+        ? `${months}m ${days}d`
+        : `${totalDays} ${totalDays === 1 ? 'day' : 'days'}`;
+
+  // Compare next round-day milestone (100, 200, ..., 500, 1000, 1500, 2000...) vs next annual anniversary
+  const dayTargets = [100, 200, 300, 500, 750, 1000, 1500, 2000, 2500, 3000, 3650, 5000];
+  const nextRoundDays = dayTargets.find((n) => n > totalDays);
+  const roundCandidate =
+    nextRoundDays !== undefined
+      ? {
+          label: `${nextRoundDays} Days`,
+          daysUntil: nextRoundDays - totalDays,
+          date: new Date(startMs + nextRoundDays * 86_400_000).toISOString().slice(0, 10),
+        }
+      : null;
+
+  let nextAnnivYear = ty;
+  let annivIso = `${nextAnnivYear}-${String(sm).padStart(2, '0')}-${String(sd).padStart(2, '0')}`;
+  if (annivIso <= todayDate) {
+    nextAnnivYear += 1;
+    annivIso = `${nextAnnivYear}-${String(sm).padStart(2, '0')}-${String(sd).padStart(2, '0')}`;
+  }
+  const annivNum = Math.max(1, nextAnnivYear - sy);
+  const annivDaysUntil = Math.max(0, Math.round((Date.parse(`${annivIso}T12:00:00Z`) - todayMs) / 86_400_000));
+  const annivCandidate = {
+    label: `${ordinal(annivNum)} Anniversary`,
+    daysUntil: annivDaysUntil,
+    date: annivIso,
+  };
+
+  const chosen =
+    roundCandidate && roundCandidate.daysUntil < annivCandidate.daysUntil
+      ? roundCandidate
+      : annivCandidate;
+
+  return {
+    totalDays,
+    years,
+    months,
+    days,
+    label,
+    nextMilestoneLabel: chosen.label,
+    nextMilestoneDate: chosen.date,
+    daysUntilNext: chosen.daysUntil,
+  };
+}

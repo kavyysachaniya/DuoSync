@@ -7,7 +7,7 @@ const { setTestDriveDriver } = await import('../server/googleDrive.js');
 const { sendDueUpcomingDateReminders } = await import('../server/dateReminders.js');
 const { setTestPushTransport } = await import('../server/pushDelivery.js');
 const { setTestEmailTransport } = await import('../server/email.js');
-const { buildDateIcsContent, googleMapsSearchUrl } = await import('../shared/dates.js');
+const { buildDateIcsContent, computeRelationshipMilestones, googleMapsSearchUrl } = await import('../shared/dates.js');
 
 describe('Dates section API (v4.0.0)', () => {
   let srv: Awaited<ReturnType<typeof startServer>>;
@@ -474,5 +474,33 @@ describe('Dates section API (v4.0.0)', () => {
     assert.ok(ics.includes('LOCATION:Sabarmati Riverfront\\, Ahmedabad'));
 
     setTestEmailTransport(null);
+  });
+
+  it('persists workspace anniversaryDate across both partners and computes relationship milestones', async () => {
+    const { a, b } = await pairedCouple(
+      srv.base,
+      { email: 'her.anniv@example.com', name: 'Sneha', gender: 'female' },
+      { email: 'him.anniv@example.com', name: 'Kavy', gender: 'male' }
+    );
+
+    const setRes = await a.patch('/api/workspace/settings', { anniversaryDate: '2025-08-18' });
+    assert.equal(setRes.status, 200);
+    assert.equal(setRes.body.me.workspace.anniversaryDate, '2025-08-18');
+
+    const bMe = await b.get('/api/auth/me');
+    assert.equal(bMe.status, 200);
+    assert.equal(bMe.body.me.workspace.anniversaryDate, '2025-08-18');
+
+    const clrRes = await b.patch('/api/workspace/settings', { anniversaryDate: null });
+    assert.equal(clrRes.status, 200);
+    assert.equal(clrRes.body.me.workspace.anniversaryDate, null);
+
+    const stats = computeRelationshipMilestones('2025-08-18', '2026-12-18');
+    assert.ok(stats);
+    assert.equal(stats.years, 1);
+    assert.equal(stats.months, 4);
+    assert.equal(stats.label, '1y 4m');
+    assert.ok(stats.totalDays >= 485);
+    assert.equal(stats.nextMilestoneLabel, '500 Days');
   });
 });

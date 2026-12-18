@@ -97,6 +97,96 @@ const HOURS = [12, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
 const PERIODS: Period[] = ['AM', 'PM'];
 const two = (n: number) => String(n).padStart(2, '0');
 
+interface TimeWheelSheetProps {
+  open: boolean;
+  onClose: () => void;
+  eyebrow?: string;
+  label: string;
+  value: string;
+  hint?: string;
+  onSave: (time: string) => void;
+}
+
+export const TimeWheelSheet: React.FC<TimeWheelSheetProps> = ({
+  open,
+  onClose,
+  eyebrow = 'Select time',
+  label,
+  value,
+  hint,
+  onSave,
+}) => {
+  const [draft, setDraft] = useState<TimeParts>(() => toParts(value || '19:00'));
+
+  useEffect(() => {
+    if (open) setDraft(toParts(value || '19:00'));
+  }, [open, value]);
+
+  const chosen = fromParts(draft);
+  const set = (change: Partial<TimeParts>) => setDraft((d) => ({ ...d, ...change }));
+
+  return (
+    <Sheet
+      open={open}
+      onClose={onClose}
+      eyebrow={eyebrow}
+      title={label}
+      footer={
+        <Button
+          block
+          onClick={() => {
+            onClose();
+            if (chosen !== value) onSave(chosen);
+          }}
+        >
+          Set for {draft.hour}:{two(draft.minute)} {draft.period}
+        </Button>
+      }
+    >
+      <div className="relative mx-auto flex w-full max-w-[300px] gap-2">
+        <span
+          aria-hidden
+          className="pointer-events-none absolute inset-x-0 top-1/2 -translate-y-1/2 rounded-2xl border border-accent-500/25 bg-accent-500/10"
+          style={{ height: ROW }}
+        />
+        <div
+          className="relative flex w-full gap-1"
+          style={{
+            maskImage: 'linear-gradient(to bottom, transparent, black 30%, black 70%, transparent)',
+            WebkitMaskImage: 'linear-gradient(to bottom, transparent, black 30%, black 70%, transparent)',
+          }}
+        >
+          <Wheel label="Hour" values={HOURS} value={draft.hour} show={String} onChange={(hour) => set({ hour })} />
+          <Wheel label="Minute" values={minuteChoices(draft.minute)} value={draft.minute} show={two} onChange={(minute) => set({ minute })} />
+          <Wheel label="AM or PM" values={PERIODS} value={draft.period} show={String} onChange={(period) => set({ period })} />
+        </div>
+      </div>
+
+      <div className="grid grid-cols-4 gap-2" role="group" aria-label="Quick choices">
+        {PRESETS.map((p) => {
+          const on = chosen === p.time;
+          return (
+            <button
+              key={p.label}
+              type="button"
+              aria-pressed={on}
+              onClick={() => setDraft(toParts(p.time))}
+              className={`min-h-[44px] min-w-0 rounded-xl border px-1 text-[11px] font-semibold transition-colors active:scale-95 ${
+                on
+                  ? 'border-accent-500 bg-accent-500 text-zinc-950'
+                  : 'border-white/10 bg-white/[0.03] text-zinc-400 hover:border-white/25 hover:text-white'
+              }`}
+            >
+              {p.label}
+            </button>
+          );
+        })}
+      </div>
+      {hint && <p className="text-center text-xs leading-relaxed text-zinc-500">{hint}</p>}
+    </Sheet>
+  );
+};
+
 interface Props {
   label: string;
   /** HH:MM */
@@ -109,10 +199,7 @@ interface Props {
 
 export const TimePicker: React.FC<Props> = ({ label, value, disabled, hint, onSave }) => {
   const [open, setOpen] = useState(false);
-  const [draft, setDraft] = useState<TimeParts>(() => toParts(value));
   const shown = toParts(value);
-  const chosen = fromParts(draft);
-  const set = (change: Partial<TimeParts>) => setDraft((d) => ({ ...d, ...change }));
 
   return (
     <>
@@ -121,10 +208,7 @@ export const TimePicker: React.FC<Props> = ({ label, value, disabled, hint, onSa
         disabled={disabled}
         aria-haspopup="dialog"
         aria-label={`${label}: ${shown.hour}:${two(shown.minute)} ${shown.period}. Change`}
-        onClick={() => {
-          setDraft(toParts(value));
-          setOpen(true);
-        }}
+        onClick={() => setOpen(true)}
         className="flex min-h-[60px] w-full items-center gap-3 rounded-2xl border border-white/10 bg-white/[0.04] px-3 text-left transition-colors hover:border-white/20 hover:bg-white/[0.06] active:scale-[0.99] disabled:opacity-60"
       >
         <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-accent-500/15 text-accent-300">
@@ -140,51 +224,15 @@ export const TimePicker: React.FC<Props> = ({ label, value, disabled, hint, onSa
         <ChevronRight className="h-4 w-4 shrink-0 text-zinc-500" aria-hidden />
       </button>
 
-      <Sheet
+      <TimeWheelSheet
         open={open}
         onClose={() => setOpen(false)}
         eyebrow="Daily reminder"
-        title={label}
-        footer={
-          <Button
-            block
-            onClick={() => {
-              setOpen(false);
-              if (chosen !== value) onSave(chosen);
-            }}
-          >
-            Set for {draft.hour}:{two(draft.minute)} {draft.period}
-          </Button>
-        }
-      >
-        <div className="relative mx-auto flex w-full max-w-[300px] gap-2">
-          {/* The band the chosen row sits in, and a fade towards the ends of the wheels. */}
-          <span aria-hidden className="pointer-events-none absolute inset-x-0 top-1/2 -translate-y-1/2 rounded-2xl border border-accent-500/25 bg-accent-500/10" style={{ height: ROW }} />
-          <div className="relative flex w-full gap-1" style={{ maskImage: 'linear-gradient(to bottom, transparent, black 30%, black 70%, transparent)', WebkitMaskImage: 'linear-gradient(to bottom, transparent, black 30%, black 70%, transparent)' }}>
-            <Wheel label="Hour" values={HOURS} value={draft.hour} show={String} onChange={(hour) => set({ hour })} />
-            <Wheel label="Minute" values={minuteChoices(draft.minute)} value={draft.minute} show={two} onChange={(minute) => set({ minute })} />
-            <Wheel label="AM or PM" values={PERIODS} value={draft.period} show={String} onChange={(period) => set({ period })} />
-          </div>
-        </div>
-
-        <div className="grid grid-cols-4 gap-2" role="group" aria-label="Quick choices">
-          {PRESETS.map((p) => {
-            const on = chosen === p.time;
-            return (
-              <button
-                key={p.label}
-                type="button"
-                aria-pressed={on}
-                onClick={() => setDraft(toParts(p.time))}
-                className={`min-h-[44px] min-w-0 rounded-xl border px-1 text-[11px] font-semibold transition-colors active:scale-95 ${on ? 'border-accent-500 bg-accent-500 text-zinc-950' : 'border-white/10 bg-white/[0.03] text-zinc-400 hover:border-white/25 hover:text-white'}`}
-              >
-                {p.label}
-              </button>
-            );
-          })}
-        </div>
-        {hint && <p className="text-center text-xs leading-relaxed text-zinc-500">{hint}</p>}
-      </Sheet>
+        label={label}
+        value={value}
+        hint={hint}
+        onSave={onSave}
+      />
     </>
   );
 };

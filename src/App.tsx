@@ -632,6 +632,18 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
     return map;
   }, [ws.completionSet]);
 
+  const handleSaveAnniversaryDate = useCallback(
+    async (anniversaryDate: string | null) => {
+      try {
+        setMe(await api.workspace.updateSettings({ anniversaryDate }));
+      } catch (err) {
+        toastError(err instanceof Error ? err.message : 'Could not update anniversary date.');
+        throw err;
+      }
+    },
+    [setMe, toastError]
+  );
+
   const categoryKey = (segment: CareSegment) =>
     segment === 'skincare' ? 'skincareCategories' : segment === 'haircare' ? 'haircareCategories' : 'bodycareCategories';
 
@@ -1115,14 +1127,17 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
               <Suspense fallback={<DashboardFallback section="wardrobe" />}>
                 <DatesDashboard
                   currentUserId={me.user.id}
+                  selfName={selfProfile.name}
                   partnerId={me.partner?.userId ?? null}
                   partnerName={partnerProfile?.name ?? me.partner?.displayName ?? null}
+                  anniversaryDate={workspace.anniversaryDate ?? null}
                   todayDate={todayDate}
                   bundle={datesState.bundle}
                   loading={datesState.loading}
                   outfits={ws.outfits}
                   wardrobeItems={ws.wardrobeItems}
                   requestedSubTab={datesSubTabNav}
+                  onSaveAnniversaryDate={handleSaveAnniversaryDate}
                   onBundleChange={datesState.applyBundle}
                   onOpenSettings={() => {
                     setAccountMounted(true);
