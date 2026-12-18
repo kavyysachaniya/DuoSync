@@ -10,6 +10,7 @@ import { DrivePhotoImg } from './DrivePhotoImg';
 import { DateRequestModal } from './DateRequestModal';
 import { CustomFieldsEditor } from './CustomFieldsEditor';
 import { FullScreenDateModal } from './FullScreenDateModal';
+import { collectMergedVibeTags } from './bentoLayout';
 
 interface DateIdeasViewProps {
   ideas: DateIdeaDoc[];
@@ -61,8 +62,9 @@ export const DateIdeasView: React.FC<DateIdeasViewProps> = ({
 
   const filtered = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
+    const vf = vibeFilter.trim().toLowerCase();
     return ideas.filter((idea) => {
-      if (vibeFilter !== 'all' && !idea.vibeTags.includes(vibeFilter)) return false;
+      if (vf !== 'all' && !idea.vibeTags.some((t) => t.toLowerCase() === vf)) return false;
       if (!q) return true;
       return (
         idea.title.toLowerCase().includes(q) ||
@@ -238,27 +240,30 @@ export const DateIdeasView: React.FC<DateIdeasViewProps> = ({
         </p>
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
-          {filtered.map((idea) => {
+          {filtered.map((idea, idx) => {
             const hasImage = Boolean(idea.refDriveFileId || idea.refThumbnailUrl);
+            const fullWidthLg = idx === filtered.length - 1 && filtered.length % 2 === 1;
             return (
               <button
                 key={idea.id}
                 type="button"
                 onClick={() => openDetail(idea)}
-                className="group w-full text-left rounded-[24px] bg-[#0A0A0F] border border-white/[0.08] hover:border-white/25 overflow-hidden transition-all cursor-pointer active:scale-[0.99] grid grid-cols-[112px_1fr] sm:grid-cols-[136px_1fr] min-h-[118px]"
+                className={`group w-full text-left rounded-[24px] bg-[#0A0A0F] border border-white/[0.08] hover:border-white/25 overflow-hidden transition-all cursor-pointer active:scale-[0.99] grid grid-cols-[112px_1fr] sm:grid-cols-[136px_1fr] min-h-[120px] ${
+                  fullWidthLg ? 'lg:col-span-2' : ''
+                }`}
               >
                 {/* Left Bento Reference Photo or Editorial Wishlist Cover */}
                 {hasImage ? (
-                  <div className="relative h-full bg-zinc-950 overflow-hidden">
+                  <div className="relative h-full min-h-[120px] bg-zinc-950 border-r border-white/[0.08] overflow-hidden">
                     <DrivePhotoImg
                       photoId={idea.id}
                       thumbnailUrl={idea.refThumbnailUrl}
                       alt={idea.title}
-                      className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-[1.04]"
+                      className="absolute inset-0 w-full h-full object-cover transition-transform duration-500 group-hover:scale-[1.04]"
                     />
                   </div>
                 ) : (
-                  <div className="relative h-full bg-gradient-to-br from-accent-500/15 via-white/[0.03] to-black border-r border-white/[0.07] p-3 flex flex-col justify-between">
+                  <div className="relative h-full min-h-[120px] bg-gradient-to-br from-accent-500/15 via-white/[0.03] to-black border-r border-white/[0.07] p-3 flex flex-col justify-between">
                     <span className="text-[10px] font-semibold uppercase tracking-wider text-accent-400 truncate">
                       {idea.vibeTags[0] || 'Wishlist'}
                     </span>
@@ -308,7 +313,9 @@ export const DateIdeasView: React.FC<DateIdeasViewProps> = ({
                       <ChevronRight className="w-4 h-4 text-zinc-500 group-hover:text-white transition-colors shrink-0" />
                     </div>
 
-                    <h4 className="text-base font-bold font-display text-white truncate">{idea.title}</h4>
+                    <h4 className="text-[15px] font-bold font-display text-white line-clamp-2 leading-snug">
+                      {idea.title}
+                    </h4>
                     {idea.description && (
                       <p className="text-xs text-zinc-400 line-clamp-2 leading-relaxed">{idea.description}</p>
                     )}
@@ -449,7 +456,7 @@ export const DateIdeasView: React.FC<DateIdeasViewProps> = ({
             <div className="space-y-1.5">
               <span className="block text-xs font-medium text-zinc-400">Vibe Tags (optional)</span>
               <div className="flex flex-wrap gap-1.5">
-                {DATE_VIBE_TAGS.map((tag) => {
+                {collectMergedVibeTags(DATE_VIBE_TAGS, active ? [active] : []).map((tag) => {
                   const activeTag = vibeTags.includes(tag);
                   return (
                     <button

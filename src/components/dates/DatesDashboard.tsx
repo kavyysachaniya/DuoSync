@@ -30,6 +30,7 @@ import { UpcomingDatesView } from './UpcomingDatesView';
 import { DateIdeasView } from './DateIdeasView';
 import { DateRequestModal } from './DateRequestModal';
 import { AnniversarySheet } from './AnniversarySheet';
+import { collectMergedVibeTags } from './bentoLayout';
 
 const SUB_TAB_STORAGE_KEY = 'duosync_dates_active_tab';
 
@@ -201,17 +202,46 @@ export const DatesDashboard: React.FC<DatesDashboardProps> = ({
           <Skeleton className="h-8 w-64 rounded" />
           <Skeleton className="h-4 w-72 rounded" />
         </div>
-        <div className="h-12 rounded-full bg-[#0A0A0F] border border-white/[0.06]" />
-        <div className="grid grid-cols-2 lg:grid-cols-3 gap-3">
-          {[0, 1, 2, 3].map((k) => (
-            <div key={k} className="rounded-[22px] bg-[#0A0A0F] border border-white/[0.06] overflow-hidden">
-              <Skeleton className="aspect-[4/3] w-full" />
-              <div className="p-3 space-y-2">
-                <Skeleton className="h-3.5 w-28 rounded" />
-                <Skeleton className="h-3 w-20 rounded" />
+        <div className="flex items-center gap-2.5">
+          <Skeleton className="flex-1 h-12 rounded-full" />
+          <Skeleton className="w-11 h-11 rounded-full shrink-0" />
+        </div>
+        <div className="border-y border-white/[0.08] py-3 flex items-center justify-between">
+          <Skeleton className="h-9 w-36 rounded-full" />
+          <div className="flex items-center gap-1.5">
+            <Skeleton className="h-4 w-16 rounded" />
+            <Skeleton className="w-8 h-8 rounded-full" />
+            <Skeleton className="w-8 h-8 rounded-full" />
+          </div>
+        </div>
+        <div className="space-y-3.5">
+          {/* Full-width Bento hero skeleton */}
+          <div className="rounded-[24px] bg-[#0A0A0F] border border-white/[0.06] overflow-hidden">
+            <Skeleton className="h-52 sm:h-64 w-full" />
+            <div className="p-3.5 sm:p-4 flex items-center gap-3.5">
+              <Skeleton className="w-13 h-14 rounded-2xl shrink-0" />
+              <div className="flex-1 space-y-2">
+                <Skeleton className="h-4 w-44 rounded" />
+                <Skeleton className="h-3 w-32 rounded" />
               </div>
             </div>
-          ))}
+          </div>
+          {/* Full-width horizontal Bento tile skeletons */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
+            {[0, 1].map((k) => (
+              <div
+                key={k}
+                className="rounded-[24px] bg-[#0A0A0F] border border-white/[0.06] overflow-hidden grid grid-cols-[120px_1fr] min-h-[132px]"
+              >
+                <Skeleton className="h-full w-full" />
+                <div className="p-3.5 space-y-2">
+                  <Skeleton className="h-3 w-20 rounded" />
+                  <Skeleton className="h-4 w-40 rounded" />
+                  <Skeleton className="h-3 w-28 rounded" />
+                </div>
+              </div>
+            ))}
+          </div>
         </div>
       </div>
     );
@@ -300,7 +330,7 @@ export const DatesDashboard: React.FC<DatesDashboardProps> = ({
           <button
             type="button"
             onClick={() => setAnniversaryOpen(true)}
-            className="hit-44 inline-flex items-center gap-2 h-9 px-3.5 rounded-full bg-[#0A0A0F] hover:bg-white/[0.08] border border-white/12 text-xs font-semibold text-white transition-colors active:scale-95 cursor-pointer"
+            className="hit-44 inline-flex items-center gap-1.5 sm:gap-2 h-9 px-3 sm:px-3.5 max-w-full overflow-hidden rounded-full bg-[#0A0A0F] hover:bg-white/[0.08] border border-white/12 text-xs font-semibold text-white transition-colors active:scale-95 cursor-pointer"
             title="View & edit couple anniversary milestones"
           >
             <Heart className="w-3.5 h-3.5 text-accent-400 shrink-0" />
@@ -609,23 +639,29 @@ export const DatesDashboard: React.FC<DatesDashboardProps> = ({
 
           {subTab === 'ideas' && (
             <div className="flex flex-wrap gap-2">
-              {['all', ...DATE_VIBE_TAGS].map((tag) => (
-                <button
-                  key={tag}
-                  type="button"
-                  onClick={() => {
-                    setVibeFilter(tag);
-                    setFilterOpen(false);
-                  }}
-                  className={`h-9 px-4 rounded-full text-xs font-semibold border cursor-pointer ${
-                    vibeFilter === tag
-                      ? 'bg-white text-zinc-950 border-white'
-                      : 'bg-white/[0.04] text-zinc-300 border-white/10 hover:text-white'
-                  }`}
-                >
-                  {tag === 'all' ? 'All Vibes' : tag}
-                </button>
-              ))}
+              {['all', ...collectMergedVibeTags(DATE_VIBE_TAGS, data.ideas)].map((tag) => {
+                const selected =
+                  tag === 'all'
+                    ? vibeFilter === 'all'
+                    : vibeFilter.toLowerCase() === tag.toLowerCase();
+                return (
+                  <button
+                    key={tag}
+                    type="button"
+                    onClick={() => {
+                      setVibeFilter(tag);
+                      setFilterOpen(false);
+                    }}
+                    className={`h-9 px-4 rounded-full text-xs font-semibold border cursor-pointer ${
+                      selected
+                        ? 'bg-white text-zinc-950 border-white'
+                        : 'bg-white/[0.04] text-zinc-300 border-white/10 hover:text-white'
+                    }`}
+                  >
+                    {tag === 'all' ? 'All Vibes' : tag}
+                  </button>
+                );
+              })}
             </div>
           )}
 

@@ -3,6 +3,7 @@ import React, { useMemo } from 'react';
 import { Clock, MapPin, Plus } from 'lucide-react';
 import { formatTime12h, formatYmdCalendarParts } from '../../../shared/dates';
 import type { DateMemoryDoc } from '../../types';
+import { computeMemoryBentoPlacements } from './bentoLayout';
 import { DrivePhotoImg } from './DrivePhotoImg';
 
 interface MemoriesGridProps {
@@ -105,18 +106,15 @@ export const MemoriesGrid: React.FC<MemoriesGridProps> = ({
             </span>
           </div>
 
-          {/* Full-width on mobile; smart Bento layout per photo count */}
+          {/* Full-width on mobile; parity-balanced Bento layout on lg+ */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
-            {list.map((mem) => {
-              const cover =
-                mem.photos.find((p) => p.id === mem.coverPhotoId) || mem.photos[0] || null;
-              const extras = cover ? mem.photos.filter((p) => p.id !== cover.id) : [];
+            {computeMemoryBentoPlacements(list).map(({ memory: mem, variant, fullWidthLg, cover, extras }) => {
               const dp = formatYmdCalendarParts(mem.memoryDate);
               const snippet = mem.moments || mem.description || mem.whereWent;
 
-              // Case 1: Multi-photo Bento Collage (2+ photos)
-              if (cover && extras.length > 0) {
-                const showThree = extras.length >= 2;
+              // Case 1: Multi-photo Bento Collage (2 or 3+ photos)
+              if (cover && (variant === 'hero-3plus' || variant === 'hero-2')) {
+                const showThree = variant === 'hero-3plus';
                 const extraCount = mem.photos.length - 3;
                 return (
                   <button
@@ -124,42 +122,42 @@ export const MemoriesGrid: React.FC<MemoriesGridProps> = ({
                     type="button"
                     onClick={() => onOpenMemory(mem)}
                     className={`group w-full text-left rounded-[24px] bg-[#0A0A0F] border border-white/[0.08] hover:border-white/25 overflow-hidden transition-all cursor-pointer active:scale-[0.99] flex flex-col ${
-                      showThree ? 'lg:col-span-2' : ''
+                      fullWidthLg ? 'lg:col-span-2' : ''
                     }`}
                   >
                     {/* Top Bento Media Collage */}
                     <div
-                      className={`w-full grid gap-1 bg-black p-1.5 pb-0 ${
+                      className={`relative w-full shrink-0 overflow-hidden grid gap-1 bg-black p-1.5 pb-0 ${
                         showThree
-                          ? 'h-52 sm:h-64 grid-cols-[1.6fr_1fr]'
-                          : 'h-48 sm:h-52 grid-cols-2'
+                          ? 'h-52 sm:h-64 grid-cols-[1.55fr_1fr]'
+                          : 'h-48 sm:h-56 grid-cols-2'
                       }`}
                     >
-                      <div className="relative h-full rounded-2xl overflow-hidden bg-zinc-950">
+                      <div className="relative h-full min-h-0 rounded-2xl overflow-hidden bg-zinc-950 ring-1 ring-inset ring-white/[0.08]">
                         <DrivePhotoImg
                           photoId={cover.id}
                           thumbnailUrl={cover.thumbnailUrl}
                           alt={mem.title}
-                          className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-[1.03]"
+                          className="absolute inset-0 w-full h-full object-cover transition-transform duration-500 group-hover:scale-[1.03]"
                         />
                       </div>
 
                       {showThree ? (
-                        <div className="grid grid-rows-2 gap-1 h-full">
-                          <div className="relative rounded-2xl overflow-hidden bg-zinc-950">
+                        <div className="grid grid-rows-[minmax(0,1fr)_minmax(0,1fr)] gap-1 h-full min-h-0 overflow-hidden">
+                          <div className="relative h-full min-h-0 rounded-2xl overflow-hidden bg-zinc-950 ring-1 ring-inset ring-white/[0.08]">
                             <DrivePhotoImg
                               photoId={extras[0].id}
                               thumbnailUrl={extras[0].thumbnailUrl}
                               alt=""
-                              className="w-full h-full object-cover"
+                              className="absolute inset-0 w-full h-full object-cover"
                             />
                           </div>
-                          <div className="relative rounded-2xl overflow-hidden bg-zinc-950">
+                          <div className="relative h-full min-h-0 rounded-2xl overflow-hidden bg-zinc-950 ring-1 ring-inset ring-white/[0.08]">
                             <DrivePhotoImg
                               photoId={extras[1].id}
                               thumbnailUrl={extras[1].thumbnailUrl}
                               alt=""
-                              className="w-full h-full object-cover"
+                              className="absolute inset-0 w-full h-full object-cover"
                             />
                             {extraCount > 0 && (
                               <span className="absolute inset-0 bg-black/55 flex items-center justify-center text-xs font-mono font-bold text-white">
@@ -169,15 +167,19 @@ export const MemoriesGrid: React.FC<MemoriesGridProps> = ({
                           </div>
                         </div>
                       ) : (
-                        <div className="relative h-full rounded-2xl overflow-hidden bg-zinc-950">
+                        <div className="relative h-full min-h-0 rounded-2xl overflow-hidden bg-zinc-950 ring-1 ring-inset ring-white/[0.08]">
                           <DrivePhotoImg
                             photoId={extras[0].id}
                             thumbnailUrl={extras[0].thumbnailUrl}
                             alt=""
-                            className="w-full h-full object-cover"
+                            className="absolute inset-0 w-full h-full object-cover"
                           />
                         </div>
                       )}
+
+                      <span className="pointer-events-none absolute top-3 right-3 px-2.5 py-0.5 rounded-full bg-black/70 backdrop-blur-md border border-white/15 text-[10px] font-mono font-medium text-white shadow-sm">
+                        {mem.photos.length} photos
+                      </span>
                     </div>
 
                     {/* Bottom Aligned Details Bento Strip */}
@@ -192,23 +194,18 @@ export const MemoriesGrid: React.FC<MemoriesGridProps> = ({
                       </div>
 
                       <div className="min-w-0 flex-1 space-y-1">
-                        <div className="flex items-center justify-between gap-2">
-                          <h4 className="text-base font-bold font-display text-white truncate">
-                            {mem.title}
-                          </h4>
-                          <span className="px-2 py-0.5 rounded-full bg-white/[0.05] border border-white/10 text-[10px] font-mono text-zinc-300 shrink-0">
-                            {mem.photos.length} photos
-                          </span>
-                        </div>
+                        <h4 className="text-base font-bold font-display text-white line-clamp-2 sm:truncate">
+                          {mem.title}
+                        </h4>
                         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-zinc-400">
                           {mem.memoryTime && (
-                            <span className="inline-flex items-center gap-1 font-mono text-zinc-300">
+                            <span className="inline-flex items-center gap-1 font-mono text-zinc-300 shrink-0">
                               <Clock className="w-3 h-3 text-accent-400 shrink-0" />
                               <span>{formatTime12h(mem.memoryTime)}</span>
                             </span>
                           )}
                           {mem.venue && (
-                            <span className="inline-flex items-center gap-1 truncate">
+                            <span className="inline-flex items-center gap-1 min-w-0 max-w-full">
                               <MapPin className="w-3 h-3 text-accent-400 shrink-0" />
                               <span className="truncate">{mem.venue}</span>
                             </span>
@@ -229,16 +226,20 @@ export const MemoriesGrid: React.FC<MemoriesGridProps> = ({
                   key={mem.id}
                   type="button"
                   onClick={() => onOpenMemory(mem)}
-                  className="group w-full text-left rounded-[24px] bg-[#0A0A0F] border border-white/[0.08] hover:border-white/25 overflow-hidden transition-all cursor-pointer active:scale-[0.99] grid grid-cols-[118px_1fr] sm:grid-cols-[148px_1fr] min-h-[124px]"
+                  className={`group w-full text-left rounded-[24px] bg-[#0A0A0F] border border-white/[0.08] hover:border-white/25 overflow-hidden transition-all cursor-pointer active:scale-[0.99] grid min-h-[132px] ${
+                    cover
+                      ? 'grid-cols-[120px_1fr] sm:grid-cols-[144px_1fr]'
+                      : 'grid-cols-[104px_1fr] sm:grid-cols-[120px_1fr]'
+                  } ${fullWidthLg ? 'lg:col-span-2' : ''}`}
                 >
                   {/* Left Bento Media / Default Date Tile */}
                   {cover ? (
-                    <div className="relative h-full bg-zinc-950 overflow-hidden">
+                    <div className="relative h-full min-h-[132px] bg-zinc-950 border-r border-white/[0.08] overflow-hidden">
                       <DrivePhotoImg
                         photoId={cover.id}
                         thumbnailUrl={cover.thumbnailUrl}
                         alt={mem.title}
-                        className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-[1.04]"
+                        className="absolute inset-0 w-full h-full object-cover transition-transform duration-500 group-hover:scale-[1.04]"
                       />
                       <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-transparent to-transparent pointer-events-none" />
                       <div className="absolute bottom-2 left-2.5 px-2 py-0.5 rounded-lg bg-black/75 border border-white/15 text-[10px] font-mono text-white">
@@ -246,7 +247,7 @@ export const MemoriesGrid: React.FC<MemoriesGridProps> = ({
                       </div>
                     </div>
                   ) : (
-                    <div className="relative h-full bg-gradient-to-br from-accent-500/15 via-white/[0.03] to-black border-r border-white/[0.07] p-3 flex flex-col justify-between">
+                    <div className="relative h-full min-h-[132px] bg-gradient-to-br from-accent-500/15 via-white/[0.03] to-black border-r border-white/[0.07] p-3 flex flex-col justify-between">
                       <div className="flex items-center justify-between text-[10px] font-mono text-zinc-400">
                         <span>{dp.weekday}</span>
                         <span>{dp.year}</span>
@@ -260,7 +261,7 @@ export const MemoriesGrid: React.FC<MemoriesGridProps> = ({
                         </span>
                       </div>
                       <div className="flex items-center gap-1.5 text-[10px] text-zinc-500">
-                        <svg viewBox="0 0 24 24" fill="none" className="w-3 h-3 text-accent-400/80" aria-hidden="true">
+                        <svg viewBox="0 0 24 24" fill="none" className="w-3 h-3 text-accent-400/80 shrink-0" aria-hidden="true">
                           <rect x="3" y="5" width="18" height="14" rx="3" stroke="currentColor" strokeWidth="1.7" />
                           <circle cx="8.5" cy="10" r="1.3" stroke="currentColor" strokeWidth="1.6" />
                           <path d="M5 17l4.5-4.2a1.4 1.4 0 0 1 2 .1L15 16l2-1.8a1.4 1.4 0 0 1 2 0L21 15.5" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
@@ -278,12 +279,12 @@ export const MemoriesGrid: React.FC<MemoriesGridProps> = ({
                           {dp.monthShort} {dp.day}, {dp.year}
                         </span>
                         {mem.memoryTime && (
-                          <span className="shrink-0 text-zinc-300">
+                          <span className="shrink-0 whitespace-nowrap text-zinc-300">
                             {formatTime12h(mem.memoryTime)}
                           </span>
                         )}
                       </div>
-                      <h4 className="text-base font-bold font-display text-white truncate">
+                      <h4 className="text-[15px] font-bold font-display text-white line-clamp-2 leading-snug">
                         {mem.title}
                       </h4>
                       {mem.venue && (
@@ -300,11 +301,11 @@ export const MemoriesGrid: React.FC<MemoriesGridProps> = ({
                     </div>
 
                     {mem.customFields.length > 0 && (
-                      <div className="flex flex-wrap gap-1 pt-0.5">
+                      <div className="flex flex-wrap gap-1 pt-0.5 min-w-0">
                         {mem.customFields.slice(0, 2).map((cf, idx) => (
                           <span
                             key={idx}
-                            className="px-2 py-0.5 rounded-full bg-white/[0.04] border border-white/[0.08] text-[10px] text-zinc-300 truncate max-w-[140px]"
+                            className="px-2 py-0.5 rounded-full bg-white/[0.04] border border-white/[0.08] text-[10px] text-zinc-300 truncate max-w-full sm:max-w-[185px]"
                           >
                             {cf.label}: {cf.value}
                           </span>

@@ -430,7 +430,7 @@ export const UpcomingDatesView: React.FC<UpcomingDatesViewProps> = ({
         </p>
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
-          {filtered.map((d) => {
+          {filtered.map((d, idx) => {
             const badge = STATUS_BADGE[d.status];
             const masked = Boolean(d.surpriseHiddenForViewer);
             const fitCount = Object.keys(d.plannedOutfits || {}).length;
@@ -438,12 +438,15 @@ export const UpcomingDatesView: React.FC<UpcomingDatesViewProps> = ({
             const hasFitAsk = d.fitRequest && d.fitRequest.requestedBy !== currentUserId;
             const dp = formatYmdCalendarParts(d.plannedDate);
             const linkedList = Object.values(d.plannedOutfits || {});
+            const fullWidthLg = idx === filtered.length - 1 && filtered.length % 2 === 1;
             return (
               <button
                 key={d.id}
                 type="button"
                 onClick={() => openDetail(d)}
-                className="group w-full text-left rounded-[24px] bg-[#0A0A0F] border border-white/[0.08] hover:border-white/25 overflow-hidden transition-all cursor-pointer active:scale-[0.99] grid grid-cols-[104px_1fr] sm:grid-cols-[120px_1fr] min-h-[126px]"
+                className={`group w-full text-left rounded-[24px] bg-[#0A0A0F] border border-white/[0.08] hover:border-white/25 overflow-hidden transition-all cursor-pointer active:scale-[0.99] grid grid-cols-[100px_1fr] sm:grid-cols-[118px_1fr] min-h-[126px] ${
+                  fullWidthLg ? 'lg:col-span-2' : ''
+                }`}
               >
                 {/* Left Bento Calendar Tile */}
                 <div className="relative h-full bg-gradient-to-br from-accent-500/15 via-white/[0.03] to-black border-r border-white/[0.07] p-3 flex flex-col justify-between">
@@ -467,24 +470,24 @@ export const UpcomingDatesView: React.FC<UpcomingDatesViewProps> = ({
                 {/* Right Bento Details Cell */}
                 <div className="p-3.5 sm:p-4 flex flex-col justify-between gap-2.5 min-w-0">
                   <div className="space-y-1.5 min-w-0">
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span className={`px-2 py-0.5 rounded-full border text-[10px] font-semibold ${badge.cls}`}>
+                    <div className="flex items-center justify-between gap-1.5">
+                      <div className="flex flex-wrap items-center gap-1 min-w-0">
+                        <span className={`px-2 py-0.5 rounded-full border text-[10px] font-semibold whitespace-nowrap shrink-0 ${badge.cls}`}>
                           {badge.label}
                         </span>
                         {d.isSurprise && (
-                          <span className="px-2 py-0.5 rounded-full bg-accent-500/15 border border-accent-400/35 text-[10px] font-semibold text-accent-300 inline-flex items-center gap-1">
+                          <span className="px-2 py-0.5 rounded-full bg-accent-500/15 border border-accent-400/35 text-[10px] font-semibold text-accent-300 inline-flex items-center gap-1 whitespace-nowrap shrink-0">
                             <EyeOff className="w-2.5 h-2.5" />
                             <span>Surprise</span>
                           </span>
                         )}
                       </div>
-                      <span className="text-[11px] font-mono text-zinc-400 shrink-0">
+                      <span className="text-[11px] font-mono text-zinc-400 shrink-0 whitespace-nowrap">
                         {countdownLabel(d.plannedDate, todayDate)}
                       </span>
                     </div>
 
-                    <h4 className="text-base font-bold font-display text-white truncate">
+                    <h4 className="text-[15px] font-bold font-display text-white line-clamp-2 leading-snug">
                       {masked ? 'Mystery Surprise Date' : d.title}
                     </h4>
 
