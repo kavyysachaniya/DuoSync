@@ -416,6 +416,18 @@ describe('skincare inventory API', () => {
 
     assert.equal(wed.isCustom, false);
     assert.deepEqual(wed.selectedProductIds, ['cleanser', 'night-cream', 'retinal']);
+
+    // Even when selectedProductIds was previously saved on the schedule, adding a new product or
+    // resetting a customized day must align directly with current shelf products' days.
+    const savedScheduleWithStaleIds = {
+      slot: 'night' as const,
+      selectedProductIds: ['cleanser'],
+      highlightedProductId: null,
+      dayPlans: {},
+    };
+    const wedAfterShelfEdit = resolveCareDayPlan(savedScheduleWithStaleIds, products, 3, 'night');
+    assert.equal(wedAfterShelfEdit.isCustom, false);
+    assert.deepEqual(wedAfterShelfEdit.selectedProductIds, ['cleanser', 'night-cream', 'retinal']);
   });
 
   it('persists per-weekday dayPlans and sends each weekday its own highlighted product', async () => {

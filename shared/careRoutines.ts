@@ -89,19 +89,8 @@ export function resolveCareDayPlan(
     return { selectedProductIds, highlightedProductId, isCustom: true };
   }
 
-  if (
-    schedule &&
-    schedule.selectedProductIds.length > 0 &&
-    (!schedule.dayPlans || Object.keys(schedule.dayPlans).length === 0)
-  ) {
-    const selectedProductIds = schedule.selectedProductIds.filter((id) => activeIds.has(id));
-    const highlightedProductId =
-      schedule.highlightedProductId && activeIds.has(schedule.highlightedProductId)
-        ? schedule.highlightedProductId
-        : null;
-    return { selectedProductIds, highlightedProductId, isCustom: false };
-  }
-
+  // Always derive non-customized weekdays directly from the current shelf products
+  // so adding products or editing their scheduled days / AM-PM slots aligns automatically.
   const selectedProductIds = getDefaultProductIdsForDay(products, slot, weekday);
   const highlightedProductId =
     schedule?.highlightedProductId && selectedProductIds.includes(schedule.highlightedProductId)

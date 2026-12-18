@@ -184,6 +184,7 @@ export const CareChecklistSheet: React.FC<CareChecklistSheetProps> = ({
     return (
       draft.remindEnabled !== serverSchedule.remindEnabled ||
       draft.timeHhmm !== serverSchedule.timeHhmm ||
+      draft.highlightedProductId !== serverSchedule.highlightedProductId ||
       JSON.stringify([...draft.daysOfWeek].sort()) !== JSON.stringify([...serverSchedule.daysOfWeek].sort()) ||
       JSON.stringify(draft.dayPlans ?? {}) !== JSON.stringify(serverSchedule.dayPlans ?? {})
     );
@@ -235,8 +236,21 @@ export const CareChecklistSheet: React.FC<CareChecklistSheetProps> = ({
     setDraft((d) => {
       const nextPlans = { ...(d.dayPlans ?? {}) };
       delete nextPlans[String(settingsDay)];
-      return { ...d, dayPlans: nextPlans };
+      const nextGlobalHighlight =
+        d.highlightedProductId && !settingsDefaultIds.has(d.highlightedProductId)
+          ? null
+          : d.highlightedProductId;
+      return { ...d, dayPlans: nextPlans, highlightedProductId: nextGlobalHighlight };
     });
+  };
+
+  const resetAllDaysToDefaults = () => {
+    if (readOnly) return;
+    setDraft((d) => ({
+      ...d,
+      dayPlans: {},
+      highlightedProductId: null,
+    }));
   };
 
   const toggleDayActive = (day: number) => {
@@ -287,7 +301,8 @@ export const CareChecklistSheet: React.FC<CareChecklistSheetProps> = ({
   };
 
   const todayMeta = WEEKDAY_CHIPS[todayJsDay];
-  const settingsDayMeta = WEEKDAY_CHIPS[settingsDay];
+  const settingsMeta = WEEKDAY_CHIPS[settingsDay];
+  const customDayCount = Object.keys(draft.dayPlans ?? {}).length;
   const settingsDefaultIds = useMemo(
     () => new Set(getDefaultProductIdsForDay(activeProducts, slot, settingsDay)),
     [activeProducts, slot, settingsDay]
@@ -596,15 +611,28 @@ export const CareChecklistSheet: React.FC<CareChecklistSheetProps> = ({
             <div className="rounded-2xl border border-white/[0.08] bg-black/80 p-3.5 space-y-3">
               <div className="flex items-center justify-between gap-2">
                 <p className="text-xs font-semibold text-white">Customize per day of the week</p>
-                {settingsDayResolved.isCustom && (
-                  <button
-                    type="button"
-                    onClick={resetSettingsDayToDefaults}
-                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-zinc-400 hover:text-white transition-colors cursor-pointer"
-                  >
-                    <RotateCcw className="w-3 h-3" />
-                    Reset {settingsDayMeta.short}
-                  </button>
+                {(settingsDayResolved.isCustom || customDayCount > 0) && (
+                  <div className="flex items-center gap-2.5 shrink-0">
+                    {settingsDayResolved.isCustom && (
+                      <button
+                        type="button"
+                        onClick={resetSettingsDayToDefaults}
+                        className="inline-flex items-center gap-1 text-[11px] font-semibold text-zinc-400 hover:text-white transition-colors cursor-pointer"
+                      >
+                        <RotateCcw className="w-3 h-3" />
+                        Reset {settingsMeta.short}
+                      </button>
+                    )}
+                    {customDayCount > (settingsDayResolved.isCustom ? 1 : 0) && (
+                      <button
+                        type="button"
+                        onClick={resetAllDaysToDefaults}
+                        className="inline-flex items-center gap-1 text-[11px] font-semibold text-accent-300 hover:text-white transition-colors cursor-pointer"
+                      >
+                        Reset all
+                      </button>
+                    )}
+                  </div>
                 )}
               </div>
 
@@ -642,7 +670,7 @@ export const CareChecklistSheet: React.FC<CareChecklistSheetProps> = ({
               <div className="flex items-center justify-between gap-2 pt-1 border-t border-white/[0.06]">
                 <div className="min-w-0">
                   <p className="text-xs font-semibold text-zinc-200">
-                    {settingsDayMeta.full} {slot === 'night' ? 'Night' : 'Day'}
+                    {settingsMeta.full} {slot === 'night' ? 'Night' : 'Day'}
                   </p>
                   <p className="text-[11px] text-zinc-500 truncate">
                     {settingsDayResolved.isCustom
@@ -660,7 +688,7 @@ export const CareChecklistSheet: React.FC<CareChecklistSheetProps> = ({
                       type="button"
                       role="switch"
                       aria-checked={draft.daysOfWeek.includes(settingsDay)}
-                      aria-label={`Notify on ${settingsDayMeta.full}`}
+                      aria-label={`Notify on ${settingsMeta.full}`}
                       onClick={() => toggleDayActive(settingsDay)}
                       className={`h-[26px] w-[44px] rounded-full p-0.5 transition-colors cursor-pointer ${
                         draft.daysOfWeek.includes(settingsDay) ? 'bg-accent-500' : 'bg-white/15'
@@ -720,7 +748,7 @@ export const CareChecklistSheet: React.FC<CareChecklistSheetProps> = ({
                                   <span className="block text-xs font-semibold text-white truncate">{p.name}</span>
                                   <span className="block text-[11px] text-zinc-500 truncate">
                                     {formatFrequencyTag(p)}
-                                    {isDefaultForDay ? ' · Default today' : ''}
+                                    {isDefaultForDay ? ` · Default ${settingsMeta.short}` : ''}
                                   </span>
                                 </span>
                               </button>
@@ -729,8 +757,8 @@ export const CareChecklistSheet: React.FC<CareChecklistSheetProps> = ({
                                 <button
                                   type="button"
                                   onClick={() => toggleProductOnSettingsDay(p.id)}
-                                  title={included ? `Included on ${settingsDayMeta.short}` : `Add to ${settingsDayMeta.short}`}
-                                  aria-label={included ? `Remove ${p.name} from ${settingsDayMeta.full}` : `Include ${p.name} on ${settingsDayMeta.full}`}
+                                  title={included ? `Included on ${settingsMeta.short}` : `Add to ${settingsMeta.short}`}
+                                  aria-label={included ? `Remove ${p.name} from ${settingsMeta.full}` : `Include ${p.name} on ${settingsMeta.full}`}
                                   className={`w-9 h-9 rounded-xl border flex items-center justify-center transition-colors cursor-pointer ${
                                     included
                                       ? 'bg-sky-500/18 border-sky-400/50 text-sky-300'
@@ -742,8 +770,8 @@ export const CareChecklistSheet: React.FC<CareChecklistSheetProps> = ({
                                 <button
                                   type="button"
                                   onClick={() => toggleHighlightOnSettingsDay(p.id)}
-                                  title={highlighted ? `Highlighted on ${settingsDayMeta.short}` : `Set as highlight for ${settingsDayMeta.short}`}
-                                  aria-label={highlighted ? `Unstar ${p.name}` : `Highlight ${p.name} on ${settingsDayMeta.full}`}
+                                  title={highlighted ? `Highlighted on ${settingsMeta.short}` : `Set as highlight for ${settingsMeta.short}`}
+                                  aria-label={highlighted ? `Unstar ${p.name}` : `Highlight ${p.name} on ${settingsMeta.full}`}
                                   className={`w-9 h-9 rounded-xl border flex items-center justify-center transition-colors cursor-pointer ${
                                     highlighted
                                       ? 'bg-amber-400/20 border-amber-400/60 text-amber-300'
