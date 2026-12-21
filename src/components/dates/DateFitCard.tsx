@@ -118,17 +118,28 @@ export const DateFitCard: React.FC<DateFitCardProps> = ({
             <div className="grid grid-cols-4 gap-1">
               {items.map((piece) => {
                 const thumb = piece.thumbnailUrl || piece.imageUrl;
-                return (
+                const content = thumb ? (
+                  <img src={thumb} alt={piece.name} className="w-full h-full object-cover" />
+                ) : (
+                  <Layers className="w-3 h-3 text-zinc-600" />
+                );
+                return onTapPiece ? (
+                  <button
+                    key={piece.id}
+                    type="button"
+                    onClick={() => onTapPiece(piece)}
+                    title={`${piece.name} (${piece.category})`}
+                    className="relative aspect-square rounded-lg overflow-hidden bg-zinc-950 border border-white/10 hover:border-white/30 flex items-center justify-center cursor-pointer transition-colors"
+                  >
+                    {content}
+                  </button>
+                ) : (
                   <div
                     key={piece.id}
                     title={`${piece.name} (${piece.category})`}
                     className="relative aspect-square rounded-lg overflow-hidden bg-zinc-950 border border-white/10 flex items-center justify-center"
                   >
-                    {thumb ? (
-                      <img src={thumb} alt={piece.name} className="w-full h-full object-cover" />
-                    ) : (
-                      <Layers className="w-3 h-3 text-zinc-600" />
-                    )}
+                    {content}
                   </div>
                 );
               })}

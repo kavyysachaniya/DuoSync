@@ -1075,7 +1075,7 @@ export const UpcomingDatesView: React.FC<UpcomingDatesViewProps> = ({
               )}
 
               {(myOutfit || partnerOutfit) && (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="grid grid-cols-2 gap-2.5 sm:gap-3">
                   {myOutfit && (() => {
                     const resolved = resolveDateFitPieces(myOutfit, outfitsById, itemsById);
                     return (
@@ -1085,17 +1085,18 @@ export const UpcomingDatesView: React.FC<UpcomingDatesViewProps> = ({
                         coverUrl={resolved.coverUrl}
                         items={resolved.items}
                         ownerLabel="Your Fit"
+                        compactPieces
                         onTapFit={() => setFitPicker({ date: active, targetUserId: currentUserId })}
                         onTapPiece={(item) => setViewedPiece({ item, ownerName: 'You' })}
                         footerAction={
                           active.status !== 'completed' ? (
-                            <div className="flex items-center gap-1.5">
+                            <div className="flex flex-wrap items-center gap-1.5">
                               <button
                                 type="button"
                                 onClick={() => setFitPicker({ date: active, targetUserId: currentUserId })}
-                                className="flex-1 h-8 rounded-full bg-white/[0.07] hover:bg-white/[0.14] text-[11px] font-semibold text-white cursor-pointer"
+                                className="flex-1 min-w-[68px] h-7 px-2 rounded-full bg-white/[0.07] hover:bg-white/[0.14] text-[10px] font-semibold text-white cursor-pointer"
                               >
-                                Change Fit
+                                Change
                               </button>
                               <button
                                 type="button"
@@ -1112,7 +1113,7 @@ export const UpcomingDatesView: React.FC<UpcomingDatesViewProps> = ({
                                     setBusyId(null);
                                   }
                                 }}
-                                className="h-8 px-3 rounded-full bg-white/[0.04] hover:bg-white/[0.1] text-[11px] text-zinc-400 hover:text-white cursor-pointer"
+                                className="h-7 px-2.5 rounded-full bg-white/[0.04] hover:bg-white/[0.1] text-[10px] text-zinc-400 hover:text-white cursor-pointer"
                               >
                                 Remove
                               </button>
@@ -1131,6 +1132,7 @@ export const UpcomingDatesView: React.FC<UpcomingDatesViewProps> = ({
                         coverUrl={resolved.coverUrl}
                         items={resolved.items}
                         ownerLabel={`${partnerName || 'Partner'}'s Fit`}
+                        compactPieces
                         onTapFit={() => setFitPicker({ date: active, targetUserId: partnerId })}
                         onTapPiece={(item) => setViewedPiece({ item, ownerName: partnerName || 'Partner' })}
                         footerAction={
@@ -1138,7 +1140,7 @@ export const UpcomingDatesView: React.FC<UpcomingDatesViewProps> = ({
                             <button
                               type="button"
                               onClick={() => setFitPicker({ date: active, targetUserId: partnerId })}
-                              className="w-full h-8 rounded-full bg-white/[0.07] hover:bg-white/[0.14] text-[11px] font-semibold text-white cursor-pointer"
+                              className="w-full h-7 rounded-full bg-white/[0.07] hover:bg-white/[0.14] text-[10px] font-semibold text-white cursor-pointer"
                             >
                               Restyle {partnerName || 'Partner'}
                             </button>

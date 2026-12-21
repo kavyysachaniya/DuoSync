@@ -408,6 +408,14 @@ async function loadDatesBundle(q: Sql, workspaceId: string, viewerUserId?: strin
     };
   });
 
+  const upcomingById = new Map(upcoming.map((u) => [u.id, u]));
+  const memoriesWithOutfits: DateMemoryDoc[] = memories.map((mem) => {
+    if (!mem.sourceUpcomingId) return mem;
+    const src = upcomingById.get(mem.sourceUpcomingId);
+    if (!src || src.surpriseHiddenForViewer || Object.keys(src.plannedOutfits).length === 0) return mem;
+    return { ...mem, plannedOutfits: src.plannedOutfits };
+  });
+
   const ideas: DateIdeaDoc[] = ideaRows.map((r) => {
     const refThumbId = (r.ref_thumb_media_id as string | null) ?? null;
     const refFolderId = (r.ref_drive_folder_id as string | null) ?? null;
@@ -463,7 +471,7 @@ async function loadDatesBundle(q: Sql, workspaceId: string, viewerUserId?: strin
     lastError: (dRow?.last_error as string) || '',
   };
 
-  return { drive, memories, upcoming, ideas, requests };
+  return { drive, memories: memoriesWithOutfits, upcoming, ideas, requests };
 }
 
 datesRouter.get(

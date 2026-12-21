@@ -1,11 +1,18 @@
 // Memory scrapbook sheet with integrated drag/drop photo uploader, queued preview grid,
 // per-tile progress bars, custom detail fields ("add anything"), and Google Drive sync.
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, ExternalLink, MapPin, MessageCircle, Pencil, Plus, RotateCcw, Trash2, Upload, X } from 'lucide-react';
 import { api } from '../../services/apiClient';
 import { useDatesUploadQueue } from '../../state/datesUploadQueue';
 import { formatShortDateLabel, formatTime12h, googleMapsSearchUrl } from '../../../shared/dates';
-import type { DateCustomField, DateMemoryDoc, DatesBundle, WorkspaceDriveInfo } from '../../types';
+import type {
+  DateCustomField,
+  DateMemoryDoc,
+  DatesBundle,
+  OutfitDoc,
+  WardrobeItemDoc,
+  WorkspaceDriveInfo,
+} from '../../types';
 import { Button, Field, TextArea, TextInput, useToast } from '../ui';
 import { DuoDatePicker } from '../ui/DuoDatePicker';
 import { DuoTimeField } from '../ui/DuoTimeField';
@@ -14,6 +21,8 @@ import { MemoryLightbox } from './MemoryLightbox';
 import { PhotoEditorSheet } from './PhotoEditorSheet';
 import { CustomFieldsEditor } from './CustomFieldsEditor';
 import { FullScreenDateModal } from './FullScreenDateModal';
+import { DateFitCard, resolveDateFitPieces } from './DateFitCard';
+import { ClothingViewSheet } from '../wardrobe/ClothingViewSheet';
 
 interface DraftPhoto {
   localId: string;
@@ -26,7 +35,12 @@ interface MemoryDetailSheetProps {
   memory: DateMemoryDoc | null;
   drive: WorkspaceDriveInfo;
   todayDate: string;
+  currentUserId?: string;
+  partnerId?: string | null;
+  partnerName?: string | null;
   hasPartner?: boolean;
+  outfits?: OutfitDoc[];
+  wardrobeItems?: WardrobeItemDoc[];
   onClose: () => void;
   onBundleChange: (bundle: DatesBundle) => void;
   onOpenSettings: () => void;
@@ -38,7 +52,12 @@ export const MemoryDetailSheet: React.FC<MemoryDetailSheetProps> = ({
   memory,
   drive,
   todayDate,
+  currentUserId,
+  partnerId = null,
+  partnerName = null,
   hasPartner = false,
+  outfits = [],
+  wardrobeItems = [],
   onClose,
   onBundleChange,
   onOpenSettings,
@@ -66,6 +85,22 @@ export const MemoryDetailSheet: React.FC<MemoryDetailSheetProps> = ({
   const [saving, setSaving] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [lightboxIdx, setLightboxIdx] = useState<number | null>(null);
+  const [viewedPiece, setViewedPiece] = useState<{ item: WardrobeItemDoc; ownerName: string } | null>(null);
+
+  const outfitsById = useMemo(
+    () => new Map(outfits.map((o) => [o.id, { itemIds: o.itemIds, coverUrl: o.coverUrl }])),
+    [outfits]
+  );
+  const itemsById = useMemo(() => new Map(wardrobeItems.map((i) => [i.id, i])), [wardrobeItems]);
+
+  const memoryMyOutfit =
+    memory?.plannedOutfits && currentUserId ? memory.plannedOutfits[currentUserId] ?? null : null;
+  const memoryPartnerOutfit =
+    memory?.plannedOutfits && partnerId ? memory.plannedOutfits[partnerId] ?? null : null;
+  const fallbackOtherOutfit =
+    memory?.plannedOutfits && !memoryMyOutfit && !memoryPartnerOutfit
+      ? Object.values(memory.plannedOutfits)[0] ?? null
+      : null;
 
   const activeBgUploads = memory ? uploadQueue.pendingForTarget('memory', memory.id) : [];
 
@@ -576,6 +611,59 @@ export const MemoryDetailSheet: React.FC<MemoryDetailSheetProps> = ({
             </div>
           )}
 
+          {/* Outfits Worn on this Date (side by side with Fits-style swipeable piece carousel) */}
+          {(memoryMyOutfit || memoryPartnerOutfit || fallbackOtherOutfit) && (
+            <div className="space-y-2.5">
+              <h4 className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
+                What We Wore
+              </h4>
+              <div className="grid grid-cols-2 gap-2.5 sm:gap-3">
+                {memoryMyOutfit && (() => {
+                  const resolved = resolveDateFitPieces(memoryMyOutfit, outfitsById, itemsById);
+                  return (
+                    <DateFitCard
+                      fitName={memoryMyOutfit.outfitName}
+                      occasion={memoryMyOutfit.occasion}
+                      coverUrl={resolved.coverUrl}
+                      items={resolved.items}
+                      ownerLabel="Your Fit"
+                      compactPieces
+                      onTapPiece={(item) => setViewedPiece({ item, ownerName: 'You' })}
+                    />
+                  );
+                })()}
+                {memoryPartnerOutfit && (() => {
+                  const resolved = resolveDateFitPieces(memoryPartnerOutfit, outfitsById, itemsById);
+                  return (
+                    <DateFitCard
+                      fitName={memoryPartnerOutfit.outfitName}
+                      occasion={memoryPartnerOutfit.occasion}
+                      coverUrl={resolved.coverUrl}
+                      items={resolved.items}
+                      ownerLabel={`${partnerName || 'Partner'}'s Fit`}
+                      compactPieces
+                      onTapPiece={(item) => setViewedPiece({ item, ownerName: partnerName || 'Partner' })}
+                    />
+                  );
+                })()}
+                {fallbackOtherOutfit && (() => {
+                  const resolved = resolveDateFitPieces(fallbackOtherOutfit, outfitsById, itemsById);
+                  return (
+                    <DateFitCard
+                      fitName={fallbackOtherOutfit.outfitName}
+                      occasion={fallbackOtherOutfit.occasion}
+                      coverUrl={resolved.coverUrl}
+                      items={resolved.items}
+                      ownerLabel="Saved Fit"
+                      compactPieces
+                      onTapPiece={(item) => setViewedPiece({ item, ownerName: 'Saved Fit' })}
+                    />
+                  );
+                })()}
+              </div>
+            </div>
+          )}
+
           {/* Photo Gallery with Inline Add Tile & Per-Tile Progress */}
           <div className="space-y-3">
             <div className="flex items-center justify-between gap-2">
@@ -784,6 +872,12 @@ export const MemoryDetailSheet: React.FC<MemoryDetailSheetProps> = ({
           setEditingDraftId(null);
           toast('Photo updated');
         }}
+      />
+
+      <ClothingViewSheet
+        item={viewedPiece?.item ?? null}
+        ownerName={viewedPiece?.ownerName ?? ''}
+        onClose={() => setViewedPiece(null)}
       />
     </FullScreenDateModal>
   );

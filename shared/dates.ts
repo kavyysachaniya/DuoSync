@@ -113,6 +113,7 @@ export interface DateMemoryDoc {
   coverPhotoId: string | null;
   sourceUpcomingId: string | null;
   chatThreadId: string | null;
+  plannedOutfits?: Record<string, DatePlannedOutfitDoc>;
   customFields: DateCustomField[];
   photos: DateMemoryPhotoDoc[];
   createdAt: string;

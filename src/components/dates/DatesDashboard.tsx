@@ -567,7 +567,12 @@ export const DatesDashboard: React.FC<DatesDashboardProps> = ({
         memory={selectedMemory}
         drive={data.drive}
         todayDate={todayDate}
+        currentUserId={currentUserId}
+        partnerId={partnerId}
+        partnerName={partnerName}
         hasPartner={Boolean(partnerId)}
+        outfits={outfits}
+        wardrobeItems={wardrobeItems}
         onClose={() => setMemorySheetOpen(false)}
         onBundleChange={onBundleChange}
         onOpenSettings={onOpenSettings}
