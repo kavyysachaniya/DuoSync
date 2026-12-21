@@ -12,6 +12,34 @@ import { loadCycleBundle } from './cycle.js';
 export const syncRouter = Router();
 syncRouter.use(requireAuth);
 
+const EXPIRY_SCAN_TTL_MS = 5 * 60 * 1000;
+const lastExpiryScan = new Map<string, number>();
+
+export function invalidateExpiryScan(userId: string): void {
+  lastExpiryScan.delete(userId);
+}
+
+async function ensureExpiryNotifications(userId: string): Promise<void> {
+  const now = Date.now();
+  const prev = lastExpiryScan.get(userId) ?? 0;
+  if (now - prev < EXPIRY_SCAN_TTL_MS) return;
+  lastExpiryScan.set(userId, now);
+  try {
+    await sql`
+      INSERT INTO notifications (recipient_id, type, payload, dedupe_key)
+      SELECT p.owner_user_id, 'product_expiring',
+             jsonb_build_object('productId', p.id, 'productName', p.name, 'brand', p.brand, 'unitId', u.id,
+                                'expiryOn', u.expiry_on::text, 'expired', u.expiry_on < current_date),
+             (CASE WHEN u.expiry_on < current_date THEN 'expired:' ELSE 'expiring:' END) || u.id::text
+      FROM care_product_units u JOIN care_products p ON p.id = u.product_id
+      WHERE p.owner_user_id = ${userId} AND p.archived_at IS NULL AND u.status IN ('sealed', 'in_use')
+        AND u.expiry_on IS NOT NULL AND u.expiry_on <= current_date + 30
+      ON CONFLICT (recipient_id, dedupe_key) DO NOTHING`;
+  } catch {
+    lastExpiryScan.delete(userId);
+  }
+}
+
 async function currentVersion(userId: string, partnerId: string | null, workspaceId: string | null): Promise<number> {
   const rows = await sql`
     SELECT greatest(
@@ -44,24 +72,11 @@ syncRouter.get(
     const partnerId = m?.partnerId ?? null;
     const workspaceId = m?.workspaceId ?? null;
 
-    // Read the version first: any write landing during the reads below bumps it again and triggers another fetch,
-    // so a concurrent change can never be skipped.
-    const version = await currentVersion(userId, partnerId, workspaceId);
-
-    // Gentle, de-duplicated reminders (one per bottle) about my own units nearing or past expiry.
-    await sql`
-      INSERT INTO notifications (recipient_id, type, payload, dedupe_key)
-      SELECT p.owner_user_id, 'product_expiring',
-             jsonb_build_object('productId', p.id, 'productName', p.name, 'brand', p.brand, 'unitId', u.id,
-                                'expiryOn', u.expiry_on::text, 'expired', u.expiry_on < current_date),
-             (CASE WHEN u.expiry_on < current_date THEN 'expired:' ELSE 'expiring:' END) || u.id::text
-      FROM care_product_units u JOIN care_products p ON p.id = u.product_id
-      WHERE p.owner_user_id = ${userId} AND p.archived_at IS NULL AND u.status IN ('sealed', 'in_use')
-        AND u.expiry_on IS NOT NULL AND u.expiry_on <= current_date + 30
-      ON CONFLICT (recipient_id, dedupe_key) DO NOTHING`;
-
     const ids = partnerId ? [userId, partnerId] : [userId];
-    const [me, healthRows, productRows, completionRows, careScheduleRows, wardrobeRows, outfitRows] = await Promise.all([
+    // Run version check, expiry reminder scan (throttled), and all primary reads in one parallel wave.
+    const [version, , me, healthRows, productRows, completionRows, careScheduleRows, wardrobeRows, outfitRows] = await Promise.all([
+      currentVersion(userId, partnerId, workspaceId),
+      ensureExpiryNotifications(userId),
       buildMe(userId),
       sql`SELECT * FROM user_health_logs WHERE user_id = ANY(${ids}::uuid[]) AND date >= current_date - 400 ORDER BY date DESC`,
       sql`SELECT * FROM care_products

@@ -177,7 +177,9 @@ export function useWorkspace(me: Me | null, onMeChange: (me: Me) => void, onErro
           return { ...s, healthLogs: [next, ...s.healthLogs.filter((l) => !(l.profileSlot === 'self' && l.date === date))] };
         });
       },
-      onSettled: () => void refreshRef.current(),
+      onSettled: () => {
+        // Server already returned the authoritative health log; skip full 15-query /sync/all reload.
+      },
     });
     healthQueueRef.current = queue;
     return () => {
@@ -194,9 +196,8 @@ export function useWorkspace(me: Me | null, onMeChange: (me: Me) => void, onErro
         return;
       }
       await guard(() => api.data.saveHealthLog({ date, ...updates }));
-      void refresh();
     },
-    [guard, refresh]
+    [guard]
   );
 
   const updateGoals = useCallback(
@@ -370,11 +371,10 @@ export function useWorkspace(me: Me | null, onMeChange: (me: Me) => void, onErro
             },
           };
         });
-        void refresh();
       }
       return saved;
     },
-    [guard, refresh]
+    [guard]
   );
 
   // ── Wardrobe ─────────────────────────────────────────────────────────────
@@ -391,9 +391,8 @@ export function useWorkspace(me: Me | null, onMeChange: (me: Me) => void, onErro
     async (id: string) => {
       patch((s) => ({ ...s, wardrobeItems: s.wardrobeItems.filter((i) => i.id !== id) }));
       await guard(() => api.data.deleteWardrobeItem(id));
-      void refresh();
     },
-    [guard, patch, refresh]
+    [guard, patch]
   );
 
   const saveOutfit = useCallback(
@@ -451,11 +450,10 @@ export function useWorkspace(me: Me | null, onMeChange: (me: Me) => void, onErro
       const period = await guard(() => api.data.startPeriod({ startDate, endDate }));
       if (period) {
         patchSelfCycle((b) => ({ ...b, periods: upsertSortedPeriod(b.periods, period) }));
-        void refresh();
       }
       return period;
     },
-    [guard, patchSelfCycle, refresh]
+    [guard, patchSelfCycle]
   );
 
   const updatePeriod = useCallback(
@@ -463,11 +461,10 @@ export function useWorkspace(me: Me | null, onMeChange: (me: Me) => void, onErro
       const period = await guard(() => api.data.updatePeriod(id, input));
       if (period) {
         patchSelfCycle((b) => ({ ...b, periods: upsertSortedPeriod(b.periods, period) }));
-        void refresh();
       }
       return period;
     },
-    [guard, patchSelfCycle, refresh]
+    [guard, patchSelfCycle]
   );
 
   const endPeriod = useCallback(
@@ -478,10 +475,9 @@ export function useWorkspace(me: Me | null, onMeChange: (me: Me) => void, onErro
   const deletePeriod = useCallback(
     async (id: string) => {
       patchSelfCycle((b) => ({ ...b, periods: b.periods.filter((p) => p.id !== id) }));
-      const ok = await guard(() => api.data.deletePeriod(id));
-      if (ok) void refresh();
+      await guard(() => api.data.deletePeriod(id));
     },
-    [guard, patchSelfCycle, refresh]
+    [guard, patchSelfCycle]
   );
 
   const saveCycleDaily = useCallback(
@@ -500,11 +496,10 @@ export function useWorkspace(me: Me | null, onMeChange: (me: Me) => void, onErro
       const saved = await guard(() => api.data.saveCycleDaily({ date, ...updates }));
       if (saved) {
         patchSelfCycle((b) => ({ ...b, logs: [saved, ...b.logs.filter((l) => l.date !== date && l.id !== saved.id)] }));
-        void refresh();
       }
       return saved;
     },
-    [guard, patchSelfCycle, refresh]
+    [guard, patchSelfCycle]
   );
 
   const updateCycleSettings = useCallback(
@@ -512,11 +507,10 @@ export function useWorkspace(me: Me | null, onMeChange: (me: Me) => void, onErro
       const settings = await guard(() => api.data.updateCycleSettings(updates));
       if (settings) {
         patchSelfCycle((b) => ({ ...b, settings }));
-        void refresh();
       }
       return settings;
     },
-    [guard, patchSelfCycle, refresh]
+    [guard, patchSelfCycle]
   );
 
   const setPartnerCycleAlerts = useCallback(
@@ -538,11 +532,10 @@ export function useWorkspace(me: Me | null, onMeChange: (me: Me) => void, onErro
               }
             : s
         );
-        void refresh();
       }
       return res;
     },
-    [guard, refresh]
+    [guard]
   );
 
   const sendCycleCareCheckin = useCallback(

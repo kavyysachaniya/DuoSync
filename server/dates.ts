@@ -1167,19 +1167,19 @@ datesRouter.patch(
           await q`
             DELETE FROM date_checklist_reminders
             WHERE upcoming_date_id = ${id} AND NOT (checklist_item_id = ANY(${keepIds}::text[]))`;
-          for (const item of b.checklist) {
-            if (item.done) {
-              await q`
-                UPDATE date_checklist_reminders
-                SET cancelled_at = now(), updated_at = now()
-                WHERE upcoming_date_id = ${id} AND checklist_item_id = ${item.id} AND notified_at IS NULL AND cancelled_at IS NULL`;
-            } else {
-              await q`
-                UPDATE date_checklist_reminders
-                SET item_text = ${item.text}, updated_at = now()
-                WHERE upcoming_date_id = ${id} AND checklist_item_id = ${item.id} AND item_text <> ${item.text}`;
-            }
-          }
+          await Promise.all(
+            b.checklist.map((item) =>
+              item.done
+                ? q`
+                    UPDATE date_checklist_reminders
+                    SET cancelled_at = now(), updated_at = now()
+                    WHERE upcoming_date_id = ${id} AND checklist_item_id = ${item.id} AND notified_at IS NULL AND cancelled_at IS NULL`
+                : q`
+                    UPDATE date_checklist_reminders
+                    SET item_text = ${item.text}, updated_at = now()
+                    WHERE upcoming_date_id = ${id} AND checklist_item_id = ${item.id} AND item_text <> ${item.text}`
+            )
+          );
         } else {
           await q`DELETE FROM date_checklist_reminders WHERE upcoming_date_id = ${id}`;
         }

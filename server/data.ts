@@ -18,6 +18,7 @@ import { assertOwnMedia, purgeMedia, signMedia } from './media.js';
 import { cycleRouter } from './cycle.js';
 import { localClock } from './reminders.js';
 import { sendPush, vapidConfig } from './pushDelivery.js';
+import { invalidateExpiryScan } from './sync.js';
 import { resolveCareDayPlan } from '../shared/careRoutines.js';
 
 export const dataRouter = Router();
@@ -158,6 +159,7 @@ async function insertUnits(q: Sql, productId: string, actorId: string, input: Un
             VALUES (${productId}, ${rows[0].id}, ${actorId}, 'purchased', ${input.orderedOn ?? todayUtc()},
                     ${JSON.stringify({ store: input.store, price: input.price ?? null, dateKnown: Boolean(input.orderedOn), requestId: input.requestId ?? null })}::jsonb)`;
   }
+  if (ids.length) invalidateExpiryScan(actorId);
   return ids;
 }
 

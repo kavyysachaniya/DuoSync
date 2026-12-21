@@ -138,6 +138,7 @@ export const UpcomingDatesView: React.FC<UpcomingDatesViewProps> = ({
   const [customFields, setCustomFields] = useState<DateCustomField[]>([]);
   const [saving, setSaving] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [optimisticPatch, setOptimisticPatch] = useState<Record<string, Partial<UpcomingDateDoc>>>({});
 
   const [inlineTask, setInlineTask] = useState('');
   const [fitAskTarget, setFitAskTarget] = useState<UpcomingDateDoc | null>(null);
@@ -257,10 +258,13 @@ export const UpcomingDatesView: React.FC<UpcomingDatesViewProps> = ({
   );
   const itemsById = useMemo(() => new Map(wardrobeItems.map((i) => [i.id, i])), [wardrobeItems]);
 
-  const selectedDate: UpcomingDateDoc | null = useMemo(
-    () => (selectedId ? upcoming.find((u) => u.id === selectedId) ?? null : null),
-    [upcoming, selectedId]
-  );
+  const selectedDate: UpcomingDateDoc | null = useMemo(() => {
+    if (!selectedId) return null;
+    const base = upcoming.find((u) => u.id === selectedId) ?? null;
+    if (!base) return null;
+    const patch = optimisticPatch[base.id];
+    return patch ? { ...base, ...patch } : base;
+  }, [upcoming, selectedId, optimisticPatch]);
 
   const filtered = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -397,15 +401,23 @@ export const UpcomingDatesView: React.FC<UpcomingDatesViewProps> = ({
     }
   };
 
+  const clearOptimistic = (id: string) =>
+    setOptimisticPatch((cur) => {
+      if (!(id in cur)) return cur;
+      const next = { ...cur };
+      delete next[id];
+      return next;
+    });
+
   const handleStatusChange = async (d: UpcomingDateDoc, nextStatus: UpcomingDateStatus) => {
-    setBusyId(d.id);
+    setOptimisticPatch((cur) => ({ ...cur, [d.id]: { ...cur[d.id], status: nextStatus } }));
     try {
       const next = await api.dates.updateUpcoming(d.id, { status: nextStatus });
       onBundleChange(next);
     } catch (err) {
       toast(err instanceof Error ? err.message : 'Could not update status.', 'error');
     } finally {
-      setBusyId(null);
+      clearOptimistic(d.id);
     }
   };
 
@@ -413,14 +425,14 @@ export const UpcomingDatesView: React.FC<UpcomingDatesViewProps> = ({
     const nextList = d.checklist.map((item) =>
       item.id === itemId ? { ...item, done: !item.done } : item
     );
-    setBusyId(d.id);
+    setOptimisticPatch((cur) => ({ ...cur, [d.id]: { ...cur[d.id], checklist: nextList } }));
     try {
       const next = await api.dates.updateUpcoming(d.id, { checklist: nextList });
       onBundleChange(next);
     } catch (err) {
       toast(err instanceof Error ? err.message : 'Could not update checklist.', 'error');
     } finally {
-      setBusyId(null);
+      clearOptimistic(d.id);
     }
   };
 
@@ -431,32 +443,36 @@ export const UpcomingDatesView: React.FC<UpcomingDatesViewProps> = ({
       ...d.checklist,
       { id: `chk-${Date.now().toString(36)}-${d.checklist.length}`, text: text.slice(0, 120), done: false },
     ].slice(0, 25);
-    setBusyId(d.id);
+    setInlineTask('');
+    setOptimisticPatch((cur) => ({ ...cur, [d.id]: { ...cur[d.id], checklist: nextList } }));
     try {
       const next = await api.dates.updateUpcoming(d.id, { checklist: nextList });
       onBundleChange(next);
-      setInlineTask('');
     } catch (err) {
+      setInlineTask(text);
       toast(err instanceof Error ? err.message : 'Could not add checklist item.', 'error');
     } finally {
-      setBusyId(null);
+      clearOptimistic(d.id);
     }
   };
 
   const handleToggleReminders = async (d: UpcomingDateDoc) => {
     const enable = !(d.remindDayBefore || d.remindSameDay);
-    setBusyId(d.id);
+    setOptimisticPatch((cur) => ({
+      ...cur,
+      [d.id]: { ...cur[d.id], remindDayBefore: enable, remindSameDay: enable },
+    }));
+    toast(enable ? 'Reminders on (2d & 1d at 9:30 PM IST)' : 'Reminders muted');
     try {
       const next = await api.dates.updateUpcoming(d.id, {
         remindDayBefore: enable,
         remindSameDay: enable,
       });
       onBundleChange(next);
-      toast(enable ? 'Push reminders on' : 'Reminders muted');
     } catch (err) {
       toast(err instanceof Error ? err.message : 'Could not update reminders.', 'error');
     } finally {
-      setBusyId(null);
+      clearOptimistic(d.id);
     }
   };
 

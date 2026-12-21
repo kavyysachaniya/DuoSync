@@ -85,14 +85,18 @@ export async function signMedia(ids: (string | null | undefined)[]): Promise<Map
   const unique = [...new Set(ids.filter((x): x is string => Boolean(x)))];
   const out = new Map<string, string>();
   if (!unique.length || !storageConfigured()) return out;
+  // Production same-origin HMAC URLs only need the media ID — skipping the extra DB lookup saves a full RTT on every load/mutation.
+  if (!isTestStorage()) {
+    for (const id of unique) {
+      out.set(id, createSignedMediaPath(id));
+    }
+    return out;
+  }
   const rows = await sql`SELECT id, object_key FROM media_objects WHERE id = ANY(${unique}::uuid[])`;
   await Promise.all(
     rows.map(async (r) => {
       try {
-        const url = isTestStorage()
-          ? await storage().signedGetUrl(r.object_key)
-          : createSignedMediaPath(r.id as string);
-        out.set(r.id, url);
+        out.set(r.id, await storage().signedGetUrl(r.object_key));
       } catch (err) {
         console.error('[media] could not sign URL', err);
       }
