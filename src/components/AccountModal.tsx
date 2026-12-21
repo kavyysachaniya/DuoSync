@@ -790,7 +790,8 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                     className="mt-3"
                     onClick={handleCopyCode}
                     loading={creatingCode}
-                    leading={copied ? <Check className="h-4 w-4 text-emerald-400" /> : <Copy className="h-4 w-4" />}
+                    confirmed={copied}
+                    leading={<Copy className="h-4 w-4" />}
                     aria-label="Copy pairing code"
                   >
                     {copied ? 'Copied' : inviteCode ? 'Copy code' : 'Create & copy code'}

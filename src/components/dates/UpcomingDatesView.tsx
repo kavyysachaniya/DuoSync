@@ -36,7 +36,7 @@ import type {
   UpcomingDateStatus,
   WardrobeItemDoc,
 } from '../../types';
-import { Button, Field, Sheet, TextArea, TextInput, useToast } from '../ui';
+import { AnimatedCheck, Button, Field, IconMorph, Sheet, TextArea, TextInput, useToast } from '../ui';
 import { DuoDatePicker } from '../ui/DuoDatePicker';
 import { DuoTimeField } from '../ui/DuoTimeField';
 import { CustomFieldsEditor } from './CustomFieldsEditor';
@@ -1230,7 +1230,7 @@ export const UpcomingDatesView: React.FC<UpcomingDatesViewProps> = ({
                                   : 'border-white/25 bg-black group-hover:border-white/50'
                               }`}
                             >
-                              {item.done && <Check className="w-3.5 h-3.5 stroke-[2.5]" />}
+                              {item.done && <AnimatedCheck checked className="w-3.5 h-3.5" strokeWidth={2.6} />}
                             </span>
                             <span
                               className={`truncate ${item.done ? 'text-zinc-500 line-through' : 'text-zinc-100'}`}
@@ -1244,22 +1244,19 @@ export const UpcomingDatesView: React.FC<UpcomingDatesViewProps> = ({
                               type="button"
                               onClick={() => openChecklistReminderPicker(active, item)}
                               aria-label={hasActiveRem ? `Edit reminder for ${item.text}` : `Set reminder for ${item.text}`}
-                              className={`shrink-0 h-7 px-2.5 rounded-full text-[10px] font-semibold inline-flex items-center gap-1 border transition-colors cursor-pointer ${
+                              className={`relative shrink-0 h-8 px-2.5 rounded-full text-[10px] font-semibold inline-flex items-center gap-1 border transition-colors cursor-pointer active:scale-95 before:absolute before:-inset-1.5 ${
                                 hasActiveRem
                                   ? 'bg-accent-500/15 border-accent-400/40 text-accent-300'
                                   : 'bg-white/[0.04] hover:bg-white/[0.1] border-white/10 text-zinc-400 hover:text-white'
                               }`}
                             >
+                              <IconMorph iconKey={hasActiveRem ? 'ring' : 'bell'}>
+                                {hasActiveRem ? <BellRing className="w-3 h-3" /> : <Bell className="w-3 h-3" />}
+                              </IconMorph>
                               {hasActiveRem ? (
-                                <>
-                                  <BellRing className="w-3 h-3" />
-                                  <span className="max-w-[96px] truncate">{formatIstShort(rem!.remindAt)}</span>
-                                </>
+                                <span className="max-w-[96px] truncate">{formatIstShort(rem!.remindAt)}</span>
                               ) : (
-                                <>
-                                  <Bell className="w-3 h-3" />
-                                  <span>Remind</span>
-                                </>
+                                <span>Remind</span>
                               )}
                             </button>
                           )}

@@ -83,7 +83,7 @@ export const Sheet: React.FC<SheetProps> = ({
             initial="hidden"
             animate="show"
             exit="exit"
-            className="absolute inset-0 bg-black/75"
+            className={`absolute inset-0 bg-black/72 ${reduced ? '' : 'backdrop-blur-[6px]'}`}
             onClick={dismissible ? onClose : undefined}
           />
           <motion.div

@@ -25,7 +25,7 @@ import { useReduced, useScrollLock } from '../../design/hooks';
 import { spring } from '../../design/motion';
 import { deviceSubscribed, enablePush, PROBLEM_HELP } from '../../services/push';
 import { TimePicker } from '../forms/TimePicker';
-import { Button, useToast } from '../ui';
+import { Button, IconMorph, useToast } from '../ui';
 
 interface CareChecklistSheetProps {
   open: boolean;
@@ -588,23 +588,25 @@ export const CareChecklistSheet: React.FC<CareChecklistSheetProps> = ({
                         </span>
                       </div>
                       <div className="rounded-2xl border border-white/[0.08] bg-black/70 divide-y divide-white/[0.06] overflow-hidden">
-                        {items.map((p) => {
-                          const done = isDone(p.id);
-                          const isHighlight = todayResolved.highlightedProductId === p.id;
-                          return (
-                            <SwipeableRoutineRow
-                              key={p.id}
-                              product={p}
-                              done={done}
-                              isHighlight={isHighlight}
-                              fromYesterday={checklistState.fromYesterdayIds.has(p.id)}
-                              frequencyTag={formatFrequencyTag(p)}
-                              readOnly={readOnly}
-                              onToggleComplete={() => void onToggleCompletion(p.id, todayDate, !done, slot)}
-                              onRemindTomorrow={() => void handleSnoozeToTomorrow(p)}
-                            />
-                          );
-                        })}
+                        <AnimatePresence mode="popLayout" initial={false}>
+                          {items.map((p) => {
+                            const done = isDone(p.id);
+                            const isHighlight = todayResolved.highlightedProductId === p.id;
+                            return (
+                              <SwipeableRoutineRow
+                                key={p.id}
+                                product={p}
+                                done={done}
+                                isHighlight={isHighlight}
+                                fromYesterday={checklistState.fromYesterdayIds.has(p.id)}
+                                frequencyTag={formatFrequencyTag(p)}
+                                readOnly={readOnly}
+                                onToggleComplete={() => void onToggleCompletion(p.id, todayDate, !done, slot)}
+                                onRemindTomorrow={() => void handleSnoozeToTomorrow(p)}
+                              />
+                            );
+                          })}
+                        </AnimatePresence>
                       </div>
                     </section>
                   );
@@ -624,9 +626,11 @@ export const CareChecklistSheet: React.FC<CareChecklistSheetProps> = ({
                     <Clock className="w-3.5 h-3.5" />
                     <span>Moved to tomorrow ({checklistState.snoozedAwayItems.length})</span>
                   </span>
-                  <ChevronDown
-                    className={`w-4 h-4 text-amber-300/80 transition-transform ${showSnoozed ? 'rotate-180' : ''}`}
-                  />
+                  <IconMorph iconKey={showSnoozed ? 'open' : 'closed'}>
+                    <ChevronDown
+                      className={`w-4 h-4 text-amber-300/80 transition-transform duration-200 ${showSnoozed ? 'rotate-180' : ''}`}
+                    />
+                  </IconMorph>
                 </button>
                 {showSnoozed && (
                   <div className="divide-y divide-white/[0.06] border-t border-white/[0.06]">
@@ -641,7 +645,7 @@ export const CareChecklistSheet: React.FC<CareChecklistSheetProps> = ({
                         <button
                           type="button"
                           onClick={() => void handleUndoSnooze(p)}
-                          className="shrink-0 h-7 px-2.5 rounded-full bg-white/[0.08] hover:bg-white/[0.16] text-[11px] font-semibold text-white cursor-pointer"
+                          className="relative shrink-0 h-8 px-3 rounded-full bg-white/[0.08] hover:bg-white/[0.16] text-[11px] font-semibold text-white cursor-pointer before:absolute before:-inset-1.5"
                         >
                           Undo
                         </button>

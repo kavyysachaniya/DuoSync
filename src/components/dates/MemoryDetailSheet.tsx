@@ -424,7 +424,7 @@ export const MemoryDetailSheet: React.FC<MemoryDetailSheetProps> = ({
                           type="button"
                           onClick={() => setEditingDraftId(q.localId)}
                           aria-label="Crop or rotate photo"
-                          className="absolute top-1.5 left-1.5 w-6 h-6 rounded-full bg-black/75 text-white flex items-center justify-center cursor-pointer"
+                          className="absolute top-1.5 left-1.5 w-7 h-7 rounded-full bg-black/75 text-white flex items-center justify-center cursor-pointer active:scale-90 transition-transform before:absolute before:-inset-2"
                         >
                           <Pencil className="w-3 h-3" />
                         </button>
@@ -432,7 +432,7 @@ export const MemoryDetailSheet: React.FC<MemoryDetailSheetProps> = ({
                           type="button"
                           onClick={() => removeDraftPhoto(q.localId)}
                           aria-label="Remove queued photo"
-                          className="absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-black/75 text-white flex items-center justify-center cursor-pointer"
+                          className="absolute top-1.5 right-1.5 w-7 h-7 rounded-full bg-black/75 text-white flex items-center justify-center cursor-pointer active:scale-90 transition-transform before:absolute before:-inset-2"
                         >
                           <X className="w-3 h-3" />
                         </button>

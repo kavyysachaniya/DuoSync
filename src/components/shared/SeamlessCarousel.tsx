@@ -1,5 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { animate, motion, useMotionValue } from 'motion/react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { rubberBandOffset, spring } from '../../design/motion';
+import { useReduced } from '../../design/hooks';
 
 interface SeamlessCarouselProps {
   slideCount: number;
@@ -15,7 +18,8 @@ interface SeamlessCarouselProps {
 
 /**
  * Shared seamless 3:4 horizontal snap carousel without indicator dots.
- * Supports smooth touch horizontal swiping and desktop hover arrows.
+ * Supports smooth touch horizontal swiping with natural rubber-band boundary resistance & spring return,
+ * plus desktop hover arrows.
  */
 export const SeamlessCarousel: React.FC<SeamlessCarouselProps> = ({
   slideCount,
@@ -26,15 +30,19 @@ export const SeamlessCarousel: React.FC<SeamlessCarouselProps> = ({
   placeholder,
   children,
 }) => {
+  const reduced = useReduced();
   const scrollerRef = useRef<HTMLDivElement>(null);
+  const pullX = useMotionValue(0);
+  const touchStartX = useRef<number | null>(null);
   const [activeIndex, setActiveIndex] = useState(0);
 
   useEffect(() => {
     setActiveIndex(0);
+    pullX.set(0);
     if (scrollerRef.current) {
       scrollerRef.current.scrollLeft = 0;
     }
-  }, [resetKey, slideCount]);
+  }, [resetKey, slideCount, pullX]);
 
   const handleScroll = () => {
     const el = scrollerRef.current;
@@ -49,6 +57,35 @@ export const SeamlessCarousel: React.FC<SeamlessCarouselProps> = ({
     const clamped = Math.max(0, Math.min(slideCount - 1, idx));
     el.scrollTo({ left: clamped * el.clientWidth, behavior: 'smooth' });
     setActiveIndex(clamped);
+  };
+
+  const onTouchStart = (e: React.TouchEvent) => {
+    if (disabled || reduced) return;
+    touchStartX.current = e.touches[0]?.clientX ?? null;
+  };
+
+  const onTouchMove = (e: React.TouchEvent) => {
+    if (disabled || reduced || touchStartX.current == null) return;
+    const el = scrollerRef.current;
+    if (!el) return;
+    const curX = e.touches[0]?.clientX;
+    if (curX == null) return;
+    const dx = curX - touchStartX.current;
+    const maxScroll = Math.max(0, el.scrollWidth - el.clientWidth);
+    const atStart = el.scrollLeft <= 1 && dx > 0;
+    const atEnd = el.scrollLeft >= maxScroll - 1 && dx < 0;
+    if (atStart || atEnd || slideCount <= 1) {
+      pullX.set(rubberBandOffset(dx, 24));
+    } else if (pullX.get() !== 0) {
+      pullX.set(0);
+    }
+  };
+
+  const onTouchEnd = () => {
+    touchStartX.current = null;
+    if (pullX.get() !== 0) {
+      animate(pullX, 0, spring.swipe);
+    }
   };
 
   if (slideCount === 0) {
@@ -66,19 +103,24 @@ export const SeamlessCarousel: React.FC<SeamlessCarouselProps> = ({
 
   return (
     <div className={`aspect-[3/4] w-full ${roundedClass} overflow-hidden relative bg-zinc-900/60 group/carousel`}>
-      <div
+      <motion.div
         ref={scrollerRef}
         onScroll={handleScroll}
-        className={`flex h-full w-full no-scrollbar ${
-          disabled ? 'overflow-hidden' : 'overflow-x-auto overflow-y-hidden snap-x snap-mandatory scroll-smooth'
-        }`}
+        onTouchStart={onTouchStart}
+        onTouchMove={onTouchMove}
+        onTouchEnd={onTouchEnd}
+        onTouchCancel={onTouchEnd}
         style={{
+          x: pullX,
           WebkitOverflowScrolling: 'touch',
           touchAction: disabled ? 'none' : 'pan-x pan-y',
         }}
+        className={`flex h-full w-full no-scrollbar will-change-transform ${
+          disabled ? 'overflow-hidden' : 'overflow-x-auto overflow-y-hidden snap-x snap-mandatory scroll-smooth'
+        }`}
       >
         {children}
-      </div>
+      </motion.div>
 
       {slideCount > 1 && !disabled && (
         <>
@@ -90,9 +132,9 @@ export const SeamlessCarousel: React.FC<SeamlessCarouselProps> = ({
                 scrollToSlide(activeIndex - 1);
               }}
               aria-label="Previous photo"
-              className="hidden sm:flex opacity-0 group-hover/carousel:opacity-100 focus:opacity-100 absolute left-1.5 top-1/2 -translate-y-1/2 z-10 h-7 w-7 items-center justify-center rounded-full bg-black/75 border border-white/15 text-white transition-opacity hover:bg-black"
+              className="hidden sm:flex opacity-0 group-hover/carousel:opacity-100 focus:opacity-100 absolute left-1.5 top-1/2 -translate-y-1/2 z-10 h-8 w-8 items-center justify-center rounded-full bg-black/75 border border-white/15 text-white transition-all hover:bg-black active:scale-90 cursor-pointer"
             >
-              <ChevronLeft className="h-3.5 w-3.5" />
+              <ChevronLeft className="h-4 w-4" />
             </button>
           )}
           {activeIndex < slideCount - 1 && (
@@ -103,9 +145,9 @@ export const SeamlessCarousel: React.FC<SeamlessCarouselProps> = ({
                 scrollToSlide(activeIndex + 1);
               }}
               aria-label="Next photo"
-              className="hidden sm:flex opacity-0 group-hover/carousel:opacity-100 focus:opacity-100 absolute right-1.5 top-1/2 -translate-y-1/2 z-10 h-7 w-7 items-center justify-center rounded-full bg-black/75 border border-white/15 text-white transition-opacity hover:bg-black"
+              className="hidden sm:flex opacity-0 group-hover/carousel:opacity-100 focus:opacity-100 absolute right-1.5 top-1/2 -translate-y-1/2 z-10 h-8 w-8 items-center justify-center rounded-full bg-black/75 border border-white/15 text-white transition-all hover:bg-black active:scale-90 cursor-pointer"
             >
-              <ChevronRight className="h-3.5 w-3.5" />
+              <ChevronRight className="h-4 w-4" />
             </button>
           )}
         </>

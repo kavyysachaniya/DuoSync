@@ -5,6 +5,7 @@ import { formatTime12h, formatYmdCalendarParts } from '../../../shared/dates';
 import type { DateMemoryDoc } from '../../types';
 import { computeMemoryBentoPlacements } from './bentoLayout';
 import { DrivePhotoImg } from './DrivePhotoImg';
+import { MaskedReveal } from '../ui';
 
 interface MemoriesGridProps {
   memories: DateMemoryDoc[];
@@ -99,12 +100,14 @@ export const MemoriesGrid: React.FC<MemoriesGridProps> = ({
     <div className="space-y-6">
       {groupedByYear.map(([yr, list]) => (
         <section key={yr} className="space-y-3">
-          <div className="flex items-center justify-between px-1">
-            <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-400">{yr}</h3>
-            <span className="text-[11px] font-mono text-zinc-500">
-              {list.length} {list.length === 1 ? 'entry' : 'entries'}
-            </span>
-          </div>
+          <MaskedReveal rounded="8px">
+            <div className="flex items-center justify-between px-1">
+              <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-400">{yr}</h3>
+              <span className="text-[11px] font-mono text-zinc-500">
+                {list.length} {list.length === 1 ? 'entry' : 'entries'}
+              </span>
+            </div>
+          </MaskedReveal>
 
           {/* Full-width on mobile; parity-balanced Bento layout on lg+ */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5">

@@ -1,13 +1,13 @@
 // Full-screen swipeable lightbox for Memory gallery photos (loads full resolution from Google Drive via Bearer auth).
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { AnimatePresence, motion } from 'motion/react';
-import { Check, ChevronLeft, ChevronRight, ExternalLink, Pencil, Trash2, X } from 'lucide-react';
+import { AnimatePresence, animate, motion, useMotionValue } from 'motion/react';
+import { ChevronLeft, ChevronRight, ExternalLink, Pencil, Trash2, X } from 'lucide-react';
 import { api } from '../../services/apiClient';
 import { useBackLayer } from '../../design/backStack';
-import { spring } from '../../design/motion';
+import { rubberBandOffset, spring } from '../../design/motion';
 import type { DateMemoryPhotoDoc, DatesBundle } from '../../types';
-import { useToast } from '../ui';
+import { AnimatedCheck, IconMorph, useToast } from '../ui';
 import { DrivePhotoImg } from './DrivePhotoImg';
 import { PhotoEditorSheet } from './PhotoEditorSheet';
 
@@ -41,6 +41,7 @@ export const MemoryLightbox: React.FC<MemoryLightboxProps> = ({
   const [loadingEdit, setLoadingEdit] = useState(false);
   const [savingEdit, setSavingEdit] = useState(false);
   const touchStartX = useRef<number | null>(null);
+  const dragX = useMotionValue(0);
 
   useBackLayer(open && !editSource, onClose);
 
@@ -78,10 +79,20 @@ export const MemoryLightbox: React.FC<MemoryLightboxProps> = ({
           onTouchStart={(e) => {
             touchStartX.current = e.touches[0]?.clientX ?? null;
           }}
+          onTouchMove={(e) => {
+            const start = touchStartX.current;
+            const cur = e.touches[0]?.clientX;
+            if (start == null || cur == null) return;
+            const dx = cur - start;
+            const atStart = index === 0 && dx > 0;
+            const atEnd = index === photos.length - 1 && dx < 0;
+            dragX.set(atStart || atEnd ? rubberBandOffset(dx, 32) : dx * 0.45);
+          }}
           onTouchEnd={(e) => {
             const start = touchStartX.current;
             const end = e.changedTouches[0]?.clientX;
             touchStartX.current = null;
+            animate(dragX, 0, spring.swipe);
             if (start == null || end == null) return;
             const dx = end - start;
             if (dx < -48 && index < photos.length - 1) setIndex((i) => i + 1);
@@ -132,10 +143,11 @@ export const MemoryLightbox: React.FC<MemoryLightboxProps> = ({
 
             <motion.div
               key={current.id}
+              style={{ x: dragX }}
               initial={{ opacity: 0.4, scale: 0.97 }}
               animate={{ opacity: 1, scale: 1 }}
-              transition={spring.snappy}
-              className="w-full h-full flex items-center justify-center"
+              transition={spring.expand}
+              className="w-full h-full flex items-center justify-center will-change-transform"
             >
               <DrivePhotoImg
                 photoId={current.id}
@@ -189,13 +201,15 @@ export const MemoryLightbox: React.FC<MemoryLightboxProps> = ({
               type="button"
               onClick={() => onSetCover(current.id)}
               disabled={coverPhotoId === current.id}
-              className={`h-10 px-4 rounded-full text-xs font-semibold flex items-center gap-1.5 border transition-colors cursor-pointer ${
+              className={`min-h-[44px] px-4 rounded-full text-xs font-semibold flex items-center gap-1.5 border transition-all cursor-pointer active:scale-95 ${
                 coverPhotoId === current.id
                   ? 'bg-accent-500/20 border-accent-400/45 text-accent-200 cursor-default'
                   : 'bg-white/[0.07] hover:bg-white/[0.14] border-white/10 text-zinc-100'
               }`}
             >
-              {coverPhotoId === current.id && <Check className="w-3.5 h-3.5" />}
+              <IconMorph iconKey={coverPhotoId === current.id ? 'cover' : 'plain'}>
+                {coverPhotoId === current.id ? <AnimatedCheck className="w-3.5 h-3.5" strokeWidth={2.5} /> : null}
+              </IconMorph>
               <span>{coverPhotoId === current.id ? 'Cover Photo' : 'Set as Cover'}</span>
             </button>
 
