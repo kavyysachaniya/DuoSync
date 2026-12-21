@@ -2,11 +2,14 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'motion/react';
-import { Check, ChevronLeft, ChevronRight, ExternalLink, Trash2, X } from 'lucide-react';
+import { Check, ChevronLeft, ChevronRight, ExternalLink, Pencil, Trash2, X } from 'lucide-react';
+import { api } from '../../services/apiClient';
 import { useBackLayer } from '../../design/backStack';
 import { spring } from '../../design/motion';
-import type { DateMemoryPhotoDoc } from '../../types';
+import type { DateMemoryPhotoDoc, DatesBundle } from '../../types';
+import { useToast } from '../ui';
 import { DrivePhotoImg } from './DrivePhotoImg';
+import { PhotoEditorSheet } from './PhotoEditorSheet';
 
 interface MemoryLightboxProps {
   photos: DateMemoryPhotoDoc[];
@@ -17,6 +20,7 @@ interface MemoryLightboxProps {
   onClose: () => void;
   onSetCover: (photoId: string) => void;
   onDeletePhoto: (photoId: string) => void;
+  onBundleChange?: (bundle: DatesBundle) => void;
 }
 
 export const MemoryLightbox: React.FC<MemoryLightboxProps> = ({
@@ -28,12 +32,17 @@ export const MemoryLightbox: React.FC<MemoryLightboxProps> = ({
   onClose,
   onSetCover,
   onDeletePhoto,
+  onBundleChange,
 }) => {
+  const toast = useToast();
   const [index, setIndex] = useState(initialIndex);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [editSource, setEditSource] = useState<Blob | null>(null);
+  const [loadingEdit, setLoadingEdit] = useState(false);
+  const [savingEdit, setSavingEdit] = useState(false);
   const touchStartX = useRef<number | null>(null);
 
-  useBackLayer(open, onClose);
+  useBackLayer(open && !editSource, onClose);
 
   useEffect(() => {
     if (open) {
@@ -132,6 +141,7 @@ export const MemoryLightbox: React.FC<MemoryLightboxProps> = ({
                 photoId={current.id}
                 thumbnailUrl={current.thumbnailUrl}
                 preferOriginal
+                version={current.version}
                 alt={current.fileName}
                 className="max-h-full max-w-full object-contain rounded-xl"
               />
@@ -152,7 +162,29 @@ export const MemoryLightbox: React.FC<MemoryLightboxProps> = ({
             )}
           </div>
 
-          <footer className="shrink-0 px-4 py-3 flex items-center justify-center gap-2.5">
+          <footer className="shrink-0 px-4 py-3 flex flex-wrap items-center justify-center gap-2">
+            {onBundleChange && (
+              <button
+                type="button"
+                disabled={loadingEdit}
+                onClick={async () => {
+                  setLoadingEdit(true);
+                  try {
+                    const blob = await api.dates.fetchOriginalBlob(current.id, current.version);
+                    setEditSource(blob);
+                  } catch (err) {
+                    toast(err instanceof Error ? err.message : 'Could not load original photo.', 'error');
+                  } finally {
+                    setLoadingEdit(false);
+                  }
+                }}
+                className="h-10 px-4 rounded-full text-xs font-semibold flex items-center gap-1.5 border bg-white/[0.07] hover:bg-white/[0.14] border-white/10 text-zinc-100 cursor-pointer disabled:opacity-50"
+              >
+                <Pencil className="w-3.5 h-3.5" />
+                <span>{loadingEdit ? 'Loading…' : 'Edit'}</span>
+              </button>
+            )}
+
             <button
               type="button"
               onClick={() => onSetCover(current.id)}
@@ -193,6 +225,38 @@ export const MemoryLightbox: React.FC<MemoryLightboxProps> = ({
               </button>
             )}
           </footer>
+
+          <PhotoEditorSheet
+            open={Boolean(editSource)}
+            source={editSource}
+            sourceName={current.fileName}
+            sourceMimeType={current.mimeType}
+            saving={savingEdit}
+            onCancel={() => setEditSource(null)}
+            onSave={async (result) => {
+              if (!onBundleChange) return;
+              setSavingEdit(true);
+              try {
+                const next = await api.dates.replacePhotoInDrive(
+                  result.blob,
+                  { targetType: 'memory', targetId: current.id },
+                  {
+                    mimeType: result.mimeType,
+                    width: result.width,
+                    height: result.height,
+                    thumbnailData: result.thumbnailData,
+                  }
+                );
+                onBundleChange(next);
+                setEditSource(null);
+                toast('Photo updated in Google Drive');
+              } catch (err) {
+                toast(err instanceof Error ? err.message : 'Could not update photo in Drive.', 'error');
+              } finally {
+                setSavingEdit(false);
+              }
+            }}
+          />
         </motion.div>
       )}
     </AnimatePresence>,

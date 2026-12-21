@@ -1,12 +1,17 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowLeft, Bell, Check, Moon, RotateCcw, Settings2, Star, Sun } from 'lucide-react';
+import { ArrowLeft, Bell, Check, ChevronDown, Clock, Moon, RotateCcw, Settings2, Star, Sun } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   CARE_WEEKDAY_NAMES,
+  addDaysToYmd,
   getDefaultProductIdsForDay,
   resolveCareDayPlan,
+  resolveChecklistWithSnoozes,
+  type CareRoutineSnoozeDoc,
 } from '../../../shared/careRoutines';
+import { api } from '../../services/apiClient';
+import { SwipeableRoutineRow } from './SwipeableRoutineRow';
 import type {
   CareProduct,
   CareRoutineDayPlan,
@@ -119,6 +124,8 @@ export const CareChecklistSheet: React.FC<CareChecklistSheetProps> = ({
   const [slot, setSlot] = useState<CareRoutineSlot>(() => defaultSlot ?? smartDefaultSlot());
   const [settingsDay, setSettingsDay] = useState<number>(todayJsDay);
   const [showOtherShelf, setShowOtherShelf] = useState(false);
+  const [showSnoozed, setShowSnoozed] = useState(false);
+  const [snoozes, setSnoozes] = useState<CareRoutineSnoozeDoc[]>([]);
 
   const [draft, setDraft] = useState<CareRoutineSchedule>(() => fallbackSchedule('night'));
   const [saving, setSaving] = useState(false);
@@ -141,9 +148,26 @@ export const CareChecklistSheet: React.FC<CareChecklistSheetProps> = ({
     if (!open) return;
     setView('checklist');
     setShowOtherShelf(false);
+    setShowSnoozed(false);
     setSlot(defaultSlot ?? smartDefaultSlot());
     setSettingsDay(todayJsDay);
-  }, [open, defaultSlot, todayJsDay]);
+    if (!readOnly) {
+      let alive = true;
+      api.data
+        .getCareSnoozes()
+        .then((res) => {
+          if (alive) setSnoozes(res.snoozes);
+        })
+        .catch(() => {
+          /* silent fallback */
+        });
+      return () => {
+        alive = false;
+      };
+    } else {
+      setSnoozes([]);
+    }
+  }, [open, defaultSlot, todayJsDay, readOnly]);
 
   const activeProducts = useMemo(
     () => products.filter((p) => !p.archivedAt && (p.profileSlot === profileSlot || p.profileSlot === 'shared')),
@@ -175,9 +199,71 @@ export const CareChecklistSheet: React.FC<CareChecklistSheetProps> = ({
   const isDone = (productId: string) =>
     Boolean(completionsMap[`${profileSlot}_${productId}_${todayDate}_${slot}`]?.completed);
 
-  const todayDoneCount = todayScheduledProducts.filter((p) => isDone(p.id)).length;
+  const tomorrowDate = useMemo(() => addDaysToYmd(todayDate, 1), [todayDate]);
+
+  const checklistState = useMemo(
+    () =>
+      resolveChecklistWithSnoozes({
+        scheduledProducts: todayScheduledProducts,
+        allActiveProducts: activeProducts,
+        snoozes,
+        isDone,
+        todayDate,
+        slot,
+      }),
+    [todayScheduledProducts, activeProducts, snoozes, completionsMap, profileSlot, todayDate, slot]
+  );
+
+  const todayDisplayProducts = checklistState.allTodayItems;
+  const todayDoneCount = checklistState.completedItems.length;
   const todayHighlight =
-    todayScheduledProducts.find((p) => p.id === todayResolved.highlightedProductId) ?? null;
+    todayDisplayProducts.find((p) => p.id === todayResolved.highlightedProductId) ?? null;
+
+  const handleSnoozeToTomorrow = async (product: CareProduct) => {
+    if (readOnly) return;
+    const optimistic: CareRoutineSnoozeDoc = {
+      productId: product.id,
+      slot,
+      fromDate: todayDate,
+      targetDate: tomorrowDate,
+    };
+    const prevSnoozes = snoozes;
+    setSnoozes((cur) => [
+      ...cur.filter((s) => !(s.productId === product.id && s.slot === slot && s.fromDate === todayDate)),
+      optimistic,
+    ]);
+    try {
+      await api.data.setCareSnooze({
+        productId: product.id,
+        slot,
+        fromDate: todayDate,
+        targetDate: tomorrowDate,
+      });
+      toast(`Moved "${product.name}" to tomorrow`);
+    } catch (err) {
+      setSnoozes(prevSnoozes);
+      toast(err instanceof Error ? err.message : 'Could not move product to tomorrow.', 'error');
+    }
+  };
+
+  const handleUndoSnooze = async (product: CareProduct) => {
+    if (readOnly) return;
+    const prevSnoozes = snoozes;
+    setSnoozes((cur) =>
+      cur.filter((s) => !(s.productId === product.id && s.slot === slot && s.fromDate === todayDate))
+    );
+    try {
+      await api.data.deleteCareSnooze({
+        productId: product.id,
+        slot,
+        fromDate: todayDate,
+      });
+      toast(`Restored "${product.name}" to today`);
+    } catch (err) {
+      setSnoozes(prevSnoozes);
+      toast(err instanceof Error ? err.message : 'Could not restore product.', 'error');
+    }
+  };
 
   const isDirty = useMemo(() => {
     return (
@@ -348,7 +434,7 @@ export const CareChecklistSheet: React.FC<CareChecklistSheetProps> = ({
   const eyebrowText = view === 'checklist' ? `${todayMeta.full} Checklist` : 'Per-Day Routine Settings';
   const subtitleText =
     view === 'checklist'
-      ? `${todayDoneCount}/${todayScheduledProducts.length} completed for ${todayMeta.short} ${slot === 'night' ? 'Night' : 'Day'}.`
+      ? `${todayDoneCount}/${todayDisplayProducts.length} completed for ${todayMeta.short} ${slot === 'night' ? 'Night' : 'Day'}.`
       : 'Choose products, highlights, and reminder times for each day of the week.';
 
   return createPortal(
@@ -456,8 +542,8 @@ export const CareChecklistSheet: React.FC<CareChecklistSheetProps> = ({
                   </p>
                 ) : (
                   <p className="text-xs text-zinc-300 mt-0.5 truncate">
-                    {todayScheduledProducts.length > 0
-                      ? `${todayScheduledProducts.length} steps for ${todayMeta.short.toLowerCase()} ${slot === 'night' ? 'night' : 'morning'}`
+                    {todayDisplayProducts.length > 0
+                      ? `${checklistState.pendingItems.length} left · Swipe ← done, → tomorrow`
                       : `No products scheduled for ${todayMeta.short} ${slot}`}
                   </p>
                 )}
@@ -473,12 +559,14 @@ export const CareChecklistSheet: React.FC<CareChecklistSheetProps> = ({
               )}
             </div>
 
-            {todayScheduledProducts.length === 0 ? (
+            {todayDisplayProducts.length === 0 ? (
               <div className="rounded-2xl border border-white/[0.06] bg-black/50 py-8 px-4 text-center space-y-2">
                 <p className="text-xs text-zinc-400">
-                  No products are set for {todayMeta.full} {slot === 'night' ? 'Night' : 'Day'} yet.
+                  {checklistState.snoozedAwayItems.length > 0
+                    ? `All items for ${todayMeta.full} ${slot === 'night' ? 'Night' : 'Day'} were moved to tomorrow.`
+                    : `No products are set for ${todayMeta.full} ${slot === 'night' ? 'Night' : 'Day'} yet.`}
                 </p>
-                {!readOnly && (
+                {!readOnly && checklistState.snoozedAwayItems.length === 0 && (
                   <Button size="sm" variant="secondary" onClick={() => setView('settings')}>
                     Customize in Settings
                   </Button>
@@ -487,15 +575,16 @@ export const CareChecklistSheet: React.FC<CareChecklistSheetProps> = ({
             ) : (
               <div className="space-y-4">
                 {SEGMENT_LIST.map((seg) => {
-                  const items = todayScheduledProducts.filter((p) => p.segment === seg.id);
+                  const segPending = checklistState.pendingItems.filter((p) => p.segment === seg.id);
+                  const segCompleted = checklistState.completedItems.filter((p) => p.segment === seg.id);
+                  const items = [...segPending, ...segCompleted];
                   if (items.length === 0) return null;
-                  const segDone = items.filter((p) => isDone(p.id)).length;
                   return (
                     <section key={seg.id} className="space-y-2">
                       <div className="flex items-center justify-between px-1">
                         <h3 className="text-xs font-bold uppercase tracking-wider text-zinc-300">{seg.title}</h3>
                         <span className="text-[11px] font-mono text-zinc-500">
-                          {segDone}/{items.length}
+                          {segCompleted.length}/{items.length}
                         </span>
                       </div>
                       <div className="rounded-2xl border border-white/[0.08] bg-black/70 divide-y divide-white/[0.06] overflow-hidden">
@@ -503,51 +592,63 @@ export const CareChecklistSheet: React.FC<CareChecklistSheetProps> = ({
                           const done = isDone(p.id);
                           const isHighlight = todayResolved.highlightedProductId === p.id;
                           return (
-                            <button
+                            <SwipeableRoutineRow
                               key={p.id}
-                              type="button"
-                              disabled={readOnly}
-                              onClick={() => !readOnly && void onToggleCompletion(p.id, todayDate, !done, slot)}
-                              className="w-full flex items-center justify-between gap-3 px-3.5 py-3 min-h-[56px] text-left hover:bg-white/[0.03] transition-colors cursor-pointer disabled:cursor-default"
-                            >
-                              <div className="flex items-center gap-3 min-w-0 flex-1">
-                                <span
-                                  className={`w-6 h-6 rounded-lg border flex items-center justify-center transition-colors shrink-0 ${
-                                    done
-                                      ? 'bg-emerald-500 border-emerald-400 text-zinc-950'
-                                      : 'bg-white/[0.04] border-white/20 text-transparent'
-                                  }`}
-                                >
-                                  <Check className="w-3.5 h-3.5 stroke-[3]" />
-                                </span>
-                                <div className="min-w-0 flex-1">
-                                  <p
-                                    className={`text-sm font-semibold truncate ${
-                                      done ? 'text-zinc-400 line-through' : 'text-white'
-                                    }`}
-                                  >
-                                    {p.name}
-                                  </p>
-                                  <p className="text-[11px] text-zinc-500 truncate">
-                                    {[p.brand || null, p.subCategory, formatFrequencyTag(p)]
-                                      .filter(Boolean)
-                                      .join(' · ')}
-                                  </p>
-                                </div>
-                              </div>
-                              {isHighlight && (
-                                <span className="shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-400/15 border border-amber-400/35 text-[10px] font-semibold text-amber-300">
-                                  <Star className="w-2.5 h-2.5 fill-amber-300" />
-                                  Highlight
-                                </span>
-                              )}
-                            </button>
+                              product={p}
+                              done={done}
+                              isHighlight={isHighlight}
+                              fromYesterday={checklistState.fromYesterdayIds.has(p.id)}
+                              frequencyTag={formatFrequencyTag(p)}
+                              readOnly={readOnly}
+                              onToggleComplete={() => void onToggleCompletion(p.id, todayDate, !done, slot)}
+                              onRemindTomorrow={() => void handleSnoozeToTomorrow(p)}
+                            />
                           );
                         })}
                       </div>
                     </section>
                   );
                 })}
+              </div>
+            )}
+
+            {/* Collapsible "Moved to tomorrow" section with Undo */}
+            {!readOnly && checklistState.snoozedAwayItems.length > 0 && (
+              <div className="rounded-2xl border border-amber-400/20 bg-amber-500/[0.04] overflow-hidden">
+                <button
+                  type="button"
+                  onClick={() => setShowSnoozed((v) => !v)}
+                  className="w-full px-3.5 py-2.5 flex items-center justify-between gap-2 text-left cursor-pointer"
+                >
+                  <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-300">
+                    <Clock className="w-3.5 h-3.5" />
+                    <span>Moved to tomorrow ({checklistState.snoozedAwayItems.length})</span>
+                  </span>
+                  <ChevronDown
+                    className={`w-4 h-4 text-amber-300/80 transition-transform ${showSnoozed ? 'rotate-180' : ''}`}
+                  />
+                </button>
+                {showSnoozed && (
+                  <div className="divide-y divide-white/[0.06] border-t border-white/[0.06]">
+                    {checklistState.snoozedAwayItems.map((p) => (
+                      <div key={p.id} className="px-3.5 py-2.5 flex items-center justify-between gap-3">
+                        <div className="min-w-0">
+                          <p className="text-xs font-semibold text-zinc-200 truncate">{p.name}</p>
+                          <p className="text-[10px] text-zinc-500 truncate">
+                            Scheduled for tomorrow&apos;s {slot === 'night' ? 'Night' : 'Day'} routine
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => void handleUndoSnooze(p)}
+                          className="shrink-0 h-7 px-2.5 rounded-full bg-white/[0.08] hover:bg-white/[0.16] text-[11px] font-semibold text-white cursor-pointer"
+                        >
+                          Undo
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
             )}
 

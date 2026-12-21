@@ -97,7 +97,23 @@ describe('service worker push', () => {
   it('shows the message it was sent', async () => {
     const w = worker();
     await w.dispatch('push', push({ title: 'DuoSync', body: 'Log your vitals', url: '/?open=health', tag: 'vitals' }));
-    assert.deepEqual(plain(w.shown[0]), { title: 'DuoSync', options: { body: 'Log your vitals', icon: '/icon-192.png', badge: '/icon-192.png', tag: 'vitals', data: { url: '/?open=health' } } });
+    const shown = plain(w.shown[0]);
+    assert.equal(shown.title, 'DuoSync');
+    assert.equal(shown.options.body, 'Log your vitals');
+    assert.equal(shown.options.icon, '/icon-192.png');
+    assert.equal(shown.options.badge, '/icon-192.png');
+    assert.equal(shown.options.tag, 'vitals');
+    assert.equal(shown.options.renotify, false);
+    assert.deepEqual(shown.options.vibrate, [120, 60, 120]);
+    assert.equal(typeof shown.options.timestamp, 'number');
+    assert.deepEqual(shown.options.data, { url: '/?open=health' });
+  });
+
+  it('allows deep links to specific upcoming dates and checklist items', async () => {
+    const w = worker();
+    const target = '/?open=dates&sub=upcoming&upcomingId=11111111-2222-3333-4444-555555555555&check=chk-abc_1';
+    await w.dispatch('push', push({ title: 'DuoSync · Prep Reminder', body: 'Book table', url: target, tag: 'date-chk:1' }));
+    assert.equal(w.shown[0].options.data.url, target);
   });
 
   it('copes with missing, broken or odd data', async () => {
@@ -133,7 +149,7 @@ describe('service worker push', () => {
   });
 
   it('keeps its caching handlers', () => {
-    assert.deepEqual(Object.keys(worker().handlers).sort(), ['activate', 'fetch', 'install', 'notificationclick', 'push']);
+    assert.deepEqual(Object.keys(worker().handlers).sort(), ['activate', 'fetch', 'install', 'notificationclick', 'push', 'pushsubscriptionchange']);
   });
 });
 
@@ -150,16 +166,18 @@ function makeReq(url: string, init?: { mode?: string; accept?: string }) {
 }
 
 describe('service worker cache isolation and asset protection', () => {
-  it('purges legacy duosync-pwa-v2 cache on activate', async () => {
+  it('purges legacy duosync-pwa-v2 and v3 caches on activate', async () => {
     const w = worker([], {
       initialCaches: {
         'duosync-pwa-v2': { 'https://duosync.test/': {} },
-        'duosync-pwa-v3': {},
+        'duosync-pwa-v3': { 'https://duosync.test/': {} },
+        'duosync-pwa-v4': {},
       },
     });
     await w.dispatch('activate', {});
     assert.equal(w.cacheStores.has('duosync-pwa-v2'), false);
-    assert.equal(w.cacheStores.has('duosync-pwa-v3'), true);
+    assert.equal(w.cacheStores.has('duosync-pwa-v3'), false);
+    assert.equal(w.cacheStores.has('duosync-pwa-v4'), true);
   });
 
   it('never caches HTML fallback pages for hashed JS chunks under /assets/', async () => {
@@ -171,7 +189,7 @@ describe('service worker cache isolation and asset protection', () => {
       request: makeReq('https://duosync.test/assets/SkinDashboard-OLD.js'),
     });
     assert.equal(res.status, 404);
-    const store = w.cacheStores.get('duosync-pwa-v3');
+    const store = w.cacheStores.get('duosync-pwa-v4');
     assert.equal(store?.has('https://duosync.test/assets/SkinDashboard-OLD.js') ?? false, false);
   });
 
@@ -207,7 +225,7 @@ describe('service worker cache isolation and asset protection', () => {
     });
     // Populate '/' in current cache
     w.cacheStores.set(
-      'duosync-pwa-v3',
+      'duosync-pwa-v4',
       new Map([['https://duosync.test/', new w.FakeResponse('<html>ok</html>', { headers: { 'content-type': 'text/html' } })]])
     );
     const res: any = await w.dispatch('fetch', {

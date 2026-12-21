@@ -1,12 +1,14 @@
 // Shared Future Date Ideas 2-col tiles + FullScreenDateModal for gallery preview,
 // Custom Fields, random idea pick, Chat, and Partner Date Invites.
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, ChevronRight, MessageCircle, Plus, Trash2, Upload } from 'lucide-react';
+import { Check, ChevronRight, MessageCircle, Pencil, Plus, Trash2, Upload } from 'lucide-react';
 import { api } from '../../services/apiClient';
+import { useDatesUploadQueue } from '../../state/datesUploadQueue';
 import { DATE_VIBE_TAGS } from '../../../shared/dates';
 import type { DateCustomField, DateIdeaDoc, DatesBundle, WorkspaceDriveInfo } from '../../types';
 import { Button, Field, TextArea, TextInput, useToast } from '../ui';
 import { DrivePhotoImg } from './DrivePhotoImg';
+import { PhotoEditorSheet } from './PhotoEditorSheet';
 import { DateRequestModal } from './DateRequestModal';
 import { CustomFieldsEditor } from './CustomFieldsEditor';
 import { FullScreenDateModal } from './FullScreenDateModal';
@@ -38,6 +40,7 @@ export const DateIdeasView: React.FC<DateIdeasViewProps> = ({
   onOpenChatThread,
 }) => {
   const toast = useToast();
+  const uploadQueue = useDatesUploadQueue();
   const fileRef = useRef<HTMLInputElement>(null);
 
   const [modalOpen, setModalOpen] = useState(false);
@@ -52,8 +55,10 @@ export const DateIdeasView: React.FC<DateIdeasViewProps> = ({
   const [vibeTags, setVibeTags] = useState<string[]>([]);
   const [customFields, setCustomFields] = useState<DateCustomField[]>([]);
   const [saving, setSaving] = useState(false);
-  const [uploading, setUploading] = useState<{ ideaId: string; pct: number } | null>(null);
   const [inviteIdea, setInviteIdea] = useState<DateIdeaDoc | null>(null);
+  const [editSource, setEditSource] = useState<Blob | null>(null);
+  const [loadingEdit, setLoadingEdit] = useState(false);
+  const [savingEdit, setSavingEdit] = useState(false);
 
   const selectedIdea: DateIdeaDoc | null = useMemo(
     () => (selectedId ? ideas.find((i) => i.id === selectedId) ?? null : null),
@@ -172,27 +177,21 @@ export const DateIdeasView: React.FC<DateIdeasViewProps> = ({
     }
   };
 
-  const handleUploadRef = async (ideaId: string, file: File | undefined) => {
+  const handleUploadRef = (ideaId: string, file: File | undefined) => {
     if (!file) return;
     if (drive.status !== 'connected') {
       toast('Connect your shared Google Drive in Settings to attach images.', 'error');
       return;
     }
-    setUploading({ ideaId, pct: 5 });
-    try {
-      const next = await api.dates.uploadPhotoToDrive(
-        file,
-        { targetType: 'idea', targetId: ideaId },
-        (pct) => setUploading({ ideaId, pct })
-      );
-      onBundleChange(next);
-      toast('Image saved to Google Drive');
-    } catch (err) {
-      toast(err instanceof Error ? err.message : 'Could not upload image.', 'error');
-    } finally {
-      setUploading(null);
-      if (fileRef.current) fileRef.current.value = '';
-    }
+    const targetIdea = ideas.find((i) => i.id === ideaId);
+    uploadQueue.enqueueUploads({
+      targetType: 'idea',
+      targetId: ideaId,
+      targetLabel: targetIdea?.title || 'Date Idea',
+      files: [file],
+    });
+    toast('Uploading image in background');
+    if (fileRef.current) fileRef.current.value = '';
   };
 
   const toggleTag = (tag: string) => {
@@ -200,7 +199,8 @@ export const DateIdeasView: React.FC<DateIdeasViewProps> = ({
   };
 
   const active = selectedIdea;
-  const activeProgress = active && uploading?.ideaId === active.id ? uploading.pct : null;
+  const activeBgUpload = active ? uploadQueue.pendingForTarget('idea', active.id)[0] ?? null : null;
+  const activeProgress = activeBgUpload ? activeBgUpload.pct : null;
 
   return (
     <div className="space-y-4">
@@ -354,7 +354,7 @@ export const DateIdeasView: React.FC<DateIdeasViewProps> = ({
       <FullScreenDateModal
         open={modalOpen}
         onClose={() => setModalOpen(false)}
-        dismissible={!saving && !uploading && !inviteIdea}
+        dismissible={!saving && !editSource && !inviteIdea}
         eyebrow={active ? (editing ? 'EDIT IDEA' : 'DATE IDEA') : 'NEW IDEA'}
         title={active ? (editing ? 'Edit Date Idea' : active.title) : 'New Date Idea'}
         subtitle={
@@ -506,9 +506,31 @@ export const DateIdeasView: React.FC<DateIdeasViewProps> = ({
                   <DrivePhotoImg
                     photoId={active.id}
                     thumbnailUrl={active.refThumbnailUrl}
+                    version={active.refPhotoVersion}
                     alt={active.title}
                     className="w-full h-full object-cover"
                   />
+                )}
+                {active.refDriveFileId && activeProgress === null && (
+                  <button
+                    type="button"
+                    disabled={loadingEdit}
+                    onClick={async () => {
+                      setLoadingEdit(true);
+                      try {
+                        const blob = await api.dates.fetchOriginalBlob(active.id, active.refPhotoVersion);
+                        setEditSource(blob);
+                      } catch (err) {
+                        toast(err instanceof Error ? err.message : 'Could not load original photo.', 'error');
+                      } finally {
+                        setLoadingEdit(false);
+                      }
+                    }}
+                    className="absolute bottom-3 right-3 h-8 px-3 rounded-full bg-black/75 hover:bg-black/90 border border-white/15 text-[11px] font-semibold text-white flex items-center gap-1.5 backdrop-blur-sm cursor-pointer disabled:opacity-50"
+                  >
+                    <Pencil className="w-3 h-3" />
+                    <span>{loadingEdit ? 'Loading…' : 'Edit'}</span>
+                  </button>
                 )}
                 {activeProgress !== null && (
                   <div className="absolute inset-0 bg-black/75 flex flex-col items-center justify-center gap-2 p-6">
@@ -571,7 +593,7 @@ export const DateIdeasView: React.FC<DateIdeasViewProps> = ({
                 <Button
                   type="button"
                   variant="secondary"
-                  disabled={Boolean(uploading)}
+                  disabled={Boolean(activeBgUpload && activeBgUpload.status !== 'failed')}
                   leading={<Upload className="w-4 h-4" />}
                   onClick={() => fileRef.current?.click()}
                 >
@@ -627,6 +649,38 @@ export const DateIdeasView: React.FC<DateIdeasViewProps> = ({
         onClose={() => setInviteIdea(null)}
         onBundleChange={onBundleChange}
       />
+
+      {active && (
+        <PhotoEditorSheet
+          open={Boolean(editSource)}
+          source={editSource}
+          sourceName={`${active.title || 'idea'}.jpg`}
+          saving={savingEdit}
+          onCancel={() => setEditSource(null)}
+          onSave={async (result) => {
+            setSavingEdit(true);
+            try {
+              const next = await api.dates.replacePhotoInDrive(
+                result.blob,
+                { targetType: 'idea', targetId: active.id },
+                {
+                  mimeType: result.mimeType,
+                  width: result.width,
+                  height: result.height,
+                  thumbnailData: result.thumbnailData,
+                }
+              );
+              onBundleChange(next);
+              setEditSource(null);
+              toast('Reference photo updated in Google Drive');
+            } catch (err) {
+              toast(err instanceof Error ? err.message : 'Could not update photo in Drive.', 'error');
+            } finally {
+              setSavingEdit(false);
+            }
+          }}
+        />
+      )}
     </div>
   );
 };

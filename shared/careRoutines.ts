@@ -99,3 +99,98 @@ export function resolveCareDayPlan(
 
   return { selectedProductIds, highlightedProductId, isCustom: false };
 }
+
+export interface CareRoutineSnoozeDoc {
+  id?: string;
+  productId: string;
+  slot: CareRoutineSlot;
+  fromDate: string; // YYYY-MM-DD
+  targetDate: string; // YYYY-MM-DD
+}
+
+export function addDaysToYmd(ymd: string, delta: number): string {
+  const dt = new Date(`${ymd}T12:00:00Z`);
+  dt.setUTCDate(dt.getUTCDate() + delta);
+  return dt.toISOString().slice(0, 10);
+}
+
+export interface ResolvedChecklistWithSnoozes<T extends { id: string }> {
+  pendingItems: T[];
+  completedItems: T[];
+  snoozedAwayItems: T[];
+  fromYesterdayIds: Set<string>;
+  /** All items active for today (scheduled + carried over from yesterday, deduplicated, excluding snoozed-away). */
+  allTodayItems: T[];
+}
+
+/**
+ * Merges today's scheduled products with "Remind Tomorrow" snoozes and completion status:
+ * - Completed items sort to the bottom (`completedItems`) so the next pending item slides up.
+ * - Items snoozed away today move into `snoozedAwayItems` (hidden from pending).
+ * - Items snoozed from yesterday into today surface ONCE (deduplicated even if already scheduled!) with `fromYesterdayIds`.
+ */
+export function resolveChecklistWithSnoozes<T extends { id: string }>(opts: {
+  scheduledProducts: readonly T[];
+  allActiveProducts: readonly T[];
+  snoozes: readonly CareRoutineSnoozeDoc[];
+  isDone: (productId: string) => boolean;
+  todayDate: string;
+  slot: CareRoutineSlot;
+}): ResolvedChecklistWithSnoozes<T> {
+  const { scheduledProducts, allActiveProducts, snoozes, isDone, todayDate, slot } = opts;
+  const byId = new Map(allActiveProducts.map((p) => [p.id, p]));
+
+  const snoozedAwayIds = new Set<string>();
+  const fromYesterdayIds = new Set<string>();
+
+  for (const s of snoozes) {
+    if (s.slot !== slot) continue;
+    if (s.fromDate === todayDate && s.targetDate > todayDate) {
+      snoozedAwayIds.add(s.productId);
+    }
+    if (s.targetDate === todayDate && s.fromDate < todayDate) {
+      if (byId.has(s.productId)) {
+        fromYesterdayIds.add(s.productId);
+      }
+    }
+  }
+
+  // Merge scheduled products + snoozed-from-yesterday products without duplicates
+  const seen = new Set<string>();
+  const mergedToday: T[] = [];
+  for (const p of scheduledProducts) {
+    if (seen.has(p.id)) continue;
+    seen.add(p.id);
+    mergedToday.push(p);
+  }
+  for (const pid of fromYesterdayIds) {
+    if (seen.has(pid)) continue;
+    const p = byId.get(pid);
+    if (!p) continue;
+    seen.add(pid);
+    mergedToday.push(p);
+  }
+
+  const snoozedAwayItems: T[] = [];
+  const pendingItems: T[] = [];
+  const completedItems: T[] = [];
+
+  for (const p of mergedToday) {
+    const done = isDone(p.id);
+    if (done) {
+      completedItems.push(p);
+    } else if (snoozedAwayIds.has(p.id)) {
+      snoozedAwayItems.push(p);
+    } else {
+      pendingItems.push(p);
+    }
+  }
+
+  return {
+    pendingItems,
+    completedItems,
+    snoozedAwayItems,
+    fromYesterdayIds,
+    allTodayItems: [...pendingItems, ...completedItems],
+  };
+}

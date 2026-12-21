@@ -4,6 +4,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Bell,
   BellOff,
+  BellRing,
   CalendarPlus,
   Check,
   ChevronRight,
@@ -26,6 +27,8 @@ import {
 } from '../../../shared/dates';
 import type {
   DateChecklistItem,
+  DateChecklistNotifyScope,
+  DateChecklistReminderDoc,
   DateCustomField,
   DatesBundle,
   OutfitDoc,
@@ -53,7 +56,7 @@ interface UpcomingDatesViewProps {
   searchQuery: string;
   statusFilter: 'all' | UpcomingDateStatus;
   openCreateToken?: number;
-  openDateIdToken?: { id: string; token: number } | null;
+  openDateIdToken?: { id: string; checkItemId?: string | null; token: number } | null;
   onBundleChange: (bundle: DatesBundle) => void;
   onOpenMemoryById: (memoryId: string) => void;
   onOpenChatThread?: (threadId: string) => void;
@@ -142,6 +145,111 @@ export const UpcomingDatesView: React.FC<UpcomingDatesViewProps> = ({
   const [sendingFitReq, setSendingFitReq] = useState(false);
   const [fitPicker, setFitPicker] = useState<{ date: UpcomingDateDoc; targetUserId: string } | null>(null);
   const [viewedPiece, setViewedPiece] = useState<{ item: WardrobeItemDoc; ownerName: string } | null>(null);
+  const [highlightedCheckId, setHighlightedCheckId] = useState<string | null>(null);
+  const [checkRemTarget, setCheckRemTarget] = useState<{ date: UpcomingDateDoc; item: DateChecklistItem } | null>(null);
+  const [checkRemDate, setCheckRemDate] = useState(todayDate);
+  const [checkRemTime, setCheckRemTime] = useState('18:00');
+  const [checkRemScope, setCheckRemScope] = useState<DateChecklistNotifyScope>('self');
+  const [savingCheckRem, setSavingCheckRem] = useState(false);
+
+  const formatIstShort = (isoStr: string) => {
+    try {
+      const dt = new Date(isoStr);
+      return new Intl.DateTimeFormat('en-IN', {
+        timeZone: 'Asia/Kolkata',
+        month: 'short',
+        day: 'numeric',
+        hour: 'numeric',
+        minute: '2-digit',
+        hour12: true,
+      }).format(dt);
+    } catch {
+      return '';
+    }
+  };
+
+  const toIstParts = (isoStr: string): { date: string; time: string } => {
+    try {
+      const parts = Object.fromEntries(
+        new Intl.DateTimeFormat('en-US', {
+          timeZone: 'Asia/Kolkata',
+          year: 'numeric',
+          month: '2-digit',
+          day: '2-digit',
+          hour: '2-digit',
+          minute: '2-digit',
+          hourCycle: 'h23',
+        })
+          .formatToParts(new Date(isoStr))
+          .map((p) => [p.type, p.value])
+      );
+      return {
+        date: `${parts.year}-${parts.month}-${parts.day}`,
+        time: `${parts.hour}:${parts.minute}`,
+      };
+    } catch {
+      return { date: todayDate, time: '18:00' };
+    }
+  };
+
+  const openChecklistReminderPicker = (d: UpcomingDateDoc, item: DateChecklistItem) => {
+    const existing = d.checklistReminders?.[item.id];
+    if (existing) {
+      const p = toIstParts(existing.remindAt);
+      setCheckRemDate(p.date);
+      setCheckRemTime(p.time);
+      setCheckRemScope(existing.notifyScope ?? 'self');
+    } else {
+      setCheckRemDate(d.plannedDate || todayDate);
+      setCheckRemTime('18:00');
+      setCheckRemScope('self');
+    }
+    setCheckRemTarget({ date: d, item });
+  };
+
+  const handleSaveChecklistReminder = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!checkRemTarget) return;
+    if (!checkRemDate || !/^\d{2}:\d{2}$/.test(checkRemTime)) {
+      toast('Choose a valid date and time in IST.', 'error');
+      return;
+    }
+    const isoIst = `${checkRemDate}T${checkRemTime}:00+05:30`;
+    setSavingCheckRem(true);
+    try {
+      const next = await api.dates.setChecklistItemReminder(checkRemTarget.date.id, checkRemTarget.item.id, {
+        remindAt: isoIst,
+        timezone: 'Asia/Kolkata',
+        notifyScope: checkRemScope,
+      });
+      onBundleChange(next);
+      setCheckRemTarget(null);
+      toast(
+        checkRemScope === 'both'
+          ? 'Reminder set for both of you (IST)'
+          : 'Reminder set for you (IST)'
+      );
+    } catch (err) {
+      toast(err instanceof Error ? err.message : 'Could not save reminder.', 'error');
+    } finally {
+      setSavingCheckRem(false);
+    }
+  };
+
+  const handleDeleteChecklistReminder = async () => {
+    if (!checkRemTarget) return;
+    setSavingCheckRem(true);
+    try {
+      const next = await api.dates.deleteChecklistItemReminder(checkRemTarget.date.id, checkRemTarget.item.id);
+      onBundleChange(next);
+      setCheckRemTarget(null);
+      toast('Checklist reminder removed');
+    } catch (err) {
+      toast(err instanceof Error ? err.message : 'Could not remove reminder.', 'error');
+    } finally {
+      setSavingCheckRem(false);
+    }
+  };
 
   const outfitsById = useMemo(
     () => new Map(outfits.map((o) => [o.id, { itemIds: o.itemIds, coverUrl: o.coverUrl }])),
@@ -214,9 +322,17 @@ export const UpcomingDatesView: React.FC<UpcomingDatesViewProps> = ({
       if (target) {
         lastOpenTokenRef.current = openDateIdToken.token;
         openDetail(target);
+        if (openDateIdToken.checkItemId) {
+          const cid = openDateIdToken.checkItemId;
+          setHighlightedCheckId(cid);
+          window.setTimeout(() => {
+            document.getElementById(`date-chk-${cid}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          }, 320);
+          window.setTimeout(() => setHighlightedCheckId((cur) => (cur === cid ? null : cur)), 3600);
+        }
       }
     }
-  }, [openDateIdToken?.token, openDateIdToken?.id, upcoming]);
+  }, [openDateIdToken?.token, openDateIdToken?.id, openDateIdToken?.checkItemId, upcoming]);
 
   useEffect(() => {
     if (selectedDate && !editing) populateForm(selectedDate);
@@ -789,23 +905,19 @@ export const UpcomingDatesView: React.FC<UpcomingDatesViewProps> = ({
                   className="accent-accent-500 w-4 h-4 mt-0.5 shrink-0"
                 />
               </label>
-              <div className="border-t border-white/[0.06] pt-2.5 space-y-2">
-                <label className="flex items-center justify-between text-xs text-zinc-200 cursor-pointer">
-                  <span>Remind 1 day before</span>
+              <div className="border-t border-white/[0.06] pt-2.5">
+                <label className="flex items-start justify-between gap-3 text-xs text-zinc-200 cursor-pointer">
+                  <div>
+                    <span className="block font-medium text-white">Automatic reminders</span>
+                    <span className="text-[11px] text-zinc-500">
+                      Sends 2 days before &amp; 1 day before at 9:30 PM IST
+                    </span>
+                  </div>
                   <input
                     type="checkbox"
                     checked={remindDayBefore}
                     onChange={(e) => setRemindDayBefore(e.target.checked)}
-                    className="accent-accent-500 w-4 h-4"
-                  />
-                </label>
-                <label className="flex items-center justify-between text-xs text-zinc-200 cursor-pointer">
-                  <span>Remind on date day</span>
-                  <input
-                    type="checkbox"
-                    checked={remindSameDay}
-                    onChange={(e) => setRemindSameDay(e.target.checked)}
-                    className="accent-accent-500 w-4 h-4"
+                    className="accent-accent-500 w-4 h-4 mt-0.5 shrink-0"
                   />
                 </label>
               </div>
@@ -1075,28 +1187,67 @@ export const UpcomingDatesView: React.FC<UpcomingDatesViewProps> = ({
 
                 {active.checklist.length > 0 && (
                   <div className="space-y-1.5">
-                    {active.checklist.map((item) => (
-                      <button
-                        key={item.id}
-                        type="button"
-                        disabled={busyId === active.id}
-                        onClick={() => void handleToggleChecklistItem(active, item.id)}
-                        className="w-full flex items-center gap-3 py-1.5 text-left text-sm cursor-pointer group"
-                      >
-                        <span
-                          className={`w-5 h-5 rounded-md border flex items-center justify-center shrink-0 transition-colors ${
-                            item.done
-                              ? 'bg-accent-500 border-accent-400 text-zinc-950'
-                              : 'border-white/25 bg-black group-hover:border-white/50'
+                    {active.checklist.map((item) => {
+                      const rem: DateChecklistReminderDoc | undefined = active.checklistReminders?.[item.id];
+                      const hasActiveRem = Boolean(rem && !rem.notifiedAt && !rem.cancelledAt);
+                      const isHighlighted = highlightedCheckId === item.id;
+                      return (
+                        <div
+                          key={item.id}
+                          id={`date-chk-${item.id}`}
+                          className={`flex items-center justify-between gap-2 rounded-xl px-2 py-1.5 transition-colors ${
+                            isHighlighted ? 'bg-accent-500/15 ring-1 ring-accent-400/50' : ''
                           }`}
                         >
-                          {item.done && <Check className="w-3.5 h-3.5 stroke-[2.5]" />}
-                        </span>
-                        <span className={item.done ? 'text-zinc-500 line-through' : 'text-zinc-100'}>
-                          {item.text}
-                        </span>
-                      </button>
-                    ))}
+                          <button
+                            type="button"
+                            disabled={busyId === active.id}
+                            onClick={() => void handleToggleChecklistItem(active, item.id)}
+                            className="flex-1 min-w-0 flex items-center gap-3 text-left text-sm cursor-pointer group"
+                          >
+                            <span
+                              className={`w-5 h-5 rounded-md border flex items-center justify-center shrink-0 transition-colors ${
+                                item.done
+                                  ? 'bg-accent-500 border-accent-400 text-zinc-950'
+                                  : 'border-white/25 bg-black group-hover:border-white/50'
+                              }`}
+                            >
+                              {item.done && <Check className="w-3.5 h-3.5 stroke-[2.5]" />}
+                            </span>
+                            <span
+                              className={`truncate ${item.done ? 'text-zinc-500 line-through' : 'text-zinc-100'}`}
+                            >
+                              {item.text}
+                            </span>
+                          </button>
+
+                          {!item.done && active.status !== 'completed' && (
+                            <button
+                              type="button"
+                              onClick={() => openChecklistReminderPicker(active, item)}
+                              aria-label={hasActiveRem ? `Edit reminder for ${item.text}` : `Set reminder for ${item.text}`}
+                              className={`shrink-0 h-7 px-2.5 rounded-full text-[10px] font-semibold inline-flex items-center gap-1 border transition-colors cursor-pointer ${
+                                hasActiveRem
+                                  ? 'bg-accent-500/15 border-accent-400/40 text-accent-300'
+                                  : 'bg-white/[0.04] hover:bg-white/[0.1] border-white/10 text-zinc-400 hover:text-white'
+                              }`}
+                            >
+                              {hasActiveRem ? (
+                                <>
+                                  <BellRing className="w-3 h-3" />
+                                  <span className="max-w-[96px] truncate">{formatIstShort(rem!.remindAt)}</span>
+                                </>
+                              ) : (
+                                <>
+                                  <Bell className="w-3 h-3" />
+                                  <span>Remind</span>
+                                </>
+                              )}
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })}
                   </div>
                 )}
 
@@ -1239,6 +1390,80 @@ export const UpcomingDatesView: React.FC<UpcomingDatesViewProps> = ({
         ownerName={viewedPiece?.ownerName ?? ''}
         onClose={() => setViewedPiece(null)}
       />
+
+      {/* Individual Checklist Item Reminder Sheet (IST + Just me / Both of us) */}
+      <Sheet
+        open={Boolean(checkRemTarget)}
+        onClose={() => setCheckRemTarget(null)}
+        title="Checklist Reminder"
+      >
+        {checkRemTarget && (
+          <form onSubmit={handleSaveChecklistReminder} className="space-y-4">
+            <p className="text-xs text-zinc-400 -mt-1 truncate">
+              {checkRemTarget.item.text} · {checkRemTarget.date.title}
+            </p>
+            <div className="grid grid-cols-2 gap-3">
+              <DuoDatePicker
+                label="Date (IST)"
+                value={checkRemDate}
+                onChange={(val) => setCheckRemDate(val || checkRemTarget.date.plannedDate)}
+                clearable={false}
+                hideRawValue
+              />
+              <DuoTimeField
+                label="Time (IST)"
+                value={checkRemTime}
+                onChange={setCheckRemTime}
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <span className="block text-xs font-medium text-zinc-400">Notify who?</span>
+              <div className="grid grid-cols-2 gap-2">
+                {([
+                  { id: 'self' as const, label: 'Just me' },
+                  { id: 'both' as const, label: 'Both of us' },
+                ]).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setCheckRemScope(opt.id)}
+                    className={`h-10 rounded-xl text-xs font-semibold border transition-colors cursor-pointer ${
+                      checkRemScope === opt.id
+                        ? 'bg-accent-500/20 border-accent-400/50 text-accent-200'
+                        : 'bg-white/[0.04] border-white/10 text-zinc-300 hover:text-white'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+              {checkRemScope === 'both' && checkRemTarget.date.isSurprise && (
+                <p className="text-[11px] text-zinc-500">
+                  Surprise Mode stays protected: {partnerName || 'your partner'} won&apos;t see the item text or date details.
+                </p>
+              )}
+            </div>
+
+            <div className="flex items-center gap-2 pt-1">
+              {checkRemTarget.date.checklistReminders?.[checkRemTarget.item.id] && (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  disabled={savingCheckRem}
+                  onClick={() => void handleDeleteChecklistReminder()}
+                  className="text-rose-300"
+                >
+                  Remove
+                </Button>
+              )}
+              <Button type="submit" block loading={savingCheckRem}>
+                Save Reminder
+              </Button>
+            </div>
+          </form>
+        )}
+      </Sheet>
     </div>
   );
 };

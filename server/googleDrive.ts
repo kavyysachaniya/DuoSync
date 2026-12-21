@@ -36,6 +36,10 @@ export interface DriveStorageDriver {
     accessToken: string,
     opts: { folderId: string; fileName: string; mimeType: string; origin?: string }
   ): Promise<string>;
+  initResumableReplace(
+    accessToken: string,
+    opts: { fileId: string; mimeType: string; origin?: string }
+  ): Promise<string>;
   getFileMeta(accessToken: string, fileId: string): Promise<DriveFileMeta | null>;
   streamFileMedia(
     accessToken: string,
@@ -290,6 +294,33 @@ const realDriveDriver: DriveStorageDriver = {
     if (!resp.ok) {
       const text = await resp.text();
       throw Object.assign(new Error(text || `Resumable upload init failed (${resp.status})`), {
+        status: resp.status,
+        isAuthErr: resp.status === 401,
+      });
+    }
+    const location = resp.headers.get('location');
+    if (!location) throw new Error('Google Drive did not return a resumable upload URI.');
+    return location;
+  },
+
+  async initResumableReplace(accessToken, opts) {
+    const headers: Record<string, string> = {
+      Authorization: `Bearer ${accessToken}`,
+      'Content-Type': 'application/json; charset=UTF-8',
+      'X-Upload-Content-Type': opts.mimeType,
+    };
+    if (opts.origin) headers.Origin = opts.origin;
+    const resp = await fetch(
+      `${DRIVE_UPLOAD_BASE}/files/${encodeURIComponent(opts.fileId)}?uploadType=resumable&fields=id,name,mimeType,size,parents`,
+      {
+        method: 'PATCH',
+        headers,
+        body: JSON.stringify({ mimeType: opts.mimeType }),
+      }
+    );
+    if (!resp.ok) {
+      const text = await resp.text();
+      throw Object.assign(new Error(text || `Resumable replace init failed (${resp.status})`), {
         status: resp.status,
         isAuthErr: resp.status === 401,
       });

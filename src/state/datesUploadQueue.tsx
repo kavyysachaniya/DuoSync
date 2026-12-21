@@ -1,0 +1,230 @@
+// Persistent app-level background upload queue for Dates (Memories & Ideas).
+// Survives modal closes and section switches; atomically removes finished items as soon as
+// the updated DatesBundle lands so completed photos never appear twice at 100%.
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { api } from '../services/apiClient';
+import type { DatesBundle } from '../types';
+
+export const MAX_DATES_UPLOAD_BATCH = 10;
+
+export type UploadItemStatus = 'pending' | 'uploading' | 'failed';
+
+export interface DatesUploadItem {
+  localId: string;
+  targetType: 'memory' | 'idea';
+  targetId: string;
+  targetLabel: string;
+  file: File;
+  previewUrl: string;
+  status: UploadItemStatus;
+  pct: number;
+  error: string | null;
+  makeCover: boolean;
+}
+
+interface EnqueueInput {
+  targetType: 'memory' | 'idea';
+  targetId: string;
+  targetLabel: string;
+  files: File[];
+  coverIdx?: number | null;
+}
+
+interface DatesUploadContextValue {
+  items: DatesUploadItem[];
+  justFinished: boolean;
+  enqueueUploads: (input: EnqueueInput) => void;
+  retryItem: (localId: string) => void;
+  dismissItem: (localId: string) => void;
+  dismissAllFailed: () => void;
+  pendingForTarget: (targetType: 'memory' | 'idea', targetId: string) => DatesUploadItem[];
+}
+
+const DatesUploadContext = createContext<DatesUploadContextValue | null>(null);
+
+export function useDatesUploadQueue(): DatesUploadContextValue {
+  const ctx = useContext(DatesUploadContext);
+  if (!ctx) throw new Error('useDatesUploadQueue must be used within DatesUploadProvider');
+  return ctx;
+}
+
+export const DatesUploadProvider: React.FC<{
+  onBundleChange: (bundle: DatesBundle) => void;
+  onNotify?: (msg: string, kind?: 'info' | 'error') => void;
+  children: React.ReactNode;
+}> = ({ onBundleChange, onNotify, children }) => {
+  const [items, setItems] = useState<DatesUploadItem[]>([]);
+  const [justFinished, setJustFinished] = useState(false);
+
+  const itemsRef = useRef<DatesUploadItem[]>([]);
+  itemsRef.current = items;
+  const processingRef = useRef(false);
+  const onBundleChangeRef = useRef(onBundleChange);
+  onBundleChangeRef.current = onBundleChange;
+  const onNotifyRef = useRef(onNotify);
+  onNotifyRef.current = onNotify;
+  const hideTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (hideTimerRef.current != null) window.clearTimeout(hideTimerRef.current);
+      itemsRef.current.forEach((it) => URL.revokeObjectURL(it.previewUrl));
+    };
+  }, []);
+
+  const flashSavedIfIdle = useCallback(() => {
+    const remaining = itemsRef.current;
+    if (remaining.length === 0) {
+      setJustFinished(true);
+      if (hideTimerRef.current != null) window.clearTimeout(hideTimerRef.current);
+      hideTimerRef.current = window.setTimeout(() => {
+        setJustFinished(false);
+        hideTimerRef.current = null;
+      }, 2200);
+    }
+  }, []);
+
+  const pump = useCallback(async () => {
+    if (processingRef.current) return;
+    processingRef.current = true;
+    try {
+      while (true) {
+        const next = itemsRef.current.find((it) => it.status === 'pending');
+        if (!next) break;
+
+        setItems((prev) =>
+          prev.map((p) =>
+            p.localId === next.localId ? { ...p, status: 'uploading', pct: 5, error: null } : p
+          )
+        );
+
+        try {
+          const result = await api.dates.uploadPhotoToDriveDetailed(
+            next.file,
+            { targetType: next.targetType, targetId: next.targetId },
+            (pct) => {
+              setItems((prev) =>
+                prev.map((p) => (p.localId === next.localId ? { ...p, pct } : p))
+              );
+            }
+          );
+
+          let finalBundle = result.bundle;
+          if (next.makeCover && next.targetType === 'memory' && result.uploadedPhotoId) {
+            try {
+              finalBundle = await api.dates.setMemoryCover(next.targetId, result.uploadedPhotoId);
+            } catch {
+              // Non-fatal: uploaded photo is still safely attached to memory
+            }
+          }
+
+          // Atomically update bundle FIRST and remove the queued tile so it never renders twice at 100%.
+          onBundleChangeRef.current(finalBundle);
+          setItems((prev) => {
+            const target = prev.find((p) => p.localId === next.localId);
+            if (target) URL.revokeObjectURL(target.previewUrl);
+            return prev.filter((p) => p.localId !== next.localId);
+          });
+        } catch (err) {
+          const message = err instanceof Error ? err.message : `Could not upload ${next.file.name}`;
+          setItems((prev) =>
+            prev.map((p) =>
+              p.localId === next.localId ? { ...p, status: 'failed', error: message } : p
+            )
+          );
+          onNotifyRef.current?.(message, 'error');
+        }
+      }
+      flashSavedIfIdle();
+    } finally {
+      processingRef.current = false;
+    }
+  }, [flashSavedIfIdle]);
+
+  const enqueueUploads = useCallback(
+    ({ targetType, targetId, targetLabel, files, coverIdx = null }: EnqueueInput) => {
+      const clean = files
+        .filter((f) => f.type.startsWith('image/') || !f.type)
+        .slice(0, MAX_DATES_UPLOAD_BATCH);
+      if (clean.length === 0) return;
+
+      if (hideTimerRef.current != null) {
+        window.clearTimeout(hideTimerRef.current);
+        hideTimerRef.current = null;
+      }
+      setJustFinished(false);
+
+      const batch: DatesUploadItem[] = clean.map((file, idx) => ({
+        localId: `${Date.now()}-${idx}-${Math.random().toString(36).slice(2)}`,
+        targetType,
+        targetId,
+        targetLabel,
+        file,
+        previewUrl: URL.createObjectURL(file),
+        status: 'pending',
+        pct: 0,
+        error: null,
+        makeCover: coverIdx === idx,
+      }));
+
+      setItems((prev) => [...prev, ...batch]);
+      itemsRef.current = [...itemsRef.current, ...batch];
+      void pump();
+    },
+    [pump]
+  );
+
+  const retryItem = useCallback(
+    (localId: string) => {
+      setItems((prev) => {
+        const next = prev.map((p) =>
+          p.localId === localId ? { ...p, status: 'pending' as const, pct: 0, error: null } : p
+        );
+        itemsRef.current = next;
+        return next;
+      });
+      void pump();
+    },
+    [pump]
+  );
+
+  const dismissItem = useCallback((localId: string) => {
+    setItems((prev) => {
+      const target = prev.find((p) => p.localId === localId);
+      if (target) URL.revokeObjectURL(target.previewUrl);
+      const next = prev.filter((p) => p.localId !== localId);
+      itemsRef.current = next;
+      return next;
+    });
+  }, []);
+
+  const dismissAllFailed = useCallback(() => {
+    setItems((prev) => {
+      prev.filter((p) => p.status === 'failed').forEach((p) => URL.revokeObjectURL(p.previewUrl));
+      const next = prev.filter((p) => p.status !== 'failed');
+      itemsRef.current = next;
+      return next;
+    });
+  }, []);
+
+  const pendingForTarget = useCallback(
+    (targetType: 'memory' | 'idea', targetId: string) =>
+      items.filter((it) => it.targetType === targetType && it.targetId === targetId),
+    [items]
+  );
+
+  const value = useMemo<DatesUploadContextValue>(
+    () => ({
+      items,
+      justFinished,
+      enqueueUploads,
+      retryItem,
+      dismissItem,
+      dismissAllFailed,
+      pendingForTarget,
+    }),
+    [items, justFinished, enqueueUploads, retryItem, dismissItem, dismissAllFailed, pendingForTarget]
+  );
+
+  return <DatesUploadContext.Provider value={value}>{children}</DatesUploadContext.Provider>;
+};

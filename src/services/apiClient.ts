@@ -352,6 +352,16 @@ export const api = {
     deleteUnit: (unitId: string) => request<{ product: CareProduct }>('DELETE', `/api/data/care-units/${unitId}`).then((r) => r.product),
     toggleRoutine: (d: { productId: string; date: string; completed: boolean; slot?: CareRoutineSlot }) =>
       request('PUT', '/api/data/routine-completion', d),
+    getCareSnoozes: () =>
+      request<{
+        snoozes: Array<{ id: string; productId: string; slot: CareRoutineSlot; fromDate: string; targetDate: string }>;
+      }>('GET', '/api/data/care-snoozes'),
+    setCareSnooze: (d: { productId: string; slot: CareRoutineSlot; fromDate: string; targetDate: string }) =>
+      request<{
+        snooze: { id: string; productId: string; slot: CareRoutineSlot; fromDate: string; targetDate: string };
+      }>('PUT', '/api/data/care-snooze', d),
+    deleteCareSnooze: (d: { productId: string; slot: CareRoutineSlot; fromDate: string }) =>
+      request<{ ok: true }>('DELETE', '/api/data/care-snooze', d),
     getCareRoutines: () => request<{ schedules: CareRoutineSchedule[] }>('GET', '/api/data/care-routines'),
     saveCareRoutine: (d: {
       slot: CareRoutineSlot;
@@ -509,13 +519,26 @@ export const api = {
       width?: number | null;
       height?: number | null;
       thumbnailData?: string | null;
-    }) => request<{ bundle: DatesBundle }>('POST', '/api/dates/photos/upload-complete', d).then((r) => r.bundle),
+    }) => request<{ uploadedPhotoId: string | null; bundle: DatesBundle }>('POST', '/api/dates/photos/upload-complete', d),
+    initPhotoReplace: (d: { targetType: 'memory' | 'idea'; targetId: string; mimeType: string }) =>
+      request<{ uploadUrl: string; driveFileId: string }>('POST', '/api/dates/photos/replace-init', d),
+    completePhotoReplace: (d: {
+      targetType: 'memory' | 'idea';
+      targetId: string;
+      driveFileId: string;
+      mimeType: string;
+      byteSize: number;
+      width?: number | null;
+      height?: number | null;
+      thumbnailData?: string | null;
+    }) => request<{ bundle: DatesBundle }>('POST', '/api/dates/photos/replace-complete', d).then((r) => r.bundle),
     setMemoryCover: (memoryId: string, photoId: string) =>
       request<{ bundle: DatesBundle }>('PATCH', `/api/dates/memories/${memoryId}/cover`, { photoId }).then((r) => r.bundle),
     deletePhoto: (photoId: string) =>
       request<{ bundle: DatesBundle }>('DELETE', `/api/dates/photos/${photoId}`).then((r) => r.bundle),
-    fetchOriginalBlob: async (photoId: string) => {
-      const res = await authorizedRaw('GET', `/api/dates/photos/${photoId}/original`);
+    fetchOriginalBlob: async (photoId: string, version?: number) => {
+      const qs = version != null ? `?v=${encodeURIComponent(String(version))}` : '';
+      const res = await authorizedRaw('GET', `/api/dates/photos/${photoId}/original${qs}`);
       if (!res.ok) throw new ApiError('Could not load original photo.', res.status);
       return res.blob();
     },
@@ -524,6 +547,14 @@ export const api = {
       target: { targetType: 'memory' | 'idea'; targetId: string },
       onProgress?: (pct: number) => void
     ): Promise<DatesBundle> => {
+      const res = await api.dates.uploadPhotoToDriveDetailed(file, target, onProgress);
+      return res.bundle;
+    },
+    uploadPhotoToDriveDetailed: async (
+      file: File,
+      target: { targetType: 'memory' | 'idea'; targetId: string },
+      onProgress?: (pct: number) => void
+    ): Promise<{ uploadedPhotoId: string | null; bundle: DatesBundle }> => {
       onProgress?.(5);
       const { thumbnailData, width, height } = await buildClientThumbnail(file);
       const { uploadUrl } = await api.dates.initPhotoUpload({
@@ -562,7 +593,7 @@ export const api = {
         xhr.send(file);
       });
       onProgress?.(95);
-      const bundle = await api.dates.completePhotoUpload({
+      const result = await api.dates.completePhotoUpload({
         targetType: target.targetType,
         targetId: target.targetId,
         driveFileId: uploaded.id,
@@ -572,6 +603,56 @@ export const api = {
         width,
         height,
         thumbnailData,
+      });
+      onProgress?.(100);
+      return result;
+    },
+    replacePhotoInDrive: async (
+      blob: Blob,
+      target: { targetType: 'memory' | 'idea'; targetId: string },
+      meta: { mimeType: string; width: number; height: number; thumbnailData: string | null },
+      onProgress?: (pct: number) => void
+    ): Promise<DatesBundle> => {
+      onProgress?.(10);
+      const { uploadUrl, driveFileId } = await api.dates.initPhotoReplace({
+        targetType: target.targetType,
+        targetId: target.targetId,
+        mimeType: meta.mimeType,
+      });
+      onProgress?.(20);
+      const updated = await new Promise<{ id?: string; size?: string; mimeType?: string }>((resolve, reject) => {
+        const xhr = new XMLHttpRequest();
+        xhr.open('PUT', uploadUrl);
+        xhr.setRequestHeader('Content-Type', meta.mimeType);
+        xhr.upload.onprogress = (ev) => {
+          if (ev.lengthComputable && ev.total > 0) {
+            onProgress?.(Math.min(92, Math.round(20 + (ev.loaded / ev.total) * 72)));
+          }
+        };
+        xhr.onload = () => {
+          if (xhr.status >= 200 && xhr.status < 300) {
+            try {
+              resolve(JSON.parse(xhr.responseText || '{}'));
+            } catch {
+              resolve({});
+            }
+          } else {
+            reject(new Error(`Google Drive update failed (${xhr.status}).`));
+          }
+        };
+        xhr.onerror = () => reject(new Error('Network error while updating photo in Google Drive.'));
+        xhr.send(blob);
+      });
+      onProgress?.(95);
+      const bundle = await api.dates.completePhotoReplace({
+        targetType: target.targetType,
+        targetId: target.targetId,
+        driveFileId: updated.id || driveFileId,
+        mimeType: meta.mimeType || updated.mimeType || 'image/jpeg',
+        byteSize: blob.size || Number(updated.size || 0),
+        width: meta.width,
+        height: meta.height,
+        thumbnailData: meta.thumbnailData,
       });
       onProgress?.(100);
       return bundle;
@@ -621,6 +702,21 @@ export const api = {
       request<{ threadId: string }>('POST', `/api/dates/chat/${entryType}/${id}`, {}),
     deleteUpcoming: (id: string) =>
       request<{ bundle: DatesBundle }>('DELETE', `/api/dates/upcoming/${id}`).then((r) => r.bundle),
+    setChecklistItemReminder: (
+      upcomingId: string,
+      itemId: string,
+      d: { remindAt: string; timezone?: string; notifyScope?: 'self' | 'both' }
+    ) =>
+      request<{ bundle: DatesBundle }>(
+        'PUT',
+        `/api/dates/upcoming/${upcomingId}/checklist/${encodeURIComponent(itemId)}/reminder`,
+        d
+      ).then((r) => r.bundle),
+    deleteChecklistItemReminder: (upcomingId: string, itemId: string) =>
+      request<{ bundle: DatesBundle }>(
+        'DELETE',
+        `/api/dates/upcoming/${upcomingId}/checklist/${encodeURIComponent(itemId)}/reminder`
+      ).then((r) => r.bundle),
     upcomingToMemory: (id: string) =>
       request<{ memoryId: string; bundle: DatesBundle }>('POST', `/api/dates/upcoming/${id}/to-memory`, {}),
     createIdea: (d: Partial<Pick<DateIdeaDoc, 'title' | 'description' | 'estimatedBudget' | 'notes' | 'vibeTags' | 'customFields'>> & { title: string }) =>

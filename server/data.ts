@@ -589,6 +589,90 @@ dataRouter.put(
   })
 );
 
+// ── Routine "Remind Tomorrow" snoozes (always the caller's own) ────────────
+dataRouter.get(
+  '/care-snoozes',
+  handler(async (req, res) => {
+    const userId = me(req);
+    const rows = await sql`
+      SELECT id, product_id, slot, from_date::text AS from_date, target_date::text AS target_date
+      FROM care_routine_snoozes
+      WHERE user_id = ${userId}
+        AND target_date >= (CURRENT_DATE - 1)
+      ORDER BY created_at DESC`;
+    res.json({
+      snoozes: rows.map((r) => ({
+        id: r.id as string,
+        productId: r.product_id as string,
+        slot: (r.slot as 'day' | 'night') || 'day',
+        fromDate: r.from_date as string,
+        targetDate: r.target_date as string,
+      })),
+    });
+  })
+);
+
+dataRouter.put(
+  '/care-snooze',
+  handler(async (req, res) => {
+    const userId = me(req);
+    const b = parse(
+      z.object({
+        productId: zUuid,
+        slot: z.enum(['day', 'night']),
+        fromDate: zDate,
+        targetDate: zDate,
+      }),
+      req.body
+    );
+    if (b.targetDate <= b.fromDate) {
+      throw new HttpError(400, 'Target date must be after today.', 'invalid_target_date');
+    }
+    const row = await tx(async (q) => {
+      await writableProduct(q, userId, b.productId);
+      const [inserted] = await q`
+        INSERT INTO care_routine_snoozes (user_id, product_id, slot, from_date, target_date)
+        VALUES (${userId}, ${b.productId}, ${b.slot}, ${b.fromDate}::date, ${b.targetDate}::date)
+        ON CONFLICT (user_id, product_id, slot, from_date) DO UPDATE SET
+          target_date = EXCLUDED.target_date
+        RETURNING id, product_id, slot, from_date::text AS from_date, target_date::text AS target_date`;
+      await bumpUser(q, userId);
+      return inserted;
+    });
+    res.json({
+      snooze: {
+        id: row.id as string,
+        productId: row.product_id as string,
+        slot: row.slot as 'day' | 'night',
+        fromDate: row.from_date as string,
+        targetDate: row.target_date as string,
+      },
+    });
+  })
+);
+
+dataRouter.delete(
+  '/care-snooze',
+  handler(async (req, res) => {
+    const userId = me(req);
+    const b = parse(
+      z.object({
+        productId: zUuid,
+        slot: z.enum(['day', 'night']),
+        fromDate: zDate,
+      }),
+      req.body
+    );
+    await tx(async (q) => {
+      await q`
+        DELETE FROM care_routine_snoozes
+        WHERE user_id = ${userId} AND product_id = ${b.productId} AND slot = ${b.slot} AND from_date = ${b.fromDate}::date`;
+      await bumpUser(q, userId);
+    });
+    res.json({ ok: true });
+  })
+);
+
 // ── Day / Night Care Routine Schedules ─────────────────────────────────────
 const careDayPlanSchema = z.object({
   selectedProductIds: z.array(zUuid).max(100),

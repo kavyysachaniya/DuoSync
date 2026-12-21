@@ -9,7 +9,19 @@ export interface Crop {
   /** 1 = as much of the photo as the frame can hold. */
   zoom: number;
   rotation: Rotation;
+  flipX?: boolean;
+  flipY?: boolean;
 }
+
+export const CROP_ASPECT_PRESETS = [
+  { id: '4:3', label: '4:3', aspect: 4 / 3 },
+  { id: '3:4', label: '3:4', aspect: 3 / 4 },
+  { id: '16:9', label: '16:9', aspect: 16 / 9 },
+  { id: '9:16', label: '9:16', aspect: 9 / 16 },
+  { id: '1:1', label: '1:1', aspect: 1 },
+  { id: '2:3', label: '2:3', aspect: 2 / 3 },
+  { id: '3:2', label: '3:2', aspect: 3 / 2 },
+] as const;
 
 export interface Size {
   width: number;
@@ -39,14 +51,16 @@ export function clampCrop(photo: Size, crop: Crop, aspect: number): Crop {
   return {
     zoom,
     rotation: crop.rotation,
+    flipX: Boolean(crop.flipX),
+    flipY: Boolean(crop.flipY),
     cx: between(crop.cx, kept.width / 2, turned.width - kept.width / 2),
     cy: between(crop.cy, kept.height / 2, turned.height - kept.height / 2),
   };
 }
 
-export function centredCrop(photo: Size, rotation: Rotation = 0): Crop {
+export function centredCrop(photo: Size, rotation: Rotation = 0, flipX = false, flipY = false): Crop {
   const turned = rotatedSize(photo, rotation);
-  return { cx: turned.width / 2, cy: turned.height / 2, zoom: 1, rotation };
+  return { cx: turned.width / 2, cy: turned.height / 2, zoom: 1, rotation, flipX, flipY };
 }
 
 /** Moves the photo under the frame by a drag measured in on-screen pixels. */
@@ -61,7 +75,26 @@ export function rotateCrop(photo: Size, crop: Crop, aspect: number, direction: '
   const right = direction === 'right';
   const rotation = ((crop.rotation + (right ? 90 : 270)) % 360) as Rotation;
   const centre = right ? { cx: turned.height - crop.cy, cy: crop.cx } : { cx: crop.cy, cy: turned.width - crop.cx };
-  return clampCrop(photo, { ...centre, zoom: crop.zoom, rotation }, aspect);
+  return clampCrop(photo, { ...crop, ...centre, zoom: crop.zoom, rotation }, aspect);
+}
+
+/** Reflects the photo horizontally or vertically in display coordinates while keeping the same spot centered. */
+export function flipCrop(photo: Size, crop: Crop, aspect: number, axis: 'x' | 'y'): Crop {
+  const turned = rotatedSize(photo, crop.rotation);
+  const swapLocalAxes = crop.rotation === 90 || crop.rotation === 270;
+  const nextFlipX = axis === 'x' ? (swapLocalAxes ? Boolean(crop.flipX) : !crop.flipX) : (swapLocalAxes ? !crop.flipX : Boolean(crop.flipX));
+  const nextFlipY = axis === 'y' ? (swapLocalAxes ? Boolean(crop.flipY) : !crop.flipY) : (swapLocalAxes ? !crop.flipY : Boolean(crop.flipY));
+  return clampCrop(
+    photo,
+    {
+      ...crop,
+      cx: axis === 'x' ? turned.width - crop.cx : crop.cx,
+      cy: axis === 'y' ? turned.height - crop.cy : crop.cy,
+      flipX: nextFlipX,
+      flipY: nextFlipY,
+    },
+    aspect
+  );
 }
 
 /** Saved size: at most `maxWidth` wide, and never larger than the pixels actually kept. */

@@ -1,5 +1,5 @@
 // DuoSync Progressive Web App Service Worker
-const CACHE_NAME = 'duosync-pwa-v3';
+const CACHE_NAME = 'duosync-pwa-v4';
 
 self.addEventListener('install', (event) => {
   self.skipWaiting();
@@ -18,10 +18,15 @@ self.addEventListener('activate', (event) => {
 // ── Push notifications ─────────────────────────────────────────────────────
 // Only the app's own screens can be opened, whatever a message says.
 function safePath(url) {
-  return typeof url === 'string' &&
-    /^\/(\?open=(notifications(&(thread|notif)=[0-9a-f-]{36})?|health|dates|skin(&routine=(day|night))?))?$/i.test(url)
-    ? url
-    : '/';
+  if (typeof url !== 'string' || !url.startsWith('/')) return '/';
+  if (url === '/') return '/';
+  const patterns = [
+    /^\/\?open=notifications(&(thread|notif)=[0-9a-f-]{36})?$/i,
+    /^\/\?open=health$/i,
+    /^\/\?open=skin(&routine=(day|night))?$/i,
+    /^\/\?open=dates(&sub=(memories|upcoming|ideas))?(&upcomingId=[0-9a-f-]{36})?(&check=[A-Za-z0-9_-]{1,64})?$/i,
+  ];
+  return patterns.some((re) => re.test(url)) ? url : '/';
 }
 
 self.addEventListener('push', (event) => {
@@ -37,8 +42,17 @@ self.addEventListener('push', (event) => {
     icon: '/icon-192.png',
     badge: '/icon-192.png',
     tag: typeof data.tag === 'string' ? data.tag : undefined,
+    renotify: Boolean(data.renotify),
+    timestamp: typeof data.timestamp === 'number' ? data.timestamp : Date.now(),
+    vibrate: [120, 60, 120],
     data: { url: safePath(data.url) },
   };
+  if (Array.isArray(data.actions) && data.actions.length > 0) {
+    options.actions = data.actions.slice(0, 2).map((a) => ({
+      action: String(a.action || 'open').slice(0, 32),
+      title: String(a.title || 'Open').slice(0, 40),
+    }));
+  }
   if (!explicitEmptyBody) {
     options.body = text(data.body, 'You have a new notification.');
   }
@@ -57,6 +71,28 @@ self.addEventListener('notificationclick', (event) => {
       await open.focus();
       open.postMessage({ type: 'duosync:open', url });
     })
+  );
+});
+
+// Handle browser-initiated push subscription rotation so closed-app delivery doesn't silently stop.
+self.addEventListener('pushsubscriptionchange', (event) => {
+  event.waitUntil(
+    (async () => {
+      try {
+        const oldKey = event.oldSubscription && event.oldSubscription.options && event.oldSubscription.options.applicationServerKey;
+        if (!oldKey) return;
+        const nextSub = await self.registration.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: oldKey,
+        });
+        const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+        for (const w of windows) {
+          w.postMessage({ type: 'duosync:push-rotated', subscription: nextSub.toJSON() });
+        }
+      } catch (e) {
+        // Silent: next app open calls syncPush() to refresh with server.
+      }
+    })()
   );
 });
 

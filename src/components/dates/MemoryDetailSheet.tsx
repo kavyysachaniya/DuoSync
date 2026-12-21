@@ -1,8 +1,9 @@
 // Memory scrapbook sheet with integrated drag/drop photo uploader, queued preview grid,
 // per-tile progress bars, custom detail fields ("add anything"), and Google Drive sync.
 import React, { useEffect, useRef, useState } from 'react';
-import { Check, ExternalLink, MapPin, MessageCircle, Plus, Trash2, Upload, X } from 'lucide-react';
+import { Check, ExternalLink, MapPin, MessageCircle, Pencil, Plus, RotateCcw, Trash2, Upload, X } from 'lucide-react';
 import { api } from '../../services/apiClient';
+import { useDatesUploadQueue } from '../../state/datesUploadQueue';
 import { formatShortDateLabel, formatTime12h, googleMapsSearchUrl } from '../../../shared/dates';
 import type { DateCustomField, DateMemoryDoc, DatesBundle, WorkspaceDriveInfo } from '../../types';
 import { Button, Field, TextArea, TextInput, useToast } from '../ui';
@@ -10,15 +11,14 @@ import { DuoDatePicker } from '../ui/DuoDatePicker';
 import { DuoTimeField } from '../ui/DuoTimeField';
 import { DrivePhotoImg } from './DrivePhotoImg';
 import { MemoryLightbox } from './MemoryLightbox';
+import { PhotoEditorSheet } from './PhotoEditorSheet';
 import { CustomFieldsEditor } from './CustomFieldsEditor';
 import { FullScreenDateModal } from './FullScreenDateModal';
 
-interface QueuedPhoto {
+interface DraftPhoto {
   localId: string;
   file: File;
   previewUrl: string;
-  status: 'queued' | 'uploading' | 'done' | 'error';
-  pct: number;
 }
 
 interface MemoryDetailSheetProps {
@@ -45,6 +45,7 @@ export const MemoryDetailSheet: React.FC<MemoryDetailSheetProps> = ({
   onOpenChatThread,
 }) => {
   const toast = useToast();
+  const uploadQueue = useDatesUploadQueue();
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [editing, setEditing] = useState(false);
@@ -57,30 +58,35 @@ export const MemoryDetailSheet: React.FC<MemoryDetailSheetProps> = ({
   const [moments, setMoments] = useState('');
   const [customFields, setCustomFields] = useState<DateCustomField[]>([]);
 
-  const [queuedPhotos, setQueuedPhotos] = useState<QueuedPhoto[]>([]);
+  const [draftPhotos, setDraftPhotos] = useState<DraftPhoto[]>([]);
   const [queuedCoverIdx, setQueuedCoverIdx] = useState<number>(0);
+  const [editingDraftId, setEditingDraftId] = useState<string | null>(null);
   const [dragOver, setDragOver] = useState(false);
 
   const [saving, setSaving] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [lightboxIdx, setLightboxIdx] = useState<number | null>(null);
 
-  const cleanupQueued = (list: QueuedPhoto[]) => {
+  const activeBgUploads = memory ? uploadQueue.pendingForTarget('memory', memory.id) : [];
+
+  const cleanupDrafts = (list: DraftPhoto[]) => {
     list.forEach((q) => URL.revokeObjectURL(q.previewUrl));
   };
 
   useEffect(() => {
     if (!open) {
-      setQueuedPhotos((prev) => {
-        cleanupQueued(prev);
+      setEditingDraftId(null);
+      setDraftPhotos((prev) => {
+        cleanupDrafts(prev);
         return [];
       });
       return;
     }
     setConfirmDelete(false);
     setLightboxIdx(null);
-    setQueuedPhotos((prev) => {
-      cleanupQueued(prev);
+    setEditingDraftId(null);
+    setDraftPhotos((prev) => {
+      cleanupDrafts(prev);
       return [];
     });
     setQueuedCoverIdx(0);
@@ -110,79 +116,39 @@ export const MemoryDetailSheet: React.FC<MemoryDetailSheetProps> = ({
     }
   }, [open, memory, editing]);
 
-  const enqueueFiles = async (fileList: FileList | File[]) => {
+  const enqueueFiles = (fileList: FileList | File[]) => {
     const incoming = Array.from(fileList).filter((f) => f.type.startsWith('image/') || !f.type).slice(0, 10);
     if (incoming.length === 0) return;
 
-    const batch: QueuedPhoto[] = incoming.map((file) => ({
-      localId: `${Date.now()}-${Math.random().toString(36).slice(2)}`,
-      file,
-      previewUrl: URL.createObjectURL(file),
-      status: 'queued',
-      pct: 0,
-    }));
-
     if (memory) {
-      // Existing memory: upload immediately with per-tile live progress
       if (drive.status !== 'connected') {
-        cleanupQueued(batch);
         toast('Connect your shared Google Drive in Settings first.', 'error');
         return;
       }
-      setQueuedPhotos((prev) => [...prev, ...batch]);
-      await uploadBatchToMemory(memory.id, batch);
+      uploadQueue.enqueueUploads({
+        targetType: 'memory',
+        targetId: memory.id,
+        targetLabel: memory.title || 'Memory',
+        files: incoming,
+      });
+      toast(`Uploading ${incoming.length} photo${incoming.length === 1 ? '' : 's'} in background`);
     } else {
-      // New memory draft: hold in preview strip until user taps Save
-      setQueuedPhotos((prev) => [...prev, ...batch]);
-    }
-  };
-
-  const uploadBatchToMemory = async (memoryId: string, batch: QueuedPhoto[], coverLocalIdx?: number) => {
-    let latest: DatesBundle | null = null;
-    for (let i = 0; i < batch.length; i++) {
-      const item = batch[i];
-      setQueuedPhotos((prev) =>
-        prev.map((p) => (p.localId === item.localId ? { ...p, status: 'uploading', pct: 5 } : p))
-      );
-      try {
-        latest = await api.dates.uploadPhotoToDrive(
-          item.file,
-          { targetType: 'memory', targetId: memoryId },
-          (pct) => {
-            setQueuedPhotos((prev) =>
-              prev.map((p) => (p.localId === item.localId ? { ...p, pct } : p))
-            );
-          }
-        );
-        setQueuedPhotos((prev) =>
-          prev.map((p) => (p.localId === item.localId ? { ...p, status: 'done', pct: 100 } : p))
-        );
-        // Set chosen cover once uploaded if requested
-        if (coverLocalIdx === i && latest) {
-          const targetMem = latest.memories.find((m) => m.id === memoryId);
-          const uploadedPhoto = targetMem?.photos[targetMem.photos.length - 1];
-          if (uploadedPhoto && targetMem?.coverPhotoId !== uploadedPhoto.id) {
-            latest = await api.dates.setMemoryCover(memoryId, uploadedPhoto.id);
-          }
-        }
-      } catch (err) {
-        setQueuedPhotos((prev) =>
-          prev.map((p) => (p.localId === item.localId ? { ...p, status: 'error' } : p))
-        );
-        toast(err instanceof Error ? err.message : `Could not upload ${item.file.name}`, 'error');
+      const remaining = Math.max(0, 10 - draftPhotos.length);
+      if (remaining === 0) {
+        toast('Up to 10 photos can be uploaded per batch.', 'error');
+        return;
       }
+      const batch: DraftPhoto[] = incoming.slice(0, remaining).map((file) => ({
+        localId: `${Date.now()}-${Math.random().toString(36).slice(2)}`,
+        file,
+        previewUrl: URL.createObjectURL(file),
+      }));
+      setDraftPhotos((prev) => [...prev, ...batch]);
     }
-    if (latest) onBundleChange(latest);
-    // Clear finished tiles cleanly once gallery refreshes
-    setQueuedPhotos((prev) => {
-      const remaining = prev.filter((p) => p.status === 'error');
-      prev.filter((p) => p.status !== 'error').forEach((p) => URL.revokeObjectURL(p.previewUrl));
-      return remaining;
-    });
   };
 
-  const removeQueuedPhoto = (localId: string) => {
-    setQueuedPhotos((prev) => {
+  const removeDraftPhoto = (localId: string) => {
+    setDraftPhotos((prev) => {
       const idx = prev.findIndex((p) => p.localId === localId);
       if (idx >= 0) URL.revokeObjectURL(prev[idx].previewUrl);
       const next = prev.filter((p) => p.localId !== localId);
@@ -190,6 +156,8 @@ export const MemoryDetailSheet: React.FC<MemoryDetailSheetProps> = ({
       return next;
     });
   };
+
+  const editingDraft = editingDraftId ? draftPhotos.find((d) => d.localId === editingDraftId) ?? null : null;
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -216,11 +184,16 @@ export const MemoryDetailSheet: React.FC<MemoryDetailSheetProps> = ({
       } else {
         const created = await api.dates.createMemory(payload);
         onBundleChange(created.bundle);
-        const pendingUploads = queuedPhotos.filter((q) => q.status === 'queued');
-        if (pendingUploads.length > 0) {
+        if (draftPhotos.length > 0) {
           if (drive.status === 'connected') {
-            await uploadBatchToMemory(created.id, pendingUploads, queuedCoverIdx);
-            toast('Memory & photos saved');
+            uploadQueue.enqueueUploads({
+              targetType: 'memory',
+              targetId: created.id,
+              targetLabel: payload.title,
+              files: draftPhotos.map((d) => d.file),
+              coverIdx: queuedCoverIdx,
+            });
+            toast(`Memory saved — uploading ${draftPhotos.length} photo${draftPhotos.length === 1 ? '' : 's'} in background`);
           } else {
             toast('Memory saved — connect Google Drive in Settings to upload photos');
           }
@@ -272,13 +245,11 @@ export const MemoryDetailSheet: React.FC<MemoryDetailSheetProps> = ({
     }
   };
 
-  const isUploadingAny = queuedPhotos.some((p) => p.status === 'uploading');
-
   return (
     <FullScreenDateModal
       open={open}
       onClose={onClose}
-      dismissible={!saving && !isUploadingAny && lightboxIdx === null}
+      dismissible={!saving && lightboxIdx === null && !editingDraft}
       eyebrow={memory ? (editing ? 'EDIT MEMORY' : 'MEMORY') : 'NEW MEMORY'}
       title={memory ? (editing ? 'Edit Memory' : memory.title) : 'New Memory'}
       subtitle={
@@ -353,7 +324,7 @@ export const MemoryDetailSheet: React.FC<MemoryDetailSheetProps> = ({
                 </span>
               </div>
 
-              {queuedPhotos.length === 0 ? (
+              {draftPhotos.length === 0 ? (
                 <button
                   type="button"
                   onDragOver={(e) => {
@@ -364,7 +335,7 @@ export const MemoryDetailSheet: React.FC<MemoryDetailSheetProps> = ({
                   onDrop={(e) => {
                     e.preventDefault();
                     setDragOver(false);
-                    if (e.dataTransfer.files) void enqueueFiles(e.dataTransfer.files);
+                    if (e.dataTransfer.files) enqueueFiles(e.dataTransfer.files);
                   }}
                   onClick={() => {
                     if (drive.status !== 'connected') {
@@ -384,66 +355,66 @@ export const MemoryDetailSheet: React.FC<MemoryDetailSheetProps> = ({
                   <p className="text-xs font-semibold text-zinc-200">
                     {drive.status === 'connected' ? 'Tap or drop photos to attach' : 'Connect Google Drive to attach photos'}
                   </p>
-                  <p className="text-[11px] text-zinc-500">Up to 10 full-resolution images per upload</p>
+                  <p className="text-[11px] text-zinc-500">Up to 10 full-resolution images · Tap any photo to edit</p>
                 </button>
               ) : (
                 <div className="grid grid-cols-3 gap-2">
-                  {queuedPhotos.map((q, idx) => {
+                  {draftPhotos.map((q, idx) => {
                     const isCover = idx === queuedCoverIdx;
                     return (
                       <div
                         key={q.localId}
                         className="relative aspect-square rounded-2xl overflow-hidden border border-white/10 bg-zinc-900"
                       >
-                        <img src={q.previewUrl} alt={q.file.name} className="w-full h-full object-cover" />
-                        {q.status === 'queued' && (
-                          <>
-                            <button
-                              type="button"
-                              onClick={() => setQueuedCoverIdx(idx)}
-                              className={`absolute bottom-1.5 left-1.5 px-2 py-0.5 rounded-full text-[10px] font-semibold border cursor-pointer ${
-                                isCover
-                                  ? 'bg-accent-500 text-zinc-950 border-accent-400'
-                                  : 'bg-black/70 text-zinc-200 border-white/15'
-                              }`}
-                            >
-                              {isCover ? 'Cover' : 'Set cover'}
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => removeQueuedPhoto(q.localId)}
-                              aria-label="Remove queued photo"
-                              className="absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-black/75 text-white flex items-center justify-center cursor-pointer"
-                            >
-                              <X className="w-3 h-3" />
-                            </button>
-                          </>
-                        )}
-                        {q.status === 'uploading' && (
-                          <div className="absolute inset-0 bg-black/65 flex flex-col items-center justify-center gap-1.5 p-2">
-                            <span className="text-[11px] font-mono font-semibold text-white">{q.pct}%</span>
-                            <div className="w-full h-1 rounded-full bg-white/15 overflow-hidden">
-                              <div className="h-full bg-accent-400 transition-all" style={{ width: `${q.pct}%` }} />
-                            </div>
-                          </div>
-                        )}
-                        {q.status === 'done' && (
-                          <div className="absolute top-1.5 right-1.5 w-5 h-5 rounded-full bg-accent-500 text-zinc-950 flex items-center justify-center">
-                            <Check className="w-3 h-3" />
-                          </div>
-                        )}
+                        <button
+                          type="button"
+                          onClick={() => setEditingDraftId(q.localId)}
+                          aria-label={`Edit ${q.file.name}`}
+                          className="block w-full h-full cursor-pointer"
+                        >
+                          <img src={q.previewUrl} alt={q.file.name} className="w-full h-full object-cover" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setQueuedCoverIdx(idx)}
+                          className={`absolute bottom-1.5 left-1.5 px-2 py-0.5 rounded-full text-[10px] font-semibold border cursor-pointer ${
+                            isCover
+                              ? 'bg-accent-500 text-zinc-950 border-accent-400'
+                              : 'bg-black/75 text-zinc-200 border-white/15'
+                          }`}
+                        >
+                          {isCover ? 'Cover' : 'Set cover'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setEditingDraftId(q.localId)}
+                          aria-label="Crop or rotate photo"
+                          className="absolute top-1.5 left-1.5 w-6 h-6 rounded-full bg-black/75 text-white flex items-center justify-center cursor-pointer"
+                        >
+                          <Pencil className="w-3 h-3" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => removeDraftPhoto(q.localId)}
+                          aria-label="Remove queued photo"
+                          className="absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-black/75 text-white flex items-center justify-center cursor-pointer"
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
                       </div>
                     );
                   })}
-                  <button
-                    type="button"
-                    onClick={() => fileInputRef.current?.click()}
-                    disabled={saving}
-                    className="aspect-square rounded-2xl border border-dashed border-white/15 bg-white/[0.02] hover:bg-white/[0.06] flex flex-col items-center justify-center gap-1 text-zinc-400 hover:text-white cursor-pointer"
-                  >
-                    <Plus className="w-5 h-5" />
-                    <span className="text-[10px] font-medium">More</span>
-                  </button>
+                  {draftPhotos.length < 10 && (
+                    <button
+                      type="button"
+                      onClick={() => fileInputRef.current?.click()}
+                      disabled={saving}
+                      className="aspect-square rounded-2xl border border-dashed border-white/15 bg-white/[0.02] hover:bg-white/[0.06] flex flex-col items-center justify-center gap-1 text-zinc-400 hover:text-white cursor-pointer"
+                    >
+                      <Plus className="w-5 h-5" />
+                      <span className="text-[10px] font-medium">More</span>
+                    </button>
+                  )}
                 </div>
               )}
             </div>
@@ -541,7 +512,7 @@ export const MemoryDetailSheet: React.FC<MemoryDetailSheetProps> = ({
               </Button>
             )}
             <Button type="submit" block loading={saving}>
-              {memory ? 'Save Changes' : queuedPhotos.length > 0 ? 'Save Memory & Upload' : 'Save Memory'}
+              {memory ? 'Save Changes' : draftPhotos.length > 0 ? 'Save Memory & Upload' : 'Save Memory'}
             </Button>
           </div>
         </form>
@@ -625,7 +596,7 @@ export const MemoryDetailSheet: React.FC<MemoryDetailSheetProps> = ({
               )}
             </div>
 
-            {memory.photos.length === 0 && queuedPhotos.length === 0 ? (
+            {memory.photos.length === 0 && activeBgUploads.length === 0 ? (
               <button
                 type="button"
                 onDragOver={(e) => {
@@ -675,6 +646,7 @@ export const MemoryDetailSheet: React.FC<MemoryDetailSheetProps> = ({
                       <DrivePhotoImg
                         photoId={photo.id}
                         thumbnailUrl={photo.thumbnailUrl}
+                        version={photo.version}
                         alt={photo.fileName}
                         className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
                       />
@@ -687,22 +659,48 @@ export const MemoryDetailSheet: React.FC<MemoryDetailSheetProps> = ({
                   );
                 })}
 
-                {queuedPhotos.map((q) => (
+                {activeBgUploads.map((q) => (
                   <div
                     key={q.localId}
                     className="relative aspect-square rounded-2xl overflow-hidden border border-white/15 bg-zinc-900"
                   >
                     <img src={q.previewUrl} alt={q.file.name} className="w-full h-full object-cover" />
-                    <div className="absolute inset-0 bg-black/65 flex flex-col items-center justify-center gap-1.5 p-2">
-                      <span className="text-[11px] font-mono font-semibold text-white">
-                        {q.status === 'error' ? 'Failed' : `${q.pct}%`}
-                      </span>
-                      <div className="w-full h-1 rounded-full bg-white/15 overflow-hidden">
-                        <div
-                          className={`h-full transition-all ${q.status === 'error' ? 'bg-rose-400' : 'bg-accent-400'}`}
-                          style={{ width: `${q.pct}%` }}
-                        />
-                      </div>
+                    <div className="absolute inset-0 bg-black/70 flex flex-col items-center justify-center gap-1.5 p-2">
+                      {q.status === 'failed' ? (
+                        <>
+                          <span className="text-[10px] font-semibold text-rose-300">Failed</span>
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => uploadQueue.retryItem(q.localId)}
+                              aria-label="Retry upload"
+                              className="w-7 h-7 rounded-full bg-accent-500/20 border border-accent-400/40 text-accent-200 flex items-center justify-center cursor-pointer"
+                            >
+                              <RotateCcw className="w-3 h-3" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => uploadQueue.dismissItem(q.localId)}
+                              aria-label="Dismiss failed upload"
+                              className="w-7 h-7 rounded-full bg-white/10 text-zinc-200 flex items-center justify-center cursor-pointer"
+                            >
+                              <X className="w-3 h-3" />
+                            </button>
+                          </div>
+                        </>
+                      ) : (
+                        <>
+                          <span className="text-[11px] font-mono font-semibold text-white">
+                            {q.status === 'pending' ? 'Queued' : `${q.pct}%`}
+                          </span>
+                          <div className="w-full h-1 rounded-full bg-white/15 overflow-hidden">
+                            <div
+                              className="h-full bg-accent-400 transition-all"
+                              style={{ width: `${Math.max(4, q.pct)}%` }}
+                            />
+                          </div>
+                        </>
+                      )}
                     </div>
                   </div>
                 ))}
@@ -710,9 +708,8 @@ export const MemoryDetailSheet: React.FC<MemoryDetailSheetProps> = ({
                 {drive.status === 'connected' && (
                   <button
                     type="button"
-                    disabled={isUploadingAny}
                     onClick={() => fileInputRef.current?.click()}
-                    className="aspect-square rounded-2xl border border-dashed border-white/15 bg-white/[0.02] hover:bg-white/[0.06] flex flex-col items-center justify-center gap-1 text-zinc-400 hover:text-white transition-colors cursor-pointer disabled:opacity-40"
+                    className="aspect-square rounded-2xl border border-dashed border-white/15 bg-white/[0.02] hover:bg-white/[0.06] flex flex-col items-center justify-center gap-1 text-zinc-400 hover:text-white transition-colors cursor-pointer"
                   >
                     <Plus className="w-5 h-5" />
                     <span className="text-[10px] font-medium">Add</span>
@@ -761,6 +758,32 @@ export const MemoryDetailSheet: React.FC<MemoryDetailSheetProps> = ({
         onClose={() => setLightboxIdx(null)}
         onSetCover={(pid) => void handleSetCover(pid)}
         onDeletePhoto={(pid) => void handleDeletePhoto(pid)}
+        onBundleChange={onBundleChange}
+      />
+
+      <PhotoEditorSheet
+        open={Boolean(editingDraft)}
+        source={editingDraft?.file ?? null}
+        sourceName={editingDraft?.file.name}
+        sourceMimeType={editingDraft?.file.type}
+        onCancel={() => setEditingDraftId(null)}
+        onSave={(result) => {
+          if (!editingDraftId) return;
+          setDraftPhotos((prev) =>
+            prev.map((d) => {
+              if (d.localId !== editingDraftId) return d;
+              URL.revokeObjectURL(d.previewUrl);
+              const nextName =
+                result.mimeType === 'image/png'
+                  ? d.file.name.replace(/\.[^.]+$/, '') + '.png'
+                  : d.file.name.replace(/\.[^.]+$/, '') + '.jpg';
+              const nextFile = new File([result.blob], nextName, { type: result.mimeType });
+              return { localId: d.localId, file: nextFile, previewUrl: URL.createObjectURL(nextFile) };
+            })
+          );
+          setEditingDraftId(null);
+          toast('Photo updated');
+        }}
       />
     </FullScreenDateModal>
   );

@@ -5,10 +5,14 @@ import { sql } from './db.js';
 export interface PushMessage {
   title: string;
   body: string;
-  /** Where tapping it leads: "/", "/?open=notifications" or "/?open=health". */
+  /** Where tapping it leads: "/", "/?open=notifications", "/?open=health", "/?open=dates&sub=upcoming&upcomingId=...". */
   url: string;
   /** Messages with the same tag replace each other on the device. */
   tag?: string;
+  /** Re-alert the user when replacing a notification with the same tag. */
+  renotify?: boolean;
+  /** Optional action buttons shown by supporting browsers. */
+  actions?: Array<{ action: string; title: string }>;
 }
 
 export interface PushTarget {
@@ -29,6 +33,11 @@ const GONE = new Set([404, 410]);
 const MAX_FAILURES = 8;
 const TIMEOUT_MS = 6000;
 const TTL_SECONDS = 12 * 60 * 60;
+const TRANSIENT_RETRY_DELAY_MS = 350;
+
+function isTransientPushError(status: number | undefined): boolean {
+  return status === undefined || status === 408 || status === 429 || status >= 500;
+}
 
 const realTransport: Transport = async (target, payload, vapid) => {
   // High urgency: a phone that is idle (Android Doze) holds back normal-priority messages until it next wakes.
@@ -70,23 +79,35 @@ export async function sendPush(userId: string, message: PushMessage): Promise<Pu
     const payload = JSON.stringify(message);
     await Promise.all(
       devices.map(async (d) => {
-        try {
-          await transport({ endpoint: d.endpoint, keys: { p256dh: d.p256dh, auth: d.auth_secret } }, payload, vapid);
-          outcome.sent++;
-          await sql`UPDATE push_subscriptions SET failure_count = 0 WHERE id = ${d.id} AND failure_count > 0`;
-        } catch (err) {
-          const status = (err as { statusCode?: number }).statusCode;
-          if (status && GONE.has(status)) {
-            outcome.removed++;
-            await sql`DELETE FROM push_subscriptions WHERE id = ${d.id}`;
+        const target: PushTarget = { endpoint: d.endpoint, keys: { p256dh: d.p256dh, auth: d.auth_secret } };
+        let lastErr: unknown = null;
+        for (let attempt = 0; attempt < 2; attempt++) {
+          try {
+            await transport(target, payload, vapid);
+            outcome.sent++;
+            await sql`UPDATE push_subscriptions SET failure_count = 0, updated_at = now() WHERE id = ${d.id} AND failure_count > 0`;
             return;
+          } catch (err) {
+            lastErr = err;
+            const status = (err as { statusCode?: number }).statusCode;
+            if (status && GONE.has(status)) {
+              outcome.removed++;
+              await sql`DELETE FROM push_subscriptions WHERE id = ${d.id}`;
+              return;
+            }
+            if (attempt === 0 && isTransientPushError(status)) {
+              await new Promise((r) => setTimeout(r, TRANSIENT_RETRY_DELAY_MS));
+              continue;
+            }
+            break;
           }
-          outcome.failed++;
-          // Only the status is logged: endpoints and keys are secrets.
-          console.error(`[push] delivery failed (${status ?? 'no response'})`);
-          await sql`UPDATE push_subscriptions SET failure_count = failure_count + 1,
-                    active = failure_count + 1 < ${MAX_FAILURES}, updated_at = now() WHERE id = ${d.id}`;
         }
+        const status = (lastErr as { statusCode?: number } | null)?.statusCode;
+        outcome.failed++;
+        // Only the status is logged: endpoints and keys are secrets.
+        console.error(`[push] delivery failed (${status ?? 'no response'})`);
+        await sql`UPDATE push_subscriptions SET failure_count = failure_count + 1,
+                  active = failure_count + 1 < ${MAX_FAILURES}, updated_at = now() WHERE id = ${d.id}`;
       })
     );
   } catch (err) {

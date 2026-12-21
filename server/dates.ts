@@ -29,6 +29,7 @@ import {
 import {
   driveFolderWebUrl,
   type DateChecklistItem,
+  type DateChecklistReminderDoc,
   type DateCustomField,
   type DateFitRequestDoc,
   type DateIdeaDoc,
@@ -188,7 +189,7 @@ datesRouter.use(requireAuth);
 
 // ── Serializers & Bundle Builder ────────────────────────────────────────────
 async function loadDatesBundle(q: Sql, workspaceId: string, viewerUserId?: string): Promise<DatesBundle> {
-  const [driveRows, memRows, photoRows, upcomingRows, ideaRows, requestRows, tzRows] = await Promise.all([
+  const [driveRows, memRows, photoRows, upcomingRows, ideaRows, requestRows, tzRows, checklistRemRows] = await Promise.all([
     q`SELECT workspace_id, google_email, root_folder_id, status, last_error
       FROM workspace_google_drive WHERE workspace_id = ${workspaceId}`,
     q`SELECT * FROM date_memories WHERE workspace_id = ${workspaceId}
@@ -212,7 +213,30 @@ async function loadDatesBundle(q: Sql, workspaceId: string, viewerUserId?: strin
       : q`SELECT timezone FROM reminder_preferences rp
           JOIN workspace_members wm ON wm.user_id = rp.user_id
           WHERE wm.workspace_id = ${workspaceId} ORDER BY wm.joined_at ASC LIMIT 1`,
+    q`SELECT * FROM date_checklist_reminders
+      WHERE workspace_id = ${workspaceId} AND cancelled_at IS NULL`,
   ]);
+
+  const checklistRemsByUpcoming = new Map<string, Record<string, DateChecklistReminderDoc>>();
+  for (const cr of checklistRemRows) {
+    const uid = cr.upcoming_date_id as string;
+    const map = checklistRemsByUpcoming.get(uid) ?? {};
+    map[cr.checklist_item_id as string] = {
+      id: cr.id as string,
+      upcomingDateId: uid,
+      checklistItemId: cr.checklist_item_id as string,
+      itemText: cr.item_text as string,
+      createdBy: (cr.created_by as string | null) ?? null,
+      remindAt: iso(cr.remind_at)!,
+      timezone: (cr.timezone as string) || 'Asia/Kolkata',
+      notifyScope: cr.notify_scope === 'both' ? 'both' : 'self',
+      notifiedAt: cr.notified_at ? iso(cr.notified_at)! : null,
+      cancelledAt: cr.cancelled_at ? iso(cr.cancelled_at)! : null,
+      createdAt: iso(cr.created_at)!,
+      updatedAt: iso(cr.updated_at)!,
+    };
+    checklistRemsByUpcoming.set(uid, map);
+  }
 
   let viewerClock: { date: string; minutes: number };
   try {
@@ -314,7 +338,9 @@ async function loadDatesBundle(q: Sql, workspaceId: string, viewerUserId?: strin
       thumbMediaId: thumbId,
       thumbnailUrl: thumbId ? signedUrls.get(thumbId) ?? null : null,
       sortOrder: Number(r.sort_order || 0),
+      version: Number(r.photo_version || 1),
       createdAt: iso(r.created_at)!,
+      updatedAt: r.updated_at ? iso(r.updated_at)! : iso(r.created_at)!,
     });
     photosByMemory.set(mid, list);
   }
@@ -370,6 +396,7 @@ async function loadDatesBundle(q: Sql, workspaceId: string, viewerUserId?: strin
       isSurprise: Boolean(r.is_surprise),
       surpriseHiddenForViewer: hidden,
       checklist: hidden ? [] : normalizeChecklist(r.checklist),
+      checklistReminders: hidden ? {} : (checklistRemsByUpcoming.get(r.id as string) ?? {}),
       plannedOutfits,
       fitRequest: normalizeFitRequest(r.fit_request),
       sourceIdeaId: (r.source_idea_id as string | null) ?? null,
@@ -399,6 +426,7 @@ async function loadDatesBundle(q: Sql, workspaceId: string, viewerUserId?: strin
       refDriveFolderUrl: driveFolderWebUrl(refFolderId),
       refThumbMediaId: refThumbId,
       refThumbnailUrl: refThumbId ? signedUrls.get(refThumbId) ?? null : null,
+      refPhotoVersion: Number(r.ref_photo_version || 1),
       chatThreadId: (r.chat_thread_id as string | null) ?? null,
       customFields: normalizeCustomFields(r.custom_fields),
       createdAt: iso(r.created_at)!,
@@ -760,6 +788,7 @@ datesRouter.post(
     }
 
     const thumbId = await saveOptionalThumb(userId, b.thumbnailData);
+    let uploadedPhotoId: string | null = null;
 
     try {
       await tx(async (q) => {
@@ -784,6 +813,7 @@ datesRouter.post(
               ${thumbId}, ${Number(ord.next_ord || 0)}
             )
             RETURNING id`;
+          uploadedPhotoId = photo.id as string;
           if (!mem.cover_photo_id) {
             await q`UPDATE date_memories SET cover_photo_id = ${photo.id}, updated_at = now() WHERE id = ${b.targetId}`;
           }
@@ -799,6 +829,7 @@ datesRouter.post(
             UPDATE date_ideas
             SET ref_drive_file_id = ${meta.id},
                 ref_thumb_media_id = coalesce(${thumbId}, ref_thumb_media_id),
+                ref_photo_version = ref_photo_version + 1,
                 updated_at = now()
             WHERE id = ${b.targetId}`;
         }
@@ -809,7 +840,128 @@ datesRouter.post(
       throw err;
     }
 
-    res.status(201).json({ bundle: await loadDatesBundle(sql, m.workspaceId, userId) });
+    res.status(201).json({ uploadedPhotoId, bundle: await loadDatesBundle(sql, m.workspaceId, userId) });
+  })
+);
+
+// ── In-place Google Drive Photo Replace (Crop / Rotate / Flip edits) ────────
+datesRouter.post(
+  '/photos/replace-init',
+  handler(async (req, res) => {
+    const userId = me(req);
+    const b = parse(
+      z.object({
+        targetType: z.enum(['memory', 'idea']),
+        targetId: zUuid,
+        mimeType: z.string().trim().regex(/^image\//).max(80).default('image/jpeg'),
+      }),
+      req.body
+    );
+    const m = await requireMembership(userId);
+    const session = await getWorkspaceDriveSession(m.workspaceId);
+    if (!session) throw new HttpError(409, 'Connect your shared Google Drive in Settings first.', 'drive_not_connected');
+
+    let driveFileId: string | null = null;
+    if (b.targetType === 'memory') {
+      const [photo] = await sql`
+        SELECT drive_file_id FROM date_memory_photos
+        WHERE id = ${b.targetId} AND workspace_id = ${m.workspaceId}`;
+      if (!photo) throw new HttpError(404, 'Photo not found.', 'not_found');
+      driveFileId = photo.drive_file_id as string;
+    } else {
+      const [idea] = await sql`
+        SELECT ref_drive_file_id FROM date_ideas
+        WHERE id = ${b.targetId} AND workspace_id = ${m.workspaceId}`;
+      if (!idea || !idea.ref_drive_file_id) throw new HttpError(404, 'Idea photo not found.', 'not_found');
+      driveFileId = idea.ref_drive_file_id as string;
+    }
+
+    const origin = typeof req.headers.origin === 'string' ? req.headers.origin : getAppUrl();
+    const uploadUrl = await driveDriver().initResumableReplace(session.accessToken, {
+      fileId: driveFileId,
+      mimeType: b.mimeType,
+      origin,
+    });
+
+    res.json({ uploadUrl, driveFileId });
+  })
+);
+
+datesRouter.post(
+  '/photos/replace-complete',
+  handler(async (req, res) => {
+    const userId = me(req);
+    const b = parse(
+      z.object({
+        targetType: z.enum(['memory', 'idea']),
+        targetId: zUuid,
+        driveFileId: z.string().trim().min(4).max(200),
+        mimeType: z.string().trim().max(80).default('image/jpeg'),
+        byteSize: z.coerce.number().int().min(0).max(250_000_000).default(0),
+        width: z.coerce.number().int().positive().max(20000).nullable().optional(),
+        height: z.coerce.number().int().positive().max(20000).nullable().optional(),
+        thumbnailData: z.string().max(1_000_000).nullable().optional(),
+      }),
+      req.body
+    );
+    const m = await requireMembership(userId);
+    const session = await getWorkspaceDriveSession(m.workspaceId);
+    if (!session) throw new HttpError(409, 'Google Drive is not connected.', 'drive_not_connected');
+
+    const meta = await driveDriver().getFileMeta(session.accessToken, b.driveFileId);
+    if (!meta || meta.trashed) {
+      throw new HttpError(400, 'Updated Google Drive file could not be verified.', 'invalid_drive_file');
+    }
+
+    const newThumbId = await saveOptionalThumb(userId, b.thumbnailData);
+    let oldThumbId: string | null = null;
+
+    try {
+      await tx(async (q) => {
+        if (b.targetType === 'memory') {
+          const [photo] = await q`
+            SELECT id, drive_file_id, thumb_media_id FROM date_memory_photos
+            WHERE id = ${b.targetId} AND workspace_id = ${m.workspaceId} FOR UPDATE`;
+          if (!photo) throw new HttpError(404, 'Photo not found.', 'not_found');
+          if (photo.drive_file_id !== b.driveFileId) {
+            throw new HttpError(403, 'Drive file does not match this photo.', 'drive_file_mismatch');
+          }
+          oldThumbId = newThumbId ? ((photo.thumb_media_id as string | null) ?? null) : null;
+          await q`
+            UPDATE date_memory_photos
+            SET mime_type = ${b.mimeType || meta.mimeType},
+                byte_size = ${b.byteSize || meta.size},
+                width = coalesce(${b.width ?? null}, width),
+                height = coalesce(${b.height ?? null}, height),
+                thumb_media_id = coalesce(${newThumbId}, thumb_media_id),
+                photo_version = photo_version + 1,
+                updated_at = now()
+            WHERE id = ${b.targetId}`;
+        } else {
+          const [idea] = await q`
+            SELECT id, ref_drive_file_id, ref_thumb_media_id FROM date_ideas
+            WHERE id = ${b.targetId} AND workspace_id = ${m.workspaceId} FOR UPDATE`;
+          if (!idea) throw new HttpError(404, 'Date idea not found.', 'not_found');
+          if (idea.ref_drive_file_id !== b.driveFileId) {
+            throw new HttpError(403, 'Drive file does not match this date idea.', 'drive_file_mismatch');
+          }
+          oldThumbId = newThumbId ? ((idea.ref_thumb_media_id as string | null) ?? null) : null;
+          await q`
+            UPDATE date_ideas
+            SET ref_thumb_media_id = coalesce(${newThumbId}, ref_thumb_media_id),
+                ref_photo_version = ref_photo_version + 1,
+                updated_at = now()
+            WHERE id = ${b.targetId}`;
+        }
+        await bumpWorkspace(q, m.workspaceId);
+      });
+    } catch (err) {
+      if (newThumbId) await purgeMedia([newThumbId]).catch(() => undefined);
+      throw err;
+    }
+
+    if (oldThumbId) await purgeMedia([oldThumbId]).catch(() => undefined);
+    res.json({ bundle: await loadDatesBundle(sql, m.workspaceId, userId) });
   })
 );
 
@@ -904,7 +1056,7 @@ datesRouter.get(
     const stream = await driveDriver().streamFileMedia(session.accessToken, driveFileId, range);
     res.status(stream.status);
     res.setHeader('Content-Type', stream.contentType || (photo?.mime_type as string) || 'image/jpeg');
-    res.setHeader('Cache-Control', 'private, max-age=3600');
+    res.setHeader('Cache-Control', typeof req.query.v === 'string' ? 'private, max-age=3600' : 'private, no-cache');
     if (stream.contentLength) res.setHeader('Content-Length', stream.contentLength);
     if (stream.contentRange) res.setHeader('Content-Range', stream.contentRange);
     res.send(stream.body);
@@ -979,7 +1131,10 @@ datesRouter.patch(
 
       const nextDate = b.plannedDate ?? ymd(prev.planned_date)!;
       const nextTime = b.plannedTime !== undefined ? b.plannedTime : (prev.planned_time as string | null);
-      const dateChanged = nextDate !== ymd(prev.planned_date) || nextTime !== prev.planned_time;
+      const nextStatus = b.status ?? (prev.status as string);
+      const reopened = prev.status === 'completed' && nextStatus !== 'completed';
+      const reminderTurnedOn = !prev.remind_day_before && b.remindDayBefore === true;
+      const dateChanged = nextDate !== ymd(prev.planned_date) || nextTime !== prev.planned_time || reopened || reminderTurnedOn;
 
       await q`
         UPDATE upcoming_dates SET
@@ -988,19 +1143,125 @@ datesRouter.patch(
           planned_time = ${nextTime},
           venue = ${b.venue !== undefined ? b.venue : (prev.venue as string)},
           description = ${b.description !== undefined ? b.description : (prev.description as string)},
-          status = ${b.status ?? (prev.status as string)},
+          status = ${nextStatus},
           remind_day_before = ${b.remindDayBefore ?? Boolean(prev.remind_day_before)},
           remind_same_day = ${b.remindSameDay ?? Boolean(prev.remind_same_day)},
           is_surprise = ${b.isSurprise ?? Boolean(prev.is_surprise)},
           checklist = coalesce(${b.checklist !== undefined ? JSON.stringify(b.checklist) : null}::jsonb, checklist),
           custom_fields = coalesce(${b.customFields !== undefined ? JSON.stringify(b.customFields) : null}::jsonb, custom_fields),
+          two_days_before_notified_at = CASE WHEN ${dateChanged} THEN NULL ELSE two_days_before_notified_at END,
           day_before_notified_at = CASE WHEN ${dateChanged} THEN NULL ELSE day_before_notified_at END,
           same_day_notified_at = CASE WHEN ${dateChanged} THEN NULL ELSE same_day_notified_at END,
           updated_at = now()
         WHERE id = ${id}`;
+
+      // Keep custom checklist item reminders in sync with edits, removals, and completion.
+      if (nextStatus === 'completed') {
+        await q`
+          UPDATE date_checklist_reminders
+          SET cancelled_at = now(), updated_at = now()
+          WHERE upcoming_date_id = ${id} AND notified_at IS NULL AND cancelled_at IS NULL`;
+      } else if (b.checklist !== undefined) {
+        const keepIds = b.checklist.map((item) => item.id);
+        if (keepIds.length > 0) {
+          await q`
+            DELETE FROM date_checklist_reminders
+            WHERE upcoming_date_id = ${id} AND NOT (checklist_item_id = ANY(${keepIds}::text[]))`;
+          for (const item of b.checklist) {
+            if (item.done) {
+              await q`
+                UPDATE date_checklist_reminders
+                SET cancelled_at = now(), updated_at = now()
+                WHERE upcoming_date_id = ${id} AND checklist_item_id = ${item.id} AND notified_at IS NULL AND cancelled_at IS NULL`;
+            } else {
+              await q`
+                UPDATE date_checklist_reminders
+                SET item_text = ${item.text}, updated_at = now()
+                WHERE upcoming_date_id = ${id} AND checklist_item_id = ${item.id} AND item_text <> ${item.text}`;
+            }
+          }
+        } else {
+          await q`DELETE FROM date_checklist_reminders WHERE upcoming_date_id = ${id}`;
+        }
+      }
       await bumpWorkspace(q, m.workspaceId);
       return m.workspaceId;
     });
+    res.json({ bundle: await loadDatesBundle(sql, workspaceId, userId) });
+  })
+);
+
+// ── Individual Checklist Item Custom Reminders ─────────────────────────────
+datesRouter.put(
+  '/upcoming/:id/checklist/:itemId/reminder',
+  handler(async (req, res) => {
+    const userId = me(req);
+    const id = parse(zUuid, req.params.id);
+    const itemId = parse(z.string().trim().min(1).max(64), req.params.itemId);
+    const b = parse(
+      z.object({
+        remindAt: z.string().datetime({ offset: true }),
+        timezone: z.string().trim().min(1).max(64).optional().default('Asia/Kolkata'),
+        notifyScope: z.enum(['self', 'both']).optional().default('self'),
+      }),
+      req.body
+    );
+
+    const workspaceId = await tx(async (q) => {
+      const m = await requireMembership(userId, null, q);
+      const [up] = await q`SELECT id, status, checklist FROM upcoming_dates WHERE id = ${id} AND workspace_id = ${m.workspaceId}`;
+      if (!up) throw new HttpError(404, 'Upcoming date not found.', 'not_found');
+      if (up.status === 'completed') throw new HttpError(409, 'Completed dates cannot schedule reminders.', 'date_completed');
+
+      const items = normalizeChecklist(up.checklist);
+      const targetItem = items.find((it) => it.id === itemId);
+      if (!targetItem) throw new HttpError(404, 'Checklist item not found.', 'not_found');
+
+      const remindDate = new Date(b.remindAt);
+      if (Number.isNaN(remindDate.getTime())) throw new HttpError(400, 'Invalid reminder date/time.', 'invalid_time');
+
+      await q`
+        INSERT INTO date_checklist_reminders (
+          workspace_id, upcoming_date_id, checklist_item_id, item_text, created_by,
+          remind_at, timezone, notify_scope, notified_at, cancelled_at, updated_at
+        )
+        VALUES (
+          ${m.workspaceId}, ${id}, ${itemId}, ${targetItem.text}, ${userId},
+          ${remindDate.toISOString()}::timestamptz, ${b.timezone}, ${b.notifyScope}, NULL, NULL, now()
+        )
+        ON CONFLICT (upcoming_date_id, checklist_item_id) DO UPDATE SET
+          item_text = EXCLUDED.item_text,
+          created_by = EXCLUDED.created_by,
+          remind_at = EXCLUDED.remind_at,
+          timezone = EXCLUDED.timezone,
+          notify_scope = EXCLUDED.notify_scope,
+          notified_at = NULL,
+          cancelled_at = NULL,
+          updated_at = now()`;
+      await bumpWorkspace(q, m.workspaceId);
+      return m.workspaceId;
+    });
+
+    res.json({ bundle: await loadDatesBundle(sql, workspaceId, userId) });
+  })
+);
+
+datesRouter.delete(
+  '/upcoming/:id/checklist/:itemId/reminder',
+  handler(async (req, res) => {
+    const userId = me(req);
+    const id = parse(zUuid, req.params.id);
+    const itemId = parse(z.string().trim().min(1).max(64), req.params.itemId);
+
+    const workspaceId = await tx(async (q) => {
+      const m = await requireMembership(userId, null, q);
+      await q`
+        DELETE FROM date_checklist_reminders
+        WHERE upcoming_date_id = ${id} AND checklist_item_id = ${itemId} AND workspace_id = ${m.workspaceId}`;
+      await bumpWorkspace(q, m.workspaceId);
+      return m.workspaceId;
+    });
+
     res.json({ bundle: await loadDatesBundle(sql, workspaceId, userId) });
   })
 );

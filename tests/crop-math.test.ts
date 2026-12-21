@@ -1,6 +1,18 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { MAX_ZOOM, Rotation, centredCrop, clampCrop, cropSize, outputSize, panCrop, rotateCrop, rotatedSize } from '../src/utils/cropMath.ts';
+import {
+  CROP_ASPECT_PRESETS,
+  MAX_ZOOM,
+  Rotation,
+  centredCrop,
+  clampCrop,
+  cropSize,
+  flipCrop,
+  outputSize,
+  panCrop,
+  rotateCrop,
+  rotatedSize,
+} from '../src/utils/cropMath.ts';
 
 const landscape = { width: 4000, height: 3000 };
 const portrait = { width: 1200, height: 2400 };
@@ -73,5 +85,29 @@ describe('photo crop geometry', () => {
     assert.deepEqual(outputSize(landscape, centredCrop(landscape), 3 / 4, 750), { width: 750, height: 1000 });
     assert.deepEqual(outputSize(landscape, centredCrop(landscape), 1, 800), { width: 800, height: 800 });
     assert.deepEqual(outputSize({ width: 300, height: 400 }, centredCrop({ width: 300, height: 400 }), 3 / 4, 750), { width: 300, height: 400 });
+  });
+
+  it('supports all 7 required aspect ratios and horizontal/vertical flips', () => {
+    const labels = CROP_ASPECT_PRESETS.map((p) => p.label);
+    assert.deepEqual(labels, ['4:3', '3:4', '16:9', '9:16', '1:1', '2:3', '3:2']);
+    for (const preset of CROP_ASPECT_PRESETS) {
+      const crop = centredCrop(landscape);
+      const kept = cropSize(landscape, crop, preset.aspect);
+      close(kept.width / kept.height, preset.aspect, preset.label);
+      inside(landscape, crop, preset.aspect);
+    }
+
+    const start = clampCrop(landscape, { cx: 1200, cy: 900, zoom: 2, rotation: 0 }, 4 / 3);
+    const flippedX = flipCrop(landscape, start, 4 / 3, 'x');
+    assert.equal(flippedX.flipX, true);
+    assert.equal(flippedX.flipY, false);
+    close(flippedX.cx, landscape.width - start.cx);
+    const doubleFlippedX = flipCrop(landscape, flippedX, 4 / 3, 'x');
+    assert.equal(doubleFlippedX.flipX, false);
+    close(doubleFlippedX.cx, start.cx);
+
+    const flippedY = flipCrop(landscape, start, 4 / 3, 'y');
+    assert.equal(flippedY.flipY, true);
+    close(flippedY.cy, landscape.height - start.cy);
   });
 });

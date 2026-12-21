@@ -61,6 +61,10 @@ describe('Dates section API (v4.0.0)', () => {
       async initResumableUpload(_at, opts) {
         return `https://mock-drive.local/upload/${encodeURIComponent(opts.folderId)}/${encodeURIComponent(opts.fileName)}`;
       },
+      async initResumableReplace(_at, opts) {
+        driveCalls.push(`replace-init:${opts.fileId}`);
+        return `https://mock-drive.local/replace/${encodeURIComponent(opts.fileId)}`;
+      },
       async getFileMeta(_at, fileId) {
         const f = driveFiles.get(fileId);
         if (!f) return null;
@@ -299,12 +303,15 @@ describe('Dates section API (v4.0.0)', () => {
     const chatResAgain = await b.post(`/api/dates/requests/${requestId}/chat`, {});
     assert.equal(chatResAgain.body.threadId, chatRes.body.threadId);
 
-    // Scheduled reminder 1 day before (2026-12-21T10:00:00Z -> UTC timezone)
-    const remFirst = await sendDueUpcomingDateReminders(new Date('2026-12-21T10:00:00Z'));
+    // Scheduled reminder 2 days before at 21:30 IST (2026-12-20T16:00:00Z)
+    const remTwoDays = await sendDueUpcomingDateReminders(new Date('2026-12-20T16:00:00Z'));
+    assert.equal(remTwoDays.twoDaysSent, 1);
+    // Scheduled reminder 1 day before at 21:30 IST (2026-12-21T16:00:00Z)
+    const remFirst = await sendDueUpcomingDateReminders(new Date('2026-12-21T16:00:00Z'));
     assert.equal(remFirst.due, 1);
-    assert.equal(remFirst.sent, 1);
+    assert.equal(remFirst.oneDaySent, 1);
     // Running cron again immediately does not duplicate
-    const remSecond = await sendDueUpcomingDateReminders(new Date('2026-12-21T10:15:00Z'));
+    const remSecond = await sendDueUpcomingDateReminders(new Date('2026-12-21T16:15:00Z'));
     assert.equal(remSecond.due, 0);
 
     // 1-tap Upcoming -> Journal Memory conversion

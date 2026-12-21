@@ -45,7 +45,7 @@ interface DatesDashboardProps {
   loading: boolean;
   outfits: OutfitDoc[];
   wardrobeItems: WardrobeItemDoc[];
-  requestedSubTab?: { tab: DatesSubTab; upcomingId?: string | null; token: number } | null;
+  requestedSubTab?: { tab: DatesSubTab; upcomingId?: string | null; checkItemId?: string | null; token: number } | null;
   onSaveAnniversaryDate: (date: string | null) => Promise<void>;
   onBundleChange: (bundle: DatesBundle) => void;
   onOpenSettings: () => void;
@@ -86,9 +86,13 @@ export const DatesDashboard: React.FC<DatesDashboardProps> = ({
     if (requestedSubTab?.tab) setSubTab(requestedSubTab.tab);
     if (requestedSubTab?.upcomingId) {
       setSubTab('upcoming');
-      setOpenUpcomingToken({ id: requestedSubTab.upcomingId, token: requestedSubTab.token });
+      setOpenUpcomingToken({
+        id: requestedSubTab.upcomingId,
+        checkItemId: requestedSubTab.checkItemId ?? null,
+        token: requestedSubTab.token,
+      });
     }
-  }, [requestedSubTab?.token, requestedSubTab?.tab, requestedSubTab?.upcomingId]);
+  }, [requestedSubTab?.token, requestedSubTab?.tab, requestedSubTab?.upcomingId, requestedSubTab?.checkItemId]);
 
   useEffect(() => {
     try {
@@ -116,7 +120,11 @@ export const DatesDashboard: React.FC<DatesDashboardProps> = ({
   const [counterRequest, setCounterRequest] = useState<DateIdeaRequestDoc | null>(null);
   const [busyReqId, setBusyReqId] = useState<string | null>(null);
   const [upcomingCreateToken, setUpcomingCreateToken] = useState(0);
-  const [openUpcomingToken, setOpenUpcomingToken] = useState<{ id: string; token: number } | null>(null);
+  const [openUpcomingToken, setOpenUpcomingToken] = useState<{
+    id: string;
+    checkItemId?: string | null;
+    token: number;
+  } | null>(null);
   const [ideaCreateToken, setIdeaCreateToken] = useState(0);
   const [randomIdeaToken, setRandomIdeaToken] = useState(0);
 

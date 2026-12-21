@@ -27,6 +27,8 @@ export type {
   DatesSubTab,
   DateCustomField,
   DateChecklistItem,
+  DateChecklistNotifyScope,
+  DateChecklistReminderDoc,
   DatePlannedOutfitDoc,
   DateFitRequestDoc,
   RelationshipMilestoneInfo,

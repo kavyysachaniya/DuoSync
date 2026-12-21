@@ -53,6 +53,7 @@ export function drawCrop(canvas: HTMLCanvasElement, photo: LoadedPhoto, crop: Cr
   ctx.scale(scale, scale);
   ctx.translate(turned.width / 2 - crop.cx, turned.height / 2 - crop.cy);
   ctx.rotate((crop.rotation * Math.PI) / 180);
+  ctx.scale(crop.flipX ? -1 : 1, crop.flipY ? -1 : 1);
   ctx.drawImage(photo.image, -photo.width / 2, -photo.height / 2, photo.width, photo.height);
 }
 
@@ -65,4 +66,58 @@ export function renderPhoto(photo: LoadedPhoto, crop: Crop, shape: PhotoShape): 
   canvas.height = size.height;
   drawCrop(canvas, photo, crop, aspect);
   return canvas.toDataURL('image/jpeg', quality);
+}
+
+export interface EditedPhotoResult {
+  blob: Blob;
+  mimeType: 'image/jpeg' | 'image/png';
+  width: number;
+  height: number;
+  thumbnailData: string;
+}
+
+/** Renders an edited full-res Blob (up to `maxSide` px, preserving PNG else JPEG 0.92) + fresh S3 thumbnail. */
+export async function renderEditedBlob(
+  photo: LoadedPhoto,
+  crop: Crop,
+  aspect: number,
+  opts: { sourceMimeType?: string; maxSide?: number; quality?: number } = {}
+): Promise<EditedPhotoResult> {
+  const maxSide = opts.maxSide ?? 2400;
+  const keepPng = opts.sourceMimeType === 'image/png';
+  const mimeType: 'image/jpeg' | 'image/png' = keepPng ? 'image/png' : 'image/jpeg';
+  const quality = opts.quality ?? 0.92;
+
+  const kept = cropSize(photo, crop, aspect);
+  const longest = Math.max(kept.width, kept.height, 1);
+  const downScale = Math.min(1, maxSide / longest);
+  const width = Math.max(1, Math.round(kept.width * downScale));
+  const height = Math.max(1, Math.round(kept.height * downScale));
+
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  drawCrop(canvas, photo, crop, aspect);
+
+  const blob = await new Promise<Blob>((resolve, reject) => {
+    canvas.toBlob(
+      (b) => (b ? resolve(b) : reject(new Error('Failed to export edited image'))),
+      mimeType,
+      keepPng ? undefined : quality
+    );
+  });
+
+  // Build crisp thumbnail for instant gallery preview (<= 560px longest side)
+  const thumbScale = Math.min(1, 560 / Math.max(width, height, 1));
+  const thumbCanvas = document.createElement('canvas');
+  thumbCanvas.width = Math.max(1, Math.round(width * thumbScale));
+  thumbCanvas.height = Math.max(1, Math.round(height * thumbScale));
+  const tctx = thumbCanvas.getContext('2d', { alpha: false });
+  if (tctx) {
+    tctx.imageSmoothingQuality = 'high';
+    tctx.drawImage(canvas, 0, 0, thumbCanvas.width, thumbCanvas.height);
+  }
+  const thumbnailData = thumbCanvas.toDataURL('image/jpeg', 0.8);
+
+  return { blob, mimeType, width, height, thumbnailData };
 }

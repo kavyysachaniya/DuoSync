@@ -23,6 +23,8 @@ import { api, onSessionEnded } from './services/apiClient';
 import { categoryError, normalizeCategory } from '../shared/careProduct';
 import { useWorkspace } from './state/useWorkspace';
 import { useDates } from './state/useDates';
+import { DatesUploadProvider } from './state/datesUploadQueue';
+import { FloatingUploadIndicator } from './components/dates/FloatingUploadIndicator';
 import { spring } from './design/motion';
 import { setJoinIntent } from './utils/joinIntent';
 import { UserAvatar } from './components/UserAvatar';
@@ -417,7 +419,12 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
   const [inboxDeepLinkThreadId, setInboxDeepLinkThreadId] = useState<string | null>(null);
   const [inboxDeepLinkNotifId, setInboxDeepLinkNotifId] = useState<string | null>(null);
   const [selectedDate, setSelectedDate] = useState<string>(todayDate);
-  const [datesSubTabNav, setDatesSubTabNav] = useState<{ tab: 'memories' | 'upcoming' | 'ideas'; upcomingId?: string | null; token: number } | null>(null);
+  const [datesSubTabNav, setDatesSubTabNav] = useState<{
+    tab: 'memories' | 'upcoming' | 'ideas';
+    upcomingId?: string | null;
+    checkItemId?: string | null;
+    token: number;
+  } | null>(null);
   const [pendingDateStyle, setPendingDateStyle] = useState<{
     upcomingId: string;
     title: string;
@@ -597,8 +604,15 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
         setOpenChecklistSignal((n) => n + 1);
       } else if (target === 'dates') {
         const sub = parsedUrl.searchParams.get('sub');
-        if (sub === 'memories' || sub === 'upcoming' || sub === 'ideas') {
-          setDatesSubTabNav({ tab: sub, token: Date.now() });
+        const upcomingId = parsedUrl.searchParams.get('upcomingId');
+        const checkItemId = parsedUrl.searchParams.get('check');
+        if (sub === 'memories' || sub === 'upcoming' || sub === 'ideas' || upcomingId) {
+          setDatesSubTabNav({
+            tab: sub === 'memories' || sub === 'upcoming' || sub === 'ideas' ? sub : 'upcoming',
+            upcomingId: upcomingId || null,
+            checkItemId: checkItemId || null,
+            token: Date.now(),
+          });
         }
         setVisitedSections((prev) => (prev.dates ? prev : { ...prev, dates: true }));
         setActiveSection('dates');
@@ -611,7 +625,16 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
     }
     const worker = 'serviceWorker' in navigator ? navigator.serviceWorker : null;
     const onMessage = (e: MessageEvent) => {
-      if (e.data?.type === 'duosync:open' && typeof e.data.url === 'string') goTo(e.data.url);
+      if (e.data?.type === 'duosync:open' && typeof e.data.url === 'string') {
+        goTo(e.data.url);
+      } else if (e.data?.type === 'duosync:push-rotated' && e.data.subscription?.endpoint) {
+        const sub = e.data.subscription as { endpoint: string; keys?: { p256dh?: string; auth?: string } };
+        if (sub.keys?.p256dh && sub.keys?.auth) {
+          void api.push
+            .subscribe({ endpoint: sub.endpoint, keys: { p256dh: sub.keys.p256dh, auth: sub.keys.auth }, device: 'Rotated Browser' })
+            .catch(() => undefined);
+        }
+      }
     };
     worker?.addEventListener('message', onMessage);
     return () => worker?.removeEventListener('message', onMessage);
@@ -810,6 +833,12 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
 
   // Active Main Dashboard
   return (
+    <DatesUploadProvider
+      onBundleChange={datesState.applyBundle}
+      onNotify={(msg, kind) => {
+        if (kind === 'error') toastError(msg);
+      }}
+    >
     <div className="min-h-screen bg-black text-zinc-100 flex flex-col font-sans selection:bg-accent-500 selection:text-zinc-950 pb-20 sm:pb-8">
       {/* Top Header */}
       <header className="sticky top-0 z-40 bg-black/80 backdrop-blur-2xl border-b border-white/[0.06] px-2.5 sm:px-8 py-2.5 sm:py-3 pt-[max(0.65rem,env(safe-area-inset-top,0px))] flex items-center justify-between gap-1.5 sm:gap-3">
@@ -1355,7 +1384,10 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
           />
         </Suspense>
       )}
+      {/* Floating background photo upload progress indicator (Dates -> Google Drive) */}
+      <FloatingUploadIndicator />
     </div>
+    </DatesUploadProvider>
   );
 
 }

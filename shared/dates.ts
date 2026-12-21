@@ -29,6 +29,23 @@ export interface DateChecklistItem {
   done: boolean;
 }
 
+export type DateChecklistNotifyScope = 'self' | 'both';
+
+export interface DateChecklistReminderDoc {
+  id: string;
+  upcomingDateId: string;
+  checklistItemId: string;
+  itemText: string;
+  createdBy: string | null;
+  remindAt: string; // ISO UTC timestamp
+  timezone: string;
+  notifyScope: DateChecklistNotifyScope;
+  notifiedAt: string | null;
+  cancelledAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface DatePlannedOutfitPieceDoc {
   id: string;
   name: string;
@@ -75,7 +92,9 @@ export interface DateMemoryPhotoDoc {
   thumbMediaId: string | null;
   thumbnailUrl: string | null;
   sortOrder: number;
+  version?: number;
   createdAt: string;
+  updatedAt?: string;
 }
 
 export interface DateMemoryDoc {
@@ -115,6 +134,7 @@ export interface UpcomingDateDoc {
   isSurprise: boolean;
   surpriseHiddenForViewer?: boolean;
   checklist: DateChecklistItem[];
+  checklistReminders?: Record<string, DateChecklistReminderDoc>;
   plannedOutfits: Record<string, DatePlannedOutfitDoc>;
   fitRequest: DateFitRequestDoc | null;
   sourceIdeaId: string | null;
@@ -140,6 +160,7 @@ export interface DateIdeaDoc {
   refDriveFolderUrl: string | null;
   refThumbMediaId: string | null;
   refThumbnailUrl: string | null;
+  refPhotoVersion?: number;
   chatThreadId: string | null;
   customFields: DateCustomField[];
   createdAt: string;
