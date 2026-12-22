@@ -24,7 +24,7 @@ interface Props {
   selfName: string;
   partnerName?: string | null;
   initialTarget?: 'self' | 'partner';
-  dateContext?: { upcomingId: string; title: string; forPartner: boolean } | null;
+  dateContext?: { upcomingId?: string; memoryId?: string; title: string; forPartner: boolean } | null;
   /** A piece added while this sheet was open: it is selected straight away. */
   newPieceId?: string | null;
   onAddPiece: () => void;
@@ -152,7 +152,7 @@ export const FitFormSheet: React.FC<Props> = ({
           itemIds: chosen.map((i) => i.id),
           notes: notes.trim(),
           ...(trimmedMsg ? { message: trimmedMsg } : {}),
-          ...(dateContext ? { dateUpcomingId: dateContext.upcomingId } : {}),
+          ...(dateContext?.upcomingId ? { dateUpcomingId: dateContext.upcomingId } : {}),
         });
         if (!ok) return;
         coverUpload.cancel();

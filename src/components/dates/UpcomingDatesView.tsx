@@ -41,7 +41,7 @@ import { DuoDatePicker } from '../ui/DuoDatePicker';
 import { DuoTimeField } from '../ui/DuoTimeField';
 import { CustomFieldsEditor } from './CustomFieldsEditor';
 import { DateFitCard, resolveDateFitPieces } from './DateFitCard';
-import { DateFitPickerSheet } from './DateFitPickerSheet';
+import { DateFitPickerSheet, type DateFitBuilderConfig } from './DateFitPickerSheet';
 import { FullScreenDateModal } from './FullScreenDateModal';
 import { ClothingViewSheet } from '../wardrobe/ClothingViewSheet';
 
@@ -53,6 +53,7 @@ interface UpcomingDatesViewProps {
   todayDate: string;
   outfits: OutfitDoc[];
   wardrobeItems: WardrobeItemDoc[];
+  fitBuilder?: DateFitBuilderConfig;
   searchQuery: string;
   statusFilter: 'all' | UpcomingDateStatus;
   openCreateToken?: number;
@@ -109,6 +110,7 @@ export const UpcomingDatesView: React.FC<UpcomingDatesViewProps> = ({
   todayDate,
   outfits,
   wardrobeItems,
+  fitBuilder,
   searchQuery,
   statusFilter,
   openCreateToken = 0,
@@ -1405,7 +1407,7 @@ export const UpcomingDatesView: React.FC<UpcomingDatesViewProps> = ({
         </form>
       </Sheet>
 
-      {/* Link Existing or Open Studio Fit Picker */}
+      {/* Link Existing or Create Fit In-Place */}
       <DateFitPickerSheet
         open={Boolean(fitPicker)}
         upcomingDate={fitPicker?.date ?? null}
@@ -1413,9 +1415,11 @@ export const UpcomingDatesView: React.FC<UpcomingDatesViewProps> = ({
         targetName={
           fitPicker?.targetUserId === partnerId ? partnerName || 'Partner' : 'Yourself'
         }
+        partnerName={partnerName}
         isForPartner={Boolean(fitPicker && fitPicker.targetUserId === partnerId)}
         outfits={outfits}
         items={wardrobeItems}
+        fitBuilder={fitBuilder}
         onClose={() => setFitPicker(null)}
         onBundleChange={onBundleChange}
         onCreateNewInStudio={(d, forPartner) => {

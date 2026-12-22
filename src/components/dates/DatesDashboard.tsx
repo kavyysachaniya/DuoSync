@@ -27,6 +27,7 @@ import { Button, Sheet, Skeleton, useToast } from '../ui';
 import { MemoriesGrid } from './MemoriesGrid';
 import { MemoryDetailSheet } from './MemoryDetailSheet';
 import { UpcomingDatesView } from './UpcomingDatesView';
+import type { DateFitBuilderConfig } from './DateFitPickerSheet';
 import { DateIdeasView } from './DateIdeasView';
 import { DateRequestModal } from './DateRequestModal';
 import { AnniversarySheet } from './AnniversarySheet';
@@ -45,6 +46,7 @@ interface DatesDashboardProps {
   loading: boolean;
   outfits: OutfitDoc[];
   wardrobeItems: WardrobeItemDoc[];
+  fitBuilder?: DateFitBuilderConfig;
   requestedSubTab?: { tab: DatesSubTab; upcomingId?: string | null; checkItemId?: string | null; token: number } | null;
   onSaveAnniversaryDate: (date: string | null) => Promise<void>;
   onBundleChange: (bundle: DatesBundle) => void;
@@ -64,6 +66,7 @@ export const DatesDashboard: React.FC<DatesDashboardProps> = ({
   loading,
   outfits,
   wardrobeItems,
+  fitBuilder,
   requestedSubTab = null,
   onSaveAnniversaryDate,
   onBundleChange,
@@ -543,6 +546,7 @@ export const DatesDashboard: React.FC<DatesDashboardProps> = ({
           todayDate={todayDate}
           outfits={outfits}
           wardrobeItems={wardrobeItems}
+          fitBuilder={fitBuilder}
           searchQuery={searchQuery}
           statusFilter={statusFilter}
           openCreateToken={upcomingCreateToken}
@@ -580,6 +584,7 @@ export const DatesDashboard: React.FC<DatesDashboardProps> = ({
         hasPartner={Boolean(partnerId)}
         outfits={outfits}
         wardrobeItems={wardrobeItems}
+        fitBuilder={fitBuilder}
         onClose={() => setMemorySheetOpen(false)}
         onBundleChange={onBundleChange}
         onOpenSettings={onOpenSettings}

@@ -23,13 +23,71 @@ import { PhotoEditorSheet } from './PhotoEditorSheet';
 import { CustomFieldsEditor } from './CustomFieldsEditor';
 import { FullScreenDateModal } from './FullScreenDateModal';
 import { DateFitCard, resolveDateFitPieces } from './DateFitCard';
-import { DateFitPickerSheet } from './DateFitPickerSheet';
+import { DateFitPickerSheet, type DateFitBuilderConfig } from './DateFitPickerSheet';
 import { ClothingViewSheet } from '../wardrobe/ClothingViewSheet';
 
-function adaptivePhotoGridClass(tileCount: number): string {
-  if (tileCount <= 2) return 'grid grid-cols-2 gap-2.5 sm:gap-3';
-  if (tileCount === 3) return 'grid grid-cols-2 min-[520px]:grid-cols-3 gap-2.5 sm:gap-3';
-  return 'grid grid-cols-2 min-[520px]:grid-cols-3 md:grid-cols-4 gap-2.5 sm:gap-3';
+type MemoryPhotoLayoutMode = '2x2' | '3x3' | 'smart';
+
+const MEMORY_PHOTO_LAYOUT_KEY = 'duosync_memory_photo_layout';
+
+function computeSmartPhotoTileClasses(total: number): string[] {
+  const classes: string[] = [];
+  let i = 0;
+  while (i < total) {
+    const rem = total - i;
+    if (rem === 1) {
+      classes.push('col-span-6 aspect-[16/10]');
+      i += 1;
+    } else if (rem === 2) {
+      classes.push('col-span-3 aspect-square', 'col-span-3 aspect-square');
+      i += 2;
+    } else if (rem === 3) {
+      if (i === 0) {
+        classes.push(
+          'col-span-4 row-span-2 min-h-[190px] sm:min-h-[248px] h-full',
+          'col-span-2 aspect-square',
+          'col-span-2 aspect-square'
+        );
+      } else {
+        classes.push('col-span-2 aspect-square', 'col-span-2 aspect-square', 'col-span-2 aspect-square');
+      }
+      i += 3;
+    } else if (rem === 4) {
+      if (i === 0) {
+        classes.push(
+          'col-span-6 aspect-[16/10]',
+          'col-span-2 aspect-square',
+          'col-span-2 aspect-square',
+          'col-span-2 aspect-square'
+        );
+      } else {
+        classes.push(
+          'col-span-3 aspect-square',
+          'col-span-3 aspect-square',
+          'col-span-3 aspect-square',
+          'col-span-3 aspect-square'
+        );
+      }
+      i += 4;
+    } else if (i === 0) {
+      classes.push(
+        'col-span-4 row-span-2 min-h-[190px] sm:min-h-[248px] h-full',
+        'col-span-2 aspect-square',
+        'col-span-2 aspect-square'
+      );
+      i += 3;
+    } else {
+      classes.push('col-span-2 aspect-square', 'col-span-2 aspect-square', 'col-span-2 aspect-square');
+      i += 3;
+    }
+  }
+  return classes;
+}
+
+function galleryGridClass(mode: MemoryPhotoLayoutMode): string {
+  if (mode === '2x2') return 'grid grid-cols-2 gap-2.5 sm:gap-3';
+  if (mode === '3x3') return 'grid grid-cols-3 gap-2';
+  return 'grid grid-cols-6 gap-2 sm:gap-2.5 auto-rows-auto';
 }
 
 interface DraftPhoto {
@@ -49,6 +107,7 @@ interface MemoryDetailSheetProps {
   hasPartner?: boolean;
   outfits?: OutfitDoc[];
   wardrobeItems?: WardrobeItemDoc[];
+  fitBuilder?: DateFitBuilderConfig;
   onClose: () => void;
   onBundleChange: (bundle: DatesBundle) => void;
   onOpenSettings: () => void;
@@ -66,6 +125,7 @@ export const MemoryDetailSheet: React.FC<MemoryDetailSheetProps> = ({
   hasPartner = false,
   outfits = [],
   wardrobeItems = [],
+  fitBuilder,
   onClose,
   onBundleChange,
   onOpenSettings,
@@ -74,6 +134,25 @@ export const MemoryDetailSheet: React.FC<MemoryDetailSheetProps> = ({
   const toast = useToast();
   const uploadQueue = useDatesUploadQueue();
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const [photoLayout, setPhotoLayout] = useState<MemoryPhotoLayoutMode>(() => {
+    try {
+      const saved = localStorage.getItem(MEMORY_PHOTO_LAYOUT_KEY);
+      if (saved === '2x2' || saved === '3x3' || saved === 'smart') return saved;
+    } catch {
+      /* ignore */
+    }
+    return 'smart';
+  });
+
+  const selectPhotoLayout = (next: MemoryPhotoLayoutMode) => {
+    setPhotoLayout(next);
+    try {
+      localStorage.setItem(MEMORY_PHOTO_LAYOUT_KEY, next);
+    } catch {
+      /* ignore */
+    }
+  };
 
   const [editing, setEditing] = useState(false);
   const [title, setTitle] = useState('');
@@ -426,7 +505,7 @@ export const MemoryDetailSheet: React.FC<MemoryDetailSheetProps> = ({
                   <p className="text-[11px] text-zinc-500">Up to 10 full-resolution images · Tap any photo to edit</p>
                 </button>
               ) : (
-                <div className={adaptivePhotoGridClass(draftPhotos.length + (draftPhotos.length < 10 ? 1 : 0))}>
+                <div className="grid grid-cols-3 gap-2">
                   {draftPhotos.map((q, idx) => {
                     const isCover = idx === queuedCoverIdx;
                     return (
@@ -644,24 +723,53 @@ export const MemoryDetailSheet: React.FC<MemoryDetailSheetProps> = ({
             </div>
           )}
 
-          {/* Photo Gallery with Adaptive Grid, Inline Add Tile & Per-Tile Progress */}
+          {/* Photo Gallery with 2x2 / 3x3 / Smart Arrangement Switcher */}
           <div className="space-y-3">
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <h4 className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
                 Photos ({memory.photos.length})
               </h4>
-              {drive.status !== 'connected' && (
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  onClick={() => {
-                    onClose();
-                    onOpenSettings();
-                  }}
-                >
-                  Connect Google Drive
-                </Button>
-              )}
+              <div className="flex items-center gap-2">
+                {memory.photos.length > 0 && (
+                  <div
+                    role="group"
+                    aria-label="Photo arrangement"
+                    className="inline-flex items-center rounded-full bg-white/[0.05] border border-white/10 p-0.5"
+                  >
+                    {([
+                      { id: '2x2' as const, label: '2×2' },
+                      { id: '3x3' as const, label: '3×3' },
+                      { id: 'smart' as const, label: 'Smart' },
+                    ]).map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        aria-pressed={photoLayout === opt.id}
+                        onClick={() => selectPhotoLayout(opt.id)}
+                        className={`h-6 px-2.5 rounded-full text-[10px] font-semibold transition-colors cursor-pointer ${
+                          photoLayout === opt.id
+                            ? 'bg-white text-zinc-950'
+                            : 'text-zinc-400 hover:text-white'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                {drive.status !== 'connected' && (
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => {
+                      onClose();
+                      onOpenSettings();
+                    }}
+                  >
+                    Connect Google Drive
+                  </Button>
+                )}
+              </div>
             </div>
 
             {memory.photos.length === 0 && activeBgUploads.length === 0 ? (
@@ -700,95 +808,98 @@ export const MemoryDetailSheet: React.FC<MemoryDetailSheetProps> = ({
                   Stored privately in your shared Google Drive folder
                 </p>
               </button>
-            ) : (
-              <div
-                className={adaptivePhotoGridClass(
-                  memory.photos.length + activeBgUploads.length + (drive.status === 'connected' ? 1 : 0)
-                )}
-              >
-                {memory.photos.map((photo, idx) => {
-                  const isCover = photo.id === memory.coverPhotoId;
-                  return (
-                    <button
-                      key={photo.id}
-                      type="button"
-                      onClick={() => setLightboxIdx(idx)}
-                      className="group relative aspect-square rounded-2xl overflow-hidden border border-white/10 bg-zinc-900 cursor-pointer"
-                    >
-                      <DrivePhotoImg
-                        photoId={photo.id}
-                        thumbnailUrl={photo.thumbnailUrl}
-                        version={photo.version}
-                        alt={photo.fileName}
-                        className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
-                      />
-                      {isCover && (
-                        <span className="absolute top-1.5 left-1.5 px-2 py-0.5 rounded-full bg-black/80 border border-accent-400/50 text-[10px] font-semibold text-accent-300">
-                          Cover
-                        </span>
-                      )}
-                    </button>
-                  );
-                })}
-
-                {activeBgUploads.map((q) => (
-                  <div
-                    key={q.localId}
-                    className="relative aspect-square rounded-2xl overflow-hidden border border-white/15 bg-zinc-900"
-                  >
-                    <img src={q.previewUrl} alt={q.file.name} className="w-full h-full object-cover" />
-                    <div className="absolute inset-0 bg-black/70 flex flex-col items-center justify-center gap-1.5 p-2">
-                      {q.status === 'failed' ? (
-                        <>
-                          <span className="text-[10px] font-semibold text-rose-300">Failed</span>
-                          <div className="flex items-center gap-1">
-                            <button
-                              type="button"
-                              onClick={() => uploadQueue.retryItem(q.localId)}
-                              aria-label="Retry upload"
-                              className="w-7 h-7 rounded-full bg-accent-500/20 border border-accent-400/40 text-accent-200 flex items-center justify-center cursor-pointer"
-                            >
-                              <RotateCcw className="w-3 h-3" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => uploadQueue.dismissItem(q.localId)}
-                              aria-label="Dismiss failed upload"
-                              className="w-7 h-7 rounded-full bg-white/10 text-zinc-200 flex items-center justify-center cursor-pointer"
-                            >
-                              <X className="w-3 h-3" />
-                            </button>
-                          </div>
-                        </>
-                      ) : (
-                        <>
-                          <span className="text-[11px] font-mono font-semibold text-white">
-                            {q.status === 'pending' ? 'Queued' : `${q.pct}%`}
+            ) : (() => {
+              const totalTiles =
+                memory.photos.length + activeBgUploads.length + (drive.status === 'connected' ? 1 : 0);
+              const smartClasses = photoLayout === 'smart' ? computeSmartPhotoTileClasses(totalTiles) : [];
+              const tileCls = (tileIdx: number) =>
+                photoLayout === 'smart' ? smartClasses[tileIdx] || 'col-span-3 aspect-square' : 'aspect-square';
+              return (
+                <div className={galleryGridClass(photoLayout)}>
+                  {memory.photos.map((photo, idx) => {
+                    const isCover = photo.id === memory.coverPhotoId;
+                    return (
+                      <button
+                        key={photo.id}
+                        type="button"
+                        onClick={() => setLightboxIdx(idx)}
+                        className={`group relative rounded-2xl overflow-hidden border border-white/10 bg-zinc-900 cursor-pointer ${tileCls(idx)}`}
+                      >
+                        <DrivePhotoImg
+                          photoId={photo.id}
+                          thumbnailUrl={photo.thumbnailUrl}
+                          version={photo.version}
+                          alt={photo.fileName}
+                          className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
+                        />
+                        {isCover && (
+                          <span className="absolute top-1.5 left-1.5 px-2 py-0.5 rounded-full bg-black/80 border border-accent-400/50 text-[10px] font-semibold text-accent-300">
+                            Cover
                           </span>
-                          <div className="w-full h-1 rounded-full bg-white/15 overflow-hidden">
-                            <div
-                              className="h-full bg-accent-400 transition-all"
-                              style={{ width: `${Math.max(4, q.pct)}%` }}
-                            />
-                          </div>
-                        </>
-                      )}
-                    </div>
-                  </div>
-                ))}
+                        )}
+                      </button>
+                    );
+                  })}
 
-                {drive.status === 'connected' && (
-                  <button
-                    type="button"
-                    onClick={() => fileInputRef.current?.click()}
-                    className="aspect-square rounded-2xl border border-dashed border-white/15 bg-white/[0.02] hover:bg-white/[0.06] flex flex-col items-center justify-center gap-1 text-zinc-400 hover:text-white transition-colors cursor-pointer"
-                  >
-                    <Plus className="w-5 h-5" />
-                    <span className="text-[10px] font-medium">Add</span>
-                  </button>
-                )}
-              </div>
-            )}
+                  {activeBgUploads.map((q, uIdx) => (
+                    <div
+                      key={q.localId}
+                      className={`relative rounded-2xl overflow-hidden border border-white/15 bg-zinc-900 ${tileCls(memory.photos.length + uIdx)}`}
+                    >
+                      <img src={q.previewUrl} alt={q.file.name} className="w-full h-full object-cover" />
+                      <div className="absolute inset-0 bg-black/70 flex flex-col items-center justify-center gap-1.5 p-2">
+                        {q.status === 'failed' ? (
+                          <>
+                            <span className="text-[10px] font-semibold text-rose-300">Failed</span>
+                            <div className="flex items-center gap-1">
+                              <button
+                                type="button"
+                                onClick={() => uploadQueue.retryItem(q.localId)}
+                                aria-label="Retry upload"
+                                className="w-7 h-7 rounded-full bg-accent-500/20 border border-accent-400/40 text-accent-200 flex items-center justify-center cursor-pointer"
+                              >
+                                <RotateCcw className="w-3 h-3" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => uploadQueue.dismissItem(q.localId)}
+                                aria-label="Dismiss failed upload"
+                                className="w-7 h-7 rounded-full bg-white/10 text-zinc-200 flex items-center justify-center cursor-pointer"
+                              >
+                                <X className="w-3 h-3" />
+                              </button>
+                            </div>
+                          </>
+                        ) : (
+                          <>
+                            <span className="text-[11px] font-mono font-semibold text-white">
+                              {q.status === 'pending' ? 'Queued' : `${q.pct}%`}
+                            </span>
+                            <div className="w-full h-1 rounded-full bg-white/15 overflow-hidden">
+                              <div
+                                className="h-full bg-accent-400 transition-all"
+                                style={{ width: `${Math.max(4, q.pct)}%` }}
+                              />
+                            </div>
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+
+                  {drive.status === 'connected' && (
+                    <button
+                      type="button"
+                      onClick={() => fileInputRef.current?.click()}
+                      className={`rounded-2xl border border-dashed border-white/15 bg-white/[0.02] hover:bg-white/[0.06] flex flex-col items-center justify-center gap-1 text-zinc-400 hover:text-white transition-colors cursor-pointer ${tileCls(totalTiles - 1)}`}
+                    >
+                      <Plus className="w-5 h-5" />
+                      <span className="text-[10px] font-medium">Add</span>
+                    </button>
+                  )}
+                </div>
+              );
+            })()}
           </div>
 
           {/* Outfits Worn on this Date — Below Photo Gallery, matching Fits 2x2 collage cards */}
@@ -1021,9 +1132,11 @@ export const MemoryDetailSheet: React.FC<MemoryDetailSheetProps> = ({
         targetName={
           fitPicker && fitPicker.targetUserId === partnerId ? partnerName || 'Partner' : 'Yourself'
         }
+        partnerName={partnerName}
         isForPartner={Boolean(fitPicker && partnerId && fitPicker.targetUserId === partnerId)}
         outfits={outfits}
         items={wardrobeItems}
+        fitBuilder={fitBuilder}
         onClose={() => setFitPicker(null)}
         onBundleChange={onBundleChange}
       />

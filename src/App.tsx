@@ -1208,6 +1208,18 @@ function Shell({ me, setMe, onSignedOut, toastError, toastInfo }: ShellProps) {
                   loading={datesState.loading}
                   outfits={ws.outfits}
                   wardrobeItems={ws.wardrobeItems}
+                  fitBuilder={{
+                    selfName: selfProfile.name,
+                    canShare: Boolean(me.partner),
+                    wardrobeCategories: workspace.wardrobeCategories || DEFAULT_WARDROBE_CATEGORIES,
+                    wardrobeColors: workspace.wardrobeColors ?? [],
+                    onSaveOutfit: handleSaveOutfit,
+                    onSaveWardrobeItem: handleSaveWardrobeItem,
+                    onAddWardrobeCategory: handleAddWardrobeCategory,
+                    onSaveWardrobeColor: handleAddWardrobeColor,
+                    onDeleteWardrobeColor: handleDeleteWardrobeColor,
+                    onRefreshWorkspace: () => ws.refresh(),
+                  }}
                   requestedSubTab={datesSubTabNav}
                   onSaveAnniversaryDate={handleSaveAnniversaryDate}
                   onBundleChange={datesState.applyBundle}
