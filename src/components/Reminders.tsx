@@ -266,9 +266,7 @@ export const ReminderSetting: React.FC<{ userId: string; email?: string; active:
         <span className="min-w-0 flex-1">
           <span className="block text-sm font-medium text-zinc-100">Email Reminders</span>
           <span className="mt-0.5 block text-xs leading-relaxed text-zinc-500">
-            {email
-              ? `Off by default — account recovery emails always deliver to ${email}.`
-              : 'Off by default — only account recovery uses email unless turned on.'}
+            {email ? `Sent to ${email}` : 'Daily email digests'}
           </span>
         </span>
         <button
@@ -292,7 +290,7 @@ export const ReminderSetting: React.FC<{ userId: string; email?: string; active:
         <span className="min-w-0 flex-1">
           <span className="block text-sm font-medium text-zinc-100">Date Email Alerts</span>
           <span className="mt-0.5 block text-xs leading-relaxed text-zinc-500">
-            Off by default — receive emails for date invites, outfit requests, and reminders.
+            Invites, fit requests &amp; reminders
           </span>
         </span>
         <button

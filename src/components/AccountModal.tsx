@@ -1502,11 +1502,12 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                   <RowIcon>
                     <Download className="h-4 w-4" />
                   </RowIcon>
-                  <RowText title="Export My Data" note="CSV & JSON backup" />
+                  <RowText title="Export My Data" />
                   <ChevronDown className={`h-4 w-4 shrink-0 text-zinc-500 transition-transform ${exportOpen ? 'rotate-180' : ''}`} />
                 </button>
                 {exportOpen && (
                   <div className="space-y-2 border-t border-white/[0.06] px-4 py-3 bg-black/30">
+                    <p className="text-xs text-zinc-400">CSV &amp; JSON backup</p>
                     <div className="grid grid-cols-2 gap-2">
                       <Button
                         size="sm"
