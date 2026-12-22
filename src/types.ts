@@ -37,6 +37,7 @@ export type {
   DateRequestStatus,
   DateRequestAction,
   DriveConnectionStatus,
+  WorkspaceDriveMigrationInfo,
   WorkspaceDriveInfo,
   DateMemoryPhotoDoc,
   DateMemoryDoc,

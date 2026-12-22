@@ -2,7 +2,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, animate, motion, useMotionValue } from 'motion/react';
-import { ChevronLeft, ChevronRight, ExternalLink, Pencil, Trash2, X } from 'lucide-react';
+import { ArrowLeft, ChevronLeft, ChevronRight, ExternalLink, Pencil, Trash2 } from 'lucide-react';
 import { api } from '../../services/apiClient';
 import { useBackLayer } from '../../design/backStack';
 import { rubberBandOffset, spring } from '../../design/motion';
@@ -41,6 +41,7 @@ export const MemoryLightbox: React.FC<MemoryLightboxProps> = ({
   const [loadingEdit, setLoadingEdit] = useState(false);
   const [savingEdit, setSavingEdit] = useState(false);
   const touchStartX = useRef<number | null>(null);
+  const touchStartY = useRef<number | null>(null);
   const wasOpenRef = useRef(false);
   const dragX = useMotionValue(0);
 
@@ -91,23 +92,38 @@ export const MemoryLightbox: React.FC<MemoryLightboxProps> = ({
           style={{ paddingTop: 'var(--sat)', paddingBottom: 'var(--sab)' }}
           onTouchStart={(e) => {
             touchStartX.current = e.touches[0]?.clientX ?? null;
+            touchStartY.current = e.touches[0]?.clientY ?? null;
           }}
           onTouchMove={(e) => {
-            const start = touchStartX.current;
-            const cur = e.touches[0]?.clientX;
-            if (start == null || cur == null) return;
-            const dx = cur - start;
+            const startX = touchStartX.current;
+            const curX = e.touches[0]?.clientX;
+            if (startX == null || curX == null) return;
+            const dx = curX - startX;
             const atStart = index === 0 && dx > 0;
             const atEnd = index === photos.length - 1 && dx < 0;
-            dragX.set(atStart || atEnd ? rubberBandOffset(dx, 32) : dx * 0.45);
+            const edgeDismiss = startX <= 28 && dx > 0;
+            dragX.set(edgeDismiss ? dx * 0.7 : atStart || atEnd ? rubberBandOffset(dx, 32) : dx * 0.45);
           }}
           onTouchEnd={(e) => {
-            const start = touchStartX.current;
-            const end = e.changedTouches[0]?.clientX;
+            const startX = touchStartX.current;
+            const startY = touchStartY.current;
+            const endX = e.changedTouches[0]?.clientX;
+            const endY = e.changedTouches[0]?.clientY;
             touchStartX.current = null;
+            touchStartY.current = null;
             animate(dragX, 0, spring.swipe);
-            if (start == null || end == null) return;
-            const dx = end - start;
+            if (startX == null || endX == null) return;
+            const dx = endX - startX;
+            const dy = startY != null && endY != null ? endY - startY : 0;
+            // Left-edge swipe back, first-photo right-swipe back, or downward swipe back
+            if (
+              (startX <= 28 && dx > 76 && Math.abs(dx) > Math.abs(dy) * 1.2) ||
+              (index === 0 && dx > 86 && Math.abs(dx) > Math.abs(dy) * 1.35) ||
+              (dy > 96 && Math.abs(dy) > Math.abs(dx) * 1.35)
+            ) {
+              onClose();
+              return;
+            }
             if (dx < -48 && index < photos.length - 1) {
               setConfirmDelete(false);
               setIndex((i) => i + 1);
@@ -122,10 +138,10 @@ export const MemoryLightbox: React.FC<MemoryLightboxProps> = ({
             <button
               type="button"
               onClick={onClose}
-              aria-label="Close photo"
+              aria-label="Back"
               className="w-11 h-11 rounded-full bg-white/[0.07] hover:bg-white/[0.14] text-white flex items-center justify-center cursor-pointer"
             >
-              <X className="w-4 h-4" />
+              <ArrowLeft className="w-4 h-4" />
             </button>
             <span className="text-xs font-mono text-zinc-400">
               {index + 1} / {photos.length}

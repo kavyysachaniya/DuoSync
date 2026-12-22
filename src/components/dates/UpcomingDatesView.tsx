@@ -722,7 +722,13 @@ export const UpcomingDatesView: React.FC<UpcomingDatesViewProps> = ({
       {/* Full-Screen Upcoming Date View & Editor */}
       <FullScreenDateModal
         open={modalOpen}
-        onClose={() => setModalOpen(false)}
+        onClose={() => {
+          if (active && editing) {
+            setEditing(false);
+          } else {
+            setModalOpen(false);
+          }
+        }}
         dismissible={!saving && !fitPicker && !fitAskTarget}
         eyebrow={active ? (editing ? 'EDIT DATE' : 'UPCOMING DATE') : 'PLAN A DATE'}
         title={

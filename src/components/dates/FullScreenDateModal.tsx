@@ -1,8 +1,9 @@
 // Reusable iOS/Instagram-style full-screen overlay for Memories, Upcoming Dates, and Date Ideas.
 // Stages focus with a soft dimmed/blurred backdrop and expands smoothly using spring physics.
-import React from 'react';
+// Supports consistent Back button, hardware Back, Escape, and non-conflicting right-swipe back navigation.
+import React, { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { AnimatePresence, motion } from 'motion/react';
+import { AnimatePresence, animate, motion, useMotionValue, useTransform } from 'motion/react';
 import { ArrowLeft } from 'lucide-react';
 import { useBackLayer } from '../../design/backStack';
 import { useReduced, useScrollLock } from '../../design/hooks';
@@ -19,6 +20,18 @@ interface FullScreenDateModalProps {
   children: React.ReactNode;
 }
 
+const SWIPE_CONFLICT_SELECTOR =
+  '[data-carousel="true"], .snap-x, [data-no-swipe-back="true"], input, textarea, select, [contenteditable="true"]';
+
+function hasHorizontalScrollAncestor(target: HTMLElement | null, boundary: HTMLElement | null): boolean {
+  let el: HTMLElement | null = target;
+  while (el && el !== boundary) {
+    if (el.scrollWidth > el.clientWidth + 6 && el.scrollLeft > 2) return true;
+    el = el.parentElement;
+  }
+  return false;
+}
+
 export const FullScreenDateModal: React.FC<FullScreenDateModalProps> = ({
   open,
   onClose,
@@ -33,6 +46,22 @@ export const FullScreenDateModal: React.FC<FullScreenDateModalProps> = ({
   useScrollLock(open);
   useBackLayer(open && dismissible, onClose);
 
+  const panelRef = useRef<HTMLDivElement>(null);
+  const swipeX = useMotionValue(0);
+  const backdropDim = useTransform(swipeX, [0, 260], [1, 0.25]);
+  const gestureRef = useRef<{
+    x0: number;
+    y0: number;
+    t0: number;
+    axis: 'undecided' | 'horizontal' | 'ignored';
+    edgeStart: boolean;
+  } | null>(null);
+
+  useEffect(() => {
+    swipeX.set(0);
+    gestureRef.current = null;
+  }, [open, title, swipeX]);
+
   if (typeof document === 'undefined') return null;
 
   return createPortal(
@@ -45,18 +74,82 @@ export const FullScreenDateModal: React.FC<FullScreenDateModalProps> = ({
             initial="hidden"
             animate="show"
             exit="exit"
+            style={{ opacity: backdropDim }}
             className={`absolute inset-0 bg-black/75 ${reduced ? '' : 'backdrop-blur-[6px]'}`}
             aria-hidden="true"
           />
 
           <motion.div
+            ref={panelRef}
             role="dialog"
             aria-modal="true"
             aria-label={title}
+            style={{ x: swipeX }}
             initial={reduced ? { opacity: 0 } : { opacity: 0, scale: 0.96, y: 14 }}
             animate={reduced ? { opacity: 1 } : { opacity: 1, scale: 1, y: 0 }}
             exit={reduced ? { opacity: 0 } : { opacity: 0, scale: 0.97, y: 10 }}
             transition={spring.expand}
+            onTouchStart={(e) => {
+              if (!dismissible || reduced || e.touches.length !== 1) {
+                gestureRef.current = null;
+                return;
+              }
+              const touch = e.touches[0];
+              const target = e.target as HTMLElement | null;
+              const edgeStart = touch.clientX <= 28;
+              const inConflict =
+                !edgeStart &&
+                (Boolean(target?.closest(SWIPE_CONFLICT_SELECTOR)) ||
+                  hasHorizontalScrollAncestor(target, panelRef.current));
+              gestureRef.current = {
+                x0: touch.clientX,
+                y0: touch.clientY,
+                t0: Date.now(),
+                axis: inConflict ? 'ignored' : 'undecided',
+                edgeStart,
+              };
+            }}
+            onTouchMove={(e) => {
+              const g = gestureRef.current;
+              if (!g || g.axis === 'ignored' || !dismissible || e.touches.length !== 1) return;
+              const dx = e.touches[0].clientX - g.x0;
+              const dy = e.touches[0].clientY - g.y0;
+              if (g.axis === 'undecided') {
+                if (Math.abs(dx) < 10 && Math.abs(dy) < 10) return;
+                const clearHorizontal = dx > 0 && (g.edgeStart ? dx > Math.abs(dy) * 0.9 : dx > Math.abs(dy) * 1.45);
+                if (clearHorizontal) {
+                  g.axis = 'horizontal';
+                } else {
+                  g.axis = 'ignored';
+                  return;
+                }
+              }
+              if (g.axis === 'horizontal') {
+                swipeX.set(Math.max(0, dx * 0.92));
+              }
+            }}
+            onTouchEnd={(e) => {
+              const g = gestureRef.current;
+              gestureRef.current = null;
+              if (!g || g.axis !== 'horizontal') {
+                if (swipeX.get() !== 0) animate(swipeX, 0, spring.swipe);
+                return;
+              }
+              const endX = e.changedTouches[0]?.clientX ?? g.x0;
+              const dx = endX - g.x0;
+              const dt = Math.max(1, Date.now() - g.t0);
+              const vx = (dx / dt) * 1000;
+              if (dx >= 92 || (dx >= 46 && vx >= 520)) {
+                animate(swipeX, 0, { duration: 0.12 });
+                onClose();
+              } else {
+                animate(swipeX, 0, spring.swipe);
+              }
+            }}
+            onTouchCancel={() => {
+              gestureRef.current = null;
+              if (swipeX.get() !== 0) animate(swipeX, 0, spring.swipe);
+            }}
             className="relative w-full h-full bg-black text-zinc-100 flex flex-col origin-center will-change-transform"
           >
             {/* Sticky Top Bar */}

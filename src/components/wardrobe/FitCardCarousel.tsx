@@ -7,6 +7,8 @@ interface FitCardCarouselProps {
   fitName: string;
   coverUrl?: string;
   items: WardrobeItemDoc[];
+  /** Always start with the 2x2 4-piece grid when >= 2 pieces exist (even if coverUrl is set). */
+  preferPieceGrid?: boolean;
   /** Disable horizontal swiping while drag-to-reorder mode is active. */
   disabled?: boolean;
   /** Render slightly larger category labels inside full-detail sheets. */
@@ -22,13 +24,14 @@ type Slide =
 
 /**
  * Horizontally scrollable 3:4 media strip for a saved Fit.
- * Starts with the full cover photo (when set) or a 2x2 collage of pieces,
+ * Starts with the full cover photo (or 2x2 piece collage when preferPieceGrid or no cover),
  * then lets the user swipe seamlessly across every individual piece.
  */
 export const FitCardCarousel: React.FC<FitCardCarouselProps> = ({
   fitName,
   coverUrl,
   items,
+  preferPieceGrid = false,
   disabled = false,
   detailed = false,
   onTapSlide,
@@ -36,7 +39,9 @@ export const FitCardCarousel: React.FC<FitCardCarouselProps> = ({
 }) => {
   const slides = useMemo<Slide[]>(() => {
     const out: Slide[] = [];
-    if (coverUrl) {
+    if (preferPieceGrid && items.length > 1) {
+      out.push({ key: '__collage__', kind: 'collage', pieces: items.slice(0, 4), totalCount: items.length });
+    } else if (coverUrl) {
       out.push({ key: '__cover__', kind: 'cover', url: coverUrl });
     } else if (items.length > 1) {
       out.push({ key: '__collage__', kind: 'collage', pieces: items.slice(0, 4), totalCount: items.length });
@@ -45,7 +50,7 @@ export const FitCardCarousel: React.FC<FitCardCarouselProps> = ({
       out.push({ key: piece.id, kind: 'piece', piece });
     }
     return out;
-  }, [coverUrl, items]);
+  }, [coverUrl, items, preferPieceGrid]);
 
   const slideCount = slides.length;
   const resetKey = `${coverUrl ?? ''}:${items.map((i) => i.id).join(',')}`;

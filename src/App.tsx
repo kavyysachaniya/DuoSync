@@ -584,6 +584,8 @@ function Shell({ me, setMe, onSignedOut, toastError, toastInfo }: ShellProps) {
       const driveStatus = parsedUrl.searchParams.get('drive');
       if (driveStatus === 'connected') {
         toastInfo('Shared Google Drive connected.');
+      } else if (driveStatus === 'migration_ready') {
+        toastInfo('New Google Drive account authorized. Open Settings to start & verify migration.');
       } else if (driveStatus === 'cancelled') {
         toastError('Google Drive connection cancelled.');
       } else if (driveStatus === 'error') {
@@ -597,7 +599,7 @@ function Shell({ me, setMe, onSignedOut, toastError, toastInfo }: ShellProps) {
           : null;
       if (!effectiveTarget) return;
       // Whatever was open is closed first, so the destination is the only thing on screen.
-      setIsAccountModalOpen(false);
+      setIsAccountModalOpen(driveStatus === 'migration_ready');
       setSuggestOpen(false);
       if (effectiveTarget === 'notifications') {
         const threadParam = parsedUrl.searchParams.get('thread');

@@ -33,6 +33,7 @@ import type {
   DateIdeaDoc,
   DateRequestAction,
   DatesBundle,
+  WorkspaceDriveMigrationInfo,
 } from '../types';
 
 let accessToken: string | null = null;
@@ -497,8 +498,26 @@ export const api = {
 
   dates: {
     bundle: () => request<DatesBundle>('GET', '/api/dates/bundle'),
-    getDriveConnectUrl: () => request<{ authUrl: string }>('GET', '/api/dates/drive/connect'),
+    getDriveConnectUrl: (intent?: 'connect' | 'migrate') =>
+      request<{ authUrl: string }>(
+        'GET',
+        intent === 'migrate' ? '/api/dates/drive/connect?intent=migrate' : '/api/dates/drive/connect'
+      ),
     disconnectDrive: () => request<{ ok: true }>('POST', '/api/dates/drive/disconnect', {}),
+    organizeDriveSync: () =>
+      request<{ total: number; synced: number; deduplicated: number; bundle: DatesBundle }>(
+        'POST',
+        '/api/dates/drive/organize-sync',
+        {}
+      ),
+    runDriveMigration: (batchSize = 12) =>
+      request<{ migration: WorkspaceDriveMigrationInfo; completed: boolean; bundle: DatesBundle }>(
+        'POST',
+        '/api/dates/drive/migrate/run',
+        { batchSize }
+      ),
+    cancelDriveMigration: () =>
+      request<{ ok: true; bundle: DatesBundle }>('POST', '/api/dates/drive/migrate/cancel', {}),
     createMemory: (
       d: Partial<Pick<DateMemoryDoc, 'title' | 'memoryDate' | 'memoryTime' | 'venue' | 'whereWent' | 'description' | 'moments' | 'customFields'>>
     ) => request<{ id: string; bundle: DatesBundle }>('POST', '/api/dates/memories', d),
@@ -714,6 +733,10 @@ export const api = {
         outfitId,
         forUserId,
       }).then((r) => r.bundle),
+    linkMemoryOutfit: (
+      memoryId: string,
+      d: { outfitId: string | null; forUserId?: string; mode?: 'replace' | 'add' | 'remove'; replaceOutfitId?: string }
+    ) => request<{ bundle: DatesBundle }>('PATCH', `/api/dates/memories/${memoryId}/outfit`, d).then((r) => r.bundle),
     openEntryChat: (entryType: 'upcoming' | 'memory' | 'idea', id: string) =>
       request<{ threadId: string }>('POST', `/api/dates/chat/${entryType}/${id}`, {}),
     deleteUpcoming: (id: string) =>

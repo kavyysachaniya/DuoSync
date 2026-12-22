@@ -12,9 +12,11 @@ const { buildDateIcsContent, computeRelationshipMilestones, googleMapsSearchUrl 
 describe('Dates section API (v4.0.0)', () => {
   let srv: Awaited<ReturnType<typeof startServer>>;
 
-  // Offline in-memory mock standing in for Google Drive v3 API
-  const driveFolders = new Map<string, { id: string; name: string; parentId: string | null; trashed: boolean }>();
-  const driveFiles = new Map<string, { id: string; name: string; mimeType: string; parents: string[]; trashed: boolean; body: Buffer }>();
+  // Offline in-memory mock standing in for Google Drive v3 API (isolated per Google account token)
+  const accountForToken = (at: string) =>
+    at.includes('at-new') || at.includes('rt-new') ? 'new' : 'old';
+  const driveFolders = new Map<string, { id: string; account: string; name: string; parentId: string | null; trashed: boolean }>();
+  const driveFiles = new Map<string, { id: string; account: string; name: string; mimeType: string; parents: string[]; trashed: boolean; body: Buffer }>();
   const driveCalls: string[] = [];
 
   before(async () => {
@@ -25,6 +27,13 @@ describe('Dates section API (v4.0.0)', () => {
     setTestDriveDriver({
       async exchangeCode(code) {
         driveCalls.push(`exchange:${code}`);
+        if (code.includes('new')) {
+          return {
+            refreshToken: 'rt-new-secret',
+            accessToken: 'at-new',
+            email: 'newcouple@gmail.com',
+          };
+        }
         return {
           refreshToken: `rt-${code}-secret`,
           accessToken: `at-${code}`,
@@ -34,12 +43,13 @@ describe('Dates section API (v4.0.0)', () => {
       async refreshAccessToken(refreshToken) {
         return { accessToken: `at-from-${refreshToken}`, expiresIn: 3600 };
       },
-      async ensureFolder(_at, name, parentId) {
+      async ensureFolder(at, name, parentId) {
+        const account = accountForToken(at);
         for (const f of driveFolders.values()) {
-          if (!f.trashed && f.name === name && f.parentId === parentId) return f.id;
+          if (!f.trashed && f.account === account && f.name === name && f.parentId === parentId) return f.id;
         }
         const id = `fld-${driveFolders.size + 1}`;
-        driveFolders.set(id, { id, name, parentId, trashed: false });
+        driveFolders.set(id, { id, account, name, parentId, trashed: false });
         driveCalls.push(`ensureFolder:${name}`);
         return id;
       },
@@ -65,14 +75,31 @@ describe('Dates section API (v4.0.0)', () => {
         driveCalls.push(`replace-init:${opts.fileId}`);
         return `https://mock-drive.local/replace/${encodeURIComponent(opts.fileId)}`;
       },
-      async getFileMeta(_at, fileId) {
+      async uploadBuffer(at, opts) {
+        const account = accountForToken(at);
+        const id = `drv-${account}-${driveFiles.size + 1}`;
+        driveFiles.set(id, {
+          id,
+          account,
+          name: opts.fileName,
+          mimeType: opts.mimeType,
+          parents: [opts.folderId],
+          trashed: false,
+          body: Buffer.from(opts.body),
+        });
+        driveCalls.push(`uploadBuffer:${account}:${opts.fileName}`);
+        return { id, size: opts.body.length, mimeType: opts.mimeType };
+      },
+      async getFileMeta(at, fileId) {
+        const account = accountForToken(at);
         const f = driveFiles.get(fileId);
-        if (!f) return null;
+        if (!f || f.account !== account) return null;
         return { id: f.id, name: f.name, mimeType: f.mimeType, size: f.body.length, parents: f.parents, trashed: f.trashed };
       },
-      async streamFileMedia(_at, fileId) {
+      async streamFileMedia(at, fileId) {
+        const account = accountForToken(at);
         const f = driveFiles.get(fileId);
-        if (!f) throw Object.assign(new Error('not found'), { status: 404 });
+        if (!f || f.account !== account) throw Object.assign(new Error('not found'), { status: 404 });
         return { status: 200, contentType: f.mimeType, contentLength: String(f.body.length), body: f.body };
       },
     });
@@ -157,6 +184,7 @@ describe('Dates section API (v4.0.0)', () => {
     const pngBuf = solidPng(8, 8, [244, 160, 193]);
     driveFiles.set('drive-file-1', {
       id: 'drive-file-1',
+      account: 'old',
       name: 'sunset.png',
       mimeType: 'image/png',
       parents: [initRes.body.folderId],
@@ -166,6 +194,7 @@ describe('Dates section API (v4.0.0)', () => {
     // Foreign file ID check
     driveFiles.set('foreign-file', {
       id: 'foreign-file',
+      account: 'old',
       name: 'wrong.png',
       mimeType: 'image/png',
       parents: ['some-other-folder'],
@@ -735,5 +764,266 @@ describe('Dates section API (v4.0.0)', () => {
     assert.notEqual(okInit1.body.folderId, okInit2.body.folderId);
     assert.ok(driveCalls.includes(`ensureFolder:Coffee Date [${m1Id.slice(0, 8)}]`));
     assert.ok(driveCalls.includes(`ensureFolder:Coffee Date [${m2Id.slice(0, 8)}]`));
+  });
+
+  it('supports multiple outfits per partner on memories, keeps coverUrl clean for 2x2 grid, and preserves outfits on conversion', async () => {
+    const { a, b } = await pairedCouple(
+      srv.base,
+      { email: 'memfit.her@example.com', name: 'Sneha', gender: 'female' },
+      { email: 'memfit.him@example.com', name: 'Kavy', gender: 'male' }
+    );
+    const aId = (await a.get('/api/auth/me')).body.me.user.id as string;
+    const bId = (await b.get('/api/auth/me')).body.me.user.id as string;
+
+    const itemRes = await a.post('/api/data/wardrobe-items', {
+      name: 'Silk Dress',
+      category: 'Dresses',
+      brand: '',
+      color: 'Rose',
+      size: 'S',
+      occasion: 'Date Night',
+      season: 'All',
+      notes: '',
+      shared: true,
+    });
+    const pngB64 = (w: number, h: number, rgb: [number, number, number]) =>
+      `data:image/png;base64,${solidPng(w, h, rgb).toString('base64')}`;
+    const mediaRes = await a.post('/api/media', { kind: 'wardrobe', data: pngB64(12, 16, [210, 120, 140]) });
+    assert.equal(mediaRes.status, 201);
+    await a.put(`/api/data/wardrobe-items/${itemRes.body.item.id}`, {
+      imageMediaIds: [mediaRes.body.media.id],
+    });
+
+    const fitA1 = await a.post('/api/data/outfits', {
+      name: 'Evening Rose',
+      occasion: 'Date Night',
+      itemIds: [itemRes.body.item.id],
+      shared: true,
+    });
+    const fitA2 = await a.post('/api/data/outfits', {
+      name: 'Afterparty Chic',
+      occasion: 'Lounge',
+      itemIds: [itemRes.body.item.id],
+      shared: true,
+    });
+    const fitB1 = await b.post('/api/data/outfits', {
+      name: 'Black Linen Set',
+      occasion: 'Date Night',
+      itemIds: [itemRes.body.item.id],
+      shared: true,
+    });
+    assert.equal(fitA1.status, 201);
+    assert.equal(fitA2.status, 201);
+    assert.equal(fitB1.status, 201);
+
+    // Upcoming date -> memory conversion preserves linked outfit
+    const upRes = await a.post('/api/dates/upcoming', { title: 'Rooftop Jazz', plannedDate: '2099-05-01' });
+    const upId = upRes.body.bundle.upcoming[0].id as string;
+    await a.put(`/api/dates/upcoming/${upId}/outfit`, { outfitId: fitA1.body.outfit.id, forUserId: aId });
+    const convRes = await a.post(`/api/dates/upcoming/${upId}/to-memory`, {});
+    assert.equal(convRes.status, 201);
+    const memId = convRes.body.memoryId as string;
+
+    // coverUrl must stay null when outfit has no explicit cover_media_id (so 2x2 grid renders)
+    assert.equal(convRes.body.bundle.memories[0].plannedOutfits[aId].coverUrl, null);
+    assert.equal(convRes.body.bundle.memories[0].memoryOutfits[aId].length, 1);
+
+    // Add a second outfit for A and one outfit for B directly on the memory
+    const addA2 = await a.patch(`/api/dates/memories/${memId}/outfit`, {
+      outfitId: fitA2.body.outfit.id,
+      forUserId: aId,
+      mode: 'add',
+    });
+    assert.equal(addA2.status, 200);
+    assert.equal(addA2.body.bundle.memories[0].memoryOutfits[aId].length, 2);
+
+    const setB = await a.patch(`/api/dates/memories/${memId}/outfit`, {
+      outfitId: fitB1.body.outfit.id,
+      forUserId: bId,
+      mode: 'replace',
+    });
+    assert.equal(setB.status, 200);
+    assert.equal(setB.body.bundle.memories[0].memoryOutfits[bId].length, 1);
+
+    // Remove only A's first outfit while preserving A's second and B's outfit
+    const remOne = await a.patch(`/api/dates/memories/${memId}/outfit`, {
+      outfitId: null,
+      forUserId: aId,
+      mode: 'remove',
+      replaceOutfitId: fitA1.body.outfit.id,
+    });
+    assert.equal(remOne.status, 200);
+    assert.equal(remOne.body.bundle.memories[0].memoryOutfits[aId].length, 1);
+    assert.equal(remOne.body.bundle.memories[0].memoryOutfits[aId][0].outfitId, fitA2.body.outfit.id);
+    assert.equal(remOne.body.bundle.memories[0].memoryOutfits[bId].length, 1);
+  });
+
+  it('organizes Skincare & Fits images into Drive folders, deduplicates SHA-256, and migrates across Google accounts safely', async () => {
+    const { a, b } = await pairedCouple(
+      srv.base,
+      { email: 'mig.her@example.com', name: 'Sneha', gender: 'female' },
+      { email: 'mig.him@example.com', name: 'Kavy', gender: 'male' }
+    );
+
+    // 1. Connect Account A (couplememories@gmail.com)
+    const connA = await a.get('/api/dates/drive/connect');
+    const stateA = new URL(connA.body.authUrl).searchParams.get('state')!;
+    const cookieA = (connA.cookies || []).find((c) => c.startsWith('duosync_drive_nonce='));
+    await fetch(`${srv.base}/api/dates/drive/callback?code=sample-auth-code&state=${encodeURIComponent(stateA)}`, {
+      redirect: 'manual',
+      headers: cookieA ? { Cookie: cookieA } : undefined,
+    });
+
+    // 2. Upload Skincare (skincare + haircare) and Fits images (plus a duplicate-bytes upload)
+    const pngUrl = (w: number, h: number, rgb: [number, number, number]) =>
+      `data:image/png;base64,${solidPng(w, h, rgb).toString('base64')}`;
+    const skinMedia = await a.post('/api/media', { kind: 'skincare', data: pngUrl(20, 20, [90, 140, 220]) });
+    const hairMedia = await a.post('/api/media', { kind: 'skincare', data: pngUrl(22, 22, [200, 180, 90]) });
+    const skinDupMedia = await a.post('/api/media', { kind: 'skincare', data: pngUrl(20, 20, [90, 140, 220]) });
+    const fitMedia = await b.post('/api/media', { kind: 'wardrobe', data: pngUrl(24, 24, [40, 40, 45]) });
+
+    await a.post('/api/data/care-products', {
+      segment: 'skincare',
+      subCategory: 'Cleanser',
+      name: 'Gentle Gel',
+      brand: 'CeraVe',
+      productType: 'Cleanser',
+      size: '150ml',
+      imageMediaId: skinMedia.body.media.id,
+      shared: false,
+      notes: '',
+      routineTime: 'am',
+      scheduleType: 'daily',
+      scheduledDays: [],
+      units: [],
+    });
+    await a.post('/api/data/care-products', {
+      segment: 'skincare',
+      subCategory: 'Cleanser',
+      name: 'Duplicate Gel',
+      brand: 'CeraVe',
+      productType: 'Cleanser',
+      size: '150ml',
+      imageMediaId: skinDupMedia.body.media.id,
+      shared: false,
+      notes: '',
+      routineTime: 'pm',
+      scheduleType: 'daily',
+      scheduledDays: [],
+      units: [],
+    });
+    await a.post('/api/data/care-products', {
+      segment: 'haircare',
+      subCategory: 'Serum',
+      name: 'Argan Drops',
+      brand: 'Moroccanoil',
+      productType: 'Serum',
+      size: '50ml',
+      imageMediaId: hairMedia.body.media.id,
+      shared: false,
+      notes: '',
+      routineTime: 'am',
+      scheduleType: 'daily',
+      scheduledDays: [],
+      units: [],
+    });
+    await b.post('/api/data/wardrobe-items', {
+      name: 'Midnight Blazer',
+      category: 'Jackets',
+      brand: 'Zara',
+      color: 'Black',
+      size: 'L',
+      occasion: 'Dinner',
+      season: 'Winter',
+      notes: '',
+      imageMediaId: fitMedia.body.media.id,
+      shared: true,
+    });
+
+    const syncRes = await a.post('/api/dates/drive/organize-sync', {});
+    assert.equal(syncRes.status, 200);
+    assert.equal(syncRes.body.total, 4);
+    assert.ok(syncRes.body.deduplicated >= 1, 'Expected identical SHA-256 bytes to deduplicate within same folder');
+
+    const folderNames = [...driveFolders.values()].filter((f) => f.account === 'old').map((f) => f.name);
+    assert.ok(folderNames.includes('Skincare'));
+    assert.ok(folderNames.includes('Haircare'));
+    assert.ok(folderNames.includes('Fits'));
+    assert.ok(folderNames.includes('Clothing & Accessories'));
+    assert.ok(folderNames.includes('Sneha'));
+    assert.ok(folderNames.includes('Kavy'));
+
+    // Also create a memory with an uploaded Drive photo on Account A
+    const memRes = await a.post('/api/dates/memories', { title: 'Sabarmati Evening', memoryDate: '2026-11-18' });
+    const memId = memRes.body.id as string;
+    const oldMemFolderId = memRes.body.bundle.memories[0].driveFolderId as string;
+    const oldPhotoFileId = 'drv-old-memory-photo-1';
+    driveFiles.set(oldPhotoFileId, {
+      id: oldPhotoFileId,
+      account: 'old',
+      name: 'sunset.jpg',
+      mimeType: 'image/jpeg',
+      parents: [oldMemFolderId],
+      trashed: false,
+      body: solidPng(30, 30, [255, 160, 120]),
+    });
+    const compRes = await a.post('/api/dates/photos/upload-complete', {
+      targetType: 'memory',
+      targetId: memId,
+      driveFileId: oldPhotoFileId,
+      fileName: 'sunset.jpg',
+      mimeType: 'image/jpeg',
+      byteSize: 120,
+      width: 30,
+      height: 30,
+    });
+    assert.equal(compRes.status, 201);
+
+    // 3. Initiate Migration to Account B (newcouple@gmail.com) -> stages pending_migration WITHOUT cutting over yet
+    const connMig = await a.get('/api/dates/drive/connect?intent=migrate');
+    assert.equal(connMig.status, 200);
+    const stateMig = new URL(connMig.body.authUrl).searchParams.get('state')!;
+    const cookieMig = (connMig.cookies || []).find((c) => c.startsWith('duosync_drive_nonce='));
+    const cbMig = await fetch(
+      `${srv.base}/api/dates/drive/callback?code=new-account-code&state=${encodeURIComponent(stateMig)}`,
+      { redirect: 'manual', headers: cookieMig ? { Cookie: cookieMig } : undefined }
+    );
+    assert.equal(cbMig.status, 302);
+    assert.match(cbMig.headers.get('location') || '', /drive=migration_ready/);
+
+    const preBundle = await a.get('/api/dates/bundle');
+    assert.equal(preBundle.body.drive.googleEmail, 'couplememories@gmail.com');
+    assert.equal(preBundle.body.drive.pendingMigration.targetEmail, 'newcouple@gmail.com');
+    assert.equal(preBundle.body.drive.pendingMigration.status, 'authorized');
+
+    // Test cancel safety: cancelling leaves Account A active and untouched
+    const cancelRes = await a.post('/api/dates/drive/migrate/cancel', {});
+    assert.equal(cancelRes.status, 200);
+    assert.equal(cancelRes.body.bundle.drive.googleEmail, 'couplememories@gmail.com');
+    assert.equal(cancelRes.body.bundle.drive.pendingMigration, null);
+
+    // Re-authorize Account B and run full verified migration
+    const connMig2 = await a.get('/api/dates/drive/connect?intent=migrate');
+    const stateMig2 = new URL(connMig2.body.authUrl).searchParams.get('state')!;
+    const cookieMig2 = (connMig2.cookies || []).find((c) => c.startsWith('duosync_drive_nonce='));
+    await fetch(`${srv.base}/api/dates/drive/callback?code=new-account-code&state=${encodeURIComponent(stateMig2)}`, {
+      redirect: 'manual',
+      headers: cookieMig2 ? { Cookie: cookieMig2 } : undefined,
+    });
+
+    const runRes = await a.post('/api/dates/drive/migrate/run', { batchSize: 20 });
+    assert.equal(runRes.status, 200);
+    assert.equal(runRes.body.completed, true);
+    assert.equal(runRes.body.migration.status, 'completed');
+    assert.equal(runRes.body.migration.verifiedCount, runRes.body.migration.totalCount);
+    assert.ok(runRes.body.migration.totalCount >= 4);
+
+    // Switched over to new account, DB file & folder IDs remapped, old Account A files still intact
+    assert.equal(runRes.body.bundle.drive.googleEmail, 'newcouple@gmail.com');
+    assert.equal(runRes.body.bundle.drive.pendingMigration.status, 'completed');
+    const migratedPhoto = runRes.body.bundle.memories[0].photos[0];
+    assert.notEqual(migratedPhoto.driveFileId, oldPhotoFileId);
+    assert.equal(driveFiles.get(migratedPhoto.driveFileId)?.account, 'new');
+    assert.equal(driveFiles.get(oldPhotoFileId)?.trashed, false);
   });
 });

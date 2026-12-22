@@ -40,6 +40,10 @@ export interface DriveStorageDriver {
     accessToken: string,
     opts: { fileId: string; mimeType: string; origin?: string }
   ): Promise<string>;
+  uploadBuffer?(
+    accessToken: string,
+    opts: { folderId: string; fileName: string; mimeType: string; body: Buffer }
+  ): Promise<{ id: string; size: number; mimeType: string }>;
   getFileMeta(accessToken: string, fileId: string): Promise<DriveFileMeta | null>;
   streamFileMedia(
     accessToken: string,
@@ -112,10 +116,22 @@ export interface DriveOAuthStatePayload {
   workspaceId: string;
   exp: number;
   nonce?: string;
+  intent?: 'connect' | 'migrate';
 }
 
-export function createDriveOAuthState(userId: string, workspaceId: string, nonce?: string): string {
-  const payload: DriveOAuthStatePayload = { userId, workspaceId, exp: Date.now() + OAUTH_STATE_TTL_MS, ...(nonce ? { nonce } : {}) };
+export function createDriveOAuthState(
+  userId: string,
+  workspaceId: string,
+  nonce?: string,
+  intent: 'connect' | 'migrate' = 'connect'
+): string {
+  const payload: DriveOAuthStatePayload = {
+    userId,
+    workspaceId,
+    exp: Date.now() + OAUTH_STATE_TTL_MS,
+    ...(nonce ? { nonce } : {}),
+    ...(intent === 'migrate' ? { intent } : {}),
+  };
   const encoded = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
   const sig = crypto.createHmac('sha256', getTokenEncryptionKey()).update(encoded).digest('base64url');
   return `${encoded}.${sig}`;
@@ -336,6 +352,46 @@ const realDriveDriver: DriveStorageDriver = {
     return location;
   },
 
+  async uploadBuffer(accessToken, opts) {
+    const boundary = `duosync-${crypto.randomBytes(12).toString('hex')}`;
+    const metadata = JSON.stringify({
+      name: opts.fileName,
+      parents: [opts.folderId],
+    });
+    const part1 = Buffer.from(
+      `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${metadata}\r\n--${boundary}\r\nContent-Type: ${opts.mimeType}\r\n\r\n`,
+      'utf8'
+    );
+    const tail = Buffer.from(`\r\n--${boundary}--`, 'utf8');
+    const multipartBody = Buffer.concat([part1, opts.body, tail]);
+    const resp = await fetch(
+      `${DRIVE_UPLOAD_BASE}/files?uploadType=multipart&fields=id,name,mimeType,size,parents`,
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          'Content-Type': `multipart/related; boundary=${boundary}`,
+        },
+        body: multipartBody,
+        signal: AbortSignal.timeout(30_000),
+      }
+    );
+    if (!resp.ok) {
+      const text = await resp.text();
+      throw Object.assign(new Error(text || `Drive multipart upload failed (${resp.status})`), {
+        status: resp.status,
+        isAuthErr: resp.status === 401,
+      });
+    }
+    const json = (await resp.json()) as { id?: string; size?: string | number; mimeType?: string };
+    if (!json.id) throw new Error('Google Drive upload did not return a file ID.');
+    return {
+      id: String(json.id),
+      size: Number(json.size || opts.body.length),
+      mimeType: String(json.mimeType || opts.mimeType),
+    };
+  },
+
   async getFileMeta(accessToken, fileId) {
     try {
       const f = await fetchJson(
@@ -393,12 +449,14 @@ export async function getWorkspaceDriveSession(
   q: Sql = sql
 ): Promise<{
   accessToken: string;
+  googleEmail: string;
   rootFolderId: string;
   ideasFolderId: string | null;
   yearFolderIds: Record<string, string>;
+  structuredFolderIds: Record<string, string>;
 } | null> {
   const [row] = await q`
-    SELECT encrypted_refresh_token, root_folder_id, ideas_folder_id, year_folder_ids, status
+    SELECT google_email, encrypted_refresh_token, root_folder_id, ideas_folder_id, year_folder_ids, structured_folder_ids, status
     FROM workspace_google_drive
     WHERE workspace_id = ${workspaceId}`;
   if (!row || row.status === 'disconnected') return null;
@@ -410,9 +468,11 @@ export async function getWorkspaceDriveSession(
   if (cached && cached.expiresAt > Date.now() + 60_000) {
     return {
       accessToken: cached.token,
+      googleEmail: (row.google_email as string) || '',
       rootFolderId: row.root_folder_id as string,
       ideasFolderId: (row.ideas_folder_id as string | null) ?? null,
       yearFolderIds: (row.year_folder_ids as Record<string, string>) || {},
+      structuredFolderIds: (row.structured_folder_ids as Record<string, string>) || {},
     };
   }
 
@@ -435,9 +495,11 @@ export async function getWorkspaceDriveSession(
     });
     return {
       accessToken: refreshed.accessToken,
+      googleEmail: (row.google_email as string) || '',
       rootFolderId: row.root_folder_id as string,
       ideasFolderId: (row.ideas_folder_id as string | null) ?? null,
       yearFolderIds: (row.year_folder_ids as Record<string, string>) || {},
+      structuredFolderIds: (row.structured_folder_ids as Record<string, string>) || {},
     };
   } catch (err: any) {
     if (err?.isAuthErr) {
@@ -525,6 +587,44 @@ export async function ensureIdeasFolder(
     SET ideas_folder_id = ${ideasFolderId}, updated_at = now()
     WHERE workspace_id = ${workspaceId}`;
   return { accessToken: session.accessToken, ideasFolderId };
+}
+
+export async function ensureStructuredFolderPath(
+  workspaceId: string,
+  segments: string[],
+  cacheKey: string,
+  q: Sql = sql
+): Promise<{ accessToken: string; folderId: string }> {
+  const session = await getWorkspaceDriveSession(workspaceId, q);
+  if (!session) {
+    throw new HttpError(409, 'Connect your shared Google Drive in Settings first.', 'drive_not_connected');
+  }
+  const existing = session.structuredFolderIds[cacheKey];
+  if (existing) {
+    return { accessToken: session.accessToken, folderId: existing };
+  }
+  let parentId: string | null = null;
+  const drv = driveDriver();
+  const patch: Record<string, string> = {};
+  for (let i = 0; i < segments.length; i++) {
+    const partialKey = i === segments.length - 1 ? cacheKey : `${cacheKey}::d${i}`;
+    const known = session.structuredFolderIds[partialKey];
+    if (known) {
+      parentId = known;
+    } else {
+      const nextId = await drv.ensureFolder(session.accessToken, segments[i], parentId);
+      patch[partialKey] = nextId;
+      parentId = nextId;
+    }
+  }
+  const folderId = parentId!;
+  patch[cacheKey] = folderId;
+  await q`
+    UPDATE workspace_google_drive
+    SET structured_folder_ids = coalesce(structured_folder_ids, '{}'::jsonb) || ${JSON.stringify(patch)}::jsonb,
+        updated_at = now()
+    WHERE workspace_id = ${workspaceId}`;
+  return { accessToken: session.accessToken, folderId };
 }
 
 export function clearDriveTokenCache(workspaceId: string): void {

@@ -2,6 +2,7 @@ import crypto from 'crypto';
 import { Router } from 'express';
 import { z } from 'zod';
 import { getJwtSecret } from './config.js';
+import { driveDriver, getWorkspaceDriveSession } from './googleDrive.js';
 import { Sql, sql, tx } from './db.js';
 import { AuthenticatedRequest, auth, requireAuth } from './authn.js';
 import { bumpUser, canReadOwner, resolveWorkspaceMember } from './membership.js';
@@ -44,6 +45,20 @@ export function verifySignedMediaPath(id: string, exp: string, sig: string): boo
 export const mediaRouter = Router();
 
 // Same-origin signed image delivery: bypasses ISP DNS blocks on *.aws.neon.tech while enforcing 2h HMAC signatures.
+async function fallbackFromDrive(ownerUserId: string, driveFileId: string | null | undefined) {
+  if (!driveFileId) return null;
+  const mem = await resolveWorkspaceMember(ownerUserId).catch(() => null);
+  if (!mem) return null;
+  const sess = await getWorkspaceDriveSession(mem.workspaceId).catch(() => null);
+  if (!sess) return null;
+  try {
+    const file = await driveDriver().streamFileMedia(sess.accessToken, driveFileId);
+    return { body: file.body, contentType: file.contentType };
+  } catch {
+    return null;
+  }
+}
+
 mediaRouter.get(
   '/:id/img',
   handler(async (req, res) => {
@@ -53,12 +68,15 @@ mediaRouter.get(
     if (!verifySignedMediaPath(id, exp, sig)) {
       throw new HttpError(403, 'Image link expired or invalid.', 'invalid_media_sig');
     }
-    const [m] = await sql`SELECT object_key, content_type FROM media_objects WHERE id = ${id}`;
+    const [m] = await sql`SELECT owner_user_id, object_key, content_type, drive_file_id FROM media_objects WHERE id = ${id}`;
     if (!m) throw new HttpError(404, 'Not found.', 'not_found');
     if (!storageConfigured()) throw new HttpError(503, 'Photo storage is not configured.', 'storage_unavailable');
     const drv = storage();
     if (!drv.get) throw new HttpError(501, 'Direct media read is unavailable.', 'unsupported');
-    const file = await drv.get(m.object_key as string);
+    let file = await drv.get(m.object_key as string).catch(() => null);
+    if (!file) {
+      file = await fallbackFromDrive(m.owner_user_id as string, m.drive_file_id as string | null);
+    }
     if (!file) throw new HttpError(404, 'This photo is no longer available.', 'missing_object');
     res.setHeader('Content-Type', (m.content_type as string) || file.contentType);
     res.setHeader('Cache-Control', 'private, max-age=3600, immutable');
@@ -148,6 +166,7 @@ mediaRouter.post(
     const contentType = sniffImageType(body);
     if (!contentType) throw new HttpError(415, 'Only JPEG, PNG or WebP images are supported.', 'unsupported_type');
 
+    const contentSha256 = crypto.createHash('sha256').update(body).digest('hex');
     const key = buildObjectKey(b.kind, userId, contentType);
     try {
       await storage().put(key, body, contentType);
@@ -158,8 +177,8 @@ mediaRouter.post(
     let id: string;
     try {
       const [row] = await sql`
-        INSERT INTO media_objects (owner_user_id, kind, object_key, content_type, byte_size)
-        VALUES (${userId}, ${b.kind}, ${key}, ${contentType}, ${body.length}) RETURNING id`;
+        INSERT INTO media_objects (owner_user_id, kind, object_key, content_type, byte_size, content_sha256)
+        VALUES (${userId}, ${b.kind}, ${key}, ${contentType}, ${body.length}, ${contentSha256}) RETURNING id`;
       id = row.id;
     } catch (err) {
       await removeObjects([key]); // never leave an unreferenced object behind
@@ -192,13 +211,16 @@ mediaRouter.get(
   handler(async (req, res) => {
     const { userId } = auth(req as AuthenticatedRequest);
     const id = parse(zUuid, req.params.id);
-    const [m] = await sql`SELECT owner_user_id, object_key, content_type FROM media_objects WHERE id = ${id}`;
+    const [m] = await sql`SELECT owner_user_id, object_key, content_type, drive_file_id FROM media_objects WHERE id = ${id}`;
     const membership = await resolveWorkspaceMember(userId);
     if (!m || !canReadOwner(userId, m.owner_user_id, membership)) throw new HttpError(404, 'Not found.', 'not_found');
     if (!storageConfigured()) throw new HttpError(503, 'Photo storage is not configured.', 'storage_unavailable');
     const drv = storage();
     if (!drv.get) throw new HttpError(501, 'Direct media read is unavailable.', 'unsupported');
-    const file = await drv.get(m.object_key);
+    let file = await drv.get(m.object_key as string).catch(() => null);
+    if (!file) {
+      file = await fallbackFromDrive(m.owner_user_id as string, m.drive_file_id as string | null);
+    }
     if (!file) throw new HttpError(404, 'This photo is no longer available.', 'missing_object');
     res.setHeader('Content-Type', (m.content_type as string) || file.contentType);
     res.setHeader('Cache-Control', 'private, max-age=3600');

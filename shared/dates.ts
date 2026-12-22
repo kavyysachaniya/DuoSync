@@ -70,6 +70,17 @@ export interface DateFitRequestDoc {
   note: string;
 }
 
+export interface WorkspaceDriveMigrationInfo {
+  targetEmail: string;
+  status: 'authorized' | 'migrating' | 'verified' | 'completed' | 'failed';
+  totalCount: number;
+  migratedCount: number;
+  verifiedCount: number;
+  failedCount: number;
+  lastError?: string;
+  completedAt?: string;
+}
+
 export interface WorkspaceDriveInfo {
   oauthConfigured: boolean;
   status: DriveConnectionStatus;
@@ -77,6 +88,7 @@ export interface WorkspaceDriveInfo {
   rootFolderId: string | null;
   rootFolderUrl: string | null;
   lastError: string;
+  pendingMigration?: WorkspaceDriveMigrationInfo | null;
 }
 
 export interface DateMemoryPhotoDoc {
@@ -114,6 +126,7 @@ export interface DateMemoryDoc {
   sourceUpcomingId: string | null;
   chatThreadId: string | null;
   plannedOutfits?: Record<string, DatePlannedOutfitDoc>;
+  memoryOutfits?: Record<string, DatePlannedOutfitDoc[]>;
   customFields: DateCustomField[];
   photos: DateMemoryPhotoDoc[];
   createdAt: string;

@@ -102,7 +102,10 @@ export const SeamlessCarousel: React.FC<SeamlessCarouselProps> = ({
   }
 
   return (
-    <div className={`aspect-[3/4] w-full ${roundedClass} overflow-hidden relative bg-zinc-900/60 group/carousel`}>
+    <div
+      data-carousel="true"
+      className={`aspect-[3/4] w-full ${roundedClass} overflow-hidden relative bg-zinc-900/60 group/carousel`}
+    >
       <motion.div
         ref={scrollerRef}
         onScroll={handleScroll}

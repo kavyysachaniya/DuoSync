@@ -57,12 +57,14 @@ export const SwipeableRoutineRow: React.FC<SwipeableRoutineRowProps> = ({
     timersRef.current = [];
   }, []);
 
-  // Smooth spring-coupled tilt, background tint, and badge scale during swipe
-  const rotate = useTransform(x, [-160, 0, 160], [-2.5, 0, 2.5]);
+  // Smooth directional slide feedback & soft-blue edge glow during swipe (zero rotation/tilt)
   const rightBgOpacity = useTransform(x, [0, SWIPE_DISTANCE * 1.15], [0, 1]);
   const leftBgOpacity = useTransform(x, [-SWIPE_DISTANCE * 1.15, 0], [1, 0]);
-  const rightScale = useTransform(x, [10, SWIPE_DISTANCE, SWIPE_DISTANCE * 1.35], [0.8, 1, 1.08]);
-  const leftScale = useTransform(x, [-SWIPE_DISTANCE * 1.35, -SWIPE_DISTANCE, -10], [1.08, 1, 0.8]);
+  const blueWashRightOpacity = useTransform(x, [6, 36, SWIPE_DISTANCE * 1.2], [0, 0.45, 0.9]);
+  const blueWashLeftOpacity = useTransform(x, [-SWIPE_DISTANCE * 1.2, -36, -6], [0.9, 0.45, 0]);
+  const blueRimOpacity = useTransform(x, [-110, -8, 0, 8, 110], [0.9, 0.2, 0, 0.2, 0.9]);
+  const rightScale = useTransform(x, [10, SWIPE_DISTANCE, SWIPE_DISTANCE * 1.35], [0.85, 1, 1.06]);
+  const leftScale = useTransform(x, [-SWIPE_DISTANCE * 1.35, -SWIPE_DISTANCE, -10], [1.06, 1, 0.85]);
   const rightX = useTransform(x, [0, SWIPE_DISTANCE], [-8, 0]);
   const leftX = useTransform(x, [-SWIPE_DISTANCE, 0], [0, 8]);
 
@@ -105,15 +107,24 @@ export const SwipeableRoutineRow: React.FC<SwipeableRoutineRowProps> = ({
       animate={{ opacity: 1, y: 0 }}
       exit={reduced ? { opacity: 0 } : { opacity: 0, height: 0, transition: { duration: 0.2, ease: [0.32, 0.72, 0, 1] } }}
       transition={{ layout: spring.swipe, opacity: { duration: 0.18 } }}
-      className="relative overflow-hidden select-none"
+      className="relative rounded-2xl border border-white/[0.08] bg-[#0A0A0F] overflow-hidden select-none shadow-[0_1px_0_rgba(255,255,255,0.03)]"
     >
+      {/* Soft-blue directional rim highlight while swiping */}
+      {!readOnly && (
+        <motion.div
+          style={{ opacity: blueRimOpacity }}
+          aria-hidden="true"
+          className="absolute inset-0 rounded-2xl ring-1 ring-inset ring-[#8ab4f8]/45 pointer-events-none z-20"
+        />
+      )}
+
       {/* Underlay action tracks revealed smoothly during drag */}
       {!readOnly && (
         <>
           <motion.div
             style={{ opacity: rightBgOpacity }}
             aria-hidden="true"
-            className="absolute inset-0 bg-gradient-to-r from-amber-500/28 via-amber-500/18 to-transparent flex items-center justify-start pl-4 gap-2 pointer-events-none"
+            className="absolute inset-0 bg-gradient-to-r from-[#8ab4f8]/25 via-amber-500/14 to-transparent flex items-center justify-start pl-4 gap-2 pointer-events-none"
           >
             <motion.span
               style={{ scale: rightScale, x: rightX }}
@@ -127,7 +138,7 @@ export const SwipeableRoutineRow: React.FC<SwipeableRoutineRowProps> = ({
           <motion.div
             style={{ opacity: leftBgOpacity }}
             aria-hidden="true"
-            className="absolute inset-0 bg-gradient-to-l from-emerald-500/28 via-emerald-500/18 to-transparent flex items-center justify-end pr-4 gap-2 pointer-events-none"
+            className="absolute inset-0 bg-gradient-to-l from-[#8ab4f8]/25 via-emerald-500/14 to-transparent flex items-center justify-end pr-4 gap-2 pointer-events-none"
           >
             <motion.span
               style={{ scale: leftScale, x: leftX }}
@@ -140,14 +151,13 @@ export const SwipeableRoutineRow: React.FC<SwipeableRoutineRowProps> = ({
         </>
       )}
 
-      {/* Draggable foreground surface */}
+      {/* Draggable foreground surface — strictly linear translation, never tilts */}
       <motion.div
         style={{
           x: readOnly ? 0 : x,
-          rotate: readOnly || reduced ? 0 : rotate,
           touchAction: 'pan-y',
         }}
-        animate={pulseDone && !reduced ? { scale: [1, 1.02, 1] } : { scale: 1 }}
+        animate={pulseDone && !reduced ? { scale: [1, 1.015, 1] } : { scale: 1 }}
         transition={spring.pulse}
         drag={readOnly ? false : 'x'}
         dragDirectionLock
@@ -185,8 +195,23 @@ export const SwipeableRoutineRow: React.FC<SwipeableRoutineRowProps> = ({
             }, 90)
           );
         }}
-        className="relative bg-black/95 will-change-transform flex items-center"
+        className="relative bg-[#0A0A0F] will-change-transform flex items-center"
       >
+        {/* Subtle soft-blue directional wash sweeping across the moving card */}
+        {!readOnly && (
+          <>
+            <motion.div
+              style={{ opacity: blueWashRightOpacity }}
+              aria-hidden="true"
+              className="absolute inset-0 bg-gradient-to-r from-[#8ab4f8]/[0.16] via-[#8ab4f8]/[0.05] to-transparent pointer-events-none"
+            />
+            <motion.div
+              style={{ opacity: blueWashLeftOpacity }}
+              aria-hidden="true"
+              className="absolute inset-0 bg-gradient-to-l from-[#8ab4f8]/[0.16] via-[#8ab4f8]/[0.05] to-transparent pointer-events-none"
+            />
+          </>
+        )}
         <button
           type="button"
           role="checkbox"

@@ -1,13 +1,14 @@
 // Memory scrapbook sheet with integrated drag/drop photo uploader, queued preview grid,
 // per-tile progress bars, custom detail fields ("add anything"), and Google Drive sync.
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, ExternalLink, MapPin, MessageCircle, Pencil, Plus, RotateCcw, Trash2, Upload, X } from 'lucide-react';
+import { Check, ExternalLink, MapPin, MessageCircle, Pencil, Plus, RotateCcw, Shirt, Trash2, Upload, X } from 'lucide-react';
 import { api } from '../../services/apiClient';
 import { useDatesUploadQueue } from '../../state/datesUploadQueue';
 import { formatShortDateLabel, formatTime12h, googleMapsSearchUrl } from '../../../shared/dates';
 import type {
   DateCustomField,
   DateMemoryDoc,
+  DatePlannedOutfitDoc,
   DatesBundle,
   OutfitDoc,
   WardrobeItemDoc,
@@ -22,7 +23,14 @@ import { PhotoEditorSheet } from './PhotoEditorSheet';
 import { CustomFieldsEditor } from './CustomFieldsEditor';
 import { FullScreenDateModal } from './FullScreenDateModal';
 import { DateFitCard, resolveDateFitPieces } from './DateFitCard';
+import { DateFitPickerSheet } from './DateFitPickerSheet';
 import { ClothingViewSheet } from '../wardrobe/ClothingViewSheet';
+
+function adaptivePhotoGridClass(tileCount: number): string {
+  if (tileCount <= 2) return 'grid grid-cols-2 gap-2.5 sm:gap-3';
+  if (tileCount === 3) return 'grid grid-cols-2 min-[520px]:grid-cols-3 gap-2.5 sm:gap-3';
+  return 'grid grid-cols-2 min-[520px]:grid-cols-3 md:grid-cols-4 gap-2.5 sm:gap-3';
+}
 
 interface DraftPhoto {
   localId: string;
@@ -89,6 +97,12 @@ export const MemoryDetailSheet: React.FC<MemoryDetailSheetProps> = ({
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [lightboxIdx, setLightboxIdx] = useState<number | null>(null);
   const [viewedPiece, setViewedPiece] = useState<{ item: WardrobeItemDoc; ownerName: string } | null>(null);
+  const [fitPicker, setFitPicker] = useState<{
+    targetUserId: string;
+    mode: 'replace' | 'add';
+    replaceOutfitId?: string;
+  } | null>(null);
+  const [removingFitKey, setRemovingFitKey] = useState<string | null>(null);
 
   const outfitsById = useMemo(
     () => new Map(outfits.map((o) => [o.id, { itemIds: o.itemIds, coverUrl: o.coverUrl }])),
@@ -96,14 +110,30 @@ export const MemoryDetailSheet: React.FC<MemoryDetailSheetProps> = ({
   );
   const itemsById = useMemo(() => new Map(wardrobeItems.map((i) => [i.id, i])), [wardrobeItems]);
 
-  const memoryMyOutfit =
-    memory?.plannedOutfits && currentUserId ? memory.plannedOutfits[currentUserId] ?? null : null;
-  const memoryPartnerOutfit =
-    memory?.plannedOutfits && partnerId ? memory.plannedOutfits[partnerId] ?? null : null;
-  const fallbackOtherOutfit =
-    memory?.plannedOutfits && !memoryMyOutfit && !memoryPartnerOutfit
-      ? Object.values(memory.plannedOutfits)[0] ?? null
-      : null;
+  const memoryOutfitGroups = useMemo(() => {
+    if (!memory) return { my: [] as DatePlannedOutfitDoc[], partner: [] as DatePlannedOutfitDoc[], other: [] as DatePlannedOutfitDoc[] };
+    const sourceMap: Record<string, DatePlannedOutfitDoc[]> = {};
+    if (memory.memoryOutfits) {
+      for (const [uid, list] of Object.entries(memory.memoryOutfits)) {
+        if (list?.length) sourceMap[uid] = list;
+      }
+    }
+    if (memory.plannedOutfits) {
+      for (const [uid, doc] of Object.entries(memory.plannedOutfits)) {
+        if (!doc) continue;
+        const cur = sourceMap[uid] ?? [];
+        if (!cur.some((x) => x.outfitId === doc.outfitId)) {
+          sourceMap[uid] = [...cur, doc];
+        }
+      }
+    }
+    const my = currentUserId ? sourceMap[currentUserId] ?? [] : [];
+    const partner = partnerId ? sourceMap[partnerId] ?? [] : [];
+    const other = Object.entries(sourceMap)
+      .filter(([uid]) => uid !== currentUserId && uid !== partnerId)
+      .flatMap(([, list]) => list);
+    return { my, partner, other };
+  }, [memory, currentUserId, partnerId]);
 
   const activeBgUploads = memory ? uploadQueue.pendingForTarget('memory', memory.id) : [];
 
@@ -286,8 +316,8 @@ export const MemoryDetailSheet: React.FC<MemoryDetailSheetProps> = ({
   return (
     <FullScreenDateModal
       open={open}
-      onClose={onClose}
-      dismissible={!saving && lightboxIdx === null && !editingDraft}
+      onClose={memory && editing ? () => setEditing(false) : onClose}
+      dismissible={!saving && lightboxIdx === null && !editingDraft && !fitPicker}
       eyebrow={memory ? (editing ? 'EDIT MEMORY' : 'MEMORY') : 'NEW MEMORY'}
       title={memory ? (editing ? 'Edit Memory' : memory.title) : 'New Memory'}
       subtitle={
@@ -396,7 +426,7 @@ export const MemoryDetailSheet: React.FC<MemoryDetailSheetProps> = ({
                   <p className="text-[11px] text-zinc-500">Up to 10 full-resolution images · Tap any photo to edit</p>
                 </button>
               ) : (
-                <div className="grid grid-cols-3 gap-2">
+                <div className={adaptivePhotoGridClass(draftPhotos.length + (draftPhotos.length < 10 ? 1 : 0))}>
                   {draftPhotos.map((q, idx) => {
                     const isCover = idx === queuedCoverIdx;
                     return (
@@ -614,60 +644,7 @@ export const MemoryDetailSheet: React.FC<MemoryDetailSheetProps> = ({
             </div>
           )}
 
-          {/* Outfits Worn on this Date (side by side with Fits-style swipeable piece carousel) */}
-          {(memoryMyOutfit || memoryPartnerOutfit || fallbackOtherOutfit) && (
-            <div className="space-y-2.5">
-              <h4 className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
-                What We Wore
-              </h4>
-              <div className="grid grid-cols-2 gap-2.5 sm:gap-3">
-                {memoryMyOutfit && (() => {
-                  const resolved = resolveDateFitPieces(memoryMyOutfit, outfitsById, itemsById);
-                  return (
-                    <DateFitCard
-                      fitName={memoryMyOutfit.outfitName}
-                      occasion={memoryMyOutfit.occasion}
-                      coverUrl={resolved.coverUrl}
-                      items={resolved.items}
-                      ownerLabel="Your Fit"
-                      compactPieces
-                      onTapPiece={(item) => setViewedPiece({ item, ownerName: 'You' })}
-                    />
-                  );
-                })()}
-                {memoryPartnerOutfit && (() => {
-                  const resolved = resolveDateFitPieces(memoryPartnerOutfit, outfitsById, itemsById);
-                  return (
-                    <DateFitCard
-                      fitName={memoryPartnerOutfit.outfitName}
-                      occasion={memoryPartnerOutfit.occasion}
-                      coverUrl={resolved.coverUrl}
-                      items={resolved.items}
-                      ownerLabel={`${partnerName || 'Partner'}'s Fit`}
-                      compactPieces
-                      onTapPiece={(item) => setViewedPiece({ item, ownerName: partnerName || 'Partner' })}
-                    />
-                  );
-                })()}
-                {fallbackOtherOutfit && (() => {
-                  const resolved = resolveDateFitPieces(fallbackOtherOutfit, outfitsById, itemsById);
-                  return (
-                    <DateFitCard
-                      fitName={fallbackOtherOutfit.outfitName}
-                      occasion={fallbackOtherOutfit.occasion}
-                      coverUrl={resolved.coverUrl}
-                      items={resolved.items}
-                      ownerLabel="Saved Fit"
-                      compactPieces
-                      onTapPiece={(item) => setViewedPiece({ item, ownerName: 'Saved Fit' })}
-                    />
-                  );
-                })()}
-              </div>
-            </div>
-          )}
-
-          {/* Photo Gallery with Inline Add Tile & Per-Tile Progress */}
+          {/* Photo Gallery with Adaptive Grid, Inline Add Tile & Per-Tile Progress */}
           <div className="space-y-3">
             <div className="flex items-center justify-between gap-2">
               <h4 className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
@@ -724,7 +701,11 @@ export const MemoryDetailSheet: React.FC<MemoryDetailSheetProps> = ({
                 </p>
               </button>
             ) : (
-              <div className="grid grid-cols-3 gap-2">
+              <div
+                className={adaptivePhotoGridClass(
+                  memory.photos.length + activeBgUploads.length + (drive.status === 'connected' ? 1 : 0)
+                )}
+              >
                 {memory.photos.map((photo, idx) => {
                   const isCover = photo.id === memory.coverPhotoId;
                   return (
@@ -810,6 +791,154 @@ export const MemoryDetailSheet: React.FC<MemoryDetailSheetProps> = ({
             )}
           </div>
 
+          {/* Outfits Worn on this Date — Below Photo Gallery, matching Fits 2x2 collage cards */}
+          <div className="space-y-3 pt-1">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h4 className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
+                What We Wore
+              </h4>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {currentUserId && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setFitPicker({
+                        targetUserId: currentUserId,
+                        mode: memoryOutfitGroups.my.length > 0 ? 'add' : 'replace',
+                      })
+                    }
+                    className="h-7 px-2.5 rounded-full bg-white/[0.07] hover:bg-white/[0.14] border border-white/10 text-[11px] font-semibold text-zinc-200 inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <Plus className="w-3 h-3" />
+                    <span>{memoryOutfitGroups.my.length > 0 ? 'Add Your Fit' : 'Your Fit'}</span>
+                  </button>
+                )}
+                {partnerId && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setFitPicker({
+                        targetUserId: partnerId,
+                        mode: memoryOutfitGroups.partner.length > 0 ? 'add' : 'replace',
+                      })
+                    }
+                    className="h-7 px-2.5 rounded-full bg-white/[0.07] hover:bg-white/[0.14] border border-white/10 text-[11px] font-semibold text-zinc-200 inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <Plus className="w-3 h-3" />
+                    <span>
+                      {memoryOutfitGroups.partner.length > 0
+                        ? `Add ${partnerName || 'Partner'}'s Fit`
+                        : `${partnerName || 'Partner'}'s Fit`}
+                    </span>
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {memoryOutfitGroups.my.length === 0 &&
+            memoryOutfitGroups.partner.length === 0 &&
+            memoryOutfitGroups.other.length === 0 ? (
+              <div className="rounded-2xl bg-[#0A0A0F] border border-white/[0.08] p-4 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <Shirt className="w-4 h-4 text-accent-400 shrink-0" />
+                  <p className="text-xs text-zinc-400 truncate">
+                    No outfits linked to this memory yet.
+                  </p>
+                </div>
+                {currentUserId && (
+                  <button
+                    type="button"
+                    onClick={() => setFitPicker({ targetUserId: currentUserId, mode: 'replace' })}
+                    className="h-8 px-3 rounded-full bg-white text-zinc-950 hover:bg-zinc-200 text-[11px] font-bold shrink-0 cursor-pointer"
+                  >
+                    Add Fit
+                  </button>
+                )}
+              </div>
+            ) : (
+              <div className="grid grid-cols-2 gap-2.5 sm:gap-3">
+                {[
+                  ...memoryOutfitGroups.my.map((doc) => ({ doc, ownerLabel: 'Your Fit', ownerName: 'You', canEdit: true })),
+                  ...memoryOutfitGroups.partner.map((doc) => ({
+                    doc,
+                    ownerLabel: `${partnerName || 'Partner'}'s Fit`,
+                    ownerName: partnerName || 'Partner',
+                    canEdit: true,
+                  })),
+                  ...memoryOutfitGroups.other.map((doc) => ({ doc, ownerLabel: 'Saved Fit', ownerName: 'Saved Fit', canEdit: false })),
+                ].map(({ doc, ownerLabel, ownerName, canEdit }) => {
+                  const resolved = resolveDateFitPieces(doc, outfitsById, itemsById);
+                  const fitKey = `${doc.userId}:${doc.outfitId}`;
+                  return (
+                    <DateFitCard
+                      key={fitKey}
+                      fitName={doc.outfitName}
+                      occasion={doc.occasion}
+                      coverUrl={resolved.coverUrl}
+                      items={resolved.items}
+                      ownerLabel={ownerLabel}
+                      compactPieces
+                      onTapFit={
+                        canEdit
+                          ? () =>
+                              setFitPicker({
+                                targetUserId: doc.userId,
+                                mode: 'replace',
+                                replaceOutfitId: doc.outfitId,
+                              })
+                          : undefined
+                      }
+                      onTapPiece={(item) => setViewedPiece({ item, ownerName })}
+                      footerAction={
+                        canEdit ? (
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setFitPicker({
+                                  targetUserId: doc.userId,
+                                  mode: 'replace',
+                                  replaceOutfitId: doc.outfitId,
+                                })
+                              }
+                              className="flex-1 min-w-[68px] h-7 px-2 rounded-full bg-white/[0.07] hover:bg-white/[0.14] text-[10px] font-semibold text-white cursor-pointer"
+                            >
+                              Change
+                            </button>
+                            <button
+                              type="button"
+                              disabled={removingFitKey === fitKey}
+                              onClick={async () => {
+                                setRemovingFitKey(fitKey);
+                                try {
+                                  const next = await api.dates.linkMemoryOutfit(memory.id, {
+                                    outfitId: null,
+                                    forUserId: doc.userId,
+                                    mode: 'remove',
+                                    replaceOutfitId: doc.outfitId,
+                                  });
+                                  onBundleChange(next);
+                                  toast('Removed outfit from memory');
+                                } catch (err) {
+                                  toast(err instanceof Error ? err.message : 'Could not remove outfit.', 'error');
+                                } finally {
+                                  setRemovingFitKey(null);
+                                }
+                              }}
+                              className="h-7 px-2.5 rounded-full bg-white/[0.04] hover:bg-white/[0.1] text-[10px] text-zinc-400 hover:text-white cursor-pointer disabled:opacity-45"
+                            >
+                              Remove
+                            </button>
+                          </div>
+                        ) : undefined
+                      }
+                    />
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
           {/* Delete Memory */}
           <div className="pt-3 border-t border-white/[0.06]">
             {confirmDelete ? (
@@ -881,6 +1010,22 @@ export const MemoryDetailSheet: React.FC<MemoryDetailSheetProps> = ({
         item={viewedPiece?.item ?? null}
         ownerName={viewedPiece?.ownerName ?? ''}
         onClose={() => setViewedPiece(null)}
+      />
+
+      <DateFitPickerSheet
+        open={Boolean(fitPicker && memory)}
+        memory={memory}
+        mode={fitPicker?.mode ?? 'replace'}
+        replaceOutfitId={fitPicker?.replaceOutfitId}
+        targetUserId={fitPicker?.targetUserId || currentUserId || ''}
+        targetName={
+          fitPicker && fitPicker.targetUserId === partnerId ? partnerName || 'Partner' : 'Yourself'
+        }
+        isForPartner={Boolean(fitPicker && partnerId && fitPicker.targetUserId === partnerId)}
+        outfits={outfits}
+        items={wardrobeItems}
+        onClose={() => setFitPicker(null)}
+        onBundleChange={onBundleChange}
       />
     </FullScreenDateModal>
   );

@@ -1,14 +1,18 @@
-// Quick obsidian sheet for linking an existing Fit (showing all pieces via FitCardCarousel) or jumping into Fits Studio.
+// Quick obsidian sheet for linking an existing Fit (showing 2x2 pieces via FitCardCarousel)
+// on either an Upcoming Date or a saved Date Memory (supporting single replace or multi-outfit add).
 import React, { useMemo, useState } from 'react';
 import { Check, Layers, Plus } from 'lucide-react';
 import { api } from '../../services/apiClient';
-import type { DatesBundle, OutfitDoc, UpcomingDateDoc, WardrobeItemDoc } from '../../types';
+import type { DateMemoryDoc, DatesBundle, OutfitDoc, UpcomingDateDoc, WardrobeItemDoc } from '../../types';
 import { Button, Sheet, useToast } from '../ui';
 import { DateFitCard } from './DateFitCard';
 
 interface DateFitPickerSheetProps {
   open: boolean;
-  upcomingDate: UpcomingDateDoc | null;
+  upcomingDate?: UpcomingDateDoc | null;
+  memory?: DateMemoryDoc | null;
+  mode?: 'replace' | 'add';
+  replaceOutfitId?: string;
   targetUserId: string;
   targetName: string;
   outfits: OutfitDoc[];
@@ -21,7 +25,10 @@ interface DateFitPickerSheetProps {
 
 export const DateFitPickerSheet: React.FC<DateFitPickerSheetProps> = ({
   open,
-  upcomingDate,
+  upcomingDate = null,
+  memory = null,
+  mode = 'replace',
+  replaceOutfitId,
   targetUserId,
   targetName,
   outfits,
@@ -40,15 +47,36 @@ export const DateFitPickerSheet: React.FC<DateFitPickerSheetProps> = ({
     [outfits, targetUserId]
   );
 
-  const currentOutfitId = upcomingDate?.plannedOutfits?.[targetUserId]?.outfitId ?? null;
+  const memoryOutfitIds = useMemo(() => {
+    if (!memory) return [];
+    const list = memory.memoryOutfits?.[targetUserId];
+    if (list && list.length > 0) return list.map((o) => o.outfitId);
+    const single = memory.plannedOutfits?.[targetUserId];
+    return single ? [single.outfitId] : [];
+  }, [memory, targetUserId]);
+
+  const currentOutfitId = upcomingDate
+    ? upcomingDate.plannedOutfits?.[targetUserId]?.outfitId ?? null
+    : replaceOutfitId ?? memoryOutfitIds[0] ?? null;
 
   const handleSelect = async (outfitId: string | null) => {
-    if (!upcomingDate) return;
+    if (!upcomingDate && !memory) return;
     setBusyId(outfitId || 'clear');
     try {
-      const next = await api.dates.linkDateOutfit(upcomingDate.id, outfitId, targetUserId);
+      const next = memory
+        ? await api.dates.linkMemoryOutfit(memory.id, {
+            outfitId,
+            forUserId: targetUserId,
+            mode: outfitId ? mode : 'remove',
+            replaceOutfitId: outfitId ? (mode === 'replace' ? replaceOutfitId : undefined) : replaceOutfitId,
+          })
+        : await api.dates.linkDateOutfit(upcomingDate!.id, outfitId, targetUserId);
       onBundleChange(next);
-      toast(outfitId ? `Fit linked for ${targetName}` : 'Outfit cleared');
+      toast(
+        outfitId
+          ? `Fit ${mode === 'add' ? 'added' : 'linked'} for ${targetName}`
+          : 'Outfit removed'
+      );
       onClose();
     } catch (err) {
       toast(err instanceof Error ? err.message : 'Could not link fit.', 'error');
@@ -57,13 +85,23 @@ export const DateFitPickerSheet: React.FC<DateFitPickerSheetProps> = ({
     }
   };
 
+  const entryTitle = upcomingDate?.title || memory?.title || '';
+
   return (
     <Sheet
       open={open}
       onClose={onClose}
       size="lg"
-      title={isForPartner ? `Style ${targetName}` : 'Choose Your Fit'}
-      description={upcomingDate ? `For ${upcomingDate.title}` : undefined}
+      title={
+        mode === 'add'
+          ? isForPartner
+            ? `Add Fit for ${targetName}`
+            : 'Add Another Fit'
+          : isForPartner
+            ? `Style ${targetName}`
+            : 'Choose Your Fit'
+      }
+      description={entryTitle ? `For ${entryTitle}` : undefined}
     >
       <div className="space-y-4 pb-2">
         {upcomingDate && onCreateNewInStudio && (
@@ -91,7 +129,11 @@ export const DateFitPickerSheet: React.FC<DateFitPickerSheetProps> = ({
         ) : (
           <div className="grid grid-cols-2 gap-2.5 max-h-[60vh] overflow-y-auto pr-0.5">
             {relevantOutfits.map((fit) => {
-              const selected = fit.id === currentOutfitId;
+              const selected = memory
+                ? mode === 'replace'
+                  ? fit.id === currentOutfitId
+                  : memoryOutfitIds.includes(fit.id)
+                : fit.id === currentOutfitId;
               const fitItems = fit.itemIds
                 .map((id) => itemById.get(id))
                 .filter((x): x is WardrobeItemDoc => Boolean(x));
@@ -136,7 +178,7 @@ export const DateFitPickerSheet: React.FC<DateFitPickerSheetProps> = ({
           </div>
         )}
 
-        {currentOutfitId && (
+        {currentOutfitId && mode === 'replace' && (
           <Button
             type="button"
             variant="ghost"

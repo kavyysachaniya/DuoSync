@@ -354,7 +354,13 @@ export const DateIdeasView: React.FC<DateIdeasViewProps> = ({
       {/* Full-Screen Date Idea View & Editor */}
       <FullScreenDateModal
         open={modalOpen}
-        onClose={() => setModalOpen(false)}
+        onClose={() => {
+          if (active && editing) {
+            setEditing(false);
+          } else {
+            setModalOpen(false);
+          }
+        }}
         dismissible={!saving && !editSource && !inviteIdea}
         eyebrow={active ? (editing ? 'EDIT IDEA' : 'DATE IDEA') : 'NEW IDEA'}
         title={active ? (editing ? 'Edit Date Idea' : active.title) : 'New Date Idea'}

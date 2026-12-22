@@ -3,7 +3,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'motion/react';
-import { FlipHorizontal2, FlipVertical2, RotateCcw, RotateCw, Undo2, X } from 'lucide-react';
+import { ArrowLeft, FlipHorizontal2, FlipVertical2, RotateCcw, RotateCw, Undo2 } from 'lucide-react';
 import {
   CROP_ASPECT_PRESETS,
   Crop,
@@ -55,8 +55,18 @@ export const PhotoEditorSheet: React.FC<PhotoEditorSheetProps> = ({
   const frameRef = useRef<HTMLDivElement | null>(null);
   const fingers = useRef(new Map<number, { x: number; y: number }>());
   const lastTapAtRef = useRef<number>(0);
+  const edgeSwipeRef = useRef<{ x0: number; y0: number } | null>(null);
 
   useBackLayer(open && !saving && !exporting, onCancel);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !saving && !exporting) onCancel();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, saving, exporting, onCancel]);
 
   useEffect(() => {
     const el = frameRef.current;
@@ -228,6 +238,26 @@ export const PhotoEditorSheet: React.FC<PhotoEditorSheetProps> = ({
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           transition={{ duration: 0.2 }}
+          onTouchStart={(e) => {
+            if (busy || e.touches.length !== 1) {
+              edgeSwipeRef.current = null;
+              return;
+            }
+            const t = e.touches[0];
+            edgeSwipeRef.current = t.clientX <= 26 ? { x0: t.clientX, y0: t.clientY } : null;
+          }}
+          onTouchEnd={(e) => {
+            const s = edgeSwipeRef.current;
+            edgeSwipeRef.current = null;
+            if (!s || busy) return;
+            const end = e.changedTouches[0];
+            if (!end) return;
+            const dx = end.clientX - s.x0;
+            const dy = end.clientY - s.y0;
+            if (dx > 82 && Math.abs(dx) > Math.abs(dy) * 1.35) {
+              onCancel();
+            }
+          }}
           className="fixed inset-0 z-[100] bg-black text-white flex flex-col select-none"
           style={{ paddingTop: 'var(--sat)', paddingBottom: 'var(--sab)' }}
         >
@@ -237,10 +267,10 @@ export const PhotoEditorSheet: React.FC<PhotoEditorSheetProps> = ({
               type="button"
               disabled={busy}
               onClick={onCancel}
-              aria-label="Cancel photo edit"
+              aria-label="Back"
               className="w-11 h-11 rounded-full bg-white/[0.07] hover:bg-white/[0.14] flex items-center justify-center text-zinc-200 cursor-pointer disabled:opacity-40"
             >
-              <X className="w-4 h-4" />
+              <ArrowLeft className="w-4 h-4" />
             </button>
             <div className="text-center min-w-0">
               <p className="text-sm font-bold font-display text-white">Edit Photo</p>
@@ -271,6 +301,7 @@ export const PhotoEditorSheet: React.FC<PhotoEditorSheetProps> = ({
               <div className="w-60 aspect-square rounded-2xl bg-white/[0.04] animate-pulse" />
             ) : (
               <div
+                data-no-swipe-back="true"
                 onPointerDown={onPointerDown}
                 onPointerMove={onPointerMove}
                 onPointerUp={onPointerEnd}

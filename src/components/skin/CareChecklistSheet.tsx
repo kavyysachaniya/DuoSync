@@ -587,7 +587,7 @@ export const CareChecklistSheet: React.FC<CareChecklistSheetProps> = ({
                           {segCompleted.length}/{items.length}
                         </span>
                       </div>
-                      <div className="rounded-2xl border border-white/[0.08] bg-black/70 divide-y divide-white/[0.06] overflow-hidden">
+                      <div className="space-y-2">
                         <AnimatePresence mode="popLayout" initial={false}>
                           {items.map((p) => {
                             const done = isDone(p.id);

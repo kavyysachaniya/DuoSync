@@ -28,6 +28,12 @@ import {
   verifyDriveOAuthState,
   withDriveSessionRetry,
 } from './googleDrive.js';
+import {
+  cancelDriveMigration,
+  runDriveMigrationBatch,
+  syncAllWorkspaceMediaToDrive,
+  toPublicMigrationInfo,
+} from './mediaDriveSync.js';
 import crypto from 'crypto';
 import {
   driveFolderWebUrl,
@@ -226,6 +232,51 @@ datesRouter.get(
     const rootFolderId = await driveDriver().ensureFolder(accessToken, 'DuoSync Memories', null);
     const encrypted = encryptRefreshToken(refreshToken);
 
+    const [existingDrive] = await sql`
+      SELECT google_email, status, encrypted_refresh_token, root_folder_id
+      FROM workspace_google_drive WHERE workspace_id = ${state.workspaceId}`;
+
+    const isAccountSwitch = Boolean(
+      existingDrive &&
+        existingDrive.status === 'connected' &&
+        existingDrive.encrypted_refresh_token &&
+        (state.intent === 'migrate' ||
+          (existingDrive.google_email && email && existingDrive.google_email.toLowerCase() !== email.toLowerCase()))
+    );
+
+    if (isAccountSwitch) {
+      const staged = {
+        targetEmail: email || existingDrive?.google_email || 'New Google Account',
+        targetEncryptedRefreshToken: encrypted,
+        targetRootFolderId: rootFolderId,
+        targetIdeasFolderId: null,
+        targetYearFolderIds: {},
+        targetStructuredFolderIds: {},
+        folderMap: {},
+        fileMap: {},
+        verifiedFileIds: [],
+        mediaIdsMigrated: [],
+        status: 'authorized',
+        totalCount: 0,
+        migratedCount: 0,
+        verifiedCount: 0,
+        failedCount: 0,
+        startedAt: new Date().toISOString(),
+      };
+      await tx(async (q) => {
+        await q`
+          UPDATE workspace_google_drive
+          SET pending_migration = ${JSON.stringify(staged)}::jsonb,
+              updated_at = now()
+          WHERE workspace_id = ${state.workspaceId}`;
+        await bumpWorkspace(q, state.workspaceId);
+      });
+      res.redirect(`${appBase}/?open=dates&drive=migration_ready`);
+      return;
+    }
+
+    const resetCaches = Boolean(existingDrive?.root_folder_id && existingDrive.root_folder_id !== rootFolderId);
+
     await tx(async (q) => {
       await q`
         INSERT INTO workspace_google_drive (
@@ -241,6 +292,10 @@ datesRouter.get(
           google_email = CASE WHEN EXCLUDED.google_email <> '' THEN EXCLUDED.google_email ELSE workspace_google_drive.google_email END,
           encrypted_refresh_token = EXCLUDED.encrypted_refresh_token,
           root_folder_id = EXCLUDED.root_folder_id,
+          ideas_folder_id = CASE WHEN ${resetCaches} THEN NULL ELSE workspace_google_drive.ideas_folder_id END,
+          year_folder_ids = CASE WHEN ${resetCaches} THEN '{}'::jsonb ELSE workspace_google_drive.year_folder_ids END,
+          structured_folder_ids = CASE WHEN ${resetCaches} THEN '{}'::jsonb ELSE workspace_google_drive.structured_folder_ids END,
+          pending_migration = NULL,
           status = 'connected',
           last_error = '',
           updated_at = now()`;
@@ -257,7 +312,7 @@ datesRouter.use(requireAuth);
 // ── Serializers & Bundle Builder ────────────────────────────────────────────
 async function loadDatesBundle(q: Sql, workspaceId: string, viewerUserId?: string): Promise<DatesBundle> {
   const [driveRows, memRows, photoRows, upcomingRows, ideaRows, requestRows, tzRows, checklistRemRows] = await Promise.all([
-    q`SELECT workspace_id, google_email, root_folder_id, status, last_error
+    q`SELECT workspace_id, google_email, root_folder_id, status, last_error, pending_migration
       FROM workspace_google_drive WHERE workspace_id = ${workspaceId}`,
     q`SELECT * FROM date_memories WHERE workspace_id = ${workspaceId}
       ORDER BY memory_date DESC, created_at DESC`,
@@ -312,14 +367,26 @@ async function loadDatesBundle(q: Sql, workspaceId: string, viewerUserId?: strin
     viewerClock = localClock(new Date(), 'UTC');
   }
 
-  // Gather any linked outfit IDs across upcoming_dates.planned_outfits
+  // Gather any linked outfit IDs across upcoming_dates.planned_outfits and date_memories.planned_outfits
+  const parsePlannedOutfitMap = (raw: unknown): Record<string, string[]> => {
+    const out: Record<string, string[]> = {};
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+    for (const [uid, val] of Object.entries(raw as Record<string, unknown>)) {
+      const ids = Array.isArray(val)
+        ? val.filter((x): x is string => typeof x === 'string' && x.length > 0)
+        : typeof val === 'string' && val.length > 0
+        ? [val]
+        : [];
+      if (ids.length > 0) out[uid] = [...new Set(ids)];
+    }
+    return out;
+  };
+
   const linkedOutfitIds = new Set<string>();
-  for (const r of upcomingRows) {
-    const po = r.planned_outfits;
-    if (po && typeof po === 'object' && !Array.isArray(po)) {
-      for (const oid of Object.values(po as Record<string, unknown>)) {
-        if (typeof oid === 'string' && oid.length > 0) linkedOutfitIds.add(oid);
-      }
+  for (const r of [...upcomingRows, ...memRows]) {
+    const parsed = parsePlannedOutfitMap(r.planned_outfits);
+    for (const ids of Object.values(parsed)) {
+      for (const oid of ids) linkedOutfitIds.add(oid);
     }
   }
 
@@ -372,10 +439,7 @@ async function loadDatesBundle(q: Sql, workspaceId: string, viewerUserId?: strin
         imageUrl: p.mediaId ? signedUrls.get(p.mediaId) ?? null : null,
       }));
     const coverMediaId = (o.cover_media_id as string | null) ?? null;
-    const coverUrl =
-      (coverMediaId ? signedUrls.get(coverMediaId) ?? null : null) ??
-      pieces.find((p) => Boolean(p.imageUrl))?.imageUrl ??
-      null;
+    const coverUrl = coverMediaId ? signedUrls.get(coverMediaId) ?? null : null;
     outfitById.set(o.id as string, {
       outfitId: o.id as string,
       outfitName: (o.name as string) || 'Outfit',
@@ -412,8 +476,25 @@ async function loadDatesBundle(q: Sql, workspaceId: string, viewerUserId?: strin
     photosByMemory.set(mid, list);
   }
 
+  const explicitOutfitUsersByMem = new Map<string, Set<string>>();
   const memories: DateMemoryDoc[] = memRows.map((r) => {
     const folderId = (r.drive_folder_id as string | null) ?? null;
+    if (r.planned_outfits && typeof r.planned_outfits === 'object' && !Array.isArray(r.planned_outfits)) {
+      explicitOutfitUsersByMem.set(r.id as string, new Set(Object.keys(r.planned_outfits as Record<string, unknown>)));
+    }
+    const rawOutfits = parsePlannedOutfitMap(r.planned_outfits);
+    const memoryOutfits: Record<string, DatePlannedOutfitDoc[]> = {};
+    const plannedOutfits: Record<string, DatePlannedOutfitDoc> = {};
+    for (const [uid, oids] of Object.entries(rawOutfits)) {
+      const docs = oids
+        .map((oid) => outfitById.get(oid))
+        .filter((o): o is Omit<DatePlannedOutfitDoc, 'userId'> => Boolean(o))
+        .map((o) => ({ userId: uid, ...o }));
+      if (docs.length > 0) {
+        memoryOutfits[uid] = docs;
+        plannedOutfits[uid] = docs[0];
+      }
+    }
     return {
       id: r.id as string,
       workspaceId: r.workspace_id as string,
@@ -429,6 +510,8 @@ async function loadDatesBundle(q: Sql, workspaceId: string, viewerUserId?: strin
       driveFolderUrl: driveFolderWebUrl(folderId),
       coverPhotoId: (r.cover_photo_id as string | null) ?? null,
       sourceUpcomingId: (r.source_upcoming_id as string | null) ?? null,
+      plannedOutfits,
+      memoryOutfits,
       chatThreadId: (r.chat_thread_id as string | null) ?? null,
       customFields: normalizeCustomFields(r.custom_fields),
       photos: photosByMemory.get(r.id as string) ?? [],
@@ -477,10 +560,25 @@ async function loadDatesBundle(q: Sql, workspaceId: string, viewerUserId?: strin
 
   const upcomingById = new Map(upcoming.map((u) => [u.id, u]));
   const memoriesWithOutfits: DateMemoryDoc[] = memories.map((mem) => {
-    if (!mem.sourceUpcomingId) return mem;
-    const src = upcomingById.get(mem.sourceUpcomingId);
-    if (!src || src.surpriseHiddenForViewer || Object.keys(src.plannedOutfits).length === 0) return mem;
-    return { ...mem, plannedOutfits: src.plannedOutfits };
+    const mergedMulti: Record<string, DatePlannedOutfitDoc[]> = { ...(mem.memoryOutfits ?? {}) };
+    const explicitUsers = explicitOutfitUsersByMem.get(mem.id);
+    if (mem.sourceUpcomingId) {
+      const src = upcomingById.get(mem.sourceUpcomingId);
+      if (src && !src.surpriseHiddenForViewer) {
+        for (const [uid, doc] of Object.entries(src.plannedOutfits)) {
+          if (explicitUsers?.has(uid)) continue;
+          const existing = mergedMulti[uid] ?? [];
+          if (!existing.some((x) => x.outfitId === doc.outfitId)) {
+            mergedMulti[uid] = [...existing, doc];
+          }
+        }
+      }
+    }
+    const mergedSingle: Record<string, DatePlannedOutfitDoc> = {};
+    for (const [uid, list] of Object.entries(mergedMulti)) {
+      if (list.length > 0) mergedSingle[uid] = list[0];
+    }
+    return { ...mem, plannedOutfits: mergedSingle, memoryOutfits: mergedMulti };
   });
 
   const ideas: DateIdeaDoc[] = ideaRows.map((r) => {
@@ -536,6 +634,7 @@ async function loadDatesBundle(q: Sql, workspaceId: string, viewerUserId?: strin
     rootFolderId: (dRow?.root_folder_id as string | null) ?? null,
     rootFolderUrl: driveFolderWebUrl(dRow?.root_folder_id as string | null),
     lastError: (dRow?.last_error as string) || '',
+    pendingMigration: toPublicMigrationInfo(dRow?.pending_migration),
   };
 
   return { drive, memories: memoriesWithOutfits, upcoming, ideas, requests };
@@ -565,8 +664,46 @@ datesRouter.get(
       'Set-Cookie',
       `${DRIVE_OAUTH_NONCE_COOKIE}=${nonce}; HttpOnly; SameSite=Lax; Path=/api/dates/drive; Max-Age=600${isProduction ? '; Secure' : ''}`
     );
-    const state = createDriveOAuthState(userId, m.workspaceId, nonce);
+    const intent = req.query.intent === 'migrate' ? 'migrate' : 'connect';
+    const state = createDriveOAuthState(userId, m.workspaceId, nonce, intent);
     res.json({ authUrl: buildDriveConnectUrl(state) });
+  })
+);
+
+datesRouter.post(
+  '/drive/organize-sync',
+  handler(async (req, res) => {
+    const userId = me(req);
+    const m = await requireMembership(userId);
+    const result = await syncAllWorkspaceMediaToDrive(m.workspaceId);
+    const bundle = await loadDatesBundle(sql, m.workspaceId, userId);
+    res.json({ ...result, bundle });
+  })
+);
+
+datesRouter.post(
+  '/drive/migrate/run',
+  handler(async (req, res) => {
+    const userId = me(req);
+    const m = await requireMembership(userId);
+    const b = parse(
+      z.object({ batchSize: z.number().int().min(1).max(30).optional().default(12) }),
+      req.body ?? {}
+    );
+    const result = await runDriveMigrationBatch(m.workspaceId, b.batchSize);
+    const bundle = await loadDatesBundle(sql, m.workspaceId, userId);
+    res.json({ ...result, bundle });
+  })
+);
+
+datesRouter.post(
+  '/drive/migrate/cancel',
+  handler(async (req, res) => {
+    const userId = me(req);
+    const m = await requireMembership(userId);
+    await cancelDriveMigration(m.workspaceId);
+    const bundle = await loadDatesBundle(sql, m.workspaceId, userId);
+    res.json({ ok: true, bundle });
   })
 );
 
@@ -1593,6 +1730,92 @@ datesRouter.put(
   })
 );
 
+datesRouter.patch(
+  '/memories/:id/outfit',
+  handler(async (req, res) => {
+    const userId = me(req);
+    const id = parse(zUuid, req.params.id);
+    const b = parse(
+      z.object({
+        outfitId: zUuid.nullable(),
+        forUserId: zUuid.optional(),
+        mode: z.enum(['replace', 'add', 'remove']).optional().default('replace'),
+        replaceOutfitId: zUuid.optional(),
+      }),
+      req.body
+    );
+
+    const workspaceId = await tx(async (q) => {
+      const m = await requireMembership(userId, null, q);
+      const targetUserId = b.forUserId || userId;
+      if (targetUserId !== userId && targetUserId !== m.partnerId) {
+        throw new HttpError(403, 'Target user must be in this workspace.', 'forbidden');
+      }
+
+      const [mem] = await q`SELECT * FROM date_memories WHERE id = ${id} AND workspace_id = ${m.workspaceId} FOR UPDATE`;
+      if (!mem) throw new HttpError(404, 'Memory not found.', 'not_found');
+
+      const map: Record<string, string[]> = {};
+      if (mem.planned_outfits && typeof mem.planned_outfits === 'object' && !Array.isArray(mem.planned_outfits)) {
+        for (const [uid, val] of Object.entries(mem.planned_outfits as Record<string, unknown>)) {
+          const ids = Array.isArray(val)
+            ? val.filter((x): x is string => typeof x === 'string' && x.length > 0)
+            : typeof val === 'string' && val.length > 0
+            ? [val]
+            : [];
+          map[uid] = [...new Set(ids)];
+        }
+      }
+
+      // Seed existing outfit from linked upcoming date only if targetUserId is not yet explicitly set on the memory
+      if (!(targetUserId in map) && mem.source_upcoming_id) {
+        const [src] = await q`SELECT planned_outfits FROM upcoming_dates WHERE id = ${mem.source_upcoming_id}`;
+        const srcOid = src?.planned_outfits?.[targetUserId];
+        if (typeof srcOid === 'string' && srcOid.length > 0) {
+          map[targetUserId] = [srcOid];
+        }
+      }
+
+      if (b.outfitId && b.mode !== 'remove') {
+        const [outfit] = await q`SELECT * FROM outfits WHERE id = ${b.outfitId}`;
+        if (!outfit || !canReadRow(userId, outfit as OwnedRow, m)) {
+          throw new HttpError(404, 'Selected fit not found.', 'not_found');
+        }
+        const cur = map[targetUserId] ?? [];
+        if (b.mode === 'add') {
+          map[targetUserId] = cur.includes(b.outfitId) ? cur : [...cur, b.outfitId];
+        } else if (b.replaceOutfitId && cur.includes(b.replaceOutfitId)) {
+          map[targetUserId] = [...new Set(cur.map((oid) => (oid === b.replaceOutfitId ? b.outfitId! : oid)))];
+        } else {
+          map[targetUserId] = [b.outfitId];
+        }
+      } else {
+        const removeTarget = b.replaceOutfitId || b.outfitId;
+        if (removeTarget && map[targetUserId]) {
+          const next = map[targetUserId].filter((oid) => oid !== removeTarget);
+          if (next.length > 0) map[targetUserId] = next;
+          else if (mem.source_upcoming_id) map[targetUserId] = [];
+          else delete map[targetUserId];
+        } else if (mem.source_upcoming_id) {
+          map[targetUserId] = [];
+        } else {
+          delete map[targetUserId];
+        }
+      }
+
+      await q`
+        UPDATE date_memories
+        SET planned_outfits = ${JSON.stringify(map)}::jsonb,
+            updated_at = now()
+        WHERE id = ${id}`;
+      await bumpWorkspace(q, m.workspaceId);
+      return m.workspaceId;
+    });
+
+    res.json({ bundle: await loadDatesBundle(sql, workspaceId, userId) });
+  })
+);
+
 datesRouter.post(
   '/chat/:entryType/:id',
   handler(async (req, res) => {
@@ -1690,11 +1913,12 @@ datesRouter.post(
       const memDate = ymd(up.planned_date)!;
       const [created] = await q`
         INSERT INTO date_memories (
-          workspace_id, created_by, title, memory_date, memory_time, venue, where_went, description, source_upcoming_id, custom_fields
+          workspace_id, created_by, title, memory_date, memory_time, venue, where_went, description, source_upcoming_id, planned_outfits, custom_fields
         )
         VALUES (
           ${m.workspaceId}, ${userId}, ${up.title}, ${memDate}::date, ${up.planned_time ?? null},
           ${up.venue || ''}, ${up.venue || ''}, ${up.description || ''}, ${id},
+          ${JSON.stringify(up.planned_outfits && typeof up.planned_outfits === 'object' ? up.planned_outfits : {})}::jsonb,
           ${JSON.stringify(normalizeCustomFields(up.custom_fields))}::jsonb
         )
         RETURNING id`;

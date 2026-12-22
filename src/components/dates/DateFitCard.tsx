@@ -90,13 +90,14 @@ export const DateFitCard: React.FC<DateFitCardProps> = ({
           fitName={fitName}
           coverUrl={coverUrl}
           items={items}
+          preferPieceGrid={compactPieces}
           disabled={disabled}
           onTapSlide={onTapFit}
         />
         {headerAction && <div className="absolute top-3.5 right-3.5 z-10">{headerAction}</div>}
       </div>
 
-      {/* Bottom: Summary + Every Piece Visible at a Glance */}
+      {/* Bottom: Summary (+ detailed piece chips only when compactPieces is false) */}
       <div className="p-2.5 sm:p-3 pt-2 space-y-2">
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0 flex-1">
@@ -112,39 +113,8 @@ export const DateFitCard: React.FC<DateFitCardProps> = ({
           </div>
         </div>
 
-        {/* All Pieces Grid / Strip */}
-        {items.length > 0 && (
-          compactPieces ? (
-            <div className="grid grid-cols-4 gap-1">
-              {items.map((piece) => {
-                const thumb = piece.thumbnailUrl || piece.imageUrl;
-                const content = thumb ? (
-                  <img src={thumb} alt={piece.name} className="w-full h-full object-cover" />
-                ) : (
-                  <Layers className="w-3 h-3 text-zinc-600" />
-                );
-                return onTapPiece ? (
-                  <button
-                    key={piece.id}
-                    type="button"
-                    onClick={() => onTapPiece(piece)}
-                    title={`${piece.name} (${piece.category})`}
-                    className="relative aspect-square rounded-lg overflow-hidden bg-zinc-950 border border-white/10 hover:border-white/30 flex items-center justify-center cursor-pointer transition-colors"
-                  >
-                    {content}
-                  </button>
-                ) : (
-                  <div
-                    key={piece.id}
-                    title={`${piece.name} (${piece.category})`}
-                    className="relative aspect-square rounded-lg overflow-hidden bg-zinc-950 border border-white/10 flex items-center justify-center"
-                  >
-                    {content}
-                  </div>
-                );
-              })}
-            </div>
-          ) : (
+        {/* Detailed piece rows only shown when expanded mode is requested (compact 2x2 collage sits above) */}
+        {!compactPieces && items.length > 0 && (
             <div className="grid grid-cols-2 gap-1.5">
               {items.map((piece) => {
                 const thumb = piece.thumbnailUrl || piece.imageUrl;
@@ -182,7 +152,6 @@ export const DateFitCard: React.FC<DateFitCardProps> = ({
                 );
               })}
             </div>
-          )
         )}
 
         {footerAction && <div className="pt-0.5">{footerAction}</div>}

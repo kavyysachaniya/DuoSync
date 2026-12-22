@@ -15,6 +15,7 @@ import { defaultCareRoutineSchedule, toCareRoutineSchedule, toHealthLog, toOutfi
 import { InventoryRuleError, applyAction, purchaseDateError, summarizeUnits, UnitAction, undoFinishError } from '../shared/inventory.js';
 import { isAcceptableSize } from '../shared/careProduct.js';
 import { assertOwnMedia, purgeMedia, signMedia } from './media.js';
+import { syncMediaObjectToWorkspaceDrive } from './mediaDriveSync.js';
 import { cycleRouter } from './cycle.js';
 import { localClock } from './reminders.js';
 import { sendPush, vapidConfig } from './pushDelivery.js';
@@ -33,6 +34,34 @@ const FIELDS = ['orderedOn', 'deliveredOn', 'openedOn', 'expiryOn', 'finishedOn'
 
 function me(req: unknown) {
   return auth(req as AuthenticatedRequest).userId;
+}
+
+/** Best-effort non-blocking mirror of Skincare/Fits photos into the workspace Google Drive folders. */
+function triggerDriveMediaSync(
+  ownerUserId: string,
+  mediaIds: (string | null | undefined)[],
+  mediaKind: 'skincare' | 'wardrobe' | 'outfit',
+  careSegment?: string | null,
+  itemLabel?: string
+): void {
+  const cleanIds = [...new Set(mediaIds.filter((id): id is string => typeof id === 'string' && id.length > 0))];
+  if (cleanIds.length === 0) return;
+  void (async () => {
+    try {
+      const m = await resolveWorkspaceMember(ownerUserId);
+      if (!m?.workspaceId) return;
+      for (const mid of cleanIds) {
+        await syncMediaObjectToWorkspaceDrive(m.workspaceId, mid, {
+          mediaKind,
+          ownerUserId,
+          careSegment,
+          itemLabel,
+        });
+      }
+    } catch {
+      // Non-blocking background sync; Neon S3 remains primary cache/storage.
+    }
+  })();
 }
 
 /** Shared-flag rules: only workspace members can share, and only their own rows. */
@@ -226,6 +255,9 @@ dataRouter.post(
       await bumpUser(q, userId);
       return loadProduct(q, userId, row.id);
     });
+    if (b.imageMediaId) {
+      triggerDriveMediaSync(product.ownerUserId, [b.imageMediaId], 'skincare', product.segment, product.name);
+    }
     res.status(201).json({ product: await withProductMedia(product) });
   })
 );
@@ -263,6 +295,9 @@ dataRouter.put(
       return loadProduct(q, userId, id);
     });
     if (replaced) await purgeMedia([replaced]);
+    if (b.imageMediaId) {
+      triggerDriveMediaSync(product.ownerUserId, [b.imageMediaId], 'skincare', product.segment, product.name);
+    }
     res.json({ product: await withProductMedia(product) });
   })
 );
@@ -959,6 +994,9 @@ dataRouter.post(
       await bumpUser(q, userId);
       return toWardrobeItem(row, userId);
     });
+    if (item.imageMediaIds.length > 0) {
+      triggerDriveMediaSync(item.ownerUserId, item.imageMediaIds, 'wardrobe', null, item.name);
+    }
     res.status(201).json({ item: await withItemMedia(item) });
   })
 );
@@ -1016,6 +1054,9 @@ dataRouter.put(
       return toWardrobeItem(r, userId);
     });
     if (replaced.length > 0) await purgeMedia(replaced);
+    if ((b.imageMediaIds !== undefined || b.imageMediaId !== undefined) && item.imageMediaIds.length > 0) {
+      triggerDriveMediaSync(item.ownerUserId, item.imageMediaIds, 'wardrobe', null, item.name);
+    }
     res.json({ item: await withItemMedia(item) });
   })
 );
@@ -1094,6 +1135,9 @@ dataRouter.post(
       await bumpUser(q, userId);
       return toOutfit(row, userId);
     });
+    if (b.coverMediaId) {
+      triggerDriveMediaSync(outfit.ownerUserId, [b.coverMediaId], 'outfit', null, outfit.name);
+    }
     res.status(201).json({ outfit: await withOutfitMedia(outfit) });
   })
 );
@@ -1128,6 +1172,9 @@ dataRouter.put(
       return toOutfit(r, userId);
     });
     if (replacedCover) await purgeMedia([replacedCover]);
+    if (b.coverMediaId) {
+      triggerDriveMediaSync(outfit.ownerUserId, [b.coverMediaId], 'outfit', null, outfit.name);
+    }
     res.json({ outfit: await withOutfitMedia(outfit) });
   })
 );

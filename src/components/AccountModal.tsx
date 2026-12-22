@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  ArrowRightLeft,
   Bell,
   Camera,
   Check,
@@ -10,6 +11,7 @@ import {
   Database,
   Download,
   FileText,
+  FolderSync,
   Info,
   KeyRound,
   Loader2,
@@ -22,7 +24,7 @@ import {
   Type,
   Unlink,
 } from 'lucide-react';
-import { AuthSessionInfo, Gender, Me, dashboardLabel } from '../types';
+import { AuthSessionInfo, Gender, Me, WorkspaceDriveInfo, dashboardLabel } from '../types';
 import { FONT_OPTIONS, FontChoice, getFontPreference, setFontPreference } from '../design/font';
 import { api } from '../services/apiClient';
 import { UserAvatar } from './UserAvatar';
@@ -199,21 +201,33 @@ export const AccountModal: React.FC<AccountModalProps> = ({
   const [pwError, setPwError] = useState<string | null>(null);
   const [pwDone, setPwDone] = useState(false);
 
-  const [driveInfo, setDriveInfo] = useState<{ oauthConfigured: boolean; status: string; googleEmail: string } | null>(null);
+  const [driveInfo, setDriveInfo] = useState<WorkspaceDriveInfo | null>(null);
   const [driveBusy, setDriveBusy] = useState(false);
   const [driveError, setDriveError] = useState<string | null>(null);
+  const [driveNotice, setDriveNotice] = useState<string | null>(null);
+  const [driveSyncBusy, setDriveSyncBusy] = useState(false);
+  const [migrationBusy, setMigrationBusy] = useState(false);
   const [driveConfirmDisconnect, setDriveConfirmDisconnect] = useState(false);
 
   useEffect(() => {
     if (!isOpen || !me.workspace) return;
     setDriveError(null);
+    setDriveNotice(null);
     setDriveBusy(false);
     setDriveConfirmDisconnect(false);
     api.dates
       .bundle()
       .then((b) => setDriveInfo(b.drive))
       .catch(() => {
-        setDriveInfo({ oauthConfigured: false, status: 'disconnected', googleEmail: '' });
+        setDriveInfo({
+          oauthConfigured: false,
+          status: 'disconnected',
+          googleEmail: '',
+          rootFolderId: null,
+          rootFolderUrl: null,
+          lastError: '',
+          pendingMigration: null,
+        });
         setDriveError('Could not check Google Drive status right now.');
       });
 
@@ -228,11 +242,12 @@ export const AccountModal: React.FC<AccountModalProps> = ({
     };
   }, [isOpen, me.workspace?.id]);
 
-  const handleConnectDrive = async () => {
+  const handleConnectDrive = async (intent: 'connect' | 'migrate' = 'connect') => {
     setDriveBusy(true);
     setDriveError(null);
+    setDriveNotice(null);
     try {
-      const { authUrl } = await api.dates.getDriveConnectUrl();
+      const { authUrl } = await api.dates.getDriveConnectUrl(intent);
       window.location.assign(authUrl);
       // Fallback: if browser blocks or user stays on page, release spinner after 8s
       window.setTimeout(() => setDriveBusy(false), 8000);
@@ -245,14 +260,76 @@ export const AccountModal: React.FC<AccountModalProps> = ({
   const handleDisconnectDrive = async () => {
     setDriveBusy(true);
     setDriveError(null);
+    setDriveNotice(null);
     try {
       await api.dates.disconnectDrive();
-      setDriveInfo((prev) => (prev ? { ...prev, status: 'disconnected', googleEmail: '' } : prev));
+      setDriveInfo((prev) =>
+        prev ? { ...prev, status: 'disconnected', googleEmail: '', rootFolderId: null, rootFolderUrl: null, pendingMigration: null } : prev
+      );
       setDriveConfirmDisconnect(false);
     } catch (err) {
       setDriveError(err instanceof Error ? err.message : 'Could not disconnect Google Drive.');
     } finally {
       setDriveBusy(false);
+    }
+  };
+
+  const handleOrganizeSync = async () => {
+    setDriveSyncBusy(true);
+    setDriveError(null);
+    setDriveNotice(null);
+    try {
+      const res = await api.dates.organizeDriveSync();
+      setDriveInfo(res.bundle.drive);
+      setDriveNotice(
+        res.total === 0
+          ? 'No Skincare or Fits photos needed syncing.'
+          : `Folders organized: ${res.synced} uploaded, ${res.deduplicated} already synced (${res.total} total).`
+      );
+    } catch (err) {
+      setDriveError(err instanceof Error ? err.message : 'Could not sync Skincare & Fits folders.');
+    } finally {
+      setDriveSyncBusy(false);
+    }
+  };
+
+  const handleRunMigration = async () => {
+    setMigrationBusy(true);
+    setDriveError(null);
+    setDriveNotice(null);
+    try {
+      let guard = 0;
+      let done = false;
+      while (!done && guard < 100) {
+        guard += 1;
+        const res = await api.dates.runDriveMigration(12);
+        setDriveInfo(res.bundle.drive);
+        done = res.completed;
+        if (done) {
+          setDriveNotice(`Migrated & verified all files to ${res.bundle.drive.googleEmail}.`);
+          break;
+        }
+      }
+    } catch (err) {
+      setDriveError(err instanceof Error ? err.message : 'Migration paused due to an error. Tap Resume to continue.');
+      api.dates.bundle().then((b) => setDriveInfo(b.drive)).catch(() => undefined);
+    } finally {
+      setMigrationBusy(false);
+    }
+  };
+
+  const handleCancelMigration = async () => {
+    setMigrationBusy(true);
+    setDriveError(null);
+    setDriveNotice(null);
+    try {
+      const res = await api.dates.cancelDriveMigration();
+      setDriveInfo(res.bundle.drive);
+      setDriveNotice('Staged Drive migration cancelled. Existing Google account unchanged.');
+    } catch (err) {
+      setDriveError(err instanceof Error ? err.message : 'Could not cancel migration.');
+    } finally {
+      setMigrationBusy(false);
     }
   };
 
@@ -987,51 +1064,142 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                 </ReminderSetting>
 
                 {me.workspace && (
-                  <div className={rowClass}>
-                    <RowIcon>
-                      <Cloud className="h-4 w-4" />
-                    </RowIcon>
-                    <RowText
-                      title="Shared Google Drive (Dates)"
-                      note={
-                        driveInfo?.status === 'connected'
-                          ? `Connected${driveInfo.googleEmail ? ` · ${driveInfo.googleEmail}` : ' · DuoSync Memories/'}`
-                          : driveInfo?.status === 'needs_reauth'
-                            ? 'Reconnect your shared Google Drive account'
-                            : driveInfo && !driveInfo.oauthConfigured
-                              ? 'Add GOOGLE_CLIENT_ID & GOOGLE_CLIENT_SECRET in server env to enable'
-                              : 'Connect one shared Google Drive for Date photos'
-                      }
-                    />
-                    {driveInfo?.status === 'connected' ? (
-                      driveConfirmDisconnect ? (
-                        <div className="flex items-center gap-1.5 shrink-0">
-                          <Button size="sm" variant="secondary" onClick={() => setDriveConfirmDisconnect(false)}>
-                            Keep
-                          </Button>
-                          <Button size="sm" loading={driveBusy} onClick={() => void handleDisconnectDrive()}>
+                  <>
+                    <div className={rowClass}>
+                      <RowIcon>
+                        <Cloud className="h-4 w-4" />
+                      </RowIcon>
+                      <RowText
+                        title="Shared Google Drive"
+                        note={
+                          driveInfo?.status === 'connected'
+                            ? `Connected${driveInfo.googleEmail ? ` · ${driveInfo.googleEmail}` : ' · DuoSync Memories/'}`
+                            : driveInfo?.status === 'needs_reauth'
+                              ? 'Reconnect your shared Google Drive account'
+                              : driveInfo && !driveInfo.oauthConfigured
+                                ? 'Add GOOGLE_CLIENT_ID & GOOGLE_CLIENT_SECRET in server env to enable'
+                                : 'Connect one shared Google Drive for Memories, Skincare & Fits'
+                        }
+                      />
+                      {driveInfo?.status === 'connected' ? (
+                        driveConfirmDisconnect ? (
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <Button size="sm" variant="secondary" onClick={() => setDriveConfirmDisconnect(false)}>
+                              Keep
+                            </Button>
+                            <Button size="sm" loading={driveBusy} onClick={() => void handleDisconnectDrive()}>
+                              Disconnect
+                            </Button>
+                          </div>
+                        ) : (
+                          <Button size="sm" variant="secondary" onClick={() => setDriveConfirmDisconnect(true)}>
                             Disconnect
                           </Button>
-                        </div>
+                        )
                       ) : (
-                        <Button size="sm" variant="secondary" onClick={() => setDriveConfirmDisconnect(true)}>
-                          Disconnect
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          disabled={driveBusy || driveInfo === null || !driveInfo.oauthConfigured}
+                          loading={driveBusy || driveInfo === null}
+                          onClick={() => void handleConnectDrive('connect')}
+                        >
+                          {driveInfo === null ? 'Checking' : driveInfo.status === 'needs_reauth' ? 'Reconnect' : 'Connect'}
                         </Button>
-                      )
-                    ) : (
-                      <Button
-                        size="sm"
-                        variant="secondary"
-                        disabled={driveBusy || driveInfo === null || !driveInfo.oauthConfigured}
-                        loading={driveBusy || driveInfo === null}
-                        onClick={() => void handleConnectDrive()}
-                      >
-                        {driveInfo === null ? 'Checking' : driveInfo.status === 'needs_reauth' ? 'Reconnect' : 'Connect'}
-                      </Button>
+                      )}
+                    </div>
+
+                    {driveInfo?.status === 'connected' && (
+                      <div className="px-4 py-3 space-y-2.5 bg-white/[0.015]">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            leading={<FolderSync className="w-3.5 h-3.5" />}
+                            disabled={driveSyncBusy || migrationBusy}
+                            loading={driveSyncBusy}
+                            onClick={() => void handleOrganizeSync()}
+                          >
+                            Sync Skincare &amp; Fits Folders
+                          </Button>
+                          {(!driveInfo.pendingMigration || driveInfo.pendingMigration.status === 'completed') && driveInfo.oauthConfigured && (
+                            <Button
+                              size="sm"
+                              variant="secondary"
+                              leading={<ArrowRightLeft className="w-3.5 h-3.5" />}
+                              disabled={driveBusy || driveSyncBusy || migrationBusy}
+                              loading={driveBusy}
+                              onClick={() => void handleConnectDrive('migrate')}
+                            >
+                              Switch / Migrate Account
+                            </Button>
+                          )}
+                        </div>
+
+                        {driveInfo.pendingMigration && driveInfo.pendingMigration.status !== 'completed' && (
+                          <div className="rounded-xl border border-accent-400/35 bg-accent-500/[0.06] p-3 space-y-2">
+                            <div className="flex items-center justify-between gap-2">
+                              <div className="min-w-0">
+                                <p className="text-xs font-semibold text-white truncate">
+                                  Migrate Drive to {driveInfo.pendingMigration.targetEmail}
+                                </p>
+                                <p className="text-[11px] text-zinc-400">
+                                  {driveInfo.pendingMigration.totalCount > 0
+                                    ? `Verified ${driveInfo.pendingMigration.verifiedCount} of ${driveInfo.pendingMigration.totalCount} items`
+                                    : 'Ready to copy folders, memories, skincare & fits photos'}
+                                </p>
+                              </div>
+                              <Badge tone="neutral">{driveInfo.pendingMigration.status}</Badge>
+                            </div>
+                            {driveInfo.pendingMigration.totalCount > 0 && (
+                              <div className="w-full h-1.5 rounded-full bg-white/10 overflow-hidden">
+                                <div
+                                  className="h-full bg-accent-400 transition-all"
+                                  style={{
+                                    width: `${Math.min(
+                                      100,
+                                      Math.round(
+                                        (driveInfo.pendingMigration.verifiedCount /
+                                          Math.max(1, driveInfo.pendingMigration.totalCount)) *
+                                          100
+                                      )
+                                    )}%`,
+                                  }}
+                                />
+                              </div>
+                            )}
+                            <p className="text-[11px] text-zinc-400">
+                              Your current Google Drive remains untouched until every copied file is verified.
+                            </p>
+                            {driveInfo.pendingMigration.lastError && (
+                              <p className="text-[11px] text-rose-300">{driveInfo.pendingMigration.lastError}</p>
+                            )}
+                            <div className="flex items-center gap-2 pt-0.5">
+                              <Button
+                                size="sm"
+                                disabled={migrationBusy}
+                                loading={migrationBusy}
+                                onClick={() => void handleRunMigration()}
+                              >
+                                {driveInfo.pendingMigration.migratedCount > 0 ? 'Resume & Verify' : 'Start Migration'}
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                disabled={migrationBusy}
+                                onClick={() => void handleCancelMigration()}
+                              >
+                                Cancel
+                              </Button>
+                            </div>
+                          </div>
+                        )}
+                      </div>
                     )}
-                  </div>
+                  </>
                 )}
               </div>
+              {driveNotice && <p className="text-xs text-emerald-300 px-1">{driveNotice}</p>}
               <InlineError message={driveError} />
             </div>
           </Section>
