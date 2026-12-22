@@ -57,12 +57,20 @@ export const SwipeableRoutineRow: React.FC<SwipeableRoutineRowProps> = ({
     timersRef.current = [];
   }, []);
 
-  // Smooth directional slide feedback & soft-blue edge glow during swipe (zero rotation/tilt)
+  // Progressive soft-blur & frosted depth effect as card slides horizontally (zero rotation/tilt)
   const rightBgOpacity = useTransform(x, [0, SWIPE_DISTANCE * 1.15], [0, 1]);
   const leftBgOpacity = useTransform(x, [-SWIPE_DISTANCE * 1.15, 0], [1, 0]);
-  const blueWashRightOpacity = useTransform(x, [6, 36, SWIPE_DISTANCE * 1.2], [0, 0.45, 0.9]);
-  const blueWashLeftOpacity = useTransform(x, [-SWIPE_DISTANCE * 1.2, -36, -6], [0.9, 0.45, 0]);
-  const blueRimOpacity = useTransform(x, [-110, -8, 0, 8, 110], [0.9, 0.2, 0, 0.2, 0.9]);
+  const cardBlur = useTransform(
+    x,
+    [-SWIPE_DISTANCE * 1.3, -44, -10, 0, 10, 44, SWIPE_DISTANCE * 1.3],
+    ['blur(6px)', 'blur(2.2px)', 'blur(0.4px)', 'blur(0px)', 'blur(0.4px)', 'blur(2.2px)', 'blur(6px)']
+  );
+  const cardFade = useTransform(x, [-SWIPE_DISTANCE * 1.35, 0, SWIPE_DISTANCE * 1.35], [0.74, 1, 0.74]);
+  const frostVeilOpacity = useTransform(
+    x,
+    [-SWIPE_DISTANCE * 1.25, -14, 0, 14, SWIPE_DISTANCE * 1.25],
+    [0.85, 0.14, 0, 0.14, 0.85]
+  );
   const rightScale = useTransform(x, [10, SWIPE_DISTANCE, SWIPE_DISTANCE * 1.35], [0.85, 1, 1.06]);
   const leftScale = useTransform(x, [-SWIPE_DISTANCE * 1.35, -SWIPE_DISTANCE, -10], [1.06, 1, 0.85]);
   const rightX = useTransform(x, [0, SWIPE_DISTANCE], [-8, 0]);
@@ -109,12 +117,12 @@ export const SwipeableRoutineRow: React.FC<SwipeableRoutineRowProps> = ({
       transition={{ layout: spring.swipe, opacity: { duration: 0.18 } }}
       className="relative rounded-2xl border border-white/[0.08] bg-[#0A0A0F] overflow-hidden select-none shadow-[0_1px_0_rgba(255,255,255,0.03)]"
     >
-      {/* Soft-blue directional rim highlight while swiping */}
+      {/* Soft frosted glass rim while swiping */}
       {!readOnly && (
         <motion.div
-          style={{ opacity: blueRimOpacity }}
+          style={{ opacity: frostVeilOpacity }}
           aria-hidden="true"
-          className="absolute inset-0 rounded-2xl ring-1 ring-inset ring-[#8ab4f8]/45 pointer-events-none z-20"
+          className="absolute inset-0 rounded-2xl ring-1 ring-inset ring-white/20 pointer-events-none z-20"
         />
       )}
 
@@ -124,7 +132,7 @@ export const SwipeableRoutineRow: React.FC<SwipeableRoutineRowProps> = ({
           <motion.div
             style={{ opacity: rightBgOpacity }}
             aria-hidden="true"
-            className="absolute inset-0 bg-gradient-to-r from-[#8ab4f8]/25 via-amber-500/14 to-transparent flex items-center justify-start pl-4 gap-2 pointer-events-none"
+            className="absolute inset-0 bg-gradient-to-r from-amber-500/20 via-amber-500/8 to-transparent backdrop-blur-md flex items-center justify-start pl-4 gap-2 pointer-events-none"
           >
             <motion.span
               style={{ scale: rightScale, x: rightX }}
@@ -138,7 +146,7 @@ export const SwipeableRoutineRow: React.FC<SwipeableRoutineRowProps> = ({
           <motion.div
             style={{ opacity: leftBgOpacity }}
             aria-hidden="true"
-            className="absolute inset-0 bg-gradient-to-l from-[#8ab4f8]/25 via-emerald-500/14 to-transparent flex items-center justify-end pr-4 gap-2 pointer-events-none"
+            className="absolute inset-0 bg-gradient-to-l from-emerald-500/20 via-emerald-500/8 to-transparent backdrop-blur-md flex items-center justify-end pr-4 gap-2 pointer-events-none"
           >
             <motion.span
               style={{ scale: leftScale, x: leftX }}
@@ -151,7 +159,7 @@ export const SwipeableRoutineRow: React.FC<SwipeableRoutineRowProps> = ({
         </>
       )}
 
-      {/* Draggable foreground surface — strictly linear translation, never tilts */}
+      {/* Draggable foreground surface — strictly linear translation, progressive soft blur */}
       <motion.div
         style={{
           x: readOnly ? 0 : x,
@@ -197,31 +205,25 @@ export const SwipeableRoutineRow: React.FC<SwipeableRoutineRowProps> = ({
         }}
         className="relative bg-[#0A0A0F] will-change-transform flex items-center"
       >
-        {/* Subtle soft-blue directional wash sweeping across the moving card */}
+        {/* Progressive soft-blur glass veil across the sliding card */}
         {!readOnly && (
-          <>
-            <motion.div
-              style={{ opacity: blueWashRightOpacity }}
-              aria-hidden="true"
-              className="absolute inset-0 bg-gradient-to-r from-[#8ab4f8]/[0.16] via-[#8ab4f8]/[0.05] to-transparent pointer-events-none"
-            />
-            <motion.div
-              style={{ opacity: blueWashLeftOpacity }}
-              aria-hidden="true"
-              className="absolute inset-0 bg-gradient-to-l from-[#8ab4f8]/[0.16] via-[#8ab4f8]/[0.05] to-transparent pointer-events-none"
-            />
-          </>
+          <motion.div
+            style={{ opacity: frostVeilOpacity }}
+            aria-hidden="true"
+            className="absolute inset-0 bg-white/[0.04] backdrop-blur-md pointer-events-none z-10"
+          />
         )}
-        <button
+        <motion.button
           type="button"
           role="checkbox"
           aria-checked={done}
           disabled={readOnly}
+          style={readOnly || reduced ? undefined : { filter: cardBlur, opacity: cardFade }}
           onClick={() => {
             if (draggedRef.current || readOnly || actingRef.current) return;
             triggerComplete();
           }}
-          className="flex-1 min-w-0 flex items-center justify-between gap-3 px-3.5 py-3 min-h-[60px] text-left hover:bg-white/[0.03] active:bg-white/[0.05] transition-colors cursor-pointer disabled:cursor-default"
+          className="flex-1 min-w-0 flex items-center justify-between gap-3 px-3.5 py-3 min-h-[60px] text-left hover:bg-white/[0.03] active:bg-white/[0.05] transition-colors cursor-pointer disabled:cursor-default will-change-[filter,opacity]"
         >
           <div className="flex items-center gap-3 min-w-0 flex-1">
             <motion.span
@@ -262,21 +264,7 @@ export const SwipeableRoutineRow: React.FC<SwipeableRoutineRowProps> = ({
               Highlight
             </span>
           )}
-        </button>
-        {!readOnly && !done && (
-          <button
-            type="button"
-            onClick={() => {
-              if (actingRef.current) return;
-              void finishSwipeRight();
-            }}
-            title="Move to tomorrow's routine"
-            aria-label={`Move ${product.name} to tomorrow's routine`}
-            className="relative shrink-0 mr-2 w-8 h-8 rounded-full flex items-center justify-center text-zinc-500 hover:text-amber-300 hover:bg-white/[0.06] transition-colors cursor-pointer before:absolute before:-inset-1.5"
-          >
-            <Clock className="w-3.5 h-3.5" />
-          </button>
-        )}
+        </motion.button>
       </motion.div>
     </motion.div>
   );
