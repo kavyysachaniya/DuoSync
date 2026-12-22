@@ -12,6 +12,7 @@ interface DrivePhotoImgProps {
   alt: string;
   className?: string;
   style?: React.CSSProperties;
+  onDimensions?: (w: number, h: number) => void;
 }
 
 export const DrivePhotoImg: React.FC<DrivePhotoImgProps> = ({
@@ -22,6 +23,7 @@ export const DrivePhotoImg: React.FC<DrivePhotoImgProps> = ({
   alt,
   className = '',
   style,
+  onDimensions,
 }) => {
   const [blobUrl, setBlobUrl] = useState<string | null>(null);
   const [loadingOriginal, setLoadingOriginal] = useState(false);
@@ -65,5 +67,19 @@ export const DrivePhotoImg: React.FC<DrivePhotoImgProps> = ({
     );
   }
 
-  return <img src={src} alt={alt} style={style} className={className} loading="lazy" />;
+  return (
+    <img
+      src={src}
+      alt={alt}
+      style={style}
+      className={className}
+      loading="lazy"
+      onLoad={(e) => {
+        const img = e.currentTarget;
+        if (img.naturalWidth > 0 && img.naturalHeight > 0) {
+          onDimensions?.(img.naturalWidth, img.naturalHeight);
+        }
+      }}
+    />
+  );
 };

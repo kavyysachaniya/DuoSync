@@ -1,5 +1,5 @@
-// Interruptible Hold-to-Confirm safety button with a live countdown ring, smooth fill sweep,
-// squash/anticipation feedback, and peak-end completion flourish. Default: 10 seconds.
+// Interruptible Hold-to-Confirm safety button with a live circular ring, luminous fill sweep,
+// squash/anticipation feedback, and peak-end completion flourish. Default: 5 seconds.
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { motion } from 'motion/react';
 import { Loader2 } from 'lucide-react';
@@ -30,7 +30,7 @@ export const HoldToConfirmButton: React.FC<HoldToConfirmButtonProps> = ({
   label,
   holdMessage,
   holdingLabel,
-  durationMs = 10_000,
+  durationMs = 5_000,
   loading = false,
   disabled = false,
   block = false,

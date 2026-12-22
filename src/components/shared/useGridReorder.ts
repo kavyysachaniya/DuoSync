@@ -97,8 +97,8 @@ export function useGridReorder({ itemIds, enabled, onCommitOrder }: UseGridReord
     for (const [candidateId, el] of itemElsRef.current.entries()) {
       if (candidateId === activeId) continue;
       const rect = el.getBoundingClientRect();
-      const padX = Math.min(12, rect.width * 0.12);
-      const padY = Math.min(12, rect.height * 0.12);
+      const padX = Math.min(20, rect.width * 0.16);
+      const padY = Math.min(20, rect.height * 0.16);
       if (
         clientX >= rect.left + padX &&
         clientX <= rect.right - padX &&
@@ -116,7 +116,7 @@ export function useGridReorder({ itemIds, enabled, onCommitOrder }: UseGridReord
       const sess = dragSessionRef.current;
       if (!sess || sess.id !== id) return;
       const now = Date.now();
-      if (now - sess.lastSwapAt < 85) return;
+      if (now - sess.lastSwapAt < 150) return;
 
       const targetId = findHoverTarget(id, clientX, clientY);
       if (!targetId) return;
@@ -262,10 +262,10 @@ export function useGridReorder({ itemIds, enabled, onCommitOrder }: UseGridReord
       ? {
           transform: `translate3d(${offset.dx}px, ${offset.dy}px, 0) scale(1.03)`,
           zIndex: 35,
-          transition: 'box-shadow 150ms ease',
+          transition: 'box-shadow 180ms ease',
         }
       : {
-          transition: draggedId ? 'transform 180ms cubic-bezier(0.22, 1, 0.36, 1)' : undefined,
+          transition: draggedId ? 'transform 360ms cubic-bezier(0.22, 1, 0.36, 1)' : undefined,
         };
 
     if (!enabled) {

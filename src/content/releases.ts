@@ -8,6 +8,15 @@ export interface ReleaseHighlight {
 
 export const RELEASE_HIGHLIGHTS: ReleaseHighlight[] = [
   {
+    version: '4.2.4',
+    title: 'Silky Gallery Reorder, Photo Sorting & 5-Second Hold Safety',
+    changes: [
+      'Added Custom Order, New to Old, Old to New, and Randomize sorting options to Dates photo galleries.',
+      'Rebuilt masonry reorder with stable DOM positioning so sibling photos glide slowly and smoothly with zero flicker or jitter.',
+      'Updated Hold-to-Confirm destructive action timer to 5 seconds.',
+    ],
+  },
+  {
     version: '4.2.3',
     title: 'Animated Password Reveal, Top Hold Notices & Progress Banner',
     changes: [
