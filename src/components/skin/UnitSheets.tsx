@@ -66,7 +66,7 @@ export const AddBottlesSheet: React.FC<AddProps> = ({ open, onClose, productName
   };
 
   return (
-    <Sheet open={open} onClose={onClose} size="lg" eyebrow={productName} title={quantity === 1 ? 'Add new bottle' : 'Add bottles'} description="Record a purchase. Everything except the quantity is optional." dismissible={!busy}
+    <Sheet open={open} onClose={onClose} size="lg" eyebrow={productName} title={quantity === 1 ? 'Add new bottle' : 'Add bottles'} description="Only quantity is required." dismissible={!busy}
       footer={<div className="space-y-2"><InlineError message={error} /><Button block loading={busy} onClick={submit}>{quantity === 1 ? 'Add 1 bottle' : `Add ${quantity} bottles`}</Button></div>}>
       <div className="rounded-2xl border border-white/10 bg-white/[0.03] px-3.5 py-2">
         <div className="flex items-center justify-between gap-3 py-1">

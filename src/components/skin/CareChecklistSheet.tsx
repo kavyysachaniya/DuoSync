@@ -709,7 +709,7 @@ export const CareChecklistSheet: React.FC<CareChecklistSheetProps> = ({
                         <div className="min-w-0">
                           <p className="text-xs font-semibold text-zinc-200 truncate">{p.name}</p>
                           <p className="text-[10px] text-zinc-500 truncate">
-                            Scheduled for tomorrow&apos;s {slot === 'night' ? 'Night' : 'Day'} routine
+                            Tomorrow · {slot === 'night' ? 'Night' : 'Day'}
                           </p>
                         </div>
                         <button

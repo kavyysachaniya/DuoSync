@@ -172,7 +172,7 @@ export const AuthCard: React.FC<AuthCardProps> = ({ onSuccess, initialMode = 'si
           </button>
           <h2 className="text-base font-semibold text-white">Reset your password</h2>
           <p className="text-xs text-zinc-400 leading-relaxed">
-            Enter your account email and we’ll send a reset link (valid for 1 hour).
+            Enter your email to get a 1-hour reset link.
           </p>
         </div>
       )}

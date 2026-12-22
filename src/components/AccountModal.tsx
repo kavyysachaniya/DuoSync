@@ -848,7 +848,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
               <div className={`${surface} divide-y divide-white/[0.06] overflow-hidden`}>
                 <div className={rowClass}>
                   <UserAvatar name={me.partner.displayName || 'Partner'} photoUrl={me.partner.avatarUrl} size="lg" />
-                  <RowText title={me.partner.displayName || 'Partner'} note="Health, skincare and fits stay in sync between your two accounts." />
+                  <RowText title={me.partner.displayName || 'Partner'} note="Shared workspace active" />
                   <button
                     type="button"
                     onClick={() => setConfirmUnlink((v) => !v)}
@@ -894,7 +894,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
             ) : (
               <div className="space-y-3">
                 <div className={`${surface} p-4 text-center`}>
-                  <p className="text-[13px] leading-relaxed text-zinc-400">You’re not connected yet. Share your code, or enter your partner’s below.</p>
+                  <p className="text-[13px] leading-relaxed text-zinc-400">Share your invite code or enter your partner’s below.</p>
                   <p className="mt-4 text-xs font-medium text-zinc-500">Your invite code</p>
                   <p
                     className={`mt-1 select-all whitespace-nowrap font-mono text-2xl font-semibold tabular-nums tracking-[0.12em] ${inviteCode ? 'text-white' : 'text-zinc-700'}`}
@@ -914,7 +914,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                   >
                     {copied ? 'Copied' : inviteCode ? 'Copy code' : 'Create & copy code'}
                   </Button>
-                  <p className="mt-2 text-xs text-zinc-500">Works once and expires in 48 hours.</p>
+                  <p className="mt-2 text-xs text-zinc-500">Single-use · expires in 48h</p>
                   {copyError && <p role="alert" className="mt-2 text-xs text-amber-300">{copyError}</p>}
                 </div>
 
@@ -1003,7 +1003,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                     <RowIcon>
                       <SlidersHorizontal className="h-4 w-4" />
                     </RowIcon>
-                    <RowText title="Setup Wizard & Goals" note="Baseline measurements, targets & categories" />
+                    <RowText title="Setup Wizard & Goals" />
                     <ChevronRight className="h-4 w-4 shrink-0 text-zinc-500" aria-hidden />
                   </button>
                 </div>
@@ -1029,7 +1029,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                 <RowIcon>
                   <SlidersHorizontal className="h-4 w-4" />
                 </RowIcon>
-                <RowText title="Launch Setup Wizard" note="Edit baseline, goals & routine categories" />
+                <RowText title="Launch Setup Wizard" note="Baseline, goals & routines" />
                 <ChevronRight className="h-4 w-4 shrink-0 text-zinc-500" aria-hidden />
               </button>
             </Section>
@@ -1095,7 +1095,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                   <RowIcon>
                     <Bell className="h-4 w-4" />
                   </RowIcon>
-                  <RowText title="Daily Reminders" note="Vitals check-ins, routines & partner alerts" />
+                  <RowText title="Daily Reminders" note="Check-ins, routines & alerts" />
                 </ReminderSetting>
 
                 {me.workspace && (
@@ -1140,7 +1140,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                     {driveInfo?.status === 'connected' && driveConfirmDisconnect && (
                       <div className="px-4 py-3 space-y-2.5 bg-rose-500/[0.05] border-t border-rose-500/20">
                         <p className="text-xs text-zinc-300 leading-relaxed">
-                          Disconnecting removes DuoSync&apos;s access token to your Google Drive.
+                          Removes DuoSync access to this Google Drive.
                         </p>
                         <div className="flex flex-col-reverse gap-2 sm:grid sm:grid-cols-2">
                           <Button
@@ -1179,7 +1179,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                             note={
                               driveInfo.pendingMigration && driveInfo.pendingMigration.status !== 'completed'
                                 ? `Migration ready for ${driveInfo.pendingMigration.targetEmail}`
-                                : 'Organize Skincare & Fits folders, refresh or switch account'
+                                : 'Folders, refresh & account switch'
                             }
                           />
                           <ChevronDown
@@ -1265,7 +1265,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                                   </div>
                                 )}
                                 <p className="text-[11px] text-zinc-400">
-                                  Your current Google Drive remains untouched until every copied file is verified.
+                                  Current Drive stays intact until verified.
                                 </p>
                                 {driveInfo.pendingMigration.lastError && (
                                   <p className="text-[11px] text-rose-300">{driveInfo.pendingMigration.lastError}</p>
@@ -1371,7 +1371,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                   <RowIcon>
                     <KeyRound className="h-4 w-4" />
                   </RowIcon>
-                  <RowText title="Change Password" note="Update password & sign out other devices" />
+                  <RowText title="Change Password" />
                   <ChevronDown className={`h-4 w-4 shrink-0 text-zinc-500 transition-transform ${pwOpen ? 'rotate-180' : ''}`} />
                 </button>
                 {pwOpen && (
@@ -1420,7 +1420,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                   <RowIcon>
                     <Smartphone className="h-4 w-4" />
                   </RowIcon>
-                  <RowText title="Active Devices" note="Review or revoke signed-in sessions" />
+                  <RowText title="Active Devices" />
                   <ChevronDown className={`h-4 w-4 shrink-0 text-zinc-500 transition-transform ${sessionsOpen ? 'rotate-180' : ''}`} />
                 </button>
                 {sessionsOpen && (
@@ -1502,7 +1502,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                   <RowIcon>
                     <Download className="h-4 w-4" />
                   </RowIcon>
-                  <RowText title="Export My Data" note="Download Health & Cycle CSV or full JSON backup" />
+                  <RowText title="Export My Data" note="CSV & JSON backup" />
                   <ChevronDown className={`h-4 w-4 shrink-0 text-zinc-500 transition-transform ${exportOpen ? 'rotate-180' : ''}`} />
                 </button>
                 {exportOpen && (
@@ -1554,7 +1554,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                 {confirmDelete && (
                   <div className="space-y-3 border-t border-rose-500/20 bg-rose-500/[0.05] px-4 py-3.5">
                     <p className="text-xs leading-relaxed text-zinc-300">
-                      This cannot be undone. Your partner’s account and data are never touched.
+                      Permanent action. Partner data stays safe.
                     </p>
                     <label htmlFor="delete-confirm-name" className="block text-xs font-medium text-zinc-200">
                       Type <span className="font-semibold text-white">{expectedDeleteName}</span> to confirm
@@ -1631,7 +1631,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
           </div>
         }
       >
-        <p className="text-sm leading-relaxed text-zinc-400">You will need your login credentials to re-access this shared workspace on this device.</p>
+        <p className="text-sm leading-relaxed text-zinc-400">You’ll need to sign back in to access this device.</p>
         <InlineError message={logoutError} />
       </Sheet>
 

@@ -708,9 +708,6 @@ export const UpcomingDatesView: React.FC<UpcomingDatesViewProps> = ({
                           </span>
                         </span>
                       )}
-                      {!hasFitAsk && (masked || d.checklist.length === 0) && fitCount === 0 && (
-                        <span className="text-zinc-500">Tap for details</span>
-                      )}
                     </div>
                     <ChevronRight className="w-4 h-4 text-zinc-500 group-hover:text-white transition-colors shrink-0" />
                   </div>

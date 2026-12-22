@@ -668,9 +668,9 @@ export const WardrobeDashboard: React.FC<WardrobeDashboardProps> = ({
                 <p className="text-xs text-zinc-400 leading-relaxed">
                   {readOnly
                     ? canCreatePartnerFit
-                      ? `Tap + to create a temporary fit for ${profile.name}, or fits they save will show up here.`
+                      ? `Tap + to create a fit for ${profile.name}.`
                       : 'Fits will show up here once they are saved.'
-                    : 'Tap + to combine pieces from your closet into your first fit.'}
+                    : 'Tap + to create your first fit.'}
                 </p>
               </div>
             </div>

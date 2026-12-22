@@ -274,7 +274,7 @@ export const PhotoEditorSheet: React.FC<PhotoEditorSheetProps> = ({
             </button>
             <div className="text-center min-w-0">
               <p className="text-sm font-bold font-display text-white">Edit Photo</p>
-              <p className="text-[10px] text-zinc-500">Drag · Pinch or double-tap to zoom</p>
+              <p className="text-[10px] text-zinc-500">Drag or pinch to zoom</p>
             </div>
             <button
               type="button"

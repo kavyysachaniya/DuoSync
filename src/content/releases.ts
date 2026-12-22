@@ -8,6 +8,13 @@ export interface ReleaseHighlight {
 
 export const RELEASE_HIGHLIGHTS: ReleaseHighlight[] = [
   {
+    version: '4.2.5',
+    title: 'Cleaner, Concise UI Copy',
+    changes: [
+      'Trimmed verbose subtitles, helper hints, and redundant descriptions across Settings, Dates, Fits, Skin, and Sign In.',
+    ],
+  },
+  {
     version: '4.2.4',
     title: 'Silky Gallery Reorder, Photo Sorting & 5-Second Hold Safety',
     changes: [

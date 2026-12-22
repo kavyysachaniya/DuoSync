@@ -243,7 +243,7 @@ export const FitFormSheet: React.FC<Props> = ({
             </div>
             {forPartner && (
               <p className="text-xs text-zinc-400 leading-relaxed">
-                Sent to {partnerName} as a temporary fit notification — they can choose to save it or not.
+                Sent to {partnerName} to review and save.
               </p>
             )}
           </section>
@@ -298,7 +298,7 @@ export const FitFormSheet: React.FC<Props> = ({
             <div className="flex items-center gap-3.5 max-[339px]:flex-col max-[339px]:items-center">
               <PhotoField upload={coverUpload} noun="fit cover" placeholder={<Layers className="h-7 w-7 text-zinc-600" />} />
               <p className="text-xs leading-relaxed text-zinc-400">
-                Add a full-look or mirror photo for this fit. Without one, the card shows a collage of your pieces.
+                Optional full-look photo (defaults to piece collage).
               </p>
             </div>
           </section>

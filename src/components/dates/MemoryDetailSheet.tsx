@@ -538,7 +538,7 @@ export const MemoryDetailSheet: React.FC<MemoryDetailSheetProps> = ({
                   <p className="text-xs font-semibold text-zinc-200">
                     {drive.status === 'connected' ? 'Tap or drop photos to attach' : 'Connect Google Drive to attach photos'}
                   </p>
-                  <p className="text-[11px] text-zinc-500">Up to 10 full-resolution images · Tap any photo to edit</p>
+                  <p className="text-[11px] text-zinc-500">Up to 10 photos · Tap to edit</p>
                 </button>
               ) : (
                 <div className="grid grid-cols-3 gap-2">
@@ -812,7 +812,7 @@ export const MemoryDetailSheet: React.FC<MemoryDetailSheetProps> = ({
 
             {reorderingPhotos && (
               <p className="text-[11px] text-zinc-400 px-0.5">
-                Drag any photo handle to rearrange its position in the gallery, then tap Done.
+                Drag to reorder, then tap Done.
               </p>
             )}
 
@@ -849,7 +849,7 @@ export const MemoryDetailSheet: React.FC<MemoryDetailSheetProps> = ({
                     : 'Connect Google Drive in Settings to store photos'}
                 </p>
                 <p className="text-[11px] text-zinc-500">
-                  Stored privately in your shared Google Drive folder
+                  Saved to shared Drive
                 </p>
               </button>
             ) : (() => {
