@@ -3,16 +3,15 @@ import {
   AlertCircle,
   ArrowLeft,
   ArrowRight,
-  Eye,
-  EyeOff,
   Loader2,
-  Lock,
   Mail,
   ShieldCheck,
   User,
+  Lock,
 } from 'lucide-react';
 import { api, ApiError } from '../services/apiClient';
 import type { Me } from '../types';
+import { PasswordInput } from './ui/PasswordInput';
 
 interface AuthCardProps {
   onSuccess?: (me: Me) => void;
@@ -26,7 +25,6 @@ export const AuthCard: React.FC<AuthCardProps> = ({ onSuccess, initialMode = 'si
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [showPassword, setShowPassword] = useState(false);
 
   const [loading, setLoading] = useState(false);
   const [resending, setResending] = useState(false);
@@ -229,27 +227,15 @@ export const AuthCard: React.FC<AuthCardProps> = ({ onSuccess, initialMode = 'si
                 </button>
               )}
             </div>
-            <div className="relative">
-              <Lock className="w-4 h-4 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <input
-                type={showPassword ? 'text' : 'password'}
-                required
-                minLength={authMode === 'signup' ? 12 : 1}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder={authMode === 'signup' ? 'Min. 12 characters' : 'Your password'}
-                autoComplete={authMode === 'signup' ? 'new-password' : 'current-password'}
-                className="w-full min-h-[44px] bg-black border border-white/10 rounded-xl pl-9 pr-12 text-base sm:text-sm text-zinc-100 placeholder:text-zinc-600 focus:outline-none focus:border-white/40"
-              />
-              <button
-                type="button"
-                onClick={() => setShowPassword(!showPassword)}
-                className="absolute right-1 top-1/2 -translate-y-1/2 min-w-[44px] min-h-[44px] flex items-center justify-center text-zinc-500 hover:text-zinc-300"
-                aria-label={showPassword ? 'Hide password' : 'Show password'}
-              >
-                {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-              </button>
-            </div>
+            <PasswordInput
+              leftIcon={<Lock className="w-4 h-4" />}
+              required
+              minLength={authMode === 'signup' ? 12 : 1}
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              placeholder={authMode === 'signup' ? 'Min. 12 characters' : 'Your password'}
+              autoComplete={authMode === 'signup' ? 'new-password' : 'current-password'}
+            />
           </div>
         )}
 

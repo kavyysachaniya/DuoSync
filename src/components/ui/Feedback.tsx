@@ -38,14 +38,14 @@ export const InlineError: React.FC<{ message?: string | null }> = ({ message }) 
 interface ToastItem {
   id: number;
   text: string;
-  tone: 'success' | 'error';
+  tone: 'success' | 'error' | 'info';
 }
-const ToastContext = createContext<(text: string, tone?: 'success' | 'error') => void>(() => {});
+const ToastContext = createContext<(text: string, tone?: 'success' | 'error' | 'info') => void>(() => {});
 export const useToast = () => useContext(ToastContext);
 
 export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [items, setItems] = useState<ToastItem[]>([]);
-  const push = useCallback((text: string, tone: 'success' | 'error' = 'success') => {
+  const push = useCallback((text: string, tone: 'success' | 'error' | 'info' = 'success') => {
     const id = Date.now() + Math.random();
     setItems((prev) => [...prev.slice(-2), { id, text, tone }]);
     window.setTimeout(() => setItems((prev) => prev.filter((t) => t.id !== id)), tone === 'error' ? 4500 : 2400);
@@ -67,10 +67,20 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
               animate={{ opacity: 1, y: 0, transition: tween.base }}
               exit={{ opacity: 0, y: -8, transition: tween.fast }}
               className={`pointer-events-auto flex max-w-[min(92vw,420px)] items-start gap-2 rounded-2xl px-4 py-2.5 text-[13px] font-medium shadow-xl ${
-                t.tone === 'error' ? 'bg-rose-500 text-white' : 'bg-white text-zinc-950'
+                t.tone === 'error'
+                  ? 'bg-rose-500 text-white'
+                  : t.tone === 'info'
+                    ? 'bg-zinc-900/95 text-white border border-white/15 backdrop-blur-xl'
+                    : 'bg-white text-zinc-950'
               }`}
             >
-              {t.tone === 'error' ? <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" /> : <Check className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" strokeWidth={3} />}
+              {t.tone === 'error' ? (
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+              ) : t.tone === 'info' ? (
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-accent-300" />
+              ) : (
+                <Check className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" strokeWidth={3} />
+              )}
               <span className="min-w-0 text-pretty">{t.text}</span>
             </motion.div>
           ))}

@@ -8,6 +8,15 @@ export interface ReleaseHighlight {
 
 export const RELEASE_HIGHLIGHTS: ReleaseHighlight[] = [
   {
+    version: '4.2.3',
+    title: 'Animated Password Reveal, Top Hold Notices & Progress Banner',
+    changes: [
+      'Added ease-in-out password Eye toggle with slow character pop animation on Sign In, Sign Up, Reset & Change Password.',
+      'Simplified destructive button labels (Unlink, Disconnect, Delete Account) with top Hold-to-Confirm notices on tap.',
+      'Replaced checklist swipe helper text with an animated completion progress bar and capitalized weekday labels.',
+    ],
+  },
+  {
     version: '4.2.2',
     title: 'Version Notes Preview & Refined Hold Animations',
     changes: [

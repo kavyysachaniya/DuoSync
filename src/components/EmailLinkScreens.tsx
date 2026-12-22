@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { CheckCircle2, Loader2, XCircle } from 'lucide-react';
 import { api } from '../services/apiClient';
-import { Button, Field, InlineError, TextInput } from './ui';
+import { Button, Field, InlineError, PasswordInput } from './ui';
 
 const Shell: React.FC<{ children: React.ReactNode }> = ({ children }) => (
   <div className="flex min-h-[100dvh] items-center justify-center bg-black p-4 pt-[max(1rem,env(safe-area-inset-top,0px))]">
@@ -97,7 +97,7 @@ export const ResetPasswordScreen: React.FC<{ token: string; onDone: () => void }
           <p className="text-sm text-zinc-400">At least 12 characters.</p>
         </div>
         <Field label="New password">
-          {(p) => <TextInput {...p} type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" />}
+          {(p) => <PasswordInput {...p} value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" />}
         </Field>
         <InlineError message={error} />
         <Button type="submit" block loading={loading}>Update password</Button>

@@ -33,6 +33,7 @@ import { Sheet } from './ui/Sheet';
 import { Button } from './ui/Button';
 import { HoldToConfirmButton } from './ui/HoldToConfirmButton';
 import { TextInput } from './ui/Field';
+import { PasswordInput } from './ui/PasswordInput';
 import { Badge, InlineError } from './ui/Feedback';
 import { PhotoAdjustSheet } from './forms/PhotoAdjustSheet';
 import { ReminderSetting } from './Reminders';
@@ -866,7 +867,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                 {confirmUnlink && (
                   <div className="space-y-2.5 px-4 py-3 bg-rose-500/[0.05]">
                     <p className="text-xs text-zinc-300 leading-snug">
-                      Unlink partner? Both accounts stay untouched. Press and hold to confirm.
+                      Unlink partner? Both accounts stay untouched.
                     </p>
                     <div className="flex flex-col-reverse gap-2 sm:grid sm:grid-cols-2">
                       <Button
@@ -879,7 +880,8 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                       </Button>
                       <HoldToConfirmButton
                         size="sm"
-                        label="Hold to Unlink"
+                        label="Unlink"
+                        holdMessage="Hold to Unlink"
                         holdingLabel="Unlinking…"
                         loading={unlinking}
                         leading={<Unlink className="h-3.5 w-3.5" />}
@@ -1138,7 +1140,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                     {driveInfo?.status === 'connected' && driveConfirmDisconnect && (
                       <div className="px-4 py-3 space-y-2.5 bg-rose-500/[0.05] border-t border-rose-500/20">
                         <p className="text-xs text-zinc-300 leading-relaxed">
-                          Disconnecting removes DuoSync&apos;s access token to your Google Drive. Press and hold to confirm.
+                          Disconnecting removes DuoSync&apos;s access token to your Google Drive.
                         </p>
                         <div className="flex flex-col-reverse gap-2 sm:grid sm:grid-cols-2">
                           <Button
@@ -1151,7 +1153,8 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                           </Button>
                           <HoldToConfirmButton
                             size="sm"
-                            label="Hold to Disconnect"
+                            label="Disconnect"
+                            holdMessage="Hold to Disconnect"
                             holdingLabel="Disconnecting…"
                             loading={driveBusy}
                             onConfirm={handleDisconnectDrive}
@@ -1281,7 +1284,8 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                                     size="sm"
                                     block
                                     tone="neutral"
-                                    label="Hold to Cancel"
+                                    label="Cancel Migration"
+                                    holdMessage="Hold to Cancel Migration"
                                     holdingLabel="Cancelling…"
                                     disabled={migrationBusy}
                                     onConfirm={handleCancelMigration}
@@ -1372,24 +1376,21 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                 </button>
                 {pwOpen && (
                   <form onSubmit={handleChangePassword} className="space-y-2.5 border-t border-white/[0.06] px-4 py-3.5 bg-black/30">
-                    <TextInput
-                      type="password"
+                    <PasswordInput
                       autoComplete="current-password"
                       value={curPw}
                       onChange={(e) => setCurPw(e.target.value)}
                       placeholder="Current password"
                       aria-label="Current password"
                     />
-                    <TextInput
-                      type="password"
+                    <PasswordInput
                       autoComplete="new-password"
                       value={newPw}
                       onChange={(e) => setNewPw(e.target.value)}
                       placeholder="New password (min 12 chars)"
                       aria-label="New password"
                     />
-                    <TextInput
-                      type="password"
+                    <PasswordInput
                       autoComplete="new-password"
                       value={confirmNewPw}
                       onChange={(e) => setConfirmNewPw(e.target.value)}
@@ -1469,7 +1470,8 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                         <HoldToConfirmButton
                           size="sm"
                           block
-                          label="Hold to Log Out All"
+                          label="Log Out All"
+                          holdMessage="Hold to Log Out All"
                           holdingLabel="Signing out…"
                           loading={loggingOutAll}
                           onConfirm={handleLogoutAllDevices}
@@ -1568,9 +1570,8 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                     <label htmlFor="delete-password" className="block text-xs font-medium text-zinc-200">
                       Enter your password to confirm
                     </label>
-                    <TextInput
+                    <PasswordInput
                       id="delete-password"
-                      type="password"
                       autoComplete="current-password"
                       value={deletePassword}
                       onChange={(e) => setDeletePassword(e.target.value)}
@@ -1594,7 +1595,8 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                         block
                         loading={deletingData}
                         disabled={!deleteNameMatches || !deletePassword}
-                        label="Hold to Delete"
+                        label="Delete Account"
+                        holdMessage="Hold to Delete Account"
                         holdingLabel="Deleting…"
                         onConfirm={handleDeleteAccount}
                         leading={<Trash2 className="h-4 w-4" />}

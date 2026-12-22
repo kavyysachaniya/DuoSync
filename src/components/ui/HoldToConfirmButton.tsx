@@ -6,9 +6,11 @@ import { Loader2 } from 'lucide-react';
 import { spring } from '../../design/motion';
 import { useReduced } from '../../design/hooks';
 import { AnimatedCheck } from './AnimatedCheck';
+import { useToast } from './Feedback';
 
 interface HoldToConfirmButtonProps {
   label: string;
+  holdMessage?: string;
   holdingLabel?: string;
   durationMs?: number;
   loading?: boolean;
@@ -26,6 +28,7 @@ const RING_CIRC = 2 * Math.PI * RING_RADIUS;
 
 export const HoldToConfirmButton: React.FC<HoldToConfirmButtonProps> = ({
   label,
+  holdMessage,
   holdingLabel,
   durationMs = 10_000,
   loading = false,
@@ -38,16 +41,15 @@ export const HoldToConfirmButton: React.FC<HoldToConfirmButtonProps> = ({
   onConfirm,
 }) => {
   const reduced = useReduced();
+  const toast = useToast();
   const [holding, setHolding] = useState(false);
   const [progress, setProgress] = useState(0); // 0..1
   const [completed, setCompleted] = useState(false);
-  const [tapHint, setTapHint] = useState(false);
   const [origin, setOrigin] = useState('50% 50%');
 
   const rafRef = useRef<number | null>(null);
   const startAtRef = useRef<number>(0);
   const doneRef = useRef(false);
-  const hintTimerRef = useRef<number | null>(null);
   const keyHeldRef = useRef(false);
 
   const stopRaf = useCallback(() => {
@@ -60,7 +62,6 @@ export const HoldToConfirmButton: React.FC<HoldToConfirmButtonProps> = ({
   useEffect(() => {
     return () => {
       stopRaf();
-      if (hintTimerRef.current !== null) window.clearTimeout(hintTimerRef.current);
     };
   }, [stopRaf]);
 
@@ -74,19 +75,17 @@ export const HoldToConfirmButton: React.FC<HoldToConfirmButtonProps> = ({
   }, [disabled, loading, stopRaf]);
 
   const cancelHold = useCallback(
-    (showBriefHint = false) => {
+    (showTapMessage = false) => {
       const elapsed = performance.now() - startAtRef.current;
       stopRaf();
       setHolding(false);
       setProgress(0);
       keyHeldRef.current = false;
-      if (showBriefHint && !doneRef.current && elapsed < 350) {
-        setTapHint(true);
-        if (hintTimerRef.current !== null) window.clearTimeout(hintTimerRef.current);
-        hintTimerRef.current = window.setTimeout(() => setTapHint(false), 1600);
+      if (showTapMessage && !doneRef.current && elapsed < 1500) {
+        toast(holdMessage || `Hold to ${label}`, 'info');
       }
     },
-    [stopRaf]
+    [stopRaf, toast, holdMessage, label]
   );
 
   const triggerConfirm = useCallback(() => {
@@ -123,7 +122,6 @@ export const HoldToConfirmButton: React.FC<HoldToConfirmButtonProps> = ({
           setOrigin(`${Math.max(0, Math.min(100, x))}% ${Math.max(0, Math.min(100, y))}%`);
         }
       }
-      setTapHint(false);
       setHolding(true);
       startAtRef.current = performance.now();
       try {
@@ -289,9 +287,7 @@ export const HoldToConfirmButton: React.FC<HoldToConfirmButtonProps> = ({
               ? 'Confirmed'
               : holding
                 ? holdingLabel || 'Keep holding…'
-                : tapHint
-                  ? 'Press & hold to confirm'
-                  : label}
+                : label}
         </span>
       </span>
     </motion.button>

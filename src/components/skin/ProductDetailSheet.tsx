@@ -354,8 +354,8 @@ export const ProductDetailSheet: React.FC<Props> = ({ product, onClose, today, o
           <Card className="space-y-3">
             <p className="text-xs text-zinc-300">
               {weekly
-                ? `Weekly${p.routineTime === 'am' ? ' · morning' : p.routineTime === 'pm' ? ' · night' : p.routineTime === 'both' ? ' · morning & night' : ''} · ${p.scheduledDays.map((x) => x.slice(0, 3)).join(', ') || 'no days chosen'}`
-                : `Every day · ${p.routineTime === 'am' ? 'morning' : p.routineTime === 'pm' ? 'night' : 'morning and night'}`}
+                ? `Weekly${p.routineTime === 'am' ? ' · Morning' : p.routineTime === 'pm' ? ' · Night' : p.routineTime === 'both' ? ' · Morning & Night' : ''} · ${p.scheduledDays.map((x) => x.charAt(0).toUpperCase() + x.slice(1, 3)).join(', ') || 'No days chosen'}`
+                : `Every day · ${p.routineTime === 'am' ? 'Morning' : p.routineTime === 'pm' ? 'Night' : 'Morning & Night'}`}
             </p>
             {weekly && (
               <>

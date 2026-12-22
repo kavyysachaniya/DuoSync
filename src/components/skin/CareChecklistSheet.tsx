@@ -92,7 +92,7 @@ function formatFrequencyTag(p: CareProduct): string {
     if (p.scheduledDays.length === 0) return 'Weekly';
     const shorts = p.scheduledDays.map((d) => {
       const idx = CARE_WEEKDAY_NAMES.indexOf(d as (typeof CARE_WEEKDAY_NAMES)[number]);
-      return idx >= 0 ? WEEKDAY_CHIPS[idx].short : d.slice(0, 3);
+      return idx >= 0 ? WEEKDAY_CHIPS[idx].short : d.charAt(0).toUpperCase() + d.slice(1, 3);
     });
     return shorts.join(' · ');
   }
@@ -548,11 +548,25 @@ export const CareChecklistSheet: React.FC<CareChecklistSheetProps> = ({
                     <Star className="w-3.5 h-3.5 fill-amber-300 shrink-0" />
                     <span className="truncate">Focus today: {todayHighlight.name}</span>
                   </p>
+                ) : todayDisplayProducts.length > 0 ? (
+                  <div className="mt-1.5 flex items-center gap-2.5 max-w-[230px]">
+                    <div className="flex-1 h-1.5 rounded-full bg-white/10 overflow-hidden">
+                      <motion.div
+                        initial={false}
+                        animate={{
+                          width: `${Math.round((todayDoneCount / Math.max(1, todayDisplayProducts.length)) * 100)}%`,
+                        }}
+                        transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+                        className="h-full rounded-full bg-emerald-400"
+                      />
+                    </div>
+                    <span className="text-[11px] font-mono font-semibold text-zinc-200 tabular-nums shrink-0">
+                      {todayDoneCount}/{todayDisplayProducts.length} done
+                    </span>
+                  </div>
                 ) : (
-                  <p className="text-xs text-zinc-300 mt-0.5 truncate">
-                    {todayDisplayProducts.length > 0
-                      ? `${checklistState.pendingItems.length} left · Swipe ← done, → tomorrow`
-                      : `No products scheduled for ${todayMeta.short} ${slot}`}
+                  <p className="text-xs text-zinc-400 mt-0.5 truncate">
+                    No products scheduled for {todayMeta.short} {slot === 'night' ? 'Night' : 'Day'}
                   </p>
                 )}
               </div>
