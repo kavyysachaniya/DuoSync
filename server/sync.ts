@@ -23,6 +23,11 @@ async function ensureExpiryNotifications(userId: string): Promise<void> {
   const now = Date.now();
   const prev = lastExpiryScan.get(userId) ?? 0;
   if (now - prev < EXPIRY_SCAN_TTL_MS) return;
+  if (lastExpiryScan.size > 500) {
+    for (const [k, ts] of lastExpiryScan) {
+      if (now - ts >= EXPIRY_SCAN_TTL_MS) lastExpiryScan.delete(k);
+    }
+  }
   lastExpiryScan.set(userId, now);
   try {
     await sql`

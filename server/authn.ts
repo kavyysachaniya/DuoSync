@@ -169,11 +169,6 @@ export async function rotateRefreshToken(
   return outcome;
 }
 
-export async function revokeSession(sessionId: string, reason = 'logout'): Promise<void> {
-  await sql`UPDATE sessions SET revoked_at = now(), revoked_reason = ${reason}
-            WHERE family_id = (SELECT family_id FROM sessions WHERE id = ${sessionId}) AND revoked_at IS NULL`;
-}
-
 /** Verifies both session id and secret hash from a refresh cookie before revoking its session family. */
 export async function revokeSessionByToken(refreshToken: string, reason = 'logout'): Promise<void> {
   const dot = refreshToken.indexOf('.');

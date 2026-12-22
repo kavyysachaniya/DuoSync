@@ -14,41 +14,67 @@ export function useDates(
   const [bundle, setBundle] = useState<DatesBundle | null>(null);
   const [loading, setLoading] = useState(false);
   const userId = me?.user.id ?? null;
+  const workspaceId = me?.workspace?.id ?? null;
   const userIdRef = useRef<string | null>(null);
   userIdRef.current = userId;
+  const workspaceIdRef = useRef<string | null>(null);
+  workspaceIdRef.current = workspaceId;
   const bundleRef = useRef<DatesBundle | null>(null);
   bundleRef.current = bundle;
   const lastSelfApplyAtRef = useRef<number>(0);
-  const hasWorkspace = Boolean(me?.workspace?.id);
+  const seqRef = useRef<number>(0);
+  const trailingTimerRef = useRef<number | null>(null);
+  const hasWorkspace = Boolean(workspaceId);
 
   useEffect(() => {
+    seqRef.current += 1;
     setBundle(null);
     setLoading(false);
     lastSelfApplyAtRef.current = 0;
-  }, [userId]);
+    if (trailingTimerRef.current != null) {
+      window.clearTimeout(trailingTimerRef.current);
+      trailingTimerRef.current = null;
+    }
+  }, [userId, workspaceId]);
 
   const refresh = useCallback(async (quiet = false) => {
-    if (!userIdRef.current || !hasWorkspace) return;
+    if (!userIdRef.current || !workspaceIdRef.current) return;
     if (!quiet) setLoading((prev) => prev || bundleRef.current === null);
     const forUser = userIdRef.current;
+    const forWorkspace = workspaceIdRef.current;
+    const seq = ++seqRef.current;
     try {
       const next = await api.dates.bundle();
-      if (userIdRef.current !== forUser) return;
+      if (userIdRef.current !== forUser || workspaceIdRef.current !== forWorkspace || seq !== seqRef.current) return;
       setBundle(next);
     } catch (err) {
-      if (userIdRef.current === forUser) {
+      if (userIdRef.current === forUser && workspaceIdRef.current === forWorkspace && seq === seqRef.current) {
         onError(err instanceof Error ? err.message : 'Could not load dates.');
       }
     } finally {
-      if (userIdRef.current === forUser) setLoading(false);
+      if (userIdRef.current === forUser && workspaceIdRef.current === forWorkspace && seq === seqRef.current) {
+        setLoading(false);
+      }
     }
-  }, [hasWorkspace, onError]);
+  }, [onError]);
 
   useEffect(() => {
     if (!enabled || !hasWorkspace) return;
-    // Skip redundant re-fetch when we just applied an authoritative bundle returned by a mutation.
-    if (bundleRef.current !== null && Date.now() - lastSelfApplyAtRef.current < SELF_APPLY_QUIET_MS) {
-      return;
+    const elapsed = Date.now() - lastSelfApplyAtRef.current;
+    // Skip immediate re-fetch right after an authoritative mutation response, but schedule one trailing sync
+    // after the quiet window expires so partner updates arriving mid-window are never dropped.
+    if (bundleRef.current !== null && elapsed < SELF_APPLY_QUIET_MS) {
+      if (trailingTimerRef.current != null) window.clearTimeout(trailingTimerRef.current);
+      trailingTimerRef.current = window.setTimeout(() => {
+        trailingTimerRef.current = null;
+        void refresh(true);
+      }, Math.max(250, SELF_APPLY_QUIET_MS - elapsed));
+      return () => {
+        if (trailingTimerRef.current != null) {
+          window.clearTimeout(trailingTimerRef.current);
+          trailingTimerRef.current = null;
+        }
+      };
     }
     void refresh(bundleRef.current !== null);
     // Sync whenever the workspace version advances

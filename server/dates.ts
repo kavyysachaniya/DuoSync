@@ -2,7 +2,7 @@
 // Memories + Google Drive photos, Upcoming Dates, Date Ideas Wishlist, and Partner Counter-Proposal Requests.
 import { Router } from 'express';
 import { z } from 'zod';
-import { getAppUrl } from './config.js';
+import { getAllowedOrigins, getAppUrl, isProduction } from './config.js';
 import { sql, tx, Sql } from './db.js';
 import { AuthenticatedRequest, auth, requireAuth } from './authn.js';
 import { bumpUser, bumpWorkspace, canReadRow, OwnedRow, requireMembership } from './membership.js';
@@ -11,7 +11,7 @@ import { buildObjectKey, MAX_MEDIA_BYTES, sniffImageType, storage, storageConfig
 import { sendPush } from './pushDelivery.js';
 import { dateAlertEmail, emailProviderConfigured, sendEmail } from './email.js';
 import { localClock } from './reminders.js';
-import { HttpError, handler, parse, rateLimit, zDate, zUuid } from './security.js';
+import { HttpError, handler, parse, rateLimit, readCookie, zDate, zUuid } from './security.js';
 import { iso, ymd } from './serialize.js';
 import {
   buildDriveConnectUrl,
@@ -24,8 +24,11 @@ import {
   ensureYearFolder,
   getDriveRedirectUri,
   getWorkspaceDriveSession,
+  revokeDriveRefreshToken,
   verifyDriveOAuthState,
+  withDriveSessionRetry,
 } from './googleDrive.js';
+import crypto from 'crypto';
 import {
   driveFolderWebUrl,
   type DateChecklistItem,
@@ -132,11 +135,67 @@ const zChecklistOpt = z
   )
   .optional();
 
+const SAFE_RASTER_MIMES = new Set([
+  'image/jpeg',
+  'image/jpg',
+  'image/png',
+  'image/webp',
+  'image/gif',
+  'image/heic',
+  'image/heif',
+]);
+
+function normalizeSafeRasterMime(mime: string | null | undefined): string {
+  const lower = String(mime || 'image/jpeg').trim().toLowerCase().split(';')[0];
+  return SAFE_RASTER_MIMES.has(lower) ? (lower === 'image/jpg' ? 'image/jpeg' : lower) : 'image/jpeg';
+}
+
+const zSafeImageMime = z
+  .string()
+  .trim()
+  .max(80)
+  .transform((v) => v.toLowerCase().split(';')[0])
+  .refine((v) => SAFE_RASTER_MIMES.has(v), 'Unsupported image format. Use JPEG, PNG, WebP, GIF, or HEIC.');
+
+const zChecklistItemId = z
+  .string()
+  .trim()
+  .regex(/^[A-Za-z0-9_-]{1,64}$/, 'Invalid checklist item ID.');
+
+const zTimezone = z
+  .string()
+  .trim()
+  .min(1)
+  .max(64)
+  .refine((tz) => {
+    try {
+      localClock(new Date(), tz);
+      return true;
+    } catch {
+      return false;
+    }
+  }, 'Unknown timezone.');
+
+function trustedOrigin(rawOrigin: unknown): string {
+  const appBase = getAppUrl();
+  if (typeof rawOrigin !== 'string' || !rawOrigin.trim()) return appBase;
+  const cleaned = rawOrigin.trim().replace(/\/+$/, '');
+  const allowed = new Set([appBase, ...getAllowedOrigins().map((o) => o.replace(/\/+$/, ''))]);
+  return allowed.has(cleaned) ? cleaned : appBase;
+}
+
+function folderLabelWithId(title: string, fallback: string, id: string): string {
+  const clean = (title || fallback).trim().replace(/[\r\n/\\]+/g, ' ').slice(0, 96) || fallback;
+  return `${clean} [${id.slice(0, 8)}]`;
+}
+
 export const datesRouter = Router();
 const me = (req: unknown) => auth(req as AuthenticatedRequest).userId;
 const zTimeOpt = z.string().regex(/^\d{2}:\d{2}$/).nullable().optional();
 
-// ── Public OAuth Callback (authenticated via HMAC-signed state) ─────────────
+const DRIVE_OAUTH_NONCE_COOKIE = 'duosync_drive_nonce';
+
+// ── Public OAuth Callback (authenticated via HMAC-signed state + HttpOnly nonce) ──
 datesRouter.get(
   '/drive/callback',
   handler(async (req, res) => {
@@ -153,6 +212,14 @@ datesRouter.get(
       return;
     }
     const state = verifyDriveOAuthState(stateStr);
+    const cookieNonce = readCookie(req, DRIVE_OAUTH_NONCE_COOKIE);
+    if (state.nonce && cookieNonce !== state.nonce) {
+      throw new HttpError(403, 'Google Drive authorization session mismatch. Please try again.', 'oauth_csrf_mismatch');
+    }
+    res.append(
+      'Set-Cookie',
+      `${DRIVE_OAUTH_NONCE_COOKIE}=; HttpOnly; SameSite=Lax; Path=/api/dates/drive; Max-Age=0${isProduction ? '; Secure' : ''}`
+    );
     await requireMembership(state.userId, state.workspaceId);
 
     const { refreshToken, accessToken, email } = await driveDriver().exchangeCode(code, getDriveRedirectUri());
@@ -493,7 +560,12 @@ datesRouter.get(
     if (!driveOAuthConfigured()) {
       throw new HttpError(503, 'Google Drive OAuth credentials are not configured on this server yet.', 'drive_not_configured');
     }
-    const state = createDriveOAuthState(userId, m.workspaceId);
+    const nonce = crypto.randomBytes(16).toString('base64url');
+    res.append(
+      'Set-Cookie',
+      `${DRIVE_OAUTH_NONCE_COOKIE}=${nonce}; HttpOnly; SameSite=Lax; Path=/api/dates/drive; Max-Age=600${isProduction ? '; Secure' : ''}`
+    );
+    const state = createDriveOAuthState(userId, m.workspaceId, nonce);
     res.json({ authUrl: buildDriveConnectUrl(state) });
   })
 );
@@ -502,12 +574,18 @@ datesRouter.post(
   '/drive/disconnect',
   handler(async (req, res) => {
     const userId = me(req);
-    await tx(async (q) => {
+    const outcome = await tx(async (q) => {
       const m = await requireMembership(userId, null, q);
-      await q`DELETE FROM workspace_google_drive WHERE workspace_id = ${m.workspaceId}`;
+      const [removed] = await q`
+        DELETE FROM workspace_google_drive WHERE workspace_id = ${m.workspaceId}
+        RETURNING encrypted_refresh_token`;
       await bumpWorkspace(q, m.workspaceId);
-      clearDriveTokenCache(m.workspaceId);
+      return { workspaceId: m.workspaceId, encryptedToken: (removed?.encrypted_refresh_token as string | undefined) ?? null };
     });
+    clearDriveTokenCache(outcome.workspaceId);
+    if (outcome.encryptedToken) {
+      await revokeDriveRefreshToken(outcome.encryptedToken);
+    }
     res.json({ ok: true });
   })
 );
@@ -548,7 +626,8 @@ async function ensureMemoryDriveFolder(
   if (existingFolderId) return existingFolderId;
   const year = memoryDate.slice(0, 4);
   const { accessToken, yearFolderId } = await ensureYearFolder(workspaceId, year, q);
-  const folderId = await driveDriver().ensureFolder(accessToken, title || 'Untitled Memory', yearFolderId);
+  const folderName = folderLabelWithId(title, 'Untitled Memory', memoryId);
+  const folderId = await driveDriver().ensureFolder(accessToken, folderName, yearFolderId);
   await q`UPDATE date_memories SET drive_folder_id = ${folderId}, updated_at = now() WHERE id = ${memoryId}`;
   return folderId;
 }
@@ -593,7 +672,7 @@ datesRouter.patch(
 
     const updated = await tx(async (q) => {
       const m = await requireMembership(userId, null, q);
-      const [prev] = await q`SELECT * FROM date_memories WHERE id = ${id} AND workspace_id = ${m.workspaceId}`;
+      const [prev] = await q`SELECT * FROM date_memories WHERE id = ${id} AND workspace_id = ${m.workspaceId} FOR UPDATE`;
       if (!prev) throw new HttpError(404, 'Memory not found.', 'not_found');
 
       const nextTitle = b.title !== undefined ? b.title.trim() || 'Untitled Memory' : (prev.title as string);
@@ -634,7 +713,7 @@ datesRouter.patch(
             removeParentId = oldYearInfo.yearFolderId;
           }
           await driveDriver().renameOrMoveFolder(session.accessToken, updated.folderId, {
-            name: updated.oldTitle !== updated.nextTitle ? updated.nextTitle : undefined,
+            name: updated.oldTitle !== updated.nextTitle ? folderLabelWithId(updated.nextTitle, 'Untitled Memory', id) : undefined,
             addParentId,
             removeParentId,
           });
@@ -656,7 +735,7 @@ datesRouter.delete(
 
     const outcome = await tx(async (q) => {
       const m = await requireMembership(userId, null, q);
-      const [prev] = await q`SELECT id, drive_folder_id FROM date_memories WHERE id = ${id} AND workspace_id = ${m.workspaceId}`;
+      const [prev] = await q`SELECT id, drive_folder_id FROM date_memories WHERE id = ${id} AND workspace_id = ${m.workspaceId} FOR UPDATE`;
       if (!prev) throw new HttpError(404, 'Memory not found.', 'not_found');
       const photoRows = await q`
         SELECT thumb_media_id FROM date_memory_photos WHERE memory_id = ${id}`;
@@ -689,7 +768,7 @@ const uploadInitSchema = z.object({
   targetType: z.enum(['memory', 'idea']),
   targetId: zUuid,
   fileName: z.string().trim().min(1).max(200),
-  mimeType: z.string().trim().min(3).max(80).default('image/jpeg'),
+  mimeType: zSafeImageMime.default('image/jpeg'),
 });
 
 datesRouter.post(
@@ -725,23 +804,32 @@ datesRouter.post(
         SELECT id, title, ref_drive_folder_id FROM date_ideas
         WHERE id = ${b.targetId} AND workspace_id = ${m.workspaceId}`;
       if (!idea) throw new HttpError(404, 'Date idea not found.', 'not_found');
+      if (idea.status === 'scheduled') {
+        throw new HttpError(409, 'This date idea is already scheduled.', 'already_scheduled');
+      }
       const existing = (idea.ref_drive_folder_id as string | null) ?? null;
       if (existing) {
         folderId = existing;
       } else {
         const { accessToken, ideasFolderId } = await ensureIdeasFolder(m.workspaceId);
-        folderId = await driveDriver().ensureFolder(accessToken, (idea.title as string) || 'Date Idea', ideasFolderId);
+        folderId = await driveDriver().ensureFolder(
+          accessToken,
+          folderLabelWithId(String(idea.title || ''), 'Date Idea', b.targetId),
+          ideasFolderId
+        );
         await sql`UPDATE date_ideas SET ref_drive_folder_id = ${folderId}, updated_at = now() WHERE id = ${b.targetId}`;
       }
     }
 
-    const origin = typeof req.headers.origin === 'string' ? req.headers.origin : getAppUrl();
-    const uploadUrl = await driveDriver().initResumableUpload(session.accessToken, {
-      folderId,
-      fileName: b.fileName,
-      mimeType: b.mimeType,
-      origin,
-    });
+    const origin = trustedOrigin(req.headers.origin);
+    const uploadUrl = await withDriveSessionRetry(m.workspaceId, (token) =>
+      driveDriver().initResumableUpload(token, {
+        folderId,
+        fileName: b.fileName,
+        mimeType: b.mimeType,
+        origin,
+      })
+    );
 
     res.json({ uploadUrl, folderId });
   })
@@ -752,7 +840,7 @@ const uploadCompleteSchema = z.object({
   targetId: zUuid,
   driveFileId: z.string().trim().min(4).max(200),
   fileName: z.string().trim().min(1).max(200),
-  mimeType: z.string().trim().max(80).default('image/jpeg'),
+  mimeType: zSafeImageMime.default('image/jpeg'),
   byteSize: z.coerce.number().int().min(0).max(250_000_000).default(0),
   width: z.coerce.number().int().positive().max(20000).nullable().optional(),
   height: z.coerce.number().int().positive().max(20000).nullable().optional(),
@@ -797,6 +885,7 @@ datesRouter.post(
 
     const thumbId = await saveOptionalThumb(userId, b.thumbnailData);
     let uploadedPhotoId: string | null = null;
+    let oldIdeaThumbId: string | null = null;
 
     try {
       await tx(async (q) => {
@@ -817,7 +906,7 @@ datesRouter.post(
             )
             VALUES (
               ${m.workspaceId}, ${b.targetId}, ${userId}, ${meta.id}, ${b.fileName || meta.name},
-              ${b.mimeType || meta.mimeType}, ${b.byteSize || meta.size}, ${b.width ?? null}, ${b.height ?? null},
+              ${normalizeSafeRasterMime(b.mimeType || meta.mimeType)}, ${b.byteSize || meta.size}, ${b.width ?? null}, ${b.height ?? null},
               ${thumbId}, ${Number(ord.next_ord || 0)}
             )
             RETURNING id`;
@@ -830,9 +919,13 @@ datesRouter.post(
             SELECT id, ref_drive_folder_id, ref_thumb_media_id FROM date_ideas
             WHERE id = ${b.targetId} AND workspace_id = ${m.workspaceId} FOR UPDATE`;
           if (!idea) throw new HttpError(404, 'Date idea not found.', 'not_found');
+      if (idea.status === 'scheduled') {
+        throw new HttpError(409, 'This date idea is already scheduled.', 'already_scheduled');
+      }
           if (idea.ref_drive_folder_id && meta.parents.length > 0 && !meta.parents.includes(idea.ref_drive_folder_id as string)) {
             throw new HttpError(403, 'Drive file does not belong to this idea folder.', 'folder_mismatch');
           }
+          oldIdeaThumbId = thumbId ? ((idea.ref_thumb_media_id as string | null) ?? null) : null;
           await q`
             UPDATE date_ideas
             SET ref_drive_file_id = ${meta.id},
@@ -848,6 +941,7 @@ datesRouter.post(
       throw err;
     }
 
+    if (oldIdeaThumbId) await purgeMedia([oldIdeaThumbId]).catch(() => undefined);
     res.status(201).json({ uploadedPhotoId, bundle: await loadDatesBundle(sql, m.workspaceId, userId) });
   })
 );
@@ -861,7 +955,7 @@ datesRouter.post(
       z.object({
         targetType: z.enum(['memory', 'idea']),
         targetId: zUuid,
-        mimeType: z.string().trim().regex(/^image\//).max(80).default('image/jpeg'),
+        mimeType: zSafeImageMime.default('image/jpeg'),
       }),
       req.body
     );
@@ -884,12 +978,14 @@ datesRouter.post(
       driveFileId = idea.ref_drive_file_id as string;
     }
 
-    const origin = typeof req.headers.origin === 'string' ? req.headers.origin : getAppUrl();
-    const uploadUrl = await driveDriver().initResumableReplace(session.accessToken, {
-      fileId: driveFileId,
-      mimeType: b.mimeType,
-      origin,
-    });
+    const origin = trustedOrigin(req.headers.origin);
+    const uploadUrl = await withDriveSessionRetry(m.workspaceId, (token) =>
+      driveDriver().initResumableReplace(token, {
+        fileId: driveFileId!,
+        mimeType: b.mimeType,
+        origin,
+      })
+    );
 
     res.json({ uploadUrl, driveFileId });
   })
@@ -904,7 +1000,7 @@ datesRouter.post(
         targetType: z.enum(['memory', 'idea']),
         targetId: zUuid,
         driveFileId: z.string().trim().min(4).max(200),
-        mimeType: z.string().trim().max(80).default('image/jpeg'),
+        mimeType: zSafeImageMime.default('image/jpeg'),
         byteSize: z.coerce.number().int().min(0).max(250_000_000).default(0),
         width: z.coerce.number().int().positive().max(20000).nullable().optional(),
         height: z.coerce.number().int().positive().max(20000).nullable().optional(),
@@ -950,6 +1046,9 @@ datesRouter.post(
             SELECT id, ref_drive_file_id, ref_thumb_media_id FROM date_ideas
             WHERE id = ${b.targetId} AND workspace_id = ${m.workspaceId} FOR UPDATE`;
           if (!idea) throw new HttpError(404, 'Date idea not found.', 'not_found');
+      if (idea.status === 'scheduled') {
+        throw new HttpError(409, 'This date idea is already scheduled.', 'already_scheduled');
+      }
           if (idea.ref_drive_file_id !== b.driveFileId) {
             throw new HttpError(403, 'Drive file does not match this date idea.', 'drive_file_mismatch');
           }
@@ -1005,7 +1104,7 @@ datesRouter.delete(
       const m = await requireMembership(userId, null, q);
       const [photo] = await q`
         SELECT id, memory_id, drive_file_id, thumb_media_id
-        FROM date_memory_photos WHERE id = ${photoId} AND workspace_id = ${m.workspaceId}`;
+        FROM date_memory_photos WHERE id = ${photoId} AND workspace_id = ${m.workspaceId} FOR UPDATE`;
       if (!photo) throw new HttpError(404, 'Photo not found.', 'not_found');
 
       const memoryId = photo.memory_id as string;
@@ -1061,9 +1160,13 @@ datesRouter.get(
     if (!session) throw new HttpError(409, 'Google Drive is not connected.', 'drive_not_connected');
 
     const range = typeof req.headers.range === 'string' ? req.headers.range : undefined;
-    const stream = await driveDriver().streamFileMedia(session.accessToken, driveFileId, range);
+    const stream = await withDriveSessionRetry(m.workspaceId, (token) =>
+      driveDriver().streamFileMedia(token, driveFileId!, range)
+    );
     res.status(stream.status);
-    res.setHeader('Content-Type', stream.contentType || (photo?.mime_type as string) || 'image/jpeg');
+    res.setHeader('Content-Type', normalizeSafeRasterMime(stream.contentType || (photo?.mime_type as string)));
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Disposition', 'inline');
     res.setHeader('Cache-Control', typeof req.query.v === 'string' ? 'private, max-age=3600' : 'private, no-cache');
     if (stream.contentLength) res.setHeader('Content-Length', stream.contentLength);
     if (stream.contentRange) res.setHeader('Content-Range', stream.contentRange);
@@ -1080,7 +1183,7 @@ const upcomingSchema = z.object({
   description: z.string().trim().max(2000).optional().default(''),
   status: z.enum(['planned', 'confirmed', 'completed']).optional().default('planned'),
   remindDayBefore: z.boolean().optional().default(true),
-  remindSameDay: z.boolean().optional().default(true),
+  remindSameDay: z.boolean().optional().default(false),
   isSurprise: z.boolean().optional().default(false),
   checklist: zChecklistOpt,
   customFields: zCustomFieldsOpt,
@@ -1134,8 +1237,11 @@ datesRouter.patch(
 
     const workspaceId = await tx(async (q) => {
       const m = await requireMembership(userId, null, q);
-      const [prev] = await q`SELECT * FROM upcoming_dates WHERE id = ${id} AND workspace_id = ${m.workspaceId}`;
+      const [prev] = await q`SELECT * FROM upcoming_dates WHERE id = ${id} AND workspace_id = ${m.workspaceId} FOR UPDATE`;
       if (!prev) throw new HttpError(404, 'Upcoming date not found.', 'not_found');
+      if (prev.is_surprise && prev.status !== 'completed' && prev.created_by !== userId) {
+        throw new HttpError(403, 'This surprise date can only be changed by the partner who planned it.', 'surprise_hidden');
+      }
 
       const nextDate = b.plannedDate ?? ymd(prev.planned_date)!;
       const nextTime = b.plannedTime !== undefined ? b.plannedTime : (prev.planned_time as string | null);
@@ -1205,11 +1311,11 @@ datesRouter.put(
   handler(async (req, res) => {
     const userId = me(req);
     const id = parse(zUuid, req.params.id);
-    const itemId = parse(z.string().trim().min(1).max(64), req.params.itemId);
+    const itemId = parse(zChecklistItemId, req.params.itemId);
     const b = parse(
       z.object({
         remindAt: z.string().datetime({ offset: true }),
-        timezone: z.string().trim().min(1).max(64).optional().default('Asia/Kolkata'),
+        timezone: zTimezone.optional().default('Asia/Kolkata'),
         notifyScope: z.enum(['self', 'both']).optional().default('self'),
       }),
       req.body
@@ -1217,9 +1323,12 @@ datesRouter.put(
 
     const workspaceId = await tx(async (q) => {
       const m = await requireMembership(userId, null, q);
-      const [up] = await q`SELECT id, status, checklist FROM upcoming_dates WHERE id = ${id} AND workspace_id = ${m.workspaceId}`;
+      const [up] = await q`SELECT id, status, is_surprise, created_by, checklist FROM upcoming_dates WHERE id = ${id} AND workspace_id = ${m.workspaceId} FOR UPDATE`;
       if (!up) throw new HttpError(404, 'Upcoming date not found.', 'not_found');
       if (up.status === 'completed') throw new HttpError(409, 'Completed dates cannot schedule reminders.', 'date_completed');
+      if (up.is_surprise && up.created_by !== userId) {
+        throw new HttpError(403, 'This surprise date can only be changed by the partner who planned it.', 'surprise_hidden');
+      }
 
       const items = normalizeChecklist(up.checklist);
       const targetItem = items.find((it) => it.id === itemId);
@@ -1281,6 +1390,11 @@ datesRouter.delete(
     const id = parse(zUuid, req.params.id);
     const workspaceId = await tx(async (q) => {
       const m = await requireMembership(userId, null, q);
+      const [up] = await q`SELECT id, is_surprise, status, created_by FROM upcoming_dates WHERE id = ${id} AND workspace_id = ${m.workspaceId} FOR UPDATE`;
+      if (!up) throw new HttpError(404, 'Upcoming date not found.', 'not_found');
+      if (up.is_surprise && up.status !== 'completed' && up.created_by !== userId) {
+        throw new HttpError(403, 'This surprise date can only be deleted by the partner who planned it.', 'surprise_hidden');
+      }
       await q`DELETE FROM upcoming_dates WHERE id = ${id} AND workspace_id = ${m.workspaceId}`;
       await bumpWorkspace(q, m.workspaceId);
       return m.workspaceId;
@@ -1458,7 +1572,11 @@ datesRouter.put(
         notifyUser,
         senderName,
         outfitName,
-        dateTitle: up.title as string,
+        dateTitle: notifyUser
+          ? (Boolean(up.is_surprise) && targetUserId !== up.created_by && up.status !== 'completed'
+              ? 'Mystery Surprise Date'
+              : (up.title as string))
+          : (up.title as string),
       };
     });
 
@@ -1522,6 +1640,9 @@ datesRouter.post(
 
       const [idea] = await q`SELECT * FROM date_ideas WHERE id = ${id} AND workspace_id = ${m.workspaceId} FOR UPDATE`;
       if (!idea) throw new HttpError(404, 'Date idea not found.', 'not_found');
+      if (idea.status === 'scheduled') {
+        throw new HttpError(409, 'This date idea is already scheduled.', 'already_scheduled');
+      }
       if (idea.chat_thread_id) return idea.chat_thread_id as string;
       const [thread] = await q`
         INSERT INTO chat_threads (workspace_id, topic_type, title, context_ref, created_by)
@@ -1547,8 +1668,11 @@ datesRouter.post(
 
     const outcome = await tx(async (q) => {
       const m = await requireMembership(userId, null, q);
-      const [up] = await q`SELECT * FROM upcoming_dates WHERE id = ${id} AND workspace_id = ${m.workspaceId}`;
+      const [up] = await q`SELECT * FROM upcoming_dates WHERE id = ${id} AND workspace_id = ${m.workspaceId} FOR UPDATE`;
       if (!up) throw new HttpError(404, 'Upcoming date not found.', 'not_found');
+      if (up.is_surprise && up.status !== 'completed' && up.created_by !== userId) {
+        throw new HttpError(403, 'This surprise date can only be saved as a memory by the partner who planned it.', 'surprise_hidden');
+      }
 
       const [existing] = await q`
         SELECT id, title, memory_date, drive_folder_id FROM date_memories
@@ -1635,7 +1759,7 @@ datesRouter.patch(
     const b = parse(ideaPatchSchema, req.body);
     const workspaceId = await tx(async (q) => {
       const m = await requireMembership(userId, null, q);
-      const [prev] = await q`SELECT * FROM date_ideas WHERE id = ${id} AND workspace_id = ${m.workspaceId}`;
+      const [prev] = await q`SELECT * FROM date_ideas WHERE id = ${id} AND workspace_id = ${m.workspaceId} FOR UPDATE`;
       if (!prev) throw new HttpError(404, 'Date idea not found.', 'not_found');
       await q`
         UPDATE date_ideas SET
@@ -1701,6 +1825,9 @@ datesRouter.post(
       if (!m.partnerId) throw new HttpError(409, 'Connect with your partner first to send date invites.', 'no_partner');
       const [idea] = await q`SELECT * FROM date_ideas WHERE id = ${ideaId} AND workspace_id = ${m.workspaceId} FOR UPDATE`;
       if (!idea) throw new HttpError(404, 'Date idea not found.', 'not_found');
+      if (idea.status === 'scheduled') {
+        throw new HttpError(409, 'This date idea is already scheduled.', 'already_scheduled');
+      }
 
       const [existingActive] = await q`
         SELECT id FROM date_idea_requests
@@ -1798,6 +1925,9 @@ datesRouter.post(
       }
 
       const otherUserId = r.requester_id === userId ? (r.recipient_id as string) : (r.requester_id as string);
+      if (b.action === 'cancel' && r.status === 'pending' && r.requester_id !== userId) {
+        throw new HttpError(403, 'Only the partner who sent this invite can cancel it.', 'forbidden');
+      }
       if (b.action !== 'cancel' && r.awaiting_user_id !== userId) {
         throw new HttpError(409, 'Waiting on your partner’s reply right now.', 'not_your_turn');
       }
@@ -1851,7 +1981,7 @@ datesRouter.post(
         };
         const [notif] = await q`
           INSERT INTO notifications (recipient_id, sender_id, type, payload, dedupe_key)
-          VALUES (${otherUserId}, ${userId}, 'date_request_reply', ${JSON.stringify(payload)}::jsonb, ${`date_rep:${requestId}:acc:${Date.now()}`})
+          VALUES (${otherUserId}, ${userId}, 'date_request_reply', ${JSON.stringify(payload)}::jsonb, ${`date_rep:${requestId}:acc:${crypto.randomUUID().slice(0, 8)}`})
           RETURNING id`;
         notifId = notif.id as string;
         pushTitle = `${myName} said YES to "${r.idea_title}"! ❤️`;
@@ -1878,7 +2008,7 @@ datesRouter.post(
         };
         const [notif] = await q`
           INSERT INTO notifications (recipient_id, sender_id, type, payload, dedupe_key)
-          VALUES (${otherUserId}, ${userId}, 'date_request', ${JSON.stringify(payload)}::jsonb, ${`date_cnt:${requestId}:${Date.now()}`})
+          VALUES (${otherUserId}, ${userId}, 'date_request', ${JSON.stringify(payload)}::jsonb, ${`date_cnt:${requestId}:${crypto.randomUUID().slice(0, 8)}`})
           RETURNING id`;
         notifId = notif.id as string;
         pushTitle = `${myName} suggested another date`;
@@ -1899,7 +2029,7 @@ datesRouter.post(
         };
         const [notif] = await q`
           INSERT INTO notifications (recipient_id, sender_id, type, payload, dedupe_key)
-          VALUES (${otherUserId}, ${userId}, 'date_request_reply', ${JSON.stringify(payload)}::jsonb, ${`date_dec:${requestId}:${Date.now()}`})
+          VALUES (${otherUserId}, ${userId}, 'date_request_reply', ${JSON.stringify(payload)}::jsonb, ${`date_dec:${requestId}:${crypto.randomUUID().slice(0, 8)}`})
           RETURNING id`;
         notifId = notif.id as string;
         pushTitle = `${myName} replied to your date idea`;
@@ -1957,6 +2087,7 @@ datesRouter.post(
         WHERE dr.id = ${requestId} AND dr.workspace_id = ${m.workspaceId} FOR UPDATE`;
       if (!r) throw new HttpError(404, 'Date request not found.', 'not_found');
       if (r.chat_thread_id) return r.chat_thread_id as string;
+      if (!m.partnerId) throw new HttpError(409, 'Connect with your partner to start a date chat.', 'no_partner');
 
       const [thread] = await q`
         INSERT INTO chat_threads (workspace_id, topic_type, title, context_ref, created_by)

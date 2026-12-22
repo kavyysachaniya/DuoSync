@@ -49,12 +49,29 @@ export const PhotoEditorSheet: React.FC<PhotoEditorSheetProps> = ({
   const [ratioKey, setRatioKey] = useState<string>('orig');
   const [error, setError] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
+  const [frameSize, setFrameSize] = useState<{ w: number; h: number }>({ w: 0, h: 0 });
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const frameRef = useRef<HTMLDivElement | null>(null);
   const fingers = useRef(new Map<number, { x: number; y: number }>());
+  const lastTapAtRef = useRef<number>(0);
 
   useBackLayer(open && !saving && !exporting, onCancel);
+
+  useEffect(() => {
+    const el = frameRef.current;
+    if (!open || !el || typeof ResizeObserver === 'undefined') return;
+    const measure = () => {
+      const rect = el.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        setFrameSize({ w: Math.round(rect.width - 24), h: Math.round(rect.height - 24) });
+      }
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [open]);
 
   useEffect(() => {
     if (!open || !source) return;
@@ -103,8 +120,8 @@ export const PhotoEditorSheet: React.FC<PhotoEditorSheetProps> = ({
     const canvas = canvasRef.current;
     if (!open || !canvas || !photo || !crop) return;
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const maxW = Math.min(window.innerWidth - 32, 520);
-    const maxH = Math.max(220, window.innerHeight - 310);
+    const maxW = frameSize.w > 0 ? Math.min(frameSize.w, 520) : Math.min(window.innerWidth - 32, 520);
+    const maxH = frameSize.h > 0 ? Math.max(180, frameSize.h) : Math.max(220, window.innerHeight - 310);
     let drawW = maxW;
     let drawH = drawW / activeAspect;
     if (drawH > maxH) {
@@ -116,7 +133,7 @@ export const PhotoEditorSheet: React.FC<PhotoEditorSheetProps> = ({
     canvas.width = Math.max(1, Math.round(drawW * dpr));
     canvas.height = Math.max(1, Math.round(drawH * dpr));
     drawCrop(canvas, photo, crop, activeAspect);
-  }, [open, photo, crop, activeAspect]);
+  }, [open, photo, crop, activeAspect, frameSize.w, frameSize.h]);
 
   const changeCrop = useCallback(
     (updater: (c: Crop, p: LoadedPhoto) => Crop) => {
@@ -142,6 +159,15 @@ export const PhotoEditorSheet: React.FC<PhotoEditorSheetProps> = ({
   const onPointerDown = (e: React.PointerEvent) => {
     e.currentTarget.setPointerCapture(e.pointerId);
     fingers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (fingers.current.size === 1) {
+      const now = Date.now();
+      if (now - lastTapAtRef.current < 260) {
+        lastTapAtRef.current = 0;
+        changeCrop((c, p) => clampCrop(p, { ...c, zoom: c.zoom > 1.2 ? 1 : 2 }, activeAspect));
+      } else {
+        lastTapAtRef.current = now;
+      }
+    }
   };
 
   const onPointerMove = (e: React.PointerEvent) => {
@@ -212,13 +238,13 @@ export const PhotoEditorSheet: React.FC<PhotoEditorSheetProps> = ({
               disabled={busy}
               onClick={onCancel}
               aria-label="Cancel photo edit"
-              className="w-9 h-9 rounded-full bg-white/[0.07] hover:bg-white/[0.14] flex items-center justify-center text-zinc-200 cursor-pointer disabled:opacity-40"
+              className="w-11 h-11 rounded-full bg-white/[0.07] hover:bg-white/[0.14] flex items-center justify-center text-zinc-200 cursor-pointer disabled:opacity-40"
             >
               <X className="w-4 h-4" />
             </button>
             <div className="text-center min-w-0">
               <p className="text-sm font-bold font-display text-white">Edit Photo</p>
-              <p className="text-[10px] text-zinc-500">Drag to move · Pinch to zoom</p>
+              <p className="text-[10px] text-zinc-500">Drag · Pinch or double-tap to zoom</p>
             </div>
             <button
               type="button"
@@ -226,7 +252,7 @@ export const PhotoEditorSheet: React.FC<PhotoEditorSheetProps> = ({
               onClick={resetAll}
               aria-label="Reset edits"
               title="Reset"
-              className="w-9 h-9 rounded-full bg-white/[0.07] hover:bg-white/[0.14] flex items-center justify-center text-zinc-300 hover:text-white cursor-pointer disabled:opacity-40"
+              className="w-11 h-11 rounded-full bg-white/[0.07] hover:bg-white/[0.14] flex items-center justify-center text-zinc-300 hover:text-white cursor-pointer disabled:opacity-40"
             >
               <Undo2 className="w-4 h-4" />
             </button>
@@ -316,24 +342,46 @@ export const PhotoEditorSheet: React.FC<PhotoEditorSheetProps> = ({
 
             {/* Transform Controls + Zoom Slider */}
             <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5">
+              <div className="flex items-center gap-1">
                 <button
                   type="button"
                   disabled={!ready || busy}
-                  onClick={() => changeCrop((c, p) => rotateCrop(p, c, activeAspect, 'left'))}
+                  onClick={() =>
+                    changeCrop((c, p) => {
+                      const nextRot = ((c.rotation + 270) % 360) as 0 | 90 | 180 | 270;
+                      const nextAspect =
+                        ratioKey === 'orig'
+                          ? nextRot === 90 || nextRot === 270
+                            ? p.height / Math.max(1, p.width)
+                            : p.width / Math.max(1, p.height)
+                          : activeAspect;
+                      return rotateCrop(p, c, nextAspect, 'left');
+                    })
+                  }
                   aria-label="Rotate left 90 degrees"
                   title="Rotate left"
-                  className="w-10 h-10 rounded-full bg-white/[0.06] hover:bg-white/[0.14] border border-white/10 text-zinc-200 flex items-center justify-center active:scale-95 transition-transform cursor-pointer disabled:opacity-40"
+                  className="w-11 h-11 rounded-full bg-white/[0.06] hover:bg-white/[0.14] border border-white/10 text-zinc-200 flex items-center justify-center active:scale-95 transition-transform cursor-pointer disabled:opacity-40"
                 >
                   <RotateCcw className="w-4 h-4" />
                 </button>
                 <button
                   type="button"
                   disabled={!ready || busy}
-                  onClick={() => changeCrop((c, p) => rotateCrop(p, c, activeAspect, 'right'))}
+                  onClick={() =>
+                    changeCrop((c, p) => {
+                      const nextRot = ((c.rotation + 90) % 360) as 0 | 90 | 180 | 270;
+                      const nextAspect =
+                        ratioKey === 'orig'
+                          ? nextRot === 90 || nextRot === 270
+                            ? p.height / Math.max(1, p.width)
+                            : p.width / Math.max(1, p.height)
+                          : activeAspect;
+                      return rotateCrop(p, c, nextAspect, 'right');
+                    })
+                  }
                   aria-label="Rotate right 90 degrees"
                   title="Rotate right"
-                  className="w-10 h-10 rounded-full bg-white/[0.06] hover:bg-white/[0.14] border border-white/10 text-zinc-200 flex items-center justify-center active:scale-95 transition-transform cursor-pointer disabled:opacity-40"
+                  className="w-11 h-11 rounded-full bg-white/[0.06] hover:bg-white/[0.14] border border-white/10 text-zinc-200 flex items-center justify-center active:scale-95 transition-transform cursor-pointer disabled:opacity-40"
                 >
                   <RotateCw className="w-4 h-4" />
                 </button>
@@ -343,7 +391,7 @@ export const PhotoEditorSheet: React.FC<PhotoEditorSheetProps> = ({
                   onClick={() => changeCrop((c, p) => flipCrop(p, c, activeAspect, 'x'))}
                   aria-label="Flip horizontally"
                   title="Flip horizontal"
-                  className={`w-10 h-10 rounded-full border flex items-center justify-center active:scale-95 transition-transform cursor-pointer disabled:opacity-40 ${
+                  className={`w-11 h-11 rounded-full border flex items-center justify-center active:scale-95 transition-transform cursor-pointer disabled:opacity-40 ${
                     crop?.flipX
                       ? 'bg-accent-500/20 border-accent-400/50 text-accent-200'
                       : 'bg-white/[0.06] hover:bg-white/[0.14] border-white/10 text-zinc-200'
@@ -357,7 +405,7 @@ export const PhotoEditorSheet: React.FC<PhotoEditorSheetProps> = ({
                   onClick={() => changeCrop((c, p) => flipCrop(p, c, activeAspect, 'y'))}
                   aria-label="Flip vertically"
                   title="Flip vertical"
-                  className={`w-10 h-10 rounded-full border flex items-center justify-center active:scale-95 transition-transform cursor-pointer disabled:opacity-40 ${
+                  className={`w-11 h-11 rounded-full border flex items-center justify-center active:scale-95 transition-transform cursor-pointer disabled:opacity-40 ${
                     crop?.flipY
                       ? 'bg-accent-500/20 border-accent-400/50 text-accent-200'
                       : 'bg-white/[0.06] hover:bg-white/[0.14] border-white/10 text-zinc-200'
@@ -367,20 +415,25 @@ export const PhotoEditorSheet: React.FC<PhotoEditorSheetProps> = ({
                 </button>
               </div>
 
-              <input
-                type="range"
-                aria-label="Zoom"
-                min={1}
-                max={MAX_ZOOM}
-                step={0.02}
-                disabled={!ready || busy}
-                value={crop?.zoom ?? 1}
-                onChange={(e) => {
-                  const z = Number(e.target.value);
-                  changeCrop((c, p) => clampCrop(p, { ...c, zoom: z }, activeAspect));
-                }}
-                className="flex-1 max-w-[160px] accent-accent-400"
-              />
+              <div className="flex items-center gap-2 flex-1 justify-end min-w-0">
+                <input
+                  type="range"
+                  aria-label="Zoom"
+                  min={1}
+                  max={MAX_ZOOM}
+                  step={0.02}
+                  disabled={!ready || busy}
+                  value={crop?.zoom ?? 1}
+                  onChange={(e) => {
+                    const z = Number(e.target.value);
+                    changeCrop((c, p) => clampCrop(p, { ...c, zoom: z }, activeAspect));
+                  }}
+                  className="flex-1 max-w-[140px] accent-accent-400"
+                />
+                <span className="text-[11px] font-mono tabular-nums text-zinc-400 w-9 text-right shrink-0">
+                  {(crop?.zoom ?? 1).toFixed(1)}×
+                </span>
+              </div>
             </div>
 
             {/* Footer Save / Cancel */}

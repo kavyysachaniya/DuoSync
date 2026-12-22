@@ -78,6 +78,9 @@ export const MemoryDetailSheet: React.FC<MemoryDetailSheetProps> = ({
   const [customFields, setCustomFields] = useState<DateCustomField[]>([]);
 
   const [draftPhotos, setDraftPhotos] = useState<DraftPhoto[]>([]);
+  const draftPhotosRef = useRef<DraftPhoto[]>([]);
+  draftPhotosRef.current = draftPhotos;
+  useEffect(() => () => cleanupDrafts(draftPhotosRef.current), []);
   const [queuedCoverIdx, setQueuedCoverIdx] = useState<number>(0);
   const [editingDraftId, setEditingDraftId] = useState<string | null>(null);
   const [dragOver, setDragOver] = useState(false);

@@ -111,10 +111,11 @@ export interface DriveOAuthStatePayload {
   userId: string;
   workspaceId: string;
   exp: number;
+  nonce?: string;
 }
 
-export function createDriveOAuthState(userId: string, workspaceId: string): string {
-  const payload: DriveOAuthStatePayload = { userId, workspaceId, exp: Date.now() + OAUTH_STATE_TTL_MS };
+export function createDriveOAuthState(userId: string, workspaceId: string, nonce?: string): string {
+  const payload: DriveOAuthStatePayload = { userId, workspaceId, exp: Date.now() + OAUTH_STATE_TTL_MS, ...(nonce ? { nonce } : {}) };
   const encoded = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
   const sig = crypto.createHmac('sha256', getTokenEncryptionKey()).update(encoded).digest('base64url');
   return `${encoded}.${sig}`;
@@ -151,8 +152,13 @@ export function buildDriveConnectUrl(state: string): string {
   return `${GOOGLE_AUTH_ENDPOINT}?${params.toString()}`;
 }
 
+const DRIVE_FETCH_TIMEOUT_MS = 12_000;
+
 async function fetchJson(url: string, init: RequestInit): Promise<any> {
-  const resp = await fetch(url, init);
+  const resp = await fetch(url, {
+    ...init,
+    signal: init.signal ?? AbortSignal.timeout(DRIVE_FETCH_TIMEOUT_MS),
+  });
   const text = await resp.text();
   let json: any = null;
   try {
@@ -353,12 +359,19 @@ const realDriveDriver: DriveStorageDriver = {
   async streamFileMedia(accessToken, fileId, rangeHeader) {
     const headers: Record<string, string> = { Authorization: `Bearer ${accessToken}` };
     if (rangeHeader) headers.Range = rangeHeader;
-    const resp = await fetch(`${DRIVE_API_BASE}/files/${encodeURIComponent(fileId)}?alt=media`, { headers });
+    const resp = await fetch(`${DRIVE_API_BASE}/files/${encodeURIComponent(fileId)}?alt=media`, {
+      headers,
+      signal: AbortSignal.timeout(25_000),
+    });
     if (!resp.ok && resp.status !== 206) {
       throw Object.assign(new Error(`Google Drive download failed (${resp.status})`), {
         status: resp.status,
         isAuthErr: resp.status === 401,
       });
+    }
+    const len = Number(resp.headers.get('content-length') || 0);
+    if (len > 50 * 1024 * 1024) {
+      throw new HttpError(413, 'Media file is too large to stream inline.', 'media_too_large');
     }
     const buf = Buffer.from(await resp.arrayBuffer());
     return {
@@ -452,12 +465,47 @@ export async function ensureYearFolder(
     return { accessToken: session.accessToken, yearFolderId: session.yearFolderIds[year], rootFolderId: session.rootFolderId };
   }
   const yearFolderId = await driveDriver().ensureFolder(session.accessToken, year, session.rootFolderId);
-  const merged = { ...session.yearFolderIds, [year]: yearFolderId };
   await q`
     UPDATE workspace_google_drive
-    SET year_folder_ids = ${JSON.stringify(merged)}::jsonb, updated_at = now()
+    SET year_folder_ids = coalesce(year_folder_ids, '{}'::jsonb) || jsonb_build_object(${year}::text, ${yearFolderId}::text),
+        updated_at = now()
     WHERE workspace_id = ${workspaceId}`;
   return { accessToken: session.accessToken, yearFolderId, rootFolderId: session.rootFolderId };
+}
+
+/** Runs a Drive operation and automatically refreshes/retries once if the cached access token returned 401. */
+export async function withDriveSessionRetry<T>(
+  workspaceId: string,
+  fn: (accessToken: string) => Promise<T>,
+  q: Sql = sql
+): Promise<T> {
+  const session = await getWorkspaceDriveSession(workspaceId, q);
+  if (!session) {
+    throw new HttpError(409, 'Connect your shared Google Drive in Settings first.', 'drive_not_connected');
+  }
+  try {
+    return await fn(session.accessToken);
+  } catch (err: any) {
+    if (!err?.isAuthErr) throw err;
+    accessTokenCache.delete(workspaceId);
+    const refreshed = await getWorkspaceDriveSession(workspaceId, q);
+    if (!refreshed) throw err;
+    return fn(refreshed.accessToken);
+  }
+}
+
+export async function revokeDriveRefreshToken(encryptedToken: string): Promise<void> {
+  try {
+    const refreshToken = decryptRefreshToken(encryptedToken);
+    await fetch('https://oauth2.googleapis.com/revoke', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ token: refreshToken }),
+      signal: AbortSignal.timeout(5000),
+    });
+  } catch {
+    /* best-effort revocation */
+  }
 }
 
 export async function ensureIdeasFolder(

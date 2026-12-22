@@ -2,7 +2,7 @@
 // - Swipe Left  -> Mark Completed (pulse + SVG checkmark draw, then spring-glides to bottom so next item slides up)
 // - Swipe Right -> Remind Tomorrow (clean slide-off exit right, remaining rows glide up seamlessly)
 // Uses `touch-action: pan-y` + `dragDirectionLock` so vertical scrolling stays 100% smooth.
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { animate, motion, useMotionValue, useTransform } from 'motion/react';
 import { Check, Clock, Star } from 'lucide-react';
 import type { CareProduct } from '../../types';
@@ -49,7 +49,13 @@ export const SwipeableRoutineRow: React.FC<SwipeableRoutineRowProps> = ({
   const crossedRef = useRef(false);
   const draggedRef = useRef(false);
   const actingRef = useRef(false);
+  const timersRef = useRef<number[]>([]);
   const [pulseDone, setPulseDone] = useState(false);
+
+  useEffect(() => () => {
+    timersRef.current.forEach((id) => window.clearTimeout(id));
+    timersRef.current = [];
+  }, []);
 
   // Smooth spring-coupled tilt, background tint, and badge scale during swipe
   const rotate = useTransform(x, [-160, 0, 160], [-2.5, 0, 2.5]);
@@ -67,7 +73,7 @@ export const SwipeableRoutineRow: React.FC<SwipeableRoutineRowProps> = ({
   const triggerComplete = () => {
     setPulseDone(true);
     onToggleComplete();
-    window.setTimeout(() => setPulseDone(false), 320);
+    timersRef.current.push(window.setTimeout(() => setPulseDone(false), 320));
   };
 
   const finishSwipeRight = async () => {
@@ -85,9 +91,11 @@ export const SwipeableRoutineRow: React.FC<SwipeableRoutineRowProps> = ({
     actingRef.current = true;
     triggerComplete();
     snapHome();
-    window.setTimeout(() => {
-      actingRef.current = false;
-    }, 180);
+    timersRef.current.push(
+      window.setTimeout(() => {
+        actingRef.current = false;
+      }, 180)
+    );
   };
 
   return (
@@ -171,20 +179,24 @@ export const SwipeableRoutineRow: React.FC<SwipeableRoutineRowProps> = ({
           } else {
             snapHome();
           }
-          window.setTimeout(() => {
-            draggedRef.current = false;
-          }, 90);
+          timersRef.current.push(
+            window.setTimeout(() => {
+              draggedRef.current = false;
+            }, 90)
+          );
         }}
-        className="relative bg-black/95 will-change-transform"
+        className="relative bg-black/95 will-change-transform flex items-center"
       >
         <button
           type="button"
+          role="checkbox"
+          aria-checked={done}
           disabled={readOnly}
           onClick={() => {
             if (draggedRef.current || readOnly || actingRef.current) return;
             triggerComplete();
           }}
-          className="w-full flex items-center justify-between gap-3 px-3.5 py-3 min-h-[60px] text-left hover:bg-white/[0.03] active:bg-white/[0.05] transition-colors cursor-pointer disabled:cursor-default"
+          className="flex-1 min-w-0 flex items-center justify-between gap-3 px-3.5 py-3 min-h-[60px] text-left hover:bg-white/[0.03] active:bg-white/[0.05] transition-colors cursor-pointer disabled:cursor-default"
         >
           <div className="flex items-center gap-3 min-w-0 flex-1">
             <motion.span
@@ -226,6 +238,20 @@ export const SwipeableRoutineRow: React.FC<SwipeableRoutineRowProps> = ({
             </span>
           )}
         </button>
+        {!readOnly && !done && (
+          <button
+            type="button"
+            onClick={() => {
+              if (actingRef.current) return;
+              void finishSwipeRight();
+            }}
+            title="Move to tomorrow's routine"
+            aria-label={`Move ${product.name} to tomorrow's routine`}
+            className="relative shrink-0 mr-2 w-8 h-8 rounded-full flex items-center justify-center text-zinc-500 hover:text-amber-300 hover:bg-white/[0.06] transition-colors cursor-pointer before:absolute before:-inset-1.5"
+          >
+            <Clock className="w-3.5 h-3.5" />
+          </button>
+        )}
       </motion.div>
     </motion.div>
   );

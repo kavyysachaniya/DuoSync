@@ -96,15 +96,24 @@ describe('Dates section API (v4.0.0)', () => {
     const outsider = await signUp(srv.base, 'stranger.dates@example.com', 'Stranger', 'male');
     await outsider.post('/api/workspace/create');
 
-    // Connect Google Drive via authenticated /drive/connect + signed state callback
+    // Connect Google Drive via authenticated /drive/connect + signed state + nonce cookie callback
     const connRes = await a.get('/api/dates/drive/connect');
     assert.equal(connRes.status, 200);
     const authUrl = new URL(connRes.body.authUrl);
     const state = authUrl.searchParams.get('state')!;
     assert.ok(state);
+    const nonceCookie = (connRes.cookies || []).find((c) => c.startsWith('duosync_drive_nonce='));
+    assert.ok(nonceCookie, 'Expected HttpOnly OAuth nonce cookie to be minted');
+
+    // Missing nonce cookie must be rejected cleanly with 403 (CSRF protection)
+    const blockedCbRes = await fetch(`${srv.base}/api/dates/drive/callback?code=sample-auth-code&state=${encodeURIComponent(state)}`, {
+      redirect: 'manual',
+    });
+    assert.equal(blockedCbRes.status, 403);
 
     const cbRes = await fetch(`${srv.base}/api/dates/drive/callback?code=sample-auth-code&state=${encodeURIComponent(state)}`, {
       redirect: 'manual',
+      headers: { Cookie: nonceCookie },
     });
     assert.equal(cbRes.status, 302);
     assert.match(cbRes.headers.get('location') || '', /open=dates&drive=connected/);
@@ -652,5 +661,79 @@ describe('Dates section API (v4.0.0)', () => {
       plannedFit.pieces.map((p: { name: string }) => p.name),
       ['Ivory Kurta', 'Beige Palazzo', 'Gold Juttis', 'Pearl Earrings']
     );
+  });
+
+  it('guards Surprise Mode mutations from partner, enforces safe raster MIMEs, and isolates same-title Drive folders', async () => {
+    const { a, b } = await pairedCouple(
+      srv.base,
+      { email: 'surp.her@example.com', name: 'Sneha', gender: 'female' },
+      { email: 'surp.him@example.com', name: 'Kavy', gender: 'male' }
+    );
+
+    const connRes = await a.get('/api/dates/drive/connect');
+    const state = new URL(connRes.body.authUrl).searchParams.get('state')!;
+    const nonceCookie = (connRes.cookies || []).find((c) => c.startsWith('duosync_drive_nonce='));
+    await fetch(`${srv.base}/api/dates/drive/callback?code=sample-auth-code&state=${encodeURIComponent(state)}`, {
+      redirect: 'manual',
+      headers: nonceCookie ? { Cookie: nonceCookie } : undefined,
+    });
+
+    // Creator A creates an active surprise upcoming date
+    const upRes = await a.post('/api/dates/upcoming', {
+      title: 'Secret Sunset Rooftop',
+      plannedDate: '2099-04-12',
+      isSurprise: true,
+      checklist: [{ id: 'c1', text: 'Book corner table', done: false }],
+    });
+    assert.equal(upRes.status, 201);
+    const upId = upRes.body.bundle.upcoming[0].id as string;
+
+    // Non-creator partner B must be blocked from mutating, deleting, reminding, or converting active surprise dates
+    const patchB = await b.patch(`/api/dates/upcoming/${upId}`, { venue: 'Leaked!' });
+    assert.equal(patchB.status, 403);
+    const delB = await b.del(`/api/dates/upcoming/${upId}`);
+    assert.equal(delB.status, 403);
+    const remB = await b.put(`/api/dates/upcoming/${upId}/checklist/c1/reminder`, {
+      remindAt: '2099-04-11T12:00:00.000Z',
+      timezone: 'Asia/Kolkata',
+      notifyScope: 'self',
+    });
+    assert.equal(remB.status, 403);
+    const convB = await b.post(`/api/dates/upcoming/${upId}/to-memory`, {});
+    assert.equal(convB.status, 403);
+
+    // Same-title memories allocate distinct [8hex] Drive folder names
+    const m1 = await a.post('/api/dates/memories', { title: 'Coffee Date', memoryDate: '2026-10-05' });
+    const m2 = await a.post('/api/dates/memories', { title: 'Coffee Date', memoryDate: '2026-10-12' });
+    assert.equal(m1.status, 201);
+    assert.equal(m2.status, 201);
+    const m1Id = m1.body.id as string;
+    const m2Id = m2.body.id as string;
+
+    const svgReject = await a.post('/api/dates/photos/upload-init', {
+      targetType: 'memory',
+      targetId: m1Id,
+      fileName: 'xss.svg',
+      mimeType: 'image/svg+xml',
+    });
+    assert.equal(svgReject.status, 400);
+
+    const okInit1 = await a.post('/api/dates/photos/upload-init', {
+      targetType: 'memory',
+      targetId: m1Id,
+      fileName: 'a.jpg',
+      mimeType: 'image/jpeg',
+    });
+    const okInit2 = await a.post('/api/dates/photos/upload-init', {
+      targetType: 'memory',
+      targetId: m2Id,
+      fileName: 'b.jpg',
+      mimeType: 'image/jpeg',
+    });
+    assert.equal(okInit1.status, 200);
+    assert.equal(okInit2.status, 200);
+    assert.notEqual(okInit1.body.folderId, okInit2.body.folderId);
+    assert.ok(driveCalls.includes(`ensureFolder:Coffee Date [${m1Id.slice(0, 8)}]`));
+    assert.ok(driveCalls.includes(`ensureFolder:Coffee Date [${m2Id.slice(0, 8)}]`));
   });
 });

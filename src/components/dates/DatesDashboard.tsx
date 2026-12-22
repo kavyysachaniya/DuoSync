@@ -133,6 +133,13 @@ export const DatesDashboard: React.FC<DatesDashboardProps> = ({
     [bundle, selectedMemoryId]
   );
 
+  useEffect(() => {
+    if (memorySheetOpen && selectedMemoryId && bundle && !bundle.memories.some((m) => m.id === selectedMemoryId)) {
+      setMemorySheetOpen(false);
+      setSelectedMemoryId(null);
+    }
+  }, [memorySheetOpen, selectedMemoryId, bundle]);
+
   const activeRequests = useMemo(
     () => (bundle?.requests ?? []).filter((r) => r.status === 'pending' || r.status === 'countered'),
     [bundle]
@@ -551,7 +558,7 @@ export const DatesDashboard: React.FC<DatesDashboardProps> = ({
         <DateIdeasView
           ideas={data.ideas}
           drive={data.drive}
-          hasPartner={Boolean(partnerName)}
+          hasPartner={Boolean(partnerId)}
           todayDate={todayDate}
           searchQuery={searchQuery}
           vibeFilter={vibeFilter}

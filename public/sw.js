@@ -66,7 +66,13 @@ self.addEventListener('notificationclick', (event) => {
   const url = safePath(event.notification.data && event.notification.data.url);
   event.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(async (windows) => {
-      const open = windows.find((w) => new URL(w.url).origin === self.location.origin);
+      const open = windows.find((w) => {
+        try {
+          return new URL(w.url).origin === self.location.origin;
+        } catch {
+          return false;
+        }
+      });
       if (!open) return self.clients.openWindow(url);
       await open.focus();
       open.postMessage({ type: 'duosync:open', url });
@@ -109,16 +115,22 @@ function isHtmlResponse(res) {
 }
 
 function cacheResponse(request, res, cacheRootFallback) {
-  if (!res || res.status !== 200 || res.type !== 'basic') return;
+  if (!res || res.status !== 200 || res.type !== 'basic') return Promise.resolve();
   const copy = res.clone();
   const rootCopy = cacheRootFallback ? res.clone() : null;
-  caches.open(CACHE_NAME).then((cache) => {
-    cache.put(request, copy);
-    if (rootCopy) cache.put(new URL('/', self.location.origin).href, rootCopy);
-  });
+  const reqToStore = isHtmlResponse(res) ? new URL('/', self.location.origin).href : request;
+  return caches
+    .open(CACHE_NAME)
+    .then(async (cache) => {
+      await cache.put(reqToStore, copy);
+      if (rootCopy && reqToStore !== new URL('/', self.location.origin).href) {
+        await cache.put(new URL('/', self.location.origin).href, rootCopy);
+      }
+    })
+    .catch(() => {});
 }
 
-// Navigation: network-first (never cache broken error HTML); hashed /assets/*: cache-first when valid non-HTML.
+// Navigation: network-first (never cache broken error HTML or sensitive query tokens); hashed /assets/*: cache-first when valid non-HTML.
 self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
   if (event.request.headers?.has?.('range')) return;
@@ -140,7 +152,7 @@ self.addEventListener('fetch', (event) => {
             if (networkResponse && networkResponse.status === 200 && isHtmlResponse(networkResponse)) {
               return new Response('Chunk unavailable', { status: 404, headers: { 'Content-Type': 'text/plain' } });
             }
-            cacheResponse(event.request, networkResponse, false);
+            event.waitUntil(cacheResponse(event.request, networkResponse, false));
             return networkResponse;
           })
           .catch(() => {
@@ -157,10 +169,10 @@ self.addEventListener('fetch', (event) => {
       .then((networkResponse) => {
         if (isNav) {
           if (isHtmlResponse(networkResponse)) {
-            cacheResponse(event.request, networkResponse, url.pathname !== '/');
+            event.waitUntil(cacheResponse(event.request, networkResponse, url.pathname !== '/'));
           }
         } else if (!isHtmlResponse(networkResponse)) {
-          cacheResponse(event.request, networkResponse, false);
+          event.waitUntil(cacheResponse(event.request, networkResponse, false));
         }
         return networkResponse;
       })

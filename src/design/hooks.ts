@@ -16,7 +16,6 @@ export function useMediaQuery(query: string): boolean {
 }
 
 export const useIsDesktop = () => useMediaQuery('(min-width: 640px)');
-export const useIsTablet = () => useMediaQuery('(min-width: 768px)');
 
 /** Today's date (YYYY-MM-DD) on this device, moving on at midnight and after the app has slept. */
 export function useToday(): string {

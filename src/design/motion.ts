@@ -86,27 +86,6 @@ export const list = {
   } as Variants,
 };
 
-/** Switching screens: smooth crossfade + gentle rise so transitions stay brisk and fluid. */
-export const screen: Variants = {
-  hidden: { opacity: 0, y: 10 },
-  show: { opacity: 1, y: 0, transition: { duration: duration.base, ease: ease.ios } },
-  exit: { opacity: 0, y: -5, transition: { duration: duration.fast, ease: ease.ios } },
-};
-
-/** Subtle mask-wipe reveal for hero images, collage covers, and headings. */
-export const maskedReveal: Variants = {
-  hidden: (reduced: boolean) =>
-    reduced
-      ? { opacity: 0 }
-      : { opacity: 0, y: 8, clipPath: 'inset(6% 0% 0% 0% round 16px)' },
-  show: {
-    opacity: 1,
-    y: 0,
-    clipPath: 'inset(0% 0% 0% 0% round 16px)',
-    transition: { duration: 0.34, ease: ease.out },
-  },
-};
-
 /** Press feedback shared by every tappable surface. */
 export const press = {
   whileTap: { scale: 0.97 },

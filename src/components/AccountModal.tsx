@@ -120,7 +120,8 @@ function parseDeviceLabel(ua: string): string {
 
 function csvCell(v: unknown): string {
   const s = v === null || v === undefined ? '' : String(v);
-  return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  const safe = /^[=+\-@\t\r]/.test(s) ? `'${s}` : s;
+  return /[",\n\r]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
 }
 
 function triggerDownload(filename: string, content: string, mime: string) {
@@ -211,7 +212,10 @@ export const AccountModal: React.FC<AccountModalProps> = ({
     api.dates
       .bundle()
       .then((b) => setDriveInfo(b.drive))
-      .catch(() => setDriveInfo({ oauthConfigured: true, status: 'disconnected', googleEmail: '' }));
+      .catch(() => {
+        setDriveInfo({ oauthConfigured: false, status: 'disconnected', googleEmail: '' });
+        setDriveError('Could not check Google Drive status right now.');
+      });
 
     const onReturn = () => {
       if (document.visibilityState === 'visible') setDriveBusy(false);
@@ -258,6 +262,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
   const [sessionsError, setSessionsError] = useState<string | null>(null);
   const [revokingId, setRevokingId] = useState<string | null>(null);
   const [loggingOutAll, setLoggingOutAll] = useState(false);
+  const [confirmLogoutAll, setConfirmLogoutAll] = useState(false);
 
   const [exportOpen, setExportOpen] = useState(false);
   const [exportBusy, setExportBusy] = useState<'csv' | 'json' | null>(null);
@@ -304,6 +309,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
     setPwDone(false);
     setSessionsOpen(false);
     setSessionsError(null);
+    setConfirmLogoutAll(false);
     setExportOpen(false);
     setExportNote(null);
   }, [isOpen]);
@@ -486,7 +492,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
       await api.auth.reauth(deletePassword);
       await api.auth.deleteAccount(deleteConfirmName.trim());
       void disablePush({ tellServer: false });
-      api.auth.logout().finally(onSignOut);
+      onSignOut();
     } catch (err) {
       setDeleteError(message(err, 'Failed to delete user data.'));
       setDeletingData(false);
@@ -1173,15 +1179,36 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                         ))}
                       </ul>
                     )}
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      block
-                      loading={loggingOutAll}
-                      onClick={handleLogoutAllDevices}
-                    >
-                      Log Out All Devices
-                    </Button>
+                    {confirmLogoutAll ? (
+                      <div className="grid grid-cols-2 gap-2">
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          disabled={loggingOutAll}
+                          onClick={() => setConfirmLogoutAll(false)}
+                        >
+                          Keep Signed In
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="danger"
+                          loading={loggingOutAll}
+                          onClick={handleLogoutAllDevices}
+                        >
+                          Confirm Log Out All
+                        </Button>
+                      </div>
+                    ) : (
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        block
+                        loading={loggingOutAll}
+                        onClick={() => setConfirmLogoutAll(true)}
+                      >
+                        Log Out All Devices
+                      </Button>
+                    )}
                   </div>
                 )}
               </div>

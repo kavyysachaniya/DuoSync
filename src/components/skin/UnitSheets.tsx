@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { UnitEdit, UnitInput } from '../../services/apiClient';
+import { purchaseDateError } from '../../../shared/inventory';
 import { CareUnit } from '../../types';
 import { DuoDatePicker } from '../ui/DuoDatePicker';
 import { Button, Field, InlineError, Sheet, TextArea, TextInput, useToast } from '../ui';
@@ -143,6 +144,23 @@ export const UnitEditSheet: React.FC<EditProps> = ({ open, onClose, unit, label,
   const names: Record<DateKey, string> = { orderedOn: 'Ordered', deliveredOn: 'Delivered', openedOn: 'Opened', finishedOn: 'Finished', expiryOn: 'Expires' };
 
   const save = async () => {
+    const problem = purchaseDateError({
+      orderedOn: dates.orderedOn || null,
+      deliveredOn: dates.deliveredOn || null,
+      openedOn: show.openedOn ? dates.openedOn || null : null,
+    });
+    if (problem) {
+      setError(problem);
+      return;
+    }
+    if (show.finishedOn && !dates.finishedOn) {
+      setError('A finished bottle needs a finish date.');
+      return;
+    }
+    if (show.finishedOn && dates.finishedOn && dates.openedOn && dates.finishedOn < dates.openedOn) {
+      setError('Finish date cannot be before opening date.');
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
@@ -216,7 +234,7 @@ export const UnitEditSheet: React.FC<EditProps> = ({ open, onClose, unit, label,
         {confirm === 'delete' ? (
           <div className="flex gap-2">
             <Button variant="secondary" block onClick={() => setConfirm(null)}>Cancel</Button>
-            <Button variant="danger" block loading={busy} onClick={async () => { setBusy(true); try { await onDelete(unit.id); onClose(); } finally { setBusy(false); } }}>Delete record</Button>
+            <Button variant="danger" block loading={busy} onClick={async () => { setBusy(true); try { if (await onDelete(unit.id)) onClose(); } finally { setBusy(false); } }}>Delete record</Button>
           </div>
         ) : (
           <Button variant="ghost" block className="text-rose-300 hover:text-rose-200" onClick={() => setConfirm('delete')}>Delete this record (added by mistake)</Button>

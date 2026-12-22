@@ -214,6 +214,7 @@ export function formatShortDateLabel(ymd: string): string {
 export function formatTime12h(hhmm: string | null | undefined): string {
   if (!hhmm || !/^\d{2}:\d{2}$/.test(hhmm)) return '';
   const [h, m] = hhmm.split(':').map(Number);
+  if (h < 0 || h > 23 || m < 0 || m > 59) return '';
   const period = h >= 12 ? 'PM' : 'AM';
   const hour12 = h % 12 === 0 ? 12 : h % 12;
   return `${hour12}:${String(m).padStart(2, '0')} ${period}`;
@@ -266,21 +267,26 @@ export function buildDateIcsContent(opts: {
     `UID:duosync-date-${opts.id}@duosync`,
     `DTSTAMP:${nowStamp}`,
   ];
+  let isValidTime = false;
   if (opts.plannedTime && /^\d{2}:\d{2}$/.test(opts.plannedTime)) {
     const [h, m] = opts.plannedTime.split(':').map(Number);
-    const startHhmmss = `${String(h).padStart(2, '0')}${String(m).padStart(2, '0')}00`;
-    const endHour = (h + 2) % 24;
-    const endDate =
-      h + 2 >= 24
-        ? new Date(Date.parse(`${opts.plannedDate}T12:00:00Z`) + 86_400_000)
-            .toISOString()
-            .slice(0, 10)
-            .replace(/-/g, '')
-        : yyyymmdd;
-    const endHhmmss = `${String(endHour).padStart(2, '0')}${String(m).padStart(2, '0')}00`;
-    lines.push(`DTSTART:${yyyymmdd}T${startHhmmss}`);
-    lines.push(`DTEND:${endDate}T${endHhmmss}`);
-  } else {
+    if (h >= 0 && h <= 23 && m >= 0 && m <= 59) {
+      isValidTime = true;
+      const startHhmmss = `${String(h).padStart(2, '0')}${String(m).padStart(2, '0')}00`;
+      const endHour = (h + 2) % 24;
+      const endDate =
+        h + 2 >= 24
+          ? new Date(Date.parse(`${opts.plannedDate}T12:00:00Z`) + 86_400_000)
+              .toISOString()
+              .slice(0, 10)
+              .replace(/-/g, '')
+          : yyyymmdd;
+      const endHhmmss = `${String(endHour).padStart(2, '0')}${String(m).padStart(2, '0')}00`;
+      lines.push(`DTSTART:${yyyymmdd}T${startHhmmss}`);
+      lines.push(`DTEND:${endDate}T${endHhmmss}`);
+    }
+  }
+  if (!isValidTime) {
     const nextDay = new Date(Date.parse(`${opts.plannedDate}T12:00:00Z`) + 86_400_000)
       .toISOString()
       .slice(0, 10)
@@ -374,11 +380,15 @@ export function computeRelationshipMilestones(
         }
       : null;
 
+  const annivDateForYear = (year: number) => {
+    const lastDay = new Date(Date.UTC(year, sm, 0)).getUTCDate();
+    return `${year}-${String(sm).padStart(2, '0')}-${String(Math.min(sd, lastDay)).padStart(2, '0')}`;
+  };
   let nextAnnivYear = ty;
-  let annivIso = `${nextAnnivYear}-${String(sm).padStart(2, '0')}-${String(sd).padStart(2, '0')}`;
+  let annivIso = annivDateForYear(nextAnnivYear);
   if (annivIso <= todayDate) {
     nextAnnivYear += 1;
-    annivIso = `${nextAnnivYear}-${String(sm).padStart(2, '0')}-${String(sd).padStart(2, '0')}`;
+    annivIso = annivDateForYear(nextAnnivYear);
   }
   const annivNum = Math.max(1, nextAnnivYear - sy);
   const annivDaysUntil = Math.max(0, Math.round((Date.parse(`${annivIso}T12:00:00Z`) - todayMs) / 86_400_000));

@@ -39,7 +39,7 @@ interface CareChecklistSheetProps {
   products: CareProduct[];
   schedules: CareRoutineSchedule[];
   completionsMap: Record<string, { completed: boolean }>;
-  onToggleCompletion: (productId: string, date: string, completed: boolean, slot?: CareRoutineSlot) => Promise<void>;
+  onToggleCompletion: (productId: string, date: string, completed: boolean, slot?: CareRoutineSlot) => Promise<boolean | void>;
   onSaveSchedule: (input: {
     slot: CareRoutineSlot;
     enabled?: boolean;
@@ -396,7 +396,7 @@ export const CareChecklistSheet: React.FC<CareChecklistSheetProps> = ({
     setSaving(true);
     try {
       const todayPlanForSync = resolveCareDayPlan(draft, activeProducts, todayJsDay, slot);
-      await onSaveSchedule({
+      const saved = await onSaveSchedule({
         slot,
         enabled: true,
         remindEnabled: draft.remindEnabled,
@@ -406,7 +406,7 @@ export const CareChecklistSheet: React.FC<CareChecklistSheetProps> = ({
         highlightedProductId: todayPlanForSync.highlightedProductId,
         dayPlans: draft.dayPlans ?? {},
       });
-      toast(`${slot === 'night' ? 'Night' : 'Day'} routine settings saved`);
+      if (saved) toast(`${slot === 'night' ? 'Night' : 'Day'} routine settings saved`);
     } catch (err) {
       toast(err instanceof Error ? err.message : 'Could not save routine schedule.', 'error');
     } finally {

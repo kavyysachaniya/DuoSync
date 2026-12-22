@@ -54,9 +54,10 @@ export async function verifyPassword(password: string, stored: string): Promise<
 }
 
 /** Burn comparable time when the account does not exist so timing does not reveal registered emails. */
-const DUMMY_HASH_PROMISE = hashPassword('duosync-dummy-password-for-timing');
+let dummyHashPromise: Promise<string> | null = null;
 export async function fakeVerify(password: string): Promise<void> {
-  await verifyPassword(password, await DUMMY_HASH_PROMISE);
+  dummyHashPromise ??= hashPassword('duosync-dummy-password-for-timing');
+  await verifyPassword(password, await dummyHashPromise);
 }
 
 export function validatePasswordStrength(password: string, email: string): string | null {
@@ -123,7 +124,13 @@ export function readCookie(req: Request, name: string): string | null {
   for (const part of header.split(';')) {
     const idx = part.indexOf('=');
     if (idx === -1) continue;
-    if (part.slice(0, idx).trim() === name) return decodeURIComponent(part.slice(idx + 1).trim());
+    if (part.slice(0, idx).trim() === name) {
+      try {
+        return decodeURIComponent(part.slice(idx + 1).trim());
+      } catch {
+        return null;
+      }
+    }
   }
   return null;
 }

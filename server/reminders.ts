@@ -4,11 +4,11 @@ import {
   careRoutineReminderEmail,
   cycleReminderEmail,
   emailProviderConfigured,
-  partnerCycleAlertEmail,
   partnerCycleReminderEmail,
   sendEmail,
   vitalsReminderEmail,
 } from './email.js';
+import { bumpUser } from './membership.js';
 import { createDueOutfitReminders, pushOutfitReminders } from './outfitReminders.js';
 import { sendPush, vapidConfig } from './pushDelivery.js';
 import { sendDueUpcomingDateReminders } from './dateReminders.js';
@@ -139,6 +139,39 @@ export async function sendDueCycleReminders(now: Date = new Date()): Promise<{ d
     JOIN user_profiles up ON up.user_id = s.user_id AND up.gender = 'female'
     LEFT JOIN reminder_preferences rp ON rp.user_id = s.user_id`;
 
+  if (candidates.length === 0) return result;
+
+  const candidateIds = candidates.map((c) => c.user_id as string);
+  const [allPeriodRows, allPartnerRows] = await Promise.all([
+    sql`SELECT * FROM user_cycle_periods WHERE user_id = ANY(${candidateIds}::uuid[]) ORDER BY start_date ASC`,
+    sql`
+      SELECT wm_self.user_id AS owner_id,
+             wm_other.user_id AS partner_id,
+             pu.email AS partner_email,
+             coalesce(prp.partner_cycle_email_alerts, false) AS partner_email_enabled,
+             coalesce(prp.partner_cycle_alerts, false) AS partner_opt_in,
+             EXISTS (SELECT 1 FROM push_subscriptions pp WHERE pp.user_id = wm_other.user_id AND pp.active) AS partner_has_push
+      FROM workspace_members wm_self
+      JOIN workspace_members wm_other
+        ON wm_other.workspace_id = wm_self.workspace_id AND wm_other.user_id <> wm_self.user_id
+      JOIN users pu ON pu.id = wm_other.user_id
+      LEFT JOIN reminder_preferences prp ON prp.user_id = wm_other.user_id
+      WHERE wm_self.user_id = ANY(${candidateIds}::uuid[])`,
+  ]);
+
+  const periodsByUser = new Map<string, ReturnType<typeof toCyclePeriod>[]>();
+  for (const row of allPeriodRows) {
+    const uid = row.user_id as string;
+    const list = periodsByUser.get(uid);
+    const parsed = toCyclePeriod(row);
+    if (list) list.push(parsed);
+    else periodsByUser.set(uid, [parsed]);
+  }
+  const partnerByOwner = new Map<string, Record<string, any>>();
+  for (const pr of allPartnerRows) {
+    partnerByOwner.set(pr.owner_id as string, pr);
+  }
+
   for (const person of candidates) {
     let todayLocal: string;
     try {
@@ -147,9 +180,7 @@ export async function sendDueCycleReminders(now: Date = new Date()): Promise<{ d
       todayLocal = localClock(now, 'UTC').date;
     }
 
-    const periodRows = await sql`
-      SELECT * FROM user_cycle_periods WHERE user_id = ${person.user_id} ORDER BY start_date ASC`;
-    const periods = periodRows.map(toCyclePeriod);
+    const periods = periodsByUser.get(person.user_id as string) ?? [];
     const settings = toCycleSettings(person);
     const summary = computeCycleSummary(periods, settings, todayLocal);
 
@@ -205,19 +236,7 @@ export async function sendDueCycleReminders(now: Date = new Date()): Promise<{ d
     // 2. Partner 2-day pre-period heads-up (when shared and opted in by her or partner)
     const prevPartnerReminded = ymd(person.last_partner_reminded_for_start);
     if (person.share_with_partner !== false && prevPartnerReminded !== summary.nextPeriodStart) {
-      const [partnerRow] = await sql`
-        SELECT wm_other.user_id AS partner_id,
-               pu.email AS partner_email,
-               coalesce(prp.partner_cycle_email_alerts, false) AS partner_email_enabled,
-               coalesce(prp.partner_cycle_alerts, false) AS partner_opt_in,
-               EXISTS (SELECT 1 FROM push_subscriptions pp WHERE pp.user_id = wm_other.user_id AND pp.active) AS partner_has_push
-        FROM workspace_members wm_self
-        JOIN workspace_members wm_other
-          ON wm_other.workspace_id = wm_self.workspace_id AND wm_other.user_id <> wm_self.user_id
-        JOIN users pu ON pu.id = wm_other.user_id
-        LEFT JOIN reminder_preferences prp ON prp.user_id = wm_other.user_id
-        WHERE wm_self.user_id = ${person.user_id}
-        LIMIT 1`;
+      const partnerRow = partnerByOwner.get(person.user_id as string);
 
       const pushAllowed = Boolean((person.notify_partner_on_log || partnerRow?.partner_opt_in) && pushReady && partnerRow?.partner_has_push);
       const emailAllowed = Boolean(partnerRow?.partner_email_enabled && emailReady && partnerRow?.partner_email);
@@ -254,6 +273,7 @@ export async function sendDueCycleReminders(now: Date = new Date()): Promise<{ d
             )
             ON CONFLICT (recipient_id, dedupe_key) DO NOTHING
             RETURNING id`;
+          if (notifRow?.id) await bumpUser(sql, partnerRow.partner_id as string);
 
           if (pushAllowed) {
             const pDel = await sendPush(partnerRow.partner_id, {
@@ -290,8 +310,6 @@ export async function sendDueCycleReminders(now: Date = new Date()): Promise<{ d
 
   return result;
 }
-
-export { partnerCycleAlertEmail };
 
 /** Sends Day/Night personal-care routine reminders matching the user's weekday and highlighted product. */
 export async function sendDueCareRoutineReminders(now: Date = new Date()): Promise<{ due: number; sent: number }> {
@@ -405,13 +423,41 @@ export async function sendDueCareRoutineReminders(now: Date = new Date()): Promi
   return result;
 }
 
+async function safeSweep<T>(label: string, fn: () => Promise<T>, fallback: T): Promise<T> {
+  try {
+    return await fn();
+  } catch (err) {
+    console.error(`[cron] ${label} failed:`, err instanceof Error ? err.message : err);
+    return fallback;
+  }
+}
+
 /** Everything the scheduled job does (runs inside the single Vercel cron sweep). */
 export async function runScheduledReminders(now: Date = new Date()) {
-  const vitals = await sendDueVitalsReminders(now);
-  const outfit = await createDueOutfitReminders();
-  await pushOutfitReminders(outfit);
-  const cycle = await sendDueCycleReminders(now);
-  const care = await sendDueCareRoutineReminders(now);
-  const dates = await sendDueUpcomingDateReminders(now);
+  const vitals = await safeSweep('vitals', () => sendDueVitalsReminders(now), { due: 0, sent: 0 });
+  const outfit = await safeSweep('outfits', () => createDueOutfitReminders(), []);
+  if (outfit.length > 0) await safeSweep('outfit-push', () => pushOutfitReminders(outfit), undefined);
+  const cycle = await safeSweep('cycle', () => sendDueCycleReminders(now), { due: 0, sent: 0 });
+  const care = await safeSweep('care', () => sendDueCareRoutineReminders(now), { due: 0, sent: 0 });
+  const dates = await safeSweep('dates', () => sendDueUpcomingDateReminders(now), {
+    due: 0,
+    sent: 0,
+    twoDaysSent: 0,
+    oneDaySent: 0,
+    checklistDue: 0,
+    checklistSent: 0,
+  });
+  // Periodic expired-row cleanup so sessions, email tokens, and rate-limit buckets don't grow unbounded
+  await safeSweep(
+    'housekeeping',
+    async () => {
+      await Promise.all([
+        sql`DELETE FROM rate_limits WHERE window_start < now() - interval '2 days'`,
+        sql`DELETE FROM email_tokens WHERE expires_at < now() - interval '1 day'`,
+        sql`DELETE FROM sessions WHERE (revoked_at IS NOT NULL OR expires_at < now()) AND expires_at < now() - interval '7 days'`,
+      ]);
+    },
+    undefined
+  );
   return { vitals, outfitReminders: outfit.length, cycle, care, dates };
 }

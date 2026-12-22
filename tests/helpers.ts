@@ -59,6 +59,7 @@ export interface Reply<T = any> {
   status: number;
   body: T;
   cookie: string | null;
+  cookies?: string[];
 }
 
 export class Client {
@@ -72,7 +73,8 @@ export class Client {
     const cookie = opts.cookie === undefined ? this.refreshCookie : opts.cookie;
     if (cookie) headers.Cookie = cookie;
     const res = await fetch(this.base + url, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
-    const set = res.headers.getSetCookie?.().find((c) => c.startsWith('duosync_rt='));
+    const allCookies = res.headers.getSetCookie?.() ?? [];
+    const set = allCookies.find((c) => c.startsWith('duosync_rt='));
     const text = await res.text();
     let parsed: any = text;
     try {
@@ -80,7 +82,7 @@ export class Client {
     } catch {
       /* non-JSON */
     }
-    return { status: res.status, body: parsed, cookie: set ? set.split(';')[0] : null };
+    return { status: res.status, body: parsed, cookie: set ? set.split(';')[0] : null, cookies: allCookies.map((c) => c.split(';')[0]) };
   }
   get = <T = any>(url: string) => this.call<T>('GET', url);
   post = <T = any>(url: string, body?: unknown) => this.call<T>('POST', url, body ?? {});

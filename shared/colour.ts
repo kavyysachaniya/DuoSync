@@ -19,10 +19,15 @@ export const DEFAULT_WARDROBE_COLORS: ReadonlyArray<ColourOptionLike> = [
   { name: 'Earth Brown', hex: '#8D5B3C' },
 ];
 
+function hasWholeColourToken(haystack: string, needle: string): boolean {
+  const escaped = needle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`(?:^|[\\s/-])${escaped}(?:$|[\\s/-])`, 'i').test(haystack);
+}
+
 /**
  * Colours are typed freely or saved by name, while the filter offers named presets.
  * A typed "Navy" or "Cream" therefore matches "Navy Blue" or "Beige / Cream",
- * and a longer "Off-White" matches "White".
+ * and a longer "Off-White" matches "White", without false substring hits inside unrelated words.
  */
 export function matchesColour(typed: string, preset: string): boolean {
   const own = typed.trim().toLowerCase();
@@ -31,7 +36,8 @@ export function matchesColour(typed: string, preset: string): boolean {
     .toLowerCase()
     .split('/')
     .map((name) => name.trim())
-    .some((name) => own.includes(name) || name.includes(own));
+    .filter(Boolean)
+    .some((name) => own === name || hasWholeColourToken(own, name) || hasWholeColourToken(name, own));
 }
 
 export const NAMED_COLOUR_HEX: Record<string, string> = {
@@ -163,6 +169,8 @@ export function extractHexColour(value?: string | null): string | null {
   return null;
 }
 
+const SAFE_RGB_REGEX = /^rgba?\(\s*(?:\d{1,3})\s*,\s*(?:\d{1,3})\s*,\s*(?:\d{1,3})(?:\s*,\s*(?:0|1|0?\.\d+))?\s*\)$/i;
+
 /** Resolves a saved colour label, custom workspace colour, hex code, or `rgb(...)` value to CSS colour. */
 export function resolveColourHex(
   colorStr?: string | null,
@@ -177,7 +185,7 @@ export function resolveColourHex(
   }
   const hex = extractHexColour(trimmed);
   if (hex) return hex;
-  if (lowered.startsWith('rgb')) return trimmed;
+  if (SAFE_RGB_REGEX.test(trimmed)) return trimmed;
   return NAMED_COLOUR_HEX[lowered] || null;
 }
 

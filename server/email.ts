@@ -50,6 +50,8 @@ function getGmailTransporter(user: string, pass: string): GmailTransporter {
       host: 'smtp.gmail.com',
       port: 465,
       secure: true,
+      connectionTimeout: 10_000,
+      socketTimeout: 10_000,
       auth: { user, pass },
     });
     cachedGmailKey = cacheKey;
@@ -78,6 +80,7 @@ export async function sendEmail(message: OutgoingEmail): Promise<EmailResult> {
         method: 'POST',
         headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
         body: JSON.stringify({ from, to: [message.to], subject: message.subject, text: message.text, html: message.html }),
+        signal: AbortSignal.timeout(10_000),
       });
       if (!res.ok) {
         console.error('[email] Resend rejected message:', res.status, await res.text().catch(() => ''));

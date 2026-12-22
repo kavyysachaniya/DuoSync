@@ -131,7 +131,6 @@ export const UpcomingDatesView: React.FC<UpcomingDatesViewProps> = ({
   const [description, setDescription] = useState('');
   const [status, setStatus] = useState<UpcomingDateStatus>('planned');
   const [remindDayBefore, setRemindDayBefore] = useState(true);
-  const [remindSameDay, setRemindSameDay] = useState(true);
   const [isSurprise, setIsSurprise] = useState(false);
   const [checklist, setChecklist] = useState<DateChecklistItem[]>([]);
   const [newFormTask, setNewFormTask] = useState('');
@@ -290,7 +289,6 @@ export const UpcomingDatesView: React.FC<UpcomingDatesViewProps> = ({
     setDescription(d?.description || '');
     setStatus(d?.status || 'planned');
     setRemindDayBefore(d ? d.remindDayBefore : true);
-    setRemindSameDay(d ? d.remindSameDay : true);
     setIsSurprise(d ? Boolean(d.isSurprise) : false);
     setChecklist(d?.checklist ?? []);
     setNewFormTask('');
@@ -378,7 +376,7 @@ export const UpcomingDatesView: React.FC<UpcomingDatesViewProps> = ({
         description: description.trim(),
         status,
         remindDayBefore,
-        remindSameDay,
+        remindSameDay: selectedDate ? selectedDate.remindSameDay : false,
         isSurprise,
         checklist: nextChecklist,
         customFields: cleanCustom,
@@ -401,23 +399,47 @@ export const UpcomingDatesView: React.FC<UpcomingDatesViewProps> = ({
     }
   };
 
-  const clearOptimistic = (id: string) =>
+  const optSeqRef = useRef<Record<string, Partial<Record<'status' | 'checklist' | 'remindDayBefore', number>>>>({});
+
+  const applyOptimistic = (
+    id: string,
+    field: 'status' | 'checklist' | 'remindDayBefore',
+    patch: Partial<UpcomingDateDoc>
+  ): number => {
+    const prevMap = optSeqRef.current[id] ?? {};
+    const seq = (prevMap[field] ?? 0) + 1;
+    optSeqRef.current[id] = { ...prevMap, [field]: seq };
+    setOptimisticPatch((cur) => ({ ...cur, [id]: { ...cur[id], ...patch } }));
+    return seq;
+  };
+
+  const clearOptimisticField = (
+    id: string,
+    field: 'status' | 'checklist' | 'remindDayBefore',
+    seq: number
+  ) => {
+    if (optSeqRef.current[id]?.[field] !== seq) return;
     setOptimisticPatch((cur) => {
-      if (!(id in cur)) return cur;
+      const existing = cur[id];
+      if (!existing || !(field in existing)) return cur;
+      const nextEntry = { ...existing };
+      delete nextEntry[field];
       const next = { ...cur };
-      delete next[id];
+      if (Object.keys(nextEntry).length === 0) delete next[id];
+      else next[id] = nextEntry;
       return next;
     });
+  };
 
   const handleStatusChange = async (d: UpcomingDateDoc, nextStatus: UpcomingDateStatus) => {
-    setOptimisticPatch((cur) => ({ ...cur, [d.id]: { ...cur[d.id], status: nextStatus } }));
+    const seq = applyOptimistic(d.id, 'status', { status: nextStatus });
     try {
       const next = await api.dates.updateUpcoming(d.id, { status: nextStatus });
       onBundleChange(next);
     } catch (err) {
       toast(err instanceof Error ? err.message : 'Could not update status.', 'error');
     } finally {
-      clearOptimistic(d.id);
+      clearOptimisticField(d.id, 'status', seq);
     }
   };
 
@@ -425,14 +447,14 @@ export const UpcomingDatesView: React.FC<UpcomingDatesViewProps> = ({
     const nextList = d.checklist.map((item) =>
       item.id === itemId ? { ...item, done: !item.done } : item
     );
-    setOptimisticPatch((cur) => ({ ...cur, [d.id]: { ...cur[d.id], checklist: nextList } }));
+    const seq = applyOptimistic(d.id, 'checklist', { checklist: nextList });
     try {
       const next = await api.dates.updateUpcoming(d.id, { checklist: nextList });
       onBundleChange(next);
     } catch (err) {
       toast(err instanceof Error ? err.message : 'Could not update checklist.', 'error');
     } finally {
-      clearOptimistic(d.id);
+      clearOptimisticField(d.id, 'checklist', seq);
     }
   };
 
@@ -444,7 +466,7 @@ export const UpcomingDatesView: React.FC<UpcomingDatesViewProps> = ({
       { id: `chk-${Date.now().toString(36)}-${d.checklist.length}`, text: text.slice(0, 120), done: false },
     ].slice(0, 25);
     setInlineTask('');
-    setOptimisticPatch((cur) => ({ ...cur, [d.id]: { ...cur[d.id], checklist: nextList } }));
+    const seq = applyOptimistic(d.id, 'checklist', { checklist: nextList });
     try {
       const next = await api.dates.updateUpcoming(d.id, { checklist: nextList });
       onBundleChange(next);
@@ -452,27 +474,23 @@ export const UpcomingDatesView: React.FC<UpcomingDatesViewProps> = ({
       setInlineTask(text);
       toast(err instanceof Error ? err.message : 'Could not add checklist item.', 'error');
     } finally {
-      clearOptimistic(d.id);
+      clearOptimisticField(d.id, 'checklist', seq);
     }
   };
 
   const handleToggleReminders = async (d: UpcomingDateDoc) => {
-    const enable = !(d.remindDayBefore || d.remindSameDay);
-    setOptimisticPatch((cur) => ({
-      ...cur,
-      [d.id]: { ...cur[d.id], remindDayBefore: enable, remindSameDay: enable },
-    }));
+    const enable = !d.remindDayBefore;
+    const seq = applyOptimistic(d.id, 'remindDayBefore', { remindDayBefore: enable });
     toast(enable ? 'Reminders on (2d & 1d at 9:30 PM IST)' : 'Reminders muted');
     try {
       const next = await api.dates.updateUpcoming(d.id, {
         remindDayBefore: enable,
-        remindSameDay: enable,
       });
       onBundleChange(next);
     } catch (err) {
       toast(err instanceof Error ? err.message : 'Could not update reminders.', 'error');
     } finally {
-      clearOptimistic(d.id);
+      clearOptimisticField(d.id, 'remindDayBefore', seq);
     }
   };
 
@@ -980,12 +998,12 @@ export const UpcomingDatesView: React.FC<UpcomingDatesViewProps> = ({
                   disabled={busyId === active.id}
                   onClick={() => void handleToggleReminders(active)}
                   className={`h-8 px-3 rounded-full border text-[11px] font-semibold inline-flex items-center gap-1.5 cursor-pointer ${
-                    active.remindDayBefore || active.remindSameDay
+                    active.remindDayBefore
                       ? 'bg-accent-500/15 border-accent-400/35 text-accent-300'
                       : 'bg-white/[0.04] border-white/10 text-zinc-400'
                   }`}
                 >
-                  {active.remindDayBefore || active.remindSameDay ? (
+                  {active.remindDayBefore ? (
                     <>
                       <Bell className="w-3.5 h-3.5" />
                       <span>Reminders On</span>

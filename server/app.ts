@@ -17,7 +17,15 @@ const app = express();
 app.disable('x-powered-by');
 app.set('trust proxy', 1);
 
-app.use(express.json({ limit: '6mb' }));
+const largeJson = express.json({ limit: '6mb' });
+const defaultJson = express.json({ limit: '256kb' });
+app.use((req: Request, res: Response, next: NextFunction) => {
+  if (req.path === '/api/media' || req.path === '/media') {
+    largeJson(req, res, next);
+    return;
+  }
+  defaultJson(req, res, next);
+});
 
 // Security headers for every API response.
 app.use((_req, res, next) => {
@@ -93,7 +101,15 @@ app.use((err: any, _req: Request, res: Response, _next: NextFunction) => {
     res.status(409).json({ error: 'That already exists or conflicts with the current state.', code: 'conflict' });
     return;
   }
-  if (pg === '22P02' || pg === '22007' || pg === '22008') {
+  if (pg === '23503') {
+    res.status(409).json({ error: 'That item is referenced elsewhere and cannot be removed right now.', code: 'foreign_key_conflict' });
+    return;
+  }
+  if (pg === '40P01') {
+    res.status(503).json({ error: 'The server was busy updating data. Please retry.', code: 'deadlock_retry' });
+    return;
+  }
+  if (pg === '22P02' || pg === '22007' || pg === '22008' || pg === '2201W') {
     res.status(400).json({ error: 'A value in the request is not valid.', code: 'invalid_value' });
     return;
   }

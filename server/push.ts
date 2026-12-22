@@ -195,7 +195,6 @@ pushRouter.put(
     const switched =
       next.enabled !== current.vitalsEnabled ||
       next.emailEnabled !== currentEmail ||
-      next.dateEmailsEnabled !== currentDateEmails ||
       next.time !== current.vitalsTime ||
       next.zone !== current.timezone;
     await sql`

@@ -123,8 +123,8 @@ authRouter.post(
                             VALUES (${body.email}, ${passwordHash}, ${verify ? null : new Date().toISOString()}) RETURNING id`;
         await q`INSERT INTO user_profiles (user_id, display_name) VALUES (${u.id}, ${body.displayName ?? ''})`;
         return u.id as string;
-      }).catch((err) => {
-        if (String(err?.message || '').includes('users_email_key')) return null; // lost a registration race
+      }).catch((err: { code?: string; message?: string }) => {
+        if (err?.code === '23505' || String(err?.message || '').includes('users_email_key')) return null; // lost a registration race
         throw err;
       });
       if (created && verify) emailSent = await sendVerification(created, body.email);

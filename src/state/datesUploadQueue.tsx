@@ -64,10 +64,13 @@ export const DatesUploadProvider: React.FC<{
   const onNotifyRef = useRef(onNotify);
   onNotifyRef.current = onNotify;
   const hideTimerRef = useRef<number | null>(null);
+  const abortControllersRef = useRef<Map<string, AbortController>>(new Map());
 
   useEffect(() => {
     return () => {
       if (hideTimerRef.current != null) window.clearTimeout(hideTimerRef.current);
+      abortControllersRef.current.forEach((ctrl) => ctrl.abort());
+      abortControllersRef.current.clear();
       itemsRef.current.forEach((it) => URL.revokeObjectURL(it.previewUrl));
     };
   }, []);
@@ -92,22 +95,32 @@ export const DatesUploadProvider: React.FC<{
         const next = itemsRef.current.find((it) => it.status === 'pending');
         if (!next) break;
 
-        setItems((prev) =>
-          prev.map((p) =>
-            p.localId === next.localId ? { ...p, status: 'uploading', pct: 5, error: null } : p
-          )
-        );
+        setItems((prev) => {
+          const nextItems = prev.map((p) =>
+            p.localId === next.localId ? { ...p, status: 'uploading' as const, pct: 5, error: null } : p
+          );
+          itemsRef.current = nextItems;
+          return nextItems;
+        });
+
+        const controller = new AbortController();
+        abortControllersRef.current.set(next.localId, controller);
 
         try {
           const result = await api.dates.uploadPhotoToDriveDetailed(
             next.file,
             { targetType: next.targetType, targetId: next.targetId },
             (pct) => {
-              setItems((prev) =>
-                prev.map((p) => (p.localId === next.localId ? { ...p, pct } : p))
-              );
-            }
+              setItems((prev) => {
+                const nextItems = prev.map((p) => (p.localId === next.localId ? { ...p, pct } : p));
+                itemsRef.current = nextItems;
+                return nextItems;
+              });
+            },
+            controller.signal
           );
+
+          if (!itemsRef.current.some((it) => it.localId === next.localId)) continue;
 
           let finalBundle = result.bundle;
           if (next.makeCover && next.targetType === 'memory' && result.uploadedPhotoId) {
@@ -120,19 +133,26 @@ export const DatesUploadProvider: React.FC<{
 
           // Atomically update bundle FIRST and remove the queued tile so it never renders twice at 100%.
           onBundleChangeRef.current(finalBundle);
-          setItems((prev) => {
-            const target = prev.find((p) => p.localId === next.localId);
-            if (target) URL.revokeObjectURL(target.previewUrl);
-            return prev.filter((p) => p.localId !== next.localId);
-          });
+          const removedTarget = itemsRef.current.find((p) => p.localId === next.localId);
+          const remaining = itemsRef.current.filter((p) => p.localId !== next.localId);
+          itemsRef.current = remaining;
+          setItems(remaining);
+          if (removedTarget) URL.revokeObjectURL(removedTarget.previewUrl);
         } catch (err) {
+          if (controller.signal.aborted || !itemsRef.current.some((it) => it.localId === next.localId)) {
+            continue;
+          }
           const message = err instanceof Error ? err.message : `Could not upload ${next.file.name}`;
-          setItems((prev) =>
-            prev.map((p) =>
-              p.localId === next.localId ? { ...p, status: 'failed', error: message } : p
-            )
-          );
+          setItems((prev) => {
+            const nextItems = prev.map((p) =>
+              p.localId === next.localId ? { ...p, status: 'failed' as const, error: message } : p
+            );
+            itemsRef.current = nextItems;
+            return nextItems;
+          });
           onNotifyRef.current?.(message, 'error');
+        } finally {
+          abortControllersRef.current.delete(next.localId);
         }
       }
       flashSavedIfIdle();
@@ -189,22 +209,24 @@ export const DatesUploadProvider: React.FC<{
   );
 
   const dismissItem = useCallback((localId: string) => {
-    setItems((prev) => {
-      const target = prev.find((p) => p.localId === localId);
-      if (target) URL.revokeObjectURL(target.previewUrl);
-      const next = prev.filter((p) => p.localId !== localId);
-      itemsRef.current = next;
-      return next;
-    });
+    const ctrl = abortControllersRef.current.get(localId);
+    if (ctrl) {
+      ctrl.abort();
+      abortControllersRef.current.delete(localId);
+    }
+    const target = itemsRef.current.find((p) => p.localId === localId);
+    const next = itemsRef.current.filter((p) => p.localId !== localId);
+    itemsRef.current = next;
+    setItems(next);
+    if (target) URL.revokeObjectURL(target.previewUrl);
   }, []);
 
   const dismissAllFailed = useCallback(() => {
-    setItems((prev) => {
-      prev.filter((p) => p.status === 'failed').forEach((p) => URL.revokeObjectURL(p.previewUrl));
-      const next = prev.filter((p) => p.status !== 'failed');
-      itemsRef.current = next;
-      return next;
-    });
+    const toRemove = itemsRef.current.filter((p) => p.status === 'failed');
+    const next = itemsRef.current.filter((p) => p.status !== 'failed');
+    itemsRef.current = next;
+    setItems(next);
+    toRemove.forEach((p) => URL.revokeObjectURL(p.previewUrl));
   }, []);
 
   const pendingForTarget = useCallback(

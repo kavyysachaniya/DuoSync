@@ -206,6 +206,11 @@ export const NotificationInbox: React.FC<Props> = ({
   const composerRef = useRef<HTMLTextAreaElement | null>(null);
   const prevThreadIdRef = useRef<string | null>(null);
   const prevMsgCountRef = useRef<number>(0);
+  const prevLastMsgIdRef = useRef<string | null>(null);
+  const activeThreadIdRef = useRef<string | null>(null);
+  activeThreadIdRef.current = activeThread?.id ?? null;
+  const threadLoadSeqRef = useRef<number>(0);
+  const openRowRef = useRef<(n: ApiNotification) => void>(() => {});
   const stickyBottomRef = useRef<boolean>(true);
   const smoothScrollLockRef = useRef<number>(0);
   const seenMsgIdsRef = useRef<Set<string>>(new Set());
@@ -268,15 +273,19 @@ export const NotificationInbox: React.FC<Props> = ({
 
   const loadThread = useCallback(
     async (threadId: string, silent = false) => {
+      const seq = ++threadLoadSeqRef.current;
       if (!silent) setThreadLoading(true);
       try {
         const res = await api.notifications.getThread(threadId);
+        if (activeThreadIdRef.current !== threadId || threadLoadSeqRef.current !== seq) return;
         setThreadMessages(res.messages);
         if (!silent) {
           void load();
         }
       } catch (err) {
-        if (!silent) toast(err instanceof Error ? err.message : 'Could not load conversation.', 'error');
+        if (!silent && activeThreadIdRef.current === threadId) {
+          toast(err instanceof Error ? err.message : 'Could not load conversation.', 'error');
+        }
       } finally {
         if (!silent) setThreadLoading(false);
       }
@@ -378,9 +387,6 @@ export const NotificationInbox: React.FC<Props> = ({
   useEffect(() => {
     if (open) {
       void load();
-      if (open && activeThread?.id) {
-        void loadThread(activeThread.id, true);
-      }
     } else {
       setSelectedId(null);
       setCycleAlertNotif(null);
@@ -401,7 +407,7 @@ export const NotificationInbox: React.FC<Props> = ({
       setSwipeDx(0);
       setTab('activity');
     }
-  }, [open, syncVersion, load, activeThread?.id, loadThread]);
+  }, [open, syncVersion, load]);
 
   // Handle push-notification deep-links into a specific chat thread or Activity notification
   useEffect(() => {
@@ -433,25 +439,41 @@ export const NotificationInbox: React.FC<Props> = ({
       const found = items.find((n) => n.id === initialNotifId);
       if (found) {
         setTab('activity');
-        openRow(found);
+        openRowRef.current(found);
       }
       onClearDeepLink?.();
     }
-  });
+  }, [
+    open,
+    initialThreadId,
+    initialNotifId,
+    threads,
+    items,
+    defaultPartnerName,
+    defaultPartnerPhotoUrl,
+    loadThread,
+    onClearDeepLink,
+  ]);
 
-  // Snap directly to the latest message immediately on opening a thread, and smooth-scroll on new messages
+  // Snap directly to the latest message immediately on opening a thread, and smooth-scroll only on newly appended bottom messages
   useLayoutEffect(() => {
     const scroller = messagesScrollRef.current;
     if (!activeThread || !scroller) {
       prevThreadIdRef.current = null;
       prevMsgCountRef.current = 0;
+      prevLastMsgIdRef.current = null;
       return;
     }
     if (threadLoading) return;
     const isThreadOpen = prevThreadIdRef.current !== activeThread.id;
-    const countChanged = threadMessages.length !== prevMsgCountRef.current;
+    const lastMsgId = threadMessages[threadMessages.length - 1]?.id ?? null;
+    const grewAtBottom =
+      lastMsgId !== null &&
+      lastMsgId !== prevLastMsgIdRef.current &&
+      threadMessages.length >= prevMsgCountRef.current;
     prevThreadIdRef.current = activeThread.id;
     prevMsgCountRef.current = threadMessages.length;
+    prevLastMsgIdRef.current = lastMsgId;
 
     if (isThreadOpen) {
       seenMsgIdsRef.current = new Set(threadMessages.map((m) => m.id));
@@ -470,10 +492,10 @@ export const NotificationInbox: React.FC<Props> = ({
         window.cancelAnimationFrame(r1);
         window.cancelAnimationFrame(r2);
       };
-    } else if (countChanged && threadMessages.length > 0) {
+    } else if (grewAtBottom) {
       scrollSmoothToBottom();
     }
-  }, [activeThread, threadLoading, threadMessages.length, viewportMetrics.height, scrollSmoothToBottom]);
+  }, [activeThread, threadLoading, threadMessages, viewportMetrics.height, scrollSmoothToBottom]);
 
   const unread = useMemo(() => items?.filter((n) => !n.read).length ?? 0, [items]);
   const chatUnread = useMemo(() => (threads ?? []).reduce((s, t) => s + t.unreadCount, 0), [threads]);
@@ -611,6 +633,7 @@ export const NotificationInbox: React.FC<Props> = ({
       onOpenDates?.('upcoming', uid);
     }
   };
+  openRowRef.current = openRow;
 
   const markAll = async () => {
     setItems((prev) => prev?.map((x) => ({ ...x, read: true })) ?? prev);
@@ -729,7 +752,8 @@ export const NotificationInbox: React.FC<Props> = ({
   const submitThreadReply = async () => {
     const text = replyDraft.trim();
     if (!text || replySending) return;
-    const quoteId = replyTarget?.id ?? null;
+    const savedReplyTarget = replyTarget;
+    const quoteId = savedReplyTarget?.id ?? null;
     setReplyDraft('');
     setReplyTarget(null);
     setReplySending(true);
@@ -741,7 +765,9 @@ export const NotificationInbox: React.FC<Props> = ({
     try {
       if (activeThread?.id) {
         const res = await api.notifications.sendThreadMessage(activeThread.id, text, quoteId);
-        setThreadMessages((prev) => [...prev, res.message]);
+        setThreadMessages((prev) =>
+          prev.some((m) => m.id === res.message.id) ? prev : [...prev, res.message]
+        );
         scrollSmoothToBottom();
       } else if (cycleAlertNotif) {
         const p = cycleAlertNotif.payload || {};
@@ -764,6 +790,7 @@ export const NotificationInbox: React.FC<Props> = ({
       void load();
     } catch (err) {
       setReplyDraft(text);
+      if (savedReplyTarget) setReplyTarget(savedReplyTarget);
       toast(err instanceof Error ? err.message : 'Could not send message.', 'error');
     } finally {
       setReplySending(false);
@@ -874,10 +901,15 @@ export const NotificationInbox: React.FC<Props> = ({
     window.setTimeout(() => setHighlightedMsgId((cur) => (cur === msgId ? null : cur)), 1400);
   };
 
-  // Edge / gentle right-swipe handler (safe alongside vertical scroll & left-swipe row delete)
+  // Edge / gentle right-swipe handler (safe alongside vertical scroll & chat-bubble swipe-to-reply)
   const onTouchStart = (e: React.TouchEvent) => {
     if (revealedId || avatarExpanded || e.touches.length !== 1) return;
     const t = e.touches[0];
+    const targetEl = e.target as HTMLElement | null;
+    if (t.clientX > 28 && targetEl?.closest?.('[data-chat-bubble]')) {
+      swipeStartRef.current = null;
+      return;
+    }
     if (t.clientX <= 48 || isInDetail) {
       swipeStartRef.current = { x: t.clientX, y: t.clientY, active: true };
     } else {
@@ -1093,7 +1125,7 @@ export const NotificationInbox: React.FC<Props> = ({
                 transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
                 className="shrink-0 overflow-hidden border-b border-white/[0.08] bg-[#0A0A0F]"
               >
-                <div className="mx-auto max-w-xl px-4 py-2.5 flex items-center justify-between gap-2">
+                <div className="mx-auto max-w-xl px-4 py-2.5 flex flex-wrap sm:flex-nowrap items-center justify-between gap-2">
                   <span className="text-xs font-medium text-zinc-400">Chat theme</span>
                   <div className="flex items-center gap-1.5">
                     {(['default', 'him_blue', 'her_pink'] as ChatThemeId[]).map((id) => {
@@ -1143,7 +1175,9 @@ export const NotificationInbox: React.FC<Props> = ({
                   />
                   {chatSearchQuery.trim() && (
                     <span className="text-[11px] font-mono text-zinc-400 shrink-0">
-                      {chatSearchMatches.length === 0 ? '0' : `${chatMatchIdx + 1}/${chatSearchMatches.length}`}
+                      {chatSearchMatches.length === 0
+                        ? '0'
+                        : `${Math.min(chatMatchIdx, chatSearchMatches.length - 1) + 1}/${chatSearchMatches.length}`}
                     </span>
                   )}
                   {chatSearchMatches.length > 1 && (
@@ -2085,6 +2119,7 @@ const ChatBubble: React.FC<ChatBubbleProps> = ({
     <>
       <motion.div
         id={`chat-msg-${m.id}`}
+        data-chat-bubble="true"
         initial={animateEntrance ? { opacity: 0, y: 10, scale: 0.96 } : false}
         animate={{ opacity: 1, y: 0, scale: 1 }}
         transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}

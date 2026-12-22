@@ -600,19 +600,34 @@ const PHASE_COPY: Record<CyclePhase, { label: string; hint: string; partnerHint:
   },
 };
 
-export function computeCycleSummary(
+interface PrecomputedCycleContext {
+  sorted: CyclePeriodData[];
+  averages: ReturnType<typeof computeCycleAverages>;
+  flowByDate: Map<string, CycleFlow>;
+}
+
+function precomputeCycleContext(
   periods: readonly CyclePeriodData[],
   settings: CycleSettingsData,
-  referenceDate: string,
-  logs: readonly CycleDailyLogData[] = []
-): CycleSummary {
+  logs: readonly CycleDailyLogData[]
+): PrecomputedCycleContext {
   const sorted = sortPeriodsAsc(periods);
   const averages = computeCycleAverages(sorted, settings, logs);
-
   const flowByDate = new Map<string, CycleFlow>();
   for (const l of logs) {
     flowByDate.set(l.date, l.flow);
   }
+  return { sorted, averages, flowByDate };
+}
+
+export function computeCycleSummary(
+  periods: readonly CyclePeriodData[],
+  settings: CycleSettingsData,
+  referenceDate: string,
+  logs: readonly CycleDailyLogData[] = [],
+  precomputed?: PrecomputedCycleContext
+): CycleSummary {
+  const { sorted, averages, flowByDate } = precomputed ?? precomputeCycleContext(periods, settings, logs);
 
   const cycleHistory: CycleHistoryEntry[] = sorted
     .map((p, i) => {
@@ -692,12 +707,9 @@ export function computeCycleSummary(
       : averages.effectivePeriodLength;
 
   const cycleDay = diffDays(currentCycleStart, referenceDate) + 1;
-  let nextPeriodStart = addDaysUtc(currentCycleStart, averages.effectiveCycleLength);
-  let daysUntilNextPeriod = diffDays(referenceDate, nextPeriodStart);
-  while (daysUntilNextPeriod < -14) {
-    nextPeriodStart = addDaysUtc(nextPeriodStart, averages.effectiveCycleLength);
-    daysUntilNextPeriod = diffDays(referenceDate, nextPeriodStart);
-  }
+  const nextPeriodStart = addDaysUtc(currentCycleStart, averages.effectiveCycleLength);
+  const daysUntilNextPeriod = diffDays(referenceDate, nextPeriodStart);
+  const isOverdue = activePeriod === null && daysUntilNextPeriod < -14;
   const nextPeriodEnd = addDaysUtc(nextPeriodStart, averages.effectivePeriodLength - 1);
 
   // Adaptive luteal phase (learned from historical ovulation signals or scaled to cycle length),
@@ -753,9 +765,13 @@ export function computeCycleSummary(
     currentPeriodLength,
     cycleDay,
     phase,
-    phaseLabel: copy.label,
-    supportiveHint: copy.hint,
-    partnerHint: copy.partnerHint,
+    phaseLabel: isOverdue ? 'Late / Awaiting period' : copy.label,
+    supportiveHint: isOverdue
+      ? 'Your period appears overdue compared to your usual cycle — log it whenever it starts.'
+      : copy.hint,
+    partnerHint: isOverdue
+      ? 'Her period appears overdue — check in gently if she needs comfort or support.'
+      : copy.partnerHint,
     nextPeriodStart,
     nextPeriodEnd,
     daysUntilNextPeriod,
@@ -823,6 +839,7 @@ export function computePhaseSymptomInsights(
   logs: readonly CycleDailyLogData[],
   limit = 6
 ): PhaseSymptomInsight[] {
+  const precomputed = precomputeCycleContext(periods, settings, logs);
   const byTag = new Map<
     string,
     { count: number; phaseCounts: Record<CyclePhase, number>; days: number[] }
@@ -830,7 +847,7 @@ export function computePhaseSymptomInsights(
 
   for (const log of logs) {
     if (!log.symptoms.length) continue;
-    const sum = computeCycleSummary(periods, settings, log.date, logs);
+    const sum = computeCycleSummary(periods, settings, log.date, logs, precomputed);
     for (const tag of log.symptoms) {
       let bucket = byTag.get(tag);
       if (!bucket) {
@@ -945,6 +962,7 @@ export function computeCrossMetricPhaseContext(
   waterGoalMl: number
 ): CrossMetricPhaseStat[] {
   if (!periods.length) return [];
+  const precomputed = precomputeCycleContext(periods, settings, cycleLogs);
 
   const buckets: Record<
     CyclePhase,
@@ -964,7 +982,7 @@ export function computeCrossMetricPhaseContext(
       (h.weight && h.weight > 0);
     if (!hasAnyMetric) continue;
 
-    const sum = computeCycleSummary(periods, settings, dateStr, cycleLogs);
+    const sum = computeCycleSummary(periods, settings, dateStr, cycleLogs, precomputed);
     if (!sum.phase) continue;
 
     const b = buckets[sum.phase];
@@ -1019,10 +1037,11 @@ export function validatePeriodRange(
     }
   }
 
-  const rangeEnd = endDate ?? startDate;
+  const openSpanDays = Math.max(0, DEFAULT_CYCLE_SETTINGS.averagePeriodLength - 1);
+  const rangeEnd = endDate ?? addDaysUtc(startDate, openSpanDays);
   for (const p of existingPeriods) {
     if (excludeId && p.id === excludeId) continue;
-    const otherEnd = p.endDate ?? p.startDate;
+    const otherEnd = p.endDate ?? addDaysUtc(p.startDate, openSpanDays);
     if (startDate <= otherEnd && rangeEnd >= p.startDate) {
       return 'This period overlaps with an existing logged period.';
     }

@@ -486,7 +486,7 @@ dataRouter.patch(
     const userId = me(req);
     const unitId = parse(zUuid, req.params.unitId);
     const b = parse(unitEdit, req.body);
-    const has = (k: keyof typeof b) => k in b;
+    const has = (k: keyof typeof b) => b[k] !== undefined;
     const product = await tx(async (q) => {
       const { unit, product } = await lockUnit(q, userId, unitId);
       const u = toUnit(unit);
@@ -977,7 +977,15 @@ dataRouter.put(
         row.image_media_id as string | null
       );
       const hasMediaPatch = b.imageMediaIds !== undefined || b.imageMediaId !== undefined;
-      const nextIds = hasMediaPatch ? normalizeMediaIdList(b.imageMediaIds, b.imageMediaId) : existingIds;
+      const nextIds = !hasMediaPatch
+        ? existingIds
+        : b.imageMediaIds !== undefined
+        ? normalizeMediaIdList(b.imageMediaIds, b.imageMediaId)
+        : existingIds.length > 1
+        ? b.imageMediaId
+          ? [b.imageMediaId, ...existingIds.filter((x) => x !== b.imageMediaId)].slice(0, 5)
+          : existingIds.slice(1)
+        : normalizeMediaIdList(undefined, b.imageMediaId);
       // Photos already on a shared item stay allowed when edited by a partner; newly added ones must belong to caller.
       for (const mid of nextIds.filter((x) => !existingIds.includes(x))) {
         await assertOwnMedia(q, userId, mid, 'wardrobe');
@@ -1002,6 +1010,9 @@ dataRouter.put(
           updated_at = now()
         WHERE id = ${id} RETURNING *`;
       await bumpUser(q, row.owner_user_id);
+      if (row.shared && membership?.partnerId && membership.partnerId !== row.owner_user_id) {
+        await bumpUser(q, membership.partnerId);
+      }
       return toWardrobeItem(r, userId);
     });
     if (replaced.length > 0) await purgeMedia(replaced);
@@ -1015,10 +1026,13 @@ dataRouter.delete(
     const userId = me(req);
     const id = parse(zUuid, req.params.id);
     const media = await tx(async (q) => {
-      const { row } = await writableOwned(q, 'wardrobe_items', userId, id);
+      const { row, membership } = await writableOwned(q, 'wardrobe_items', userId, id);
       await q`UPDATE outfits SET item_ids = array_remove(item_ids, ${id}::uuid), updated_at = now() WHERE ${id}::uuid = ANY(item_ids)`;
       await q`DELETE FROM wardrobe_items WHERE id = ${id}`;
       await bumpUser(q, row.owner_user_id);
+      if (row.shared && membership?.partnerId && membership.partnerId !== row.owner_user_id) {
+        await bumpUser(q, membership.partnerId);
+      }
       return normalizeMediaIdList(
         (row.image_media_ids as string[] | undefined) ?? undefined,
         row.image_media_id as string | null
@@ -1058,6 +1072,12 @@ async function assertUsableItems(q: Sql, userId: string, m: Membership | null, i
   }
 }
 
+async function withOutfitMedia<T extends { coverMediaId?: string | null }>(outfit: T): Promise<T & { coverUrl: string }> {
+  if (!outfit.coverMediaId) return { ...outfit, coverUrl: '' };
+  const urlMap = await signMedia([outfit.coverMediaId]);
+  return { ...outfit, coverUrl: urlMap.get(outfit.coverMediaId) ?? '' };
+}
+
 dataRouter.post(
   '/outfits',
   handler(async (req, res) => {
@@ -1074,7 +1094,7 @@ dataRouter.post(
       await bumpUser(q, userId);
       return toOutfit(row, userId);
     });
-    res.status(201).json({ outfit });
+    res.status(201).json({ outfit: await withOutfitMedia(outfit) });
   })
 );
 
@@ -1102,10 +1122,13 @@ dataRouter.put(
           updated_at = now()
         WHERE id = ${id} RETURNING *`;
       await bumpUser(q, row.owner_user_id);
+      if (row.shared && membership?.partnerId && membership.partnerId !== row.owner_user_id) {
+        await bumpUser(q, membership.partnerId);
+      }
       return toOutfit(r, userId);
     });
     if (replacedCover) await purgeMedia([replacedCover]);
-    res.json({ outfit });
+    res.json({ outfit: await withOutfitMedia(outfit) });
   })
 );
 
@@ -1115,11 +1138,14 @@ dataRouter.delete(
     const userId = me(req);
     const id = parse(zUuid, req.params.id);
     const cover = await tx(async (q) => {
-      const { row } = await writableOwned(q, 'outfits', userId, id);
+      const { row, membership } = await writableOwned(q, 'outfits', userId, id);
       // Suggestions cascade with the outfit; drop their inbox rows too so nothing points at a missing outfit.
       await q`DELETE FROM notifications WHERE type IN ('outfit_suggestion', 'outfit_response', 'outfit_reminder') AND payload->>'outfitId' = ${id}`;
       await q`DELETE FROM outfits WHERE id = ${id}`;
       await bumpUser(q, row.owner_user_id);
+      if (row.shared && membership?.partnerId && membership.partnerId !== row.owner_user_id) {
+        await bumpUser(q, membership.partnerId);
+      }
       return row.cover_media_id as string | null;
     });
     await purgeMedia([cover]);

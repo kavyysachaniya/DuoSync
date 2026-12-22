@@ -542,38 +542,39 @@ export const api = {
       if (!res.ok) throw new ApiError('Could not load original photo.', res.status);
       return res.blob();
     },
-    uploadPhotoToDrive: async (
-      file: File,
-      target: { targetType: 'memory' | 'idea'; targetId: string },
-      onProgress?: (pct: number) => void
-    ): Promise<DatesBundle> => {
-      const res = await api.dates.uploadPhotoToDriveDetailed(file, target, onProgress);
-      return res.bundle;
-    },
     uploadPhotoToDriveDetailed: async (
       file: File,
       target: { targetType: 'memory' | 'idea'; targetId: string },
-      onProgress?: (pct: number) => void
+      onProgress?: (pct: number) => void,
+      signal?: AbortSignal
     ): Promise<{ uploadedPhotoId: string | null; bundle: DatesBundle }> => {
+      if (signal?.aborted) throw new Error('Upload cancelled.');
       onProgress?.(5);
+      const mimeType = file.type && file.type.startsWith('image/') ? file.type : 'image/jpeg';
       const { thumbnailData, width, height } = await buildClientThumbnail(file);
+      if (signal?.aborted) throw new Error('Upload cancelled.');
       const { uploadUrl } = await api.dates.initPhotoUpload({
         targetType: target.targetType,
         targetId: target.targetId,
         fileName: file.name || `photo-${Date.now()}.jpg`,
-        mimeType: file.type || 'image/jpeg',
+        mimeType,
       });
       onProgress?.(15);
       const uploaded = await new Promise<{ id: string; size?: string; mimeType?: string }>((resolve, reject) => {
         const xhr = new XMLHttpRequest();
+        xhr.timeout = 120_000;
+        const onAbortSignal = () => xhr.abort();
+        signal?.addEventListener('abort', onAbortSignal, { once: true });
+        const cleanup = () => signal?.removeEventListener('abort', onAbortSignal);
         xhr.open('PUT', uploadUrl);
-        if (file.type) xhr.setRequestHeader('Content-Type', file.type);
+        xhr.setRequestHeader('Content-Type', mimeType);
         xhr.upload.onprogress = (ev) => {
           if (ev.lengthComputable && ev.total > 0) {
             onProgress?.(Math.min(92, Math.round(15 + (ev.loaded / ev.total) * 77)));
           }
         };
         xhr.onload = () => {
+          cleanup();
           if (xhr.status >= 200 && xhr.status < 300) {
             try {
               const json = JSON.parse(xhr.responseText || '{}');
@@ -589,16 +590,28 @@ export const api = {
             reject(new Error(`Google Drive upload failed (${xhr.status}).`));
           }
         };
-        xhr.onerror = () => reject(new Error('Network error while uploading to Google Drive.'));
+        xhr.onerror = () => {
+          cleanup();
+          reject(new Error('Network error while uploading to Google Drive.'));
+        };
+        xhr.ontimeout = () => {
+          cleanup();
+          reject(new Error('Google Drive upload timed out. Please retry.'));
+        };
+        xhr.onabort = () => {
+          cleanup();
+          reject(new Error('Upload cancelled.'));
+        };
         xhr.send(file);
       });
+      if (signal?.aborted) throw new Error('Upload cancelled.');
       onProgress?.(95);
       const result = await api.dates.completePhotoUpload({
         targetType: target.targetType,
         targetId: target.targetId,
         driveFileId: uploaded.id,
         fileName: file.name || `photo-${Date.now()}.jpg`,
-        mimeType: file.type || uploaded.mimeType || 'image/jpeg',
+        mimeType: mimeType || uploaded.mimeType || 'image/jpeg',
         byteSize: file.size || Number(uploaded.size || 0),
         width,
         height,
@@ -622,6 +635,7 @@ export const api = {
       onProgress?.(20);
       const updated = await new Promise<{ id?: string; size?: string; mimeType?: string }>((resolve, reject) => {
         const xhr = new XMLHttpRequest();
+        xhr.timeout = 120_000;
         xhr.open('PUT', uploadUrl);
         xhr.setRequestHeader('Content-Type', meta.mimeType);
         xhr.upload.onprogress = (ev) => {
@@ -641,6 +655,8 @@ export const api = {
           }
         };
         xhr.onerror = () => reject(new Error('Network error while updating photo in Google Drive.'));
+        xhr.ontimeout = () => reject(new Error('Google Drive update timed out. Please retry.'));
+        xhr.onabort = () => reject(new Error('Photo update cancelled.'));
         xhr.send(blob);
       });
       onProgress?.(95);

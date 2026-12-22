@@ -258,6 +258,7 @@ export const DateIdeasView: React.FC<DateIdeasViewProps> = ({
                     <DrivePhotoImg
                       photoId={idea.id}
                       thumbnailUrl={idea.refThumbnailUrl}
+                      version={idea.refPhotoVersion}
                       alt={idea.title}
                       className="absolute inset-0 w-full h-full object-cover transition-transform duration-500 group-hover:scale-[1.04]"
                     />

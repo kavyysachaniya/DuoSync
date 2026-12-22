@@ -48,7 +48,7 @@ DUOSYNC_API_PROXY=http://localhost:3101 npx vite --port 3100
 | Command | What it does |
 |---|---|
 | `npm run lint` | Type-check (`tsc --noEmit`) |
-| `npm test` | 261 unit & API integration tests across 52 suites (identity, pairing, sessions, health, cycle math v2/alerts, per-weekday Day/Night care checklists & inventory, Fits, Dates full-screen/milestones/checklist/surprise/Drive/requests, media rules) on PGlite |
+| `npm test` | 278 unit & API integration tests across 58 suites (identity, pairing, sessions, health, cycle math v2/alerts, per-weekday Day/Night care checklists & inventory, Fits, Dates full-screen/milestones/checklist/surprise/Drive/requests, audit security/window/domain regressions, media rules) on PGlite |
 | `npx tsx scripts/e2e-neon.ts` | Real API against the real dev database (needs `DUOSYNC_E2E_TARGET_HOST`) |
 | `npx tsx scripts/storage-check.ts` | Upload/read/delete against the real private bucket |
 | `npm run build` | Production build (`vite build`) |

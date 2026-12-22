@@ -55,7 +55,7 @@ interface SkinDashboardProps {
     highlightedProductId?: string | null;
     dayPlans?: Record<string, CareRoutineDayPlan>;
   }) => Promise<unknown>;
-  onToggleRoutineCompletion: (productId: string, date: string, completed: boolean, slot?: CareRoutineSlot) => Promise<void>;
+  onToggleRoutineCompletion: (productId: string, date: string, completed: boolean, slot?: CareRoutineSlot) => Promise<boolean>;
   /** Resolves true once the category is saved to the workspace. */
   onAddSubCategory: (segment: CareSegment, categoryName: string) => Promise<boolean>;
   onRemoveSubCategory: (segment: CareSegment, categoryName: string) => Promise<void>;

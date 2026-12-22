@@ -18,7 +18,7 @@ export interface LoadedPhoto extends Size {
 /** Decodes a chosen file. The browser applies the camera's orientation tag, so photos arrive the right way up. */
 export function loadPhoto(file: File): Promise<LoadedPhoto> {
   return new Promise((resolve, reject) => {
-    if (!file.type.startsWith('image/')) {
+    if (file.type && !file.type.startsWith('image/')) {
       reject(new Error('Selected file is not an image'));
       return;
     }
@@ -40,14 +40,24 @@ export function loadPhoto(file: File): Promise<LoadedPhoto> {
 }
 
 /** Fills the whole canvas (which must have the frame's shape) with the kept area. */
-export function drawCrop(canvas: HTMLCanvasElement, photo: LoadedPhoto, crop: Crop, aspect: number): void {
-  const ctx = canvas.getContext('2d', { alpha: false });
+export function drawCrop(
+  canvas: HTMLCanvasElement,
+  photo: LoadedPhoto,
+  crop: Crop,
+  aspect: number,
+  preserveAlpha = false
+): void {
+  const ctx = canvas.getContext('2d', { alpha: preserveAlpha });
   if (!ctx) throw new Error('Failed to create canvas context');
   const scale = canvas.width / cropSize(photo, crop, aspect).width;
   const turned = rotatedSize(photo, crop.rotation);
   ctx.setTransform(1, 0, 0, 1, 0, 0);
-  ctx.fillStyle = '#000000';
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  if (preserveAlpha) {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+  } else {
+    ctx.fillStyle = '#000000';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+  }
   ctx.imageSmoothingQuality = 'high';
   ctx.translate(canvas.width / 2, canvas.height / 2);
   ctx.scale(scale, scale);
@@ -97,7 +107,7 @@ export async function renderEditedBlob(
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
-  drawCrop(canvas, photo, crop, aspect);
+  drawCrop(canvas, photo, crop, aspect, keepPng);
 
   const blob = await new Promise<Blob>((resolve, reject) => {
     canvas.toBlob(
@@ -114,6 +124,8 @@ export async function renderEditedBlob(
   thumbCanvas.height = Math.max(1, Math.round(height * thumbScale));
   const tctx = thumbCanvas.getContext('2d', { alpha: false });
   if (tctx) {
+    tctx.fillStyle = '#000000';
+    tctx.fillRect(0, 0, thumbCanvas.width, thumbCanvas.height);
     tctx.imageSmoothingQuality = 'high';
     tctx.drawImage(canvas, 0, 0, thumbCanvas.width, thumbCanvas.height);
   }

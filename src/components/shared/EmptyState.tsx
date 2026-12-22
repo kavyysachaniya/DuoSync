@@ -3,8 +3,8 @@ import React from 'react';
 interface EmptyStateProps {
   title: string;
   subtitle: string;
-  actionLabel: string;
-  onAction: () => void;
+  actionLabel?: string;
+  onAction?: () => void;
   className?: string;
 }
 
@@ -28,15 +28,17 @@ export const EmptyState: React.FC<EmptyStateProps> = ({
       </p>
 
       {/* White pill button */}
-      <div className="pt-2">
-        <button
-          type="button"
-          onClick={onAction}
-          className="px-5 py-2.5 rounded-full bg-white text-zinc-950 font-semibold text-xs transition-all shadow-md hover:bg-white/90 active:scale-95 cursor-pointer"
-        >
-          {actionLabel}
-        </button>
-      </div>
+      {actionLabel && onAction && (
+        <div className="pt-2">
+          <button
+            type="button"
+            onClick={onAction}
+            className="min-h-[44px] px-5 py-2.5 rounded-full bg-white text-zinc-950 font-semibold text-xs transition-all shadow-md hover:bg-white/90 active:scale-95 cursor-pointer"
+          >
+            {actionLabel}
+          </button>
+        </div>
+      )}
     </div>
   );
 };

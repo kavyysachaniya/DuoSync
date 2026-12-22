@@ -9,6 +9,10 @@ export const FloatingUploadIndicator: React.FC = () => {
   const { items, justFinished, retryItem, dismissItem, dismissAllFailed } = useDatesUploadQueue();
   const [expanded, setExpanded] = useState(false);
 
+  React.useEffect(() => {
+    if (items.length === 0) setExpanded(false);
+  }, [items.length]);
+
   const activeItems = items.filter((i) => i.status === 'pending' || i.status === 'uploading');
   const failedItems = items.filter((i) => i.status === 'failed');
   const visible = items.length > 0 || justFinished;

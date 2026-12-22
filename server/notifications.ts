@@ -304,7 +304,7 @@ notificationsRouter.get(
   '/',
   handler(async (req, res) => {
     const userId = me(req);
-    const limit = Math.min(Number(req.query.limit) || 50, 100);
+    const limit = Math.max(1, Math.min(Math.trunc(Number(req.query.limit)) || 50, 100));
     const m = await resolveWorkspaceMember(userId);
     const rows = await sql`
       SELECT n.id, n.type, n.payload, n.thread_id, n.read_at, n.created_at, n.sender_id,
@@ -548,6 +548,10 @@ notificationsRouter.post(
     else {
       await tx(async (q) => {
         const s = await ownSuggestion(q, userId, id);
+        const m = await resolveWorkspaceMember(userId, null, q);
+        if (!canReadOwner(userId, s.sender_id, m)) {
+          throw new HttpError(403, 'You are no longer connected with the sender.', 'not_a_member');
+        }
         await q`UPDATE outfit_suggestions SET reaction = ${reaction} WHERE id = ${id}`;
         await markSuggestionSeen(q, userId, id);
         await bumpUser(q, userId);
@@ -724,7 +728,7 @@ notificationsRouter.post(
       const [src] = await q`
         SELECT id, sender_id, payload
         FROM notifications
-        WHERE id = ${b.sourceNotificationId} AND recipient_id = ${userId} AND deleted_at IS NULL`;
+        WHERE id = ${b.sourceNotificationId} AND recipient_id = ${userId} AND type = 'cycle_care_checkin' AND deleted_at IS NULL`;
       if (!src) throw new HttpError(404, 'Notification not found.', 'not_found');
 
       const [senderProfile] = await q`SELECT display_name FROM user_profiles WHERE user_id = ${userId}`;
@@ -824,20 +828,27 @@ notificationsRouter.post(
             ? [{ senderId: b.seedSenderId, body: b.seedMessage.trim() }]
             : [];
 
+      let srcNotifSenderId: string | null = null;
+      if (b.sourceNotificationId) {
+        const [srcN] = await q`
+          SELECT sender_id FROM notifications
+          WHERE id = ${b.sourceNotificationId} AND recipient_id = ${userId} AND deleted_at IS NULL`;
+        if (srcN?.sender_id) srcNotifSenderId = srcN.sender_id as string;
+        await q`
+          UPDATE notifications SET thread_id = ${thread.id}, read_at = coalesce(read_at, now())
+          WHERE id = ${b.sourceNotificationId} AND recipient_id = ${userId}`;
+      }
+
       const baseMs = Date.now() - seeds.length * 10;
       for (let idx = 0; idx < seeds.length; idx++) {
         const s = seeds[idx];
-        const seedAuthor = s.senderId === m.partnerId ? m.partnerId : userId;
+        // Only attribute a seed message to the partner when backed by a verified incoming notification from them.
+        const seedAuthor =
+          s.senderId === m.partnerId && srcNotifSenderId === m.partnerId ? m.partnerId : userId;
         const ts = new Date(baseMs + idx * 10).toISOString();
         await q`
           INSERT INTO chat_messages (thread_id, sender_id, body, created_at)
           VALUES (${thread.id}, ${seedAuthor}, ${s.body}, ${ts}::timestamptz)`;
-      }
-
-      if (b.sourceNotificationId) {
-        await q`
-          UPDATE notifications SET thread_id = ${thread.id}, read_at = coalesce(read_at, now())
-          WHERE id = ${b.sourceNotificationId} AND recipient_id = ${userId}`;
       }
 
       const msgTs = new Date(baseMs + seeds.length * 10 + 5).toISOString();
@@ -846,28 +857,36 @@ notificationsRouter.post(
         VALUES (${thread.id}, ${userId}, ${b.initialMessage}, ${msgTs}::timestamptz)
         RETURNING id, thread_id, sender_id, body, created_at`;
 
-      const dedupeKey = `thread_msg:${msg.id}`;
-      await q`
-        INSERT INTO notifications (recipient_id, sender_id, type, thread_id, payload, dedupe_key)
-        VALUES (
-          ${m.partnerId},
-          ${userId},
-          'thread_message',
-          ${thread.id},
-          ${JSON.stringify({
-            senderName,
-            message: b.initialMessage,
-            threadTitle: title,
-            threadId: thread.id,
-          })}::jsonb,
-          ${dedupeKey}
-        )`;
+      const [partnerPref] = await q`
+        SELECT coalesce(chat_notifications_enabled, true) AS chat_notifications_enabled
+        FROM reminder_preferences WHERE user_id = ${m.partnerId}`;
+      const notifyPartner = partnerPref ? Boolean(partnerPref.chat_notifications_enabled) : true;
+
+      if (notifyPartner) {
+        const dedupeKey = `thread_msg:${msg.id}`;
+        await q`
+          INSERT INTO notifications (recipient_id, sender_id, type, thread_id, payload, dedupe_key)
+          VALUES (
+            ${m.partnerId},
+            ${userId},
+            'thread_message',
+            ${thread.id},
+            ${JSON.stringify({
+              senderName,
+              message: b.initialMessage,
+              threadTitle: title,
+              threadId: thread.id,
+            })}::jsonb,
+            ${dedupeKey}
+          )`;
+      }
       await bumpUser(q, m.partnerId);
       await bumpUser(q, userId);
 
       return {
         threadId: thread.id as string,
         partnerId: m.partnerId,
+        notifyPartner,
         senderName,
         title,
         message: {
@@ -881,12 +900,14 @@ notificationsRouter.post(
       };
     });
 
-    await sendPush(outcome.partnerId, {
-      title: b.initialMessage,
-      body: '',
-      url: `/?open=notifications&thread=${outcome.threadId}`,
-      tag: `thread-msg:${outcome.message.id}`,
-    }).catch(() => undefined);
+    if (outcome.notifyPartner) {
+      await sendPush(outcome.partnerId, {
+        title: b.initialMessage,
+        body: '',
+        url: `/?open=notifications&thread=${outcome.threadId}`,
+        tag: `thread-msg:${outcome.message.id}`,
+      }).catch(() => undefined);
+    }
 
     res.status(201).json({ threadId: outcome.threadId, message: outcome.message });
   })
@@ -907,17 +928,20 @@ notificationsRouter.get(
     }
 
     const msgRows = await sql`
-      SELECT m.id, m.thread_id, m.sender_id, m.body, m.created_at, m.reply_to_id,
-             coalesce(up.display_name, 'DuoSync') AS sender_name,
-             rm.sender_id AS reply_sender_id, rm.body AS reply_body,
-             coalesce(rup.display_name, 'DuoSync') AS reply_sender_name
-      FROM chat_messages m
-      LEFT JOIN user_profiles up ON up.user_id = m.sender_id
-      LEFT JOIN chat_messages rm ON rm.id = m.reply_to_id
-      LEFT JOIN user_profiles rup ON rup.user_id = rm.sender_id
-      WHERE m.thread_id = ${id}
-      ORDER BY m.created_at ASC
-      LIMIT 150`;
+      SELECT * FROM (
+        SELECT m.id, m.thread_id, m.sender_id, m.body, m.created_at, m.reply_to_id,
+               coalesce(up.display_name, 'DuoSync') AS sender_name,
+               rm.sender_id AS reply_sender_id, rm.body AS reply_body,
+               coalesce(rup.display_name, 'DuoSync') AS reply_sender_name
+        FROM chat_messages m
+        LEFT JOIN user_profiles up ON up.user_id = m.sender_id
+        LEFT JOIN chat_messages rm ON rm.id = m.reply_to_id
+        LEFT JOIN user_profiles rup ON rup.user_id = rm.sender_id
+        WHERE m.thread_id = ${id}
+        ORDER BY m.created_at DESC
+        LIMIT 150
+      ) latest
+      ORDER BY latest.created_at ASC`;
 
     // Clear unread badge and mark caller present inside this thread
     const cleared = await sql`
@@ -1129,6 +1153,7 @@ notificationsRouter.delete(
       await q`UPDATE reminder_preferences SET active_thread_id = NULL WHERE active_thread_id = ${threadId}`;
       await q`DELETE FROM notifications WHERE thread_id = ${threadId}`;
       await q`DELETE FROM chat_threads WHERE id = ${threadId}`;
+      await bumpWorkspace(q, m.workspaceId);
       await bumpUser(q, userId);
       if (m.partnerId) await bumpUser(q, m.partnerId);
     });

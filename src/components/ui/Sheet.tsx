@@ -66,7 +66,8 @@ export const Sheet: React.FC<SheetProps> = ({
       if (!panelRef.current?.contains(document.activeElement)) panelRef.current?.focus({ preventScroll: true });
     }, 30);
     return () => {
-      openStack.splice(openStack.indexOf(titleId), 1);
+      const idx = openStack.indexOf(titleId);
+      if (idx !== -1) openStack.splice(idx, 1);
       document.removeEventListener('keydown', onKey);
       window.clearTimeout(t);
       previous?.focus?.({ preventScroll: true });

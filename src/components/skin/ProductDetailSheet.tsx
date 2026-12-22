@@ -172,7 +172,30 @@ export const ProductDetailSheet: React.FC<Props> = ({ product, onClose, today, o
   // Routine
   const weekly = p.scheduleType === 'weekly' || p.routineTime === 'weekly';
   const done = (date: string) => Boolean(completions[completionKey(viewSlot, p.id, date)]?.completed);
-  const doneToday = done(today);
+  const doneDay = Boolean(completions[completionKey(viewSlot, p.id, today, 'day')]?.completed);
+  const doneNight = Boolean(completions[completionKey(viewSlot, p.id, today, 'night')]?.completed);
+  const doneToday =
+    p.routineTime === 'pm'
+      ? doneNight
+      : p.routineTime === 'both'
+        ? doneDay || doneNight
+        : doneDay || done(today);
+  const toggleTodayRoutine = async () => {
+    if (p.routineTime === 'pm') {
+      await actions.toggleRoutine(p.id, today, !doneNight, 'night');
+      return;
+    }
+    if (p.routineTime === 'both') {
+      if (doneDay || doneNight) {
+        if (doneDay) await actions.toggleRoutine(p.id, today, false, 'day');
+        if (doneNight) await actions.toggleRoutine(p.id, today, false, 'night');
+      } else {
+        await actions.toggleRoutine(p.id, today, true, 'day');
+      }
+      return;
+    }
+    await actions.toggleRoutine(p.id, today, !doneToday, 'day');
+  };
   const [y, m, d] = today.split('-').map(Number);
   const todayIndex = new Date(y, m - 1, d).getDay();
   const week = WEEK.map((w, i) => {
@@ -357,7 +380,7 @@ export const ProductDetailSheet: React.FC<Props> = ({ product, onClose, today, o
               </>
             )}
             {!readOnly && !archived && (
-              <Button block size="sm" variant={doneToday ? 'secondary' : 'primary'} leading={<Check className="h-4 w-4" />} onClick={() => actions.toggleRoutine(p.id, today, !doneToday)}>
+              <Button block size="sm" variant={doneToday ? 'secondary' : 'primary'} leading={<Check className="h-4 w-4" />} onClick={() => void toggleTodayRoutine()}>
                 {doneToday ? 'Applied today' : 'Mark applied for today'}
               </Button>
             )}
@@ -453,14 +476,14 @@ export const ProductDetailSheet: React.FC<Props> = ({ product, onClose, today, o
           <div className="space-y-2 pt-1">
             <div className="grid grid-cols-2 gap-2">
               <Button variant="secondary" size="sm" leading={<Edit3 className="h-4 w-4" />} onClick={onEdit}>Edit product</Button>
-              <Button variant="secondary" size="sm" leading={archived ? <ArchiveRestore className="h-4 w-4" /> : <Archive className="h-4 w-4" />} onClick={async () => { await actions.setArchived(p.id, !archived); toast(archived ? 'Restored to your shelf' : 'Archived. History is kept.'); }}>
+              <Button variant="secondary" size="sm" leading={archived ? <ArchiveRestore className="h-4 w-4" /> : <Archive className="h-4 w-4" />} onClick={async () => { const saved = await actions.setArchived(p.id, !archived); if (saved) toast(archived ? 'Restored to your shelf' : 'Archived. History is kept.'); }}>
                 {archived ? 'Restore' : 'Archive'}
               </Button>
             </div>
             {confirmDelete ? (
               <div className="grid grid-cols-2 gap-2">
                 <Button variant="secondary" size="sm" onClick={() => setConfirmDelete(false)}>Keep it</Button>
-                <Button variant="danger" size="sm" onClick={async () => { onClose(); await actions.deleteProduct(p.id); toast('Product deleted'); }}>Delete forever</Button>
+                <Button variant="danger" size="sm" onClick={async () => { const ok = await actions.deleteProduct(p.id); if (ok) { onClose(); toast('Product deleted'); } }}>Delete forever</Button>
               </div>
             ) : (
               <Button block variant="ghost" size="sm" className="text-rose-300" leading={<Trash2 className="h-4 w-4" />} onClick={() => setConfirmDelete(true)}>Delete product and its history</Button>

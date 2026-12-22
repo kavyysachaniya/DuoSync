@@ -52,10 +52,9 @@ interface HealthDashboardProps {
   onSaveHealthLog: (
     date: string,
     updates: Partial<Pick<HealthLogDoc, 'weight' | 'steps' | 'sleepMinutes' | 'waterMl' | 'note'>>
-  ) => Promise<void>;
+  ) => Promise<boolean | void>;
   onUpdateProfileGoals: (goals: {
     name: string;
-    role: string;
     weightUnit: 'kg' | 'lbs';
     targetWeight: number;
     startWeight: number;
@@ -63,7 +62,7 @@ interface HealthDashboardProps {
     sleepGoalMinutes: number;
     waterGoalMl: number;
     fitnessApp: FitnessAppId;
-  }) => Promise<void>;
+  }) => Promise<boolean | void>;
   cycle?: CycleBundle | null;
   onStartPeriod?: (startDate: string, endDate?: string | null) => Promise<unknown>;
   onEndPeriod?: (id: string, endDate: string) => Promise<unknown>;
@@ -97,22 +96,16 @@ function calculateWeightProgress(
   // Weight loss goal
   if (targetWeight < startWeight) {
     if (currentWeight <= targetWeight) return 100;
-    if (currentWeight >= startWeight) {
-      const ratio = targetWeight / currentWeight;
-      return Math.max(12, Math.min(95, Math.round(ratio * 85)));
-    }
+    if (currentWeight >= startWeight) return 5;
     const progressed = startWeight - currentWeight;
-    return Math.max(15, Math.min(100, Math.round((progressed / totalDelta) * 100)));
+    return Math.max(5, Math.min(100, Math.round((progressed / totalDelta) * 100)));
   }
 
   // Weight gain goal
   if (currentWeight >= targetWeight) return 100;
-  if (currentWeight <= startWeight) {
-    const ratio = currentWeight / targetWeight;
-    return Math.max(12, Math.min(95, Math.round(ratio * 85)));
-  }
+  if (currentWeight <= startWeight) return 5;
   const progressed = currentWeight - startWeight;
-  return Math.max(15, Math.min(100, Math.round((progressed / totalDelta) * 100)));
+  return Math.max(5, Math.min(100, Math.round((progressed / totalDelta) * 100)));
 }
 
 /** Fills the half of a card where your own view has its inputs. */
@@ -183,7 +176,6 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
   useBackLayer(isGoalsOpen && !readOnly, () => setIsGoalsOpen(false));
   useScrollLock(isGoalsOpen && !readOnly);
   const [goalName, setGoalName] = useState(profile.name);
-  const [goalRole, setGoalRole] = useState(profile.role);
   const [goalWeightUnit, setGoalWeightUnit] = useState<'kg' | 'lbs'>(profile.weightUnit);
   const [goalTargetWeight, setGoalTargetWeight] = useState(String(profile.targetWeight));
   const [goalStartWeight, setGoalStartWeight] = useState(String(profile.startWeight));
@@ -231,7 +223,6 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
 
   useEffect(() => {
     setGoalName(profile.name);
-    setGoalRole(profile.role);
     setGoalWeightUnit(profile.weightUnit);
     setGoalTargetWeight(String(profile.targetWeight));
     setGoalStartWeight(String(profile.startWeight));
@@ -510,9 +501,8 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
       const sleepM = Math.max(0, Math.min(59, parseInt(goalSleepMins, 10) || 0));
       const waterG = Math.max(250, Math.min(15000, parseInt(goalWaterMl, 10) || 2500));
 
-      await onUpdateProfileGoals({
+      const ok = await onUpdateProfileGoals({
         name: goalName.trim() || profile.name,
-        role: goalRole.trim() || profile.role,
         weightUnit: goalWeightUnit,
         targetWeight: Math.round(targetW * 10) / 10,
         startWeight: Math.round(startW * 10) / 10,
@@ -521,8 +511,10 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
         waterGoalMl: waterG,
         fitnessApp: 'manual',
       });
-      setIsGoalsOpen(false);
-      showSavedFeedback('Targets saved');
+      if (ok !== false) {
+        setIsGoalsOpen(false);
+        showSavedFeedback('Targets saved');
+      }
     } finally {
       setSavingField(null);
     }
@@ -618,9 +610,9 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
         </div>
 
         {/* 2. SECOND CARD (date strip + 2x2 progress rings) */}
-        <div className="flex-1 min-h-0 rounded-3xl bg-[#0A0A0F] border border-white/[0.08] p-3 sm:p-4 flex flex-col justify-between overflow-hidden shadow-2xl">
+        <div className="flex-1 min-h-0 rounded-3xl bg-[#0A0A0F] border border-white/[0.08] p-3 sm:p-4 flex flex-col justify-between overflow-visible shadow-2xl relative z-20">
           {/* Compact Date Header */}
-          <div className="shrink-0 flex items-center justify-between gap-2 pb-2">
+          <div className="shrink-0 flex flex-wrap sm:flex-nowrap items-center justify-between gap-1.5 sm:gap-2 pb-2">
             <div className="flex items-center gap-2 min-w-0 flex-1">
               <Calendar className="w-4 h-4 text-accent-400 shrink-0" />
               <span className="text-sm sm:text-base font-semibold text-white whitespace-nowrap min-w-0">
@@ -881,20 +873,24 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
               <span>Goal: {profile.targetWeight} {profile.weightUnit}</span>
               <span className="text-zinc-600">·</span>
               <span className="text-accent-400 font-semibold">{weightPct}% to goal</span>
-              {weightDelta7d !== null && (
-                <span
-                  className={`flex items-center gap-0.5 font-bold ${
-                    weightDelta7d <= 0 ? 'text-emerald-400' : 'text-rose-400'
-                  }`}
-                >
-                  {weightDelta7d <= 0 ? (
-                    <TrendingDown className="w-3 h-3" />
-                  ) : (
-                    <TrendingUp className="w-3 h-3" />
-                  )}
-                  {weightDelta7d > 0 ? `+${weightDelta7d}` : weightDelta7d}
-                </span>
-              )}
+              {weightDelta7d !== null && (() => {
+                const isGainGoal = profile.targetWeight > profile.startWeight;
+                const deltaGood = isGainGoal ? weightDelta7d >= 0 : weightDelta7d <= 0;
+                return (
+                  <span
+                    className={`flex items-center gap-0.5 font-bold ${
+                      deltaGood ? 'text-emerald-400' : 'text-rose-400'
+                    }`}
+                  >
+                    {weightDelta7d <= 0 ? (
+                      <TrendingDown className="w-3 h-3" />
+                    ) : (
+                      <TrendingUp className="w-3 h-3" />
+                    )}
+                    {weightDelta7d > 0 ? `+${weightDelta7d}` : weightDelta7d}
+                  </span>
+                );
+              })()}
             </div>
           </div>
 

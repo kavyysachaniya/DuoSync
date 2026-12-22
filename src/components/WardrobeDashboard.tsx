@@ -157,7 +157,6 @@ export const WardrobeDashboard: React.FC<WardrobeDashboardProps> = ({
   }, [selectedCategory]);
   const [selectedOccasionFilter, setSelectedOccasionFilter] = useState<string>('All');
   const [selectedColorFilter, setSelectedColorFilter] = useState<string>('All');
-  const [ownerFilter] = useState<'all' | 'me' | 'partner' | 'shared'>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [isFilterSheetOpen, setIsFilterSheetOpen] = useState(false);
@@ -258,16 +257,7 @@ export const WardrobeDashboard: React.FC<WardrobeDashboardProps> = ({
         return false;
       }
 
-      if (ownerFilter === 'me') {
-        if (item.profileSlot !== profile.slot) return false;
-      } else if (ownerFilter === 'partner') {
-        if (item.profileSlot !== partnerProfile?.slot) return false;
-      } else if (ownerFilter === 'shared') {
-        if (item.profileSlot !== 'shared') return false;
-      } else {
-        // 'all' in active profile's view shows this profile's items + shared items
-        if (item.profileSlot !== profile.slot && item.profileSlot !== 'shared') return false;
-      }
+      if (item.profileSlot !== profile.slot && item.profileSlot !== 'shared') return false;
 
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase();
@@ -280,7 +270,7 @@ export const WardrobeDashboard: React.FC<WardrobeDashboardProps> = ({
       return true;
     });
     return sortWardrobeItems(matched, closetSort);
-  }, [items, category, selectedOccasionFilter, selectedColorFilter, ownerFilter, searchQuery, profile.slot, partnerProfile?.slot, closetSort, wardrobeColors]);
+  }, [items, category, selectedOccasionFilter, selectedColorFilter, searchQuery, profile.slot, closetSort, wardrobeColors]);
 
   const hasClosetFilters = Boolean(searchQuery.trim()) || selectedOccasionFilter !== 'All' || selectedColorFilter !== 'All' || category !== 'All';
   const clearClosetFilters = () => {
@@ -305,19 +295,9 @@ export const WardrobeDashboard: React.FC<WardrobeDashboardProps> = ({
 
   // Filtered outfits
   const filteredOutfits = useMemo(() => {
-    const slotMatched = outfits.filter((outfit) => {
-      if (ownerFilter === 'me') {
-        if (outfit.profileSlot !== profile.slot) return false;
-      } else if (ownerFilter === 'partner') {
-        if (outfit.profileSlot !== partnerProfile?.slot) return false;
-      } else if (ownerFilter === 'shared') {
-        if (outfit.profileSlot !== 'shared') return false;
-      } else {
-        // 'all' in active profile's view shows this profile's outfits + shared outfits
-        if (outfit.profileSlot !== profile.slot && outfit.profileSlot !== 'shared') return false;
-      }
-      return true;
-    });
+    const slotMatched = outfits.filter(
+      (outfit) => outfit.profileSlot === profile.slot || outfit.profileSlot === 'shared'
+    );
     const matched = filterOutfits(slotMatched, itemsById, {
       occasion: fitsOccasionFilter,
       color: fitsColorFilter,
@@ -326,7 +306,7 @@ export const WardrobeDashboard: React.FC<WardrobeDashboardProps> = ({
       basePresets: PRESET_COLORS,
     });
     return sortOutfits(matched, fitsSort);
-  }, [outfits, ownerFilter, profile.slot, partnerProfile?.slot, itemsById, fitsOccasionFilter, fitsColorFilter, fitsSearchQuery, wardrobeColors, fitsSort]);
+  }, [outfits, profile.slot, itemsById, fitsOccasionFilter, fitsColorFilter, fitsSearchQuery, wardrobeColors, fitsSort]);
 
   const hasFitsFilters = Boolean(fitsSearchQuery.trim()) || fitsOccasionFilter !== 'All' || fitsColorFilter !== 'All';
   const clearFitsFilters = () => {
@@ -480,8 +460,8 @@ export const WardrobeDashboard: React.FC<WardrobeDashboardProps> = ({
           <TodayRow
             title="Today’s Fit"
             statusText={
-              outfits.length > 0
-                ? `${outfits[0].occasion || 'Casual'} · ${outfits[0].itemIds?.length || 2} pieces`
+              ownOutfits.length > 0
+                ? `${ownOutfits[0].occasion || 'Casual'} · ${ownOutfits[0].itemIds?.length || 2} pieces`
                 : 'No fit styled today'
             }
             showSearchFilter={true}

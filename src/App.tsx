@@ -96,6 +96,7 @@ const UI_PREF_KEYS = new Set([
   'duosync_wardrobe_closet_sort',
   'duosync_wardrobe_fits_sort',
   'duosync_dates_active_tab',
+  'duosync_font_preference',
 ]);
 const LAST_USER_KEY = 'duosync_last_user';
 
@@ -269,6 +270,9 @@ function Root() {
 
   useEffect(() => onSessionEnded(sessionLost), [sessionLost]);
 
+  const toastError = useCallback((m: string) => toast(m, 'error'), [toast]);
+  const toastInfo = useCallback((m: string) => toast(m, 'success'), [toast]);
+
   const clearLink = () => {
     window.history.replaceState({}, '', window.location.pathname);
     setLink(null);
@@ -346,7 +350,7 @@ function Root() {
         />
       </Suspense>
     ) : (
-      <Shell key={me.user.id} me={me} setMe={update} onSignedOut={signedOut} toastError={(m) => toast(m, 'error')} />
+      <Shell key={me.user.id} me={me} setMe={update} onSignedOut={signedOut} toastError={toastError} toastInfo={toastInfo} />
     );
 
   return (
@@ -362,9 +366,10 @@ interface ShellProps {
   setMe: (me: Me) => void;
   onSignedOut: () => void;
   toastError: (msg: string) => void;
+  toastInfo: (msg: string) => void;
 }
 
-function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
+function Shell({ me, setMe, onSignedOut, toastError, toastInfo }: ShellProps) {
   const todayDate = useToday();
   const ws = useWorkspace(me, setMe, toastError);
   const { snapshot, selfProfile, partnerProfile, actions } = ws;
@@ -576,12 +581,25 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
     const goTo = (path: string) => {
       const parsedUrl = new URL(path, window.location.origin);
       const target = parsedUrl.searchParams.get('open');
-      if (target !== 'notifications' && target !== 'health' && target !== 'skin' && target !== 'dates') return;
+      const driveStatus = parsedUrl.searchParams.get('drive');
+      if (driveStatus === 'connected') {
+        toastInfo('Shared Google Drive connected.');
+      } else if (driveStatus === 'cancelled') {
+        toastError('Google Drive connection cancelled.');
+      } else if (driveStatus === 'error') {
+        toastError('Could not connect Google Drive. Please try again.');
+      }
+      const effectiveTarget =
+        target === 'notifications' || target === 'health' || target === 'skin' || target === 'dates'
+          ? target
+          : driveStatus
+          ? 'dates'
+          : null;
+      if (!effectiveTarget) return;
       // Whatever was open is closed first, so the destination is the only thing on screen.
       setIsAccountModalOpen(false);
       setSuggestOpen(false);
-      setFitsVisit((n) => n + 1);
-      if (target === 'notifications') {
+      if (effectiveTarget === 'notifications') {
         const threadParam = parsedUrl.searchParams.get('thread');
         const notifParam = parsedUrl.searchParams.get('notif');
         setInboxDeepLinkThreadId(threadParam || null);
@@ -591,18 +609,18 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
       } else {
         setInboxOpen(false);
       }
-      if (target === 'health') {
+      if (effectiveTarget === 'health') {
         setVisitedSections((prev) => (prev.health ? prev : { ...prev, health: true }));
         setActiveSection('health');
         setActiveSlot('self');
-      } else if (target === 'skin') {
+      } else if (effectiveTarget === 'skin') {
         const routineParam = parsedUrl.searchParams.get('routine');
         setDefaultChecklistSlot(routineParam === 'day' || routineParam === 'night' ? routineParam : undefined);
         setVisitedSections((prev) => (prev.skin ? prev : { ...prev, skin: true }));
         setActiveSection('skin');
         setActiveSlot('self');
         setOpenChecklistSignal((n) => n + 1);
-      } else if (target === 'dates') {
+      } else if (effectiveTarget === 'dates') {
         const sub = parsedUrl.searchParams.get('sub');
         const upcomingId = parsedUrl.searchParams.get('upcomingId');
         const checkItemId = parsedUrl.searchParams.get('check');
@@ -644,7 +662,7 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
   const displayProfile = displaySlot === 'partner' && partnerProfile ? partnerProfile : selfProfile;
   const displayOtherProfile = displayProfile?.slot === 'partner' ? selfProfile : partnerProfile;
   const displayReadOnly = displayProfile?.slot === 'partner';
-  const headerAvatarPhoto = activeProfile?.slot === 'partner' ? (me.partner?.avatarUrl ?? null) : (me.profile?.avatarUrl ?? null);
+  const headerAvatarPhoto = me.profile?.avatarUrl ?? null;
   // The setup screens set their own accent while they are open; dashboard accent follows displayProfile so colour swaps while faded out.
   useAccent(manualWizardOpen ? undefined : displayProfile?.gender ?? me.profile?.gender);
 
@@ -782,10 +800,30 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
       return;
     }
     if (slot === activeSlot) return;
+    if (activeSection === 'dates') {
+      setActiveSlot(slot);
+      setDisplaySlot(slot);
+      setSlotPhase('idle');
+      return;
+    }
     setSlotDirection(slot === 'partner' ? 1 : -1);
     setActiveSlot(slot);
     setSlotPhase('out');
   };
+
+  useEffect(() => {
+    if (slotPhase === 'idle') return;
+    if (activeSection === 'dates') {
+      setDisplaySlot(activeSlot);
+      setSlotPhase('idle');
+      return;
+    }
+    const safety = window.setTimeout(() => {
+      setDisplaySlot(activeSlot);
+      setSlotPhase('idle');
+    }, 550);
+    return () => window.clearTimeout(safety);
+  }, [slotPhase, activeSection, activeSlot]);
 
   const slotAnimateProps = (sectionKey: TopNavSection) => ({
     animate:
@@ -1007,7 +1045,7 @@ function Shell({ me, setMe, onSignedOut, toastError }: ShellProps) {
             aria-label="Account & Partner Settings"
           >
             <UserAvatar
-              name={activeProfile.name}
+              name={selfProfile.name}
               photoUrl={headerAvatarPhoto}
               size="md"
             />

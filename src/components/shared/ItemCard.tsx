@@ -42,7 +42,7 @@ const SmoothCardImage: React.FC<SmoothCardImageProps> = ({ src, alt, className =
 };
 
 export interface ItemCardProps {
-  id: string;
+  id?: string;
   name: string;
   brand: string;
   category: string;
@@ -59,7 +59,6 @@ export interface ItemCardProps {
 }
 
 export const ItemCard: React.FC<ItemCardProps> = ({
-  id,
   name,
   brand,
   category,

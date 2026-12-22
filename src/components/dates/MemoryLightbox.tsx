@@ -41,23 +41,33 @@ export const MemoryLightbox: React.FC<MemoryLightboxProps> = ({
   const [loadingEdit, setLoadingEdit] = useState(false);
   const [savingEdit, setSavingEdit] = useState(false);
   const touchStartX = useRef<number | null>(null);
+  const wasOpenRef = useRef(false);
   const dragX = useMotionValue(0);
 
   useBackLayer(open && !editSource, onClose);
 
   useEffect(() => {
-    if (open) {
+    if (open && !wasOpenRef.current) {
       setIndex(Math.min(Math.max(0, initialIndex), Math.max(0, photos.length - 1)));
       setConfirmDelete(false);
+    } else if (open) {
+      setIndex((prev) => Math.min(prev, Math.max(0, photos.length - 1)));
     }
+    wasOpenRef.current = open;
   }, [open, initialIndex, photos.length]);
 
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
-      if (e.key === 'ArrowRight') setIndex((i) => Math.min(photos.length - 1, i + 1));
-      if (e.key === 'ArrowLeft') setIndex((i) => Math.max(0, i - 1));
+      if (e.key === 'ArrowRight') {
+        setConfirmDelete(false);
+        setIndex((i) => Math.min(photos.length - 1, i + 1));
+      }
+      if (e.key === 'ArrowLeft') {
+        setConfirmDelete(false);
+        setIndex((i) => Math.max(0, i - 1));
+      }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -70,6 +80,9 @@ export const MemoryLightbox: React.FC<MemoryLightboxProps> = ({
     <AnimatePresence>
       {open && current && (
         <motion.div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Photo lightbox"
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
@@ -95,8 +108,14 @@ export const MemoryLightbox: React.FC<MemoryLightboxProps> = ({
             animate(dragX, 0, spring.swipe);
             if (start == null || end == null) return;
             const dx = end - start;
-            if (dx < -48 && index < photos.length - 1) setIndex((i) => i + 1);
-            if (dx > 48 && index > 0) setIndex((i) => i - 1);
+            if (dx < -48 && index < photos.length - 1) {
+              setConfirmDelete(false);
+              setIndex((i) => i + 1);
+            }
+            if (dx > 48 && index > 0) {
+              setConfirmDelete(false);
+              setIndex((i) => i - 1);
+            }
           }}
         >
           <header className="shrink-0 h-14 px-4 flex items-center justify-between gap-2">
@@ -104,7 +123,7 @@ export const MemoryLightbox: React.FC<MemoryLightboxProps> = ({
               type="button"
               onClick={onClose}
               aria-label="Close photo"
-              className="w-10 h-10 rounded-full bg-white/[0.07] hover:bg-white/[0.14] text-white flex items-center justify-center cursor-pointer"
+              className="w-11 h-11 rounded-full bg-white/[0.07] hover:bg-white/[0.14] text-white flex items-center justify-center cursor-pointer"
             >
               <X className="w-4 h-4" />
             </button>
@@ -118,7 +137,7 @@ export const MemoryLightbox: React.FC<MemoryLightboxProps> = ({
                   target="_blank"
                   rel="noopener noreferrer"
                   aria-label="Open in Google Drive"
-                  className="w-10 h-10 rounded-full bg-white/[0.07] hover:bg-white/[0.14] text-zinc-200 flex items-center justify-center"
+                  className="w-11 h-11 rounded-full bg-white/[0.07] hover:bg-white/[0.14] text-zinc-200 flex items-center justify-center"
                 >
                   <ExternalLink className="w-4 h-4" />
                 </a>

@@ -129,7 +129,6 @@ const uploadSchema = z.object({
   kind: z.enum(KINDS),
   // data URL or raw base64; ~3.4 MB of base64 for the 2.5 MB byte limit
   data: z.string().min(16).max(3_500_000),
-  declaredType: z.string().max(40).optional(),
 });
 
 mediaRouter.post(
@@ -213,16 +212,22 @@ mediaRouter.delete(
   handler(async (req, res) => {
     const { userId } = auth(req as AuthenticatedRequest);
     const id = parse(zUuid, req.params.id);
-    const [m] = await sql`SELECT owner_user_id FROM media_objects WHERE id = ${id}`;
-    if (!m || m.owner_user_id !== userId) throw new HttpError(404, 'Not found.', 'not_found');
-    await sql`
-      UPDATE wardrobe_items
-      SET image_media_ids = array_remove(image_media_ids, ${id}::uuid),
-          image_media_id = (array_remove(image_media_ids, ${id}::uuid))[1],
-          updated_at = now()
-      WHERE ${id}::uuid = ANY(image_media_ids) OR image_media_id = ${id}::uuid`;
+    const found = await tx(async (q) => {
+      const [m] = await q`SELECT owner_user_id FROM media_objects WHERE id = ${id} FOR UPDATE`;
+      if (!m || m.owner_user_id !== userId) return false;
+      await q`
+        UPDATE wardrobe_items
+        SET image_media_ids = array_remove(image_media_ids, ${id}::uuid),
+            image_media_id = (array_remove(image_media_ids, ${id}::uuid))[1],
+            updated_at = now()
+        WHERE ${id}::uuid = ANY(image_media_ids) OR image_media_id = ${id}::uuid`;
+      await bumpUser(q, userId);
+      const mem = await resolveWorkspaceMember(userId, null, q);
+      if (mem?.partnerId) await bumpUser(q, mem.partnerId);
+      return true;
+    });
+    if (!found) throw new HttpError(404, 'Not found.', 'not_found');
     await purgeMedia([id]); // remaining single-ref columns are cleared by ON DELETE SET NULL
-    await sql`UPDATE users SET data_version = nextval('sync_version_seq') WHERE id = ${userId}`;
     res.json({ ok: true });
   })
 );

@@ -151,8 +151,6 @@ export function useWorkspace(me: Me | null, onMeChange: (me: Me) => void, onErro
   guardRef.current = guard;
   const patchRef = useRef(patch);
   patchRef.current = patch;
-  const refreshRef = useRef(refresh);
-  refreshRef.current = refresh;
 
   useEffect(() => {
     if (!userId) return;
@@ -201,7 +199,7 @@ export function useWorkspace(me: Me | null, onMeChange: (me: Me) => void, onErro
   );
 
   const updateGoals = useCallback(
-    async (goals: { name: string; weightUnit: 'kg' | 'lbs'; targetWeight: number; startWeight: number; stepsGoal: number; sleepGoalMinutes: number; waterGoalMl: number }) => {
+    async (goals: { name: string; weightUnit: 'kg' | 'lbs'; targetWeight: number; startWeight: number; stepsGoal: number; sleepGoalMinutes: number; waterGoalMl: number }): Promise<boolean> => {
       const next = await guard(() =>
         api.workspace.updateGoals({
           displayName: goals.name,
@@ -213,7 +211,11 @@ export function useWorkspace(me: Me | null, onMeChange: (me: Me) => void, onErro
           waterGoalMl: goals.waterGoalMl,
         })
       );
-      if (next) onMeChange(next);
+      if (next) {
+        onMeChange(next);
+        return true;
+      }
+      return false;
     },
     [guard, onMeChange]
   );
@@ -249,9 +251,9 @@ export function useWorkspace(me: Me | null, onMeChange: (me: Me) => void, onErro
   );
 
   const deleteProduct = useCallback(
-    async (id: string) => {
+    async (id: string): Promise<boolean> => {
       patch((s) => ({ ...s, careProducts: s.careProducts.filter((p) => p.id !== id) }));
-      await guard(() => api.data.deleteProduct(id));
+      return Boolean(await guard(() => api.data.deleteProduct(id).then(() => true)));
     },
     [guard, patch]
   );
@@ -260,6 +262,7 @@ export function useWorkspace(me: Me | null, onMeChange: (me: Me) => void, onErro
     async (id: string, archived: boolean) => {
       const product = await guard(() => (archived ? api.data.archiveProduct(id) : api.data.restoreProduct(id)));
       if (product) upsertProduct(product);
+      return product;
     },
     [guard, upsertProduct]
   );
@@ -318,12 +321,13 @@ export function useWorkspace(me: Me | null, onMeChange: (me: Me) => void, onErro
     async (unitId: string) => {
       const product = await guard(() => api.data.deleteUnit(unitId));
       if (product) upsertProduct(product);
+      return product;
     },
     [guard, upsertProduct]
   );
 
   const toggleRoutine = useCallback(
-    async (productId: string, date: string, completed: boolean, slot: CareRoutineSlot = 'day') => {
+    async (productId: string, date: string, completed: boolean, slot: CareRoutineSlot = 'day'): Promise<boolean> => {
       patch((s) => {
         const others = s.routineCompletions.filter(
           (c) =>
@@ -339,7 +343,7 @@ export function useWorkspace(me: Me | null, onMeChange: (me: Me) => void, onErro
           : [];
         return { ...s, routineCompletions: [...others, ...mine] };
       });
-      await guard(() => api.data.toggleRoutine({ productId, date, completed, slot }));
+      return Boolean(await guard(() => api.data.toggleRoutine({ productId, date, completed, slot }).then(() => true)));
     },
     [guard, patch]
   );
