@@ -148,22 +148,23 @@ export const HoldToConfirmButton: React.FC<HoldToConfirmButtonProps> = ({
     [disabled, loading, holding, durationMs, triggerConfirm]
   );
 
-  const remainingSec = Math.max(1, Math.ceil((1 - progress) * (durationMs / 1000)));
-  const totalSec = Math.round(durationMs / 1000);
   const inactive = disabled || loading;
 
   const baseTone =
     tone === 'danger'
       ? 'bg-rose-500/12 border-rose-500/35 text-rose-200 hover:bg-rose-500/20'
       : 'bg-white/[0.06] border-white/15 text-zinc-100 hover:bg-white/[0.11]';
-  const fillTone = tone === 'danger' ? 'bg-rose-600/75' : 'bg-white/25';
+  const fillGradient =
+    tone === 'danger'
+      ? 'linear-gradient(90deg, rgba(225,29,72,0.72) 0%, rgba(244,63,94,0.88) 85%, rgba(251,113,133,0.95) 100%)'
+      : 'linear-gradient(90deg, rgba(255,255,255,0.18) 0%, rgba(255,255,255,0.32) 85%, rgba(255,255,255,0.48) 100%)';
   const sizeCls = size === 'sm' ? 'min-h-[44px] px-4 text-[13px] rounded-xl' : 'min-h-[46px] px-5 text-sm rounded-2xl';
 
   return (
     <motion.button
       type="button"
       disabled={inactive}
-      aria-label={`${label} (hold for ${totalSec} seconds)`}
+      aria-label={`${label} (press and hold to confirm)`}
       aria-busy={loading || undefined}
       onPointerDown={(e) => {
         if (e.button !== 0 && e.pointerType === 'mouse') return;
@@ -205,24 +206,49 @@ export const HoldToConfirmButton: React.FC<HoldToConfirmButtonProps> = ({
       style={{ transformOrigin: origin, touchAction: 'none' }}
       animate={
         completed && !reduced
-          ? { scale: [1, 1.03, 1] }
+          ? { scaleX: [1, 1.035, 0.995, 1], scaleY: [1, 0.97, 1.02, 1] }
           : holding && !reduced
-            ? { scaleX: 0.985, scaleY: 0.97 }
+            ? { scaleX: 0.985, scaleY: 0.965 }
             : { scaleX: 1, scaleY: 1 }
       }
       transition={completed ? spring.pulse : spring.squash}
-      className={`relative overflow-hidden inline-flex items-center justify-center gap-2.5 border font-semibold select-none transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60 disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer ${sizeCls} ${baseTone} ${
-        block ? 'w-full' : ''
-      } ${className}`}
+      className={`relative overflow-hidden inline-flex items-center justify-center gap-2.5 border font-semibold select-none shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60 disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer ${
+        holding
+          ? tone === 'danger'
+            ? 'ring-2 ring-rose-400/45 border-rose-400/60'
+            : 'ring-2 ring-white/35 border-white/35'
+          : ''
+      } ${sizeCls} ${baseTone} ${block ? 'w-full' : ''} ${className}`}
     >
-      {/* Left-to-right slow fill sweep while held */}
+      {/* Left-to-right luminous fluid sweep while held */}
       <span
         aria-hidden="true"
-        className={`absolute inset-y-0 left-0 pointer-events-none ${fillTone} ${
-          holding ? '' : 'transition-[width] duration-300 ease-out'
+        className={`absolute inset-y-0 left-0 pointer-events-none ${
+          holding ? '' : 'transition-[width] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]'
         }`}
-        style={{ width: `${Math.round(progress * 1000) / 10}%` }}
-      />
+        style={{
+          width: `${Math.round(progress * 1000) / 10}%`,
+          background: fillGradient,
+        }}
+      >
+        {holding && !reduced && (
+          <span
+            className="absolute inset-y-0 right-0 w-4 bg-white/35 blur-[4px]"
+            aria-hidden="true"
+          />
+        )}
+      </span>
+
+      {/* Completion radial flourish */}
+      {completed && !reduced && (
+        <motion.span
+          initial={{ opacity: 0.7, scale: 0.85 }}
+          animate={{ opacity: 0, scale: 1.25 }}
+          transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
+          className="absolute inset-0 rounded-[inherit] bg-white/25 pointer-events-none"
+          aria-hidden="true"
+        />
+      )}
 
       {/* Content layer */}
       <span className="relative z-10 inline-flex items-center justify-center gap-2 min-w-0">
@@ -231,22 +257,26 @@ export const HoldToConfirmButton: React.FC<HoldToConfirmButtonProps> = ({
         ) : completed ? (
           <AnimatedCheck className="w-4 h-4 text-white shrink-0" strokeWidth={2.8} />
         ) : holding ? (
-          <span className="relative inline-flex items-center justify-center w-6 h-6 shrink-0">
-            <svg viewBox="0 0 22 22" className="w-6 h-6 -rotate-90" aria-hidden>
-              <circle cx="11" cy="11" r={RING_RADIUS} fill="none" stroke="currentColor" strokeOpacity="0.25" strokeWidth="2" />
+          <span className="relative inline-flex items-center justify-center w-5 h-5 shrink-0">
+            <svg viewBox="0 0 22 22" className="w-5 h-5 -rotate-90" aria-hidden>
+              <circle cx="11" cy="11" r={RING_RADIUS} fill="none" stroke="currentColor" strokeOpacity="0.25" strokeWidth="2.2" />
               <circle
                 cx="11"
                 cy="11"
                 r={RING_RADIUS}
                 fill="none"
                 stroke="#ffffff"
-                strokeWidth="2.2"
+                strokeWidth="2.4"
                 strokeLinecap="round"
                 strokeDasharray={RING_CIRC}
                 strokeDashoffset={RING_CIRC * (1 - progress)}
               />
             </svg>
-            <span className="absolute text-[9px] font-mono font-bold text-white tabular-nums">{remainingSec}</span>
+            <motion.span
+              animate={reduced ? undefined : { scale: [0.8, 1.15, 0.8], opacity: [0.65, 1, 0.65] }}
+              transition={{ duration: 1.1, repeat: Infinity, ease: 'easeInOut' }}
+              className="absolute w-1.5 h-1.5 rounded-full bg-white"
+            />
           </span>
         ) : (
           leading && <span className="shrink-0">{leading}</span>
@@ -258,9 +288,9 @@ export const HoldToConfirmButton: React.FC<HoldToConfirmButtonProps> = ({
             : completed
               ? 'Confirmed'
               : holding
-                ? `${holdingLabel || 'Keep holding'} · ${remainingSec}s`
+                ? holdingLabel || 'Keep holding…'
                 : tapHint
-                  ? `Hold ${totalSec}s to confirm`
+                  ? 'Press & hold to confirm'
                   : label}
         </span>
       </span>

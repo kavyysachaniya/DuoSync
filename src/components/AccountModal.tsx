@@ -38,6 +38,7 @@ import { PhotoAdjustSheet } from './forms/PhotoAdjustSheet';
 import { ReminderSetting } from './Reminders';
 import { disablePush } from '../services/push';
 import { POLICIES, POLICIES_UPDATED } from '../content/policies';
+import { RELEASE_HIGHLIGHTS } from '../content/releases';
 
 interface AccountModalProps {
   isOpen: boolean;
@@ -182,6 +183,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
   // Preferences & Modals
   const [database, setDatabase] = useState<'checking' | 'connected' | 'unreachable'>('checking');
   const [policyModal, setPolicyModal] = useState<'privacy' | 'terms' | null>(null);
+  const [versionModalOpen, setVersionModalOpen] = useState(false);
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
   const [logoutError, setLogoutError] = useState<string | null>(null);
@@ -398,6 +400,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
     setPhotoFile(null);
     setSettingsError(null);
     setPolicyModal(null);
+    setVersionModalOpen(false);
     setShowLogoutConfirm(false);
     setLogoutError(null);
     setConfirmDelete(false);
@@ -863,7 +866,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                 {confirmUnlink && (
                   <div className="space-y-2.5 px-4 py-3 bg-rose-500/[0.05]">
                     <p className="text-xs text-zinc-300 leading-snug">
-                      Unlink partner? Both accounts stay untouched. Hold for 10 seconds to confirm.
+                      Unlink partner? Both accounts stay untouched. Press and hold to confirm.
                     </p>
                     <div className="flex flex-col-reverse gap-2 sm:grid sm:grid-cols-2">
                       <Button
@@ -876,8 +879,8 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                       </Button>
                       <HoldToConfirmButton
                         size="sm"
-                        label="Hold 10s to Unlink"
-                        holdingLabel="Unlinking"
+                        label="Hold to Unlink"
+                        holdingLabel="Unlinking…"
                         loading={unlinking}
                         leading={<Unlink className="h-3.5 w-3.5" />}
                         onConfirm={handleUnlink}
@@ -1135,7 +1138,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                     {driveInfo?.status === 'connected' && driveConfirmDisconnect && (
                       <div className="px-4 py-3 space-y-2.5 bg-rose-500/[0.05] border-t border-rose-500/20">
                         <p className="text-xs text-zinc-300 leading-relaxed">
-                          Disconnecting removes DuoSync&apos;s access token to your Google Drive. Hold for 10 seconds to confirm.
+                          Disconnecting removes DuoSync&apos;s access token to your Google Drive. Press and hold to confirm.
                         </p>
                         <div className="flex flex-col-reverse gap-2 sm:grid sm:grid-cols-2">
                           <Button
@@ -1148,8 +1151,8 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                           </Button>
                           <HoldToConfirmButton
                             size="sm"
-                            label="Hold 10s to Disconnect"
-                            holdingLabel="Disconnecting"
+                            label="Hold to Disconnect"
+                            holdingLabel="Disconnecting…"
                             loading={driveBusy}
                             onConfirm={handleDisconnectDrive}
                           />
@@ -1278,8 +1281,8 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                                     size="sm"
                                     block
                                     tone="neutral"
-                                    label="Hold 10s to Cancel"
-                                    holdingLabel="Cancelling"
+                                    label="Hold to Cancel"
+                                    holdingLabel="Cancelling…"
                                     disabled={migrationBusy}
                                     onConfirm={handleCancelMigration}
                                   />
@@ -1317,7 +1320,18 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                   <Info className="h-4 w-4" />
                 </RowIcon>
                 <RowText title="App version" />
-                <span className="text-[13px] text-zinc-400">v{__APP_VERSION__} (DuoSync)</span>
+                <div className="flex items-center gap-2 shrink-0">
+                  <span className="text-[13px] text-zinc-400">v{__APP_VERSION__} (DuoSync)</span>
+                  <button
+                    type="button"
+                    onClick={() => setVersionModalOpen(true)}
+                    aria-label="Preview version details and changelog"
+                    title="Version details & updates"
+                    className="hit-44 w-7 h-7 rounded-full bg-white/[0.06] hover:bg-white/[0.14] border border-white/10 text-zinc-300 hover:text-white flex items-center justify-center transition-colors active:scale-95 cursor-pointer"
+                  >
+                    <Info className="h-3.5 w-3.5" aria-hidden />
+                  </button>
+                </div>
               </div>
               {(
                 [
@@ -1455,8 +1469,8 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                         <HoldToConfirmButton
                           size="sm"
                           block
-                          label="Hold 10s to Log Out All"
-                          holdingLabel="Signing out"
+                          label="Hold to Log Out All"
+                          holdingLabel="Signing out…"
                           loading={loggingOutAll}
                           onConfirm={handleLogoutAllDevices}
                         />
@@ -1580,8 +1594,8 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                         block
                         loading={deletingData}
                         disabled={!deleteNameMatches || !deletePassword}
-                        label="Hold 10s to Delete"
-                        holdingLabel="Deleting"
+                        label="Hold to Delete"
+                        holdingLabel="Deleting…"
                         onConfirm={handleDeleteAccount}
                         leading={<Trash2 className="h-4 w-4" />}
                       />
@@ -1637,6 +1651,46 @@ export const AccountModal: React.FC<AccountModalProps> = ({
               <p>{s.body}</p>
             </section>
           ))}
+        </div>
+      </Sheet>
+
+      <Sheet
+        open={isOpen && versionModalOpen}
+        onClose={() => setVersionModalOpen(false)}
+        eyebrow="RELEASE NOTES"
+        title="What’s New in DuoSync"
+        description={`Installed build v${__APP_VERSION__}`}
+        footer={
+          <Button variant="secondary" block onClick={() => setVersionModalOpen(false)}>
+            Close
+          </Button>
+        }
+      >
+        <div className="space-y-3 pb-1">
+          {RELEASE_HIGHLIGHTS.map((rel, idx) => {
+            const isCurrent = rel.version === __APP_VERSION__ || idx === 0;
+            return (
+              <div
+                key={rel.version}
+                className={`rounded-2xl border p-3.5 space-y-2 ${
+                  isCurrent
+                    ? 'border-accent-400/35 bg-accent-500/[0.06]'
+                    : 'border-white/[0.08] bg-white/[0.025]'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-bold font-mono text-white">v{rel.version}</span>
+                  {isCurrent && <Badge tone="neutral">Latest</Badge>}
+                </div>
+                <p className="text-xs font-semibold text-zinc-100">{rel.title}</p>
+                <ul className="space-y-1 text-xs text-zinc-400 list-disc pl-4">
+                  {rel.changes.map((line) => (
+                    <li key={line}>{line}</li>
+                  ))}
+                </ul>
+              </div>
+            );
+          })}
         </div>
       </Sheet>
     </>

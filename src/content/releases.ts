@@ -1,0 +1,60 @@
+// Short, user-friendly release highlights surfaced by the (i) version preview sheet in Settings.
+
+export interface ReleaseHighlight {
+  version: string;
+  title: string;
+  changes: string[];
+}
+
+export const RELEASE_HIGHLIGHTS: ReleaseHighlight[] = [
+  {
+    version: '4.2.2',
+    title: 'Version Notes Preview & Refined Hold Animations',
+    changes: [
+      'Added an info preview button beside the app version to view release highlights inside Settings.',
+      'Removed countdown numbers from hold-to-confirm buttons and added a smooth luminous progress sweep with radial pulse.',
+    ],
+  },
+  {
+    version: '4.2.1',
+    title: 'Pinterest Masonry Gallery, Softer Swipes & Hold Confirmations',
+    changes: [
+      '2-column Pinterest masonry gallery in Dates preserving original photo ratios with drag-to-reorder.',
+      'Edge-free feathered checklist swipe animation with slow progressive soft blur and micro-interactions.',
+      'Collapsible Settings Google Drive tools dropdown and hold-to-confirm safety controls.',
+    ],
+  },
+  {
+    version: '4.2.0',
+    title: 'In-Place Dates Fit Creation & Custom Gallery Arrangements',
+    changes: [
+      'Create new Fits (and new closet pieces) directly inside Upcoming Dates and Memories.',
+      'Preserved multi-outfit support and side-by-side 2×2 Fits cards across both Memories and Planned Dates.',
+    ],
+  },
+  {
+    version: '4.1.9',
+    title: 'Soft-Blur Checklist & Bottom Remind Tomorrow Tray',
+    changes: [
+      'Moved Remind Tomorrow items cleanly out of active checklist rows into a dedicated bottom tray.',
+      'Individual rounded routine cards with linear swipe mechanics (zero tilt).',
+    ],
+  },
+  {
+    version: '4.1.8',
+    title: 'Google Drive Migration, Folder Sync & Dates Navigation',
+    changes: [
+      'Zero-downtime Google Drive account migration with per-file verification before switching.',
+      'Automatic folder organization for Skincare/Haircare and Fits with SHA-256 deduplication.',
+      'Consistent swipe-back gestures and Back navigation across Dates sheets, lightbox, and editor.',
+    ],
+  },
+  {
+    version: '4.0.0',
+    title: 'Shared Dates Space & Smart Reminders',
+    changes: [
+      'Launched Memories, Upcoming Dates (with Surprise Mode, .ics export & IST alerts), and Date Ideas.',
+      'Private shared Google Drive photo storage with built-in crop/rotate photo editor.',
+    ],
+  },
+];
