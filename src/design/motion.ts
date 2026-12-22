@@ -27,20 +27,22 @@ export const spring = {
   /** Selection pills sliding between segments: fast, taut, minimal overshoot. */
   pill: { type: 'spring', stiffness: 460, damping: 34, mass: 0.7 } as Transition,
   /** Small controls (press, switch thumbs, menus). */
-  snappy: { type: 'spring', stiffness: 480, damping: 32, mass: 0.65 } as Transition,
+  snappy: { type: 'spring', stiffness: 480, damping: 30, mass: 0.65 } as Transition,
   /** Micro icon morphs, toggles, checkboxes. */
   micro: { type: 'spring', stiffness: 520, damping: 32, mass: 0.7 } as Transition,
-  /** Silky Tinder-style row drag snap-back, rubber-band return & list reorder. */
-  swipe: { type: 'spring', stiffness: 420, damping: 34, mass: 0.85 } as Transition,
+  /** Weightier interruptible swipe snap-back & slow-settle list reorder. */
+  swipe: { type: 'spring', stiffness: 320, damping: 30, mass: 0.95 } as Transition,
   /** Shared-element card -> detail expansion. */
   expand: { type: 'spring', stiffness: 360, damping: 32, mass: 0.9 } as Transition,
   /** Brief satisfying confirmation pulse (Save / Copy / Complete / Send). */
   pulse: { type: 'spring', stiffness: 460, damping: 18 } as Transition,
+  /** Squash & stretch settling bounce for tactile actions. */
+  squash: { type: 'spring', stiffness: 500, damping: 22, mass: 0.6 } as Transition,
 };
 
 export const tween = {
   fast: { duration: duration.fast, ease: ease.ios } as Transition,
-  base: { duration: duration.base, ease: ease.ios } as Transition,
+  base: { duration: duration.base, ease: ease.out } as Transition,
   slow: { duration: duration.slow, ease: ease.ios } as Transition,
 };
 

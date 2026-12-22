@@ -1025,5 +1025,43 @@ describe('Dates section API (v4.0.0)', () => {
     assert.notEqual(migratedPhoto.driveFileId, oldPhotoFileId);
     assert.equal(driveFiles.get(migratedPhoto.driveFileId)?.account, 'new');
     assert.equal(driveFiles.get(oldPhotoFileId)?.trashed, false);
+
+    // 4. Photo reordering persists sort_order cleanly across memory photos
+    const p2Id = 'drv-new-photo-2';
+    const p3Id = 'drv-new-photo-3';
+    const newMemFolder = runRes.body.bundle.memories[0].driveFolderId as string;
+    for (const fid of [p2Id, p3Id]) {
+      driveFiles.set(fid, {
+        id: fid,
+        account: 'new',
+        name: `${fid}.jpg`,
+        mimeType: 'image/jpeg',
+        parents: [newMemFolder],
+        trashed: false,
+        body: solidPng(20, 30, [180, 200, 210]),
+      });
+      await a.post('/api/dates/photos/upload-complete', {
+        targetType: 'memory',
+        targetId: memId,
+        driveFileId: fid,
+        fileName: `${fid}.jpg`,
+        mimeType: 'image/jpeg',
+        byteSize: 90,
+        width: 20,
+        height: 30,
+      });
+    }
+    const beforeReorder = await a.get('/api/dates/bundle');
+    const photoIds = beforeReorder.body.memories[0].photos.map((p: { id: string }) => p.id);
+    assert.equal(photoIds.length, 3);
+    const reversedIds = [...photoIds].reverse();
+    const reorderedRes = await a.patch(`/api/dates/memories/${memId}/photos/reorder`, {
+      orderedIds: reversedIds,
+    });
+    assert.equal(reorderedRes.status, 200);
+    assert.deepEqual(
+      reorderedRes.body.bundle.memories[0].photos.map((p: { id: string }) => p.id),
+      reversedIds
+    );
   });
 });

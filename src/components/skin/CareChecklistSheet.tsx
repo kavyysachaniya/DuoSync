@@ -597,12 +597,13 @@ export const CareChecklistSheet: React.FC<CareChecklistSheetProps> = ({
                       </div>
                       <div className="space-y-2">
                         <AnimatePresence mode="popLayout" initial={false}>
-                          {items.map((p) => {
+                          {items.map((p, idx) => {
                             const done = isDone(p.id);
                             const isHighlight = todayResolved.highlightedProductId === p.id;
                             return (
                               <SwipeableRoutineRow
                                 key={p.id}
+                                index={idx}
                                 product={p}
                                 done={done}
                                 isHighlight={isHighlight}

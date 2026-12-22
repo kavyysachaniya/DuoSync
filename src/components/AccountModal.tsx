@@ -17,6 +17,7 @@ import {
   Loader2,
   LogOut,
   Pencil,
+  RefreshCw,
   ShieldCheck,
   SlidersHorizontal,
   Smartphone,
@@ -30,6 +31,7 @@ import { api } from '../services/apiClient';
 import { UserAvatar } from './UserAvatar';
 import { Sheet } from './ui/Sheet';
 import { Button } from './ui/Button';
+import { HoldToConfirmButton } from './ui/HoldToConfirmButton';
 import { TextInput } from './ui/Field';
 import { Badge, InlineError } from './ui/Feedback';
 import { PhotoAdjustSheet } from './forms/PhotoAdjustSheet';
@@ -206,6 +208,8 @@ export const AccountModal: React.FC<AccountModalProps> = ({
   const [driveError, setDriveError] = useState<string | null>(null);
   const [driveNotice, setDriveNotice] = useState<string | null>(null);
   const [driveSyncBusy, setDriveSyncBusy] = useState(false);
+  const [driveRefreshBusy, setDriveRefreshBusy] = useState(false);
+  const [driveMenuOpen, setDriveMenuOpen] = useState(false);
   const [migrationBusy, setMigrationBusy] = useState(false);
   const [driveConfirmDisconnect, setDriveConfirmDisconnect] = useState(false);
 
@@ -217,7 +221,12 @@ export const AccountModal: React.FC<AccountModalProps> = ({
     setDriveConfirmDisconnect(false);
     api.dates
       .bundle()
-      .then((b) => setDriveInfo(b.drive))
+      .then((b) => {
+        setDriveInfo(b.drive);
+        if (b.drive.pendingMigration && b.drive.pendingMigration.status !== 'completed') {
+          setDriveMenuOpen(true);
+        }
+      })
       .catch(() => {
         setDriveInfo({
           oauthConfigured: false,
@@ -241,6 +250,25 @@ export const AccountModal: React.FC<AccountModalProps> = ({
       document.removeEventListener('visibilitychange', onReturn);
     };
   }, [isOpen, me.workspace?.id]);
+
+  const handleRefreshDriveStatus = async () => {
+    setDriveRefreshBusy(true);
+    setDriveError(null);
+    setDriveNotice(null);
+    try {
+      const b = await api.dates.bundle();
+      setDriveInfo(b.drive);
+      setDriveNotice(
+        b.drive.status === 'connected'
+          ? `Google Drive status refreshed${b.drive.googleEmail ? ` (${b.drive.googleEmail})` : ''}.`
+          : 'Google Drive status refreshed.'
+      );
+    } catch (err) {
+      setDriveError(err instanceof Error ? err.message : 'Could not refresh Google Drive status.');
+    } finally {
+      setDriveRefreshBusy(false);
+    }
+  };
 
   const handleConnectDrive = async (intent: 'connect' | 'migrate' = 'connect') => {
     setDriveBusy(true);
@@ -833,25 +861,27 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                   </button>
                 </div>
                 {confirmUnlink && (
-                  <div className="flex items-center justify-between gap-3 px-4 py-2.5 bg-rose-500/[0.05]">
-                    <p className="text-xs text-zinc-300 leading-snug">Unlink partner? Both accounts stay untouched.</p>
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      <button
-                        type="button"
+                  <div className="space-y-2.5 px-4 py-3 bg-rose-500/[0.05]">
+                    <p className="text-xs text-zinc-300 leading-snug">
+                      Unlink partner? Both accounts stay untouched. Hold for 10 seconds to confirm.
+                    </p>
+                    <div className="flex flex-col-reverse gap-2 sm:grid sm:grid-cols-2">
+                      <Button
+                        size="sm"
+                        variant="secondary"
                         disabled={unlinking}
                         onClick={() => setConfirmUnlink(false)}
-                        className="px-2.5 py-1.5 rounded-lg text-xs font-medium text-zinc-300 hover:bg-white/[0.08] cursor-pointer"
                       >
                         Cancel
-                      </button>
-                      <button
-                        type="button"
-                        disabled={unlinking}
-                        onClick={handleUnlink}
-                        className="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-xs font-semibold text-white cursor-pointer disabled:opacity-50"
-                      >
-                        {unlinking ? 'Unlinking…' : 'Unlink'}
-                      </button>
+                      </Button>
+                      <HoldToConfirmButton
+                        size="sm"
+                        label="Hold 10s to Unlink"
+                        holdingLabel="Unlinking"
+                        loading={unlinking}
+                        leading={<Unlink className="h-3.5 w-3.5" />}
+                        onConfirm={handleUnlink}
+                      />
                     </div>
                   </div>
                 )}
@@ -1082,20 +1112,13 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                         }
                       />
                       {driveInfo?.status === 'connected' ? (
-                        driveConfirmDisconnect ? (
-                          <div className="flex items-center gap-1.5 shrink-0">
-                            <Button size="sm" variant="secondary" onClick={() => setDriveConfirmDisconnect(false)}>
-                              Keep
-                            </Button>
-                            <Button size="sm" loading={driveBusy} onClick={() => void handleDisconnectDrive()}>
-                              Disconnect
-                            </Button>
-                          </div>
-                        ) : (
-                          <Button size="sm" variant="secondary" onClick={() => setDriveConfirmDisconnect(true)}>
-                            Disconnect
-                          </Button>
-                        )
+                        <Button
+                          size="sm"
+                          variant={driveConfirmDisconnect ? 'danger' : 'secondary'}
+                          onClick={() => setDriveConfirmDisconnect((v) => !v)}
+                        >
+                          {driveConfirmDisconnect ? 'Cancel' : 'Disconnect'}
+                        </Button>
                       ) : (
                         <Button
                           size="sm"
@@ -1109,89 +1132,160 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                       )}
                     </div>
 
-                    {driveInfo?.status === 'connected' && (
-                      <div className="px-4 py-3 space-y-2.5 bg-white/[0.015]">
-                        <div className="flex flex-wrap items-center gap-2">
+                    {driveInfo?.status === 'connected' && driveConfirmDisconnect && (
+                      <div className="px-4 py-3 space-y-2.5 bg-rose-500/[0.05] border-t border-rose-500/20">
+                        <p className="text-xs text-zinc-300 leading-relaxed">
+                          Disconnecting removes DuoSync&apos;s access token to your Google Drive. Hold for 10 seconds to confirm.
+                        </p>
+                        <div className="flex flex-col-reverse gap-2 sm:grid sm:grid-cols-2">
                           <Button
                             size="sm"
                             variant="secondary"
-                            leading={<FolderSync className="w-3.5 h-3.5" />}
-                            disabled={driveSyncBusy || migrationBusy}
-                            loading={driveSyncBusy}
-                            onClick={() => void handleOrganizeSync()}
+                            disabled={driveBusy}
+                            onClick={() => setDriveConfirmDisconnect(false)}
                           >
-                            Sync Skincare &amp; Fits Folders
+                            Keep Connected
                           </Button>
-                          {(!driveInfo.pendingMigration || driveInfo.pendingMigration.status === 'completed') && driveInfo.oauthConfigured && (
-                            <Button
-                              size="sm"
-                              variant="secondary"
-                              leading={<ArrowRightLeft className="w-3.5 h-3.5" />}
-                              disabled={driveBusy || driveSyncBusy || migrationBusy}
-                              loading={driveBusy}
-                              onClick={() => void handleConnectDrive('migrate')}
-                            >
-                              Switch / Migrate Account
-                            </Button>
-                          )}
+                          <HoldToConfirmButton
+                            size="sm"
+                            label="Hold 10s to Disconnect"
+                            holdingLabel="Disconnecting"
+                            loading={driveBusy}
+                            onConfirm={handleDisconnectDrive}
+                          />
                         </div>
+                      </div>
+                    )}
 
-                        {driveInfo.pendingMigration && driveInfo.pendingMigration.status !== 'completed' && (
-                          <div className="rounded-xl border border-accent-400/35 bg-accent-500/[0.06] p-3 space-y-2">
-                            <div className="flex items-center justify-between gap-2">
-                              <div className="min-w-0">
-                                <p className="text-xs font-semibold text-white truncate">
-                                  Migrate Drive to {driveInfo.pendingMigration.targetEmail}
-                                </p>
+                    {driveInfo?.status === 'connected' && (
+                      <div>
+                        <button
+                          type="button"
+                          onClick={() => setDriveMenuOpen((v) => !v)}
+                          aria-expanded={driveMenuOpen}
+                          className={tappableRow}
+                        >
+                          <RowIcon>
+                            <FolderSync className="h-4 w-4" />
+                          </RowIcon>
+                          <RowText
+                            title="Sync, Refresh & Migration"
+                            note={
+                              driveInfo.pendingMigration && driveInfo.pendingMigration.status !== 'completed'
+                                ? `Migration ready for ${driveInfo.pendingMigration.targetEmail}`
+                                : 'Organize Skincare & Fits folders, refresh or switch account'
+                            }
+                          />
+                          <ChevronDown
+                            className={`h-4 w-4 shrink-0 text-zinc-500 transition-transform duration-200 ${
+                              driveMenuOpen ? 'rotate-180' : ''
+                            }`}
+                            aria-hidden
+                          />
+                        </button>
+
+                        {driveMenuOpen && (
+                          <div className="px-4 py-3 space-y-2.5 border-t border-white/[0.06] bg-black/30">
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                              <Button
+                                size="sm"
+                                variant="secondary"
+                                block
+                                leading={<FolderSync className="w-3.5 h-3.5" />}
+                                disabled={driveSyncBusy || driveRefreshBusy || migrationBusy}
+                                loading={driveSyncBusy}
+                                onClick={() => void handleOrganizeSync()}
+                              >
+                                Sync Skincare &amp; Fits
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant="secondary"
+                                block
+                                leading={<RefreshCw className="w-3.5 h-3.5" />}
+                                disabled={driveRefreshBusy || driveSyncBusy || migrationBusy}
+                                loading={driveRefreshBusy}
+                                onClick={() => void handleRefreshDriveStatus()}
+                              >
+                                Refresh Drive Status
+                              </Button>
+                            </div>
+
+                            {(!driveInfo.pendingMigration || driveInfo.pendingMigration.status === 'completed') &&
+                              driveInfo.oauthConfigured && (
+                                <Button
+                                  size="sm"
+                                  variant="secondary"
+                                  block
+                                  leading={<ArrowRightLeft className="w-3.5 h-3.5" />}
+                                  disabled={driveBusy || driveSyncBusy || driveRefreshBusy || migrationBusy}
+                                  loading={driveBusy}
+                                  onClick={() => void handleConnectDrive('migrate')}
+                                >
+                                  Switch / Migrate Google Account
+                                </Button>
+                              )}
+
+                            {driveInfo.pendingMigration && driveInfo.pendingMigration.status !== 'completed' && (
+                              <div className="rounded-xl border border-accent-400/35 bg-accent-500/[0.06] p-3 space-y-2.5">
+                                <div className="flex items-center justify-between gap-2">
+                                  <div className="min-w-0">
+                                    <p className="text-xs font-semibold text-white truncate">
+                                      Migrate Drive to {driveInfo.pendingMigration.targetEmail}
+                                    </p>
+                                    <p className="text-[11px] text-zinc-400">
+                                      {driveInfo.pendingMigration.totalCount > 0
+                                        ? `Verified ${driveInfo.pendingMigration.verifiedCount} of ${driveInfo.pendingMigration.totalCount} items`
+                                        : 'Ready to copy folders, memories, skincare & fits photos'}
+                                    </p>
+                                  </div>
+                                  <Badge tone="neutral">{driveInfo.pendingMigration.status}</Badge>
+                                </div>
+                                {driveInfo.pendingMigration.totalCount > 0 && (
+                                  <div className="w-full h-1.5 rounded-full bg-white/10 overflow-hidden">
+                                    <div
+                                      className="h-full bg-accent-400 transition-all"
+                                      style={{
+                                        width: `${Math.min(
+                                          100,
+                                          Math.round(
+                                            (driveInfo.pendingMigration.verifiedCount /
+                                              Math.max(1, driveInfo.pendingMigration.totalCount)) *
+                                              100
+                                          )
+                                        )}%`,
+                                      }}
+                                    />
+                                  </div>
+                                )}
                                 <p className="text-[11px] text-zinc-400">
-                                  {driveInfo.pendingMigration.totalCount > 0
-                                    ? `Verified ${driveInfo.pendingMigration.verifiedCount} of ${driveInfo.pendingMigration.totalCount} items`
-                                    : 'Ready to copy folders, memories, skincare & fits photos'}
+                                  Your current Google Drive remains untouched until every copied file is verified.
                                 </p>
-                              </div>
-                              <Badge tone="neutral">{driveInfo.pendingMigration.status}</Badge>
-                            </div>
-                            {driveInfo.pendingMigration.totalCount > 0 && (
-                              <div className="w-full h-1.5 rounded-full bg-white/10 overflow-hidden">
-                                <div
-                                  className="h-full bg-accent-400 transition-all"
-                                  style={{
-                                    width: `${Math.min(
-                                      100,
-                                      Math.round(
-                                        (driveInfo.pendingMigration.verifiedCount /
-                                          Math.max(1, driveInfo.pendingMigration.totalCount)) *
-                                          100
-                                      )
-                                    )}%`,
-                                  }}
-                                />
+                                {driveInfo.pendingMigration.lastError && (
+                                  <p className="text-[11px] text-rose-300">{driveInfo.pendingMigration.lastError}</p>
+                                )}
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-0.5">
+                                  <Button
+                                    size="sm"
+                                    block
+                                    disabled={migrationBusy}
+                                    loading={migrationBusy}
+                                    onClick={() => void handleRunMigration()}
+                                  >
+                                    {driveInfo.pendingMigration.migratedCount > 0 ? 'Resume & Verify' : 'Start Migration'}
+                                  </Button>
+                                  <HoldToConfirmButton
+                                    size="sm"
+                                    block
+                                    tone="neutral"
+                                    label="Hold 10s to Cancel"
+                                    holdingLabel="Cancelling"
+                                    disabled={migrationBusy}
+                                    onConfirm={handleCancelMigration}
+                                  />
+                                </div>
                               </div>
                             )}
-                            <p className="text-[11px] text-zinc-400">
-                              Your current Google Drive remains untouched until every copied file is verified.
-                            </p>
-                            {driveInfo.pendingMigration.lastError && (
-                              <p className="text-[11px] text-rose-300">{driveInfo.pendingMigration.lastError}</p>
-                            )}
-                            <div className="flex items-center gap-2 pt-0.5">
-                              <Button
-                                size="sm"
-                                disabled={migrationBusy}
-                                loading={migrationBusy}
-                                onClick={() => void handleRunMigration()}
-                              >
-                                {driveInfo.pendingMigration.migratedCount > 0 ? 'Resume & Verify' : 'Start Migration'}
-                              </Button>
-                              <Button
-                                size="sm"
-                                variant="ghost"
-                                disabled={migrationBusy}
-                                onClick={() => void handleCancelMigration()}
-                              >
-                                Cancel
-                              </Button>
-                            </div>
                           </div>
                         )}
                       </div>
@@ -1348,23 +1442,24 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                       </ul>
                     )}
                     {confirmLogoutAll ? (
-                      <div className="grid grid-cols-2 gap-2">
+                      <div className="flex flex-col-reverse gap-2 sm:grid sm:grid-cols-2">
                         <Button
                           size="sm"
                           variant="secondary"
+                          block
                           disabled={loggingOutAll}
                           onClick={() => setConfirmLogoutAll(false)}
                         >
                           Keep Signed In
                         </Button>
-                        <Button
+                        <HoldToConfirmButton
                           size="sm"
-                          variant="danger"
+                          block
+                          label="Hold 10s to Log Out All"
+                          holdingLabel="Signing out"
                           loading={loggingOutAll}
-                          onClick={handleLogoutAllDevices}
-                        >
-                          Confirm Log Out All
-                        </Button>
+                          onConfirm={handleLogoutAllDevices}
+                        />
                       </div>
                     ) : (
                       <Button
@@ -1481,15 +1576,15 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                       >
                         Cancel
                       </Button>
-                      <Button
-                        className="!bg-rose-600 !text-white hover:!bg-rose-700"
+                      <HoldToConfirmButton
+                        block
                         loading={deletingData}
                         disabled={!deleteNameMatches || !deletePassword}
-                        onClick={handleDeleteAccount}
+                        label="Hold 10s to Delete"
+                        holdingLabel="Deleting"
+                        onConfirm={handleDeleteAccount}
                         leading={<Trash2 className="h-4 w-4" />}
-                      >
-                        {deletingData ? 'Deleting…' : 'Confirm Delete'}
-                      </Button>
+                      />
                     </div>
                   </div>
                 )}

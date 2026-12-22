@@ -553,6 +553,10 @@ export const api = {
     }) => request<{ bundle: DatesBundle }>('POST', '/api/dates/photos/replace-complete', d).then((r) => r.bundle),
     setMemoryCover: (memoryId: string, photoId: string) =>
       request<{ bundle: DatesBundle }>('PATCH', `/api/dates/memories/${memoryId}/cover`, { photoId }).then((r) => r.bundle),
+    reorderPhotos: (memoryId: string, orderedIds: string[]) =>
+      request<{ bundle: DatesBundle }>('PATCH', `/api/dates/memories/${memoryId}/photos/reorder`, { orderedIds }).then(
+        (r) => r.bundle
+      ),
     deletePhoto: (photoId: string) =>
       request<{ bundle: DatesBundle }>('DELETE', `/api/dates/photos/${photoId}`).then((r) => r.bundle),
     fetchOriginalBlob: async (photoId: string, version?: number) => {

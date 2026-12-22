@@ -1274,6 +1274,34 @@ datesRouter.delete(
   })
 );
 
+datesRouter.patch(
+  '/memories/:id/photos/reorder',
+  handler(async (req, res) => {
+    const userId = me(req);
+    const memoryId = parse(zUuid, req.params.id);
+    const b = parse(z.object({ orderedIds: z.array(zUuid).min(1).max(200) }), req.body);
+
+    const workspaceId = await tx(async (q) => {
+      const m = await requireMembership(userId, null, q);
+      const [mem] = await q`
+        SELECT id FROM date_memories WHERE id = ${memoryId} AND workspace_id = ${m.workspaceId}`;
+      if (!mem) throw new HttpError(404, 'Memory not found.', 'not_found');
+
+      const deduped = [...new Set(b.orderedIds)];
+      for (let i = 0; i < deduped.length; i++) {
+        await q`
+          UPDATE date_memory_photos
+          SET sort_order = ${i}, updated_at = now()
+          WHERE id = ${deduped[i]} AND memory_id = ${memoryId} AND workspace_id = ${m.workspaceId}`;
+      }
+      await bumpWorkspace(q, m.workspaceId);
+      return m.workspaceId;
+    });
+
+    res.json({ bundle: await loadDatesBundle(sql, workspaceId, userId) });
+  })
+);
+
 datesRouter.get(
   '/photos/:photoId/original',
   handler(async (req, res) => {

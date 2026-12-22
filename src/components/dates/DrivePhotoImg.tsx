@@ -11,6 +11,7 @@ interface DrivePhotoImgProps {
   version?: number;
   alt: string;
   className?: string;
+  style?: React.CSSProperties;
 }
 
 export const DrivePhotoImg: React.FC<DrivePhotoImgProps> = ({
@@ -20,6 +21,7 @@ export const DrivePhotoImg: React.FC<DrivePhotoImgProps> = ({
   version,
   alt,
   className = '',
+  style,
 }) => {
   const [blobUrl, setBlobUrl] = useState<string | null>(null);
   const [loadingOriginal, setLoadingOriginal] = useState(false);
@@ -57,11 +59,11 @@ export const DrivePhotoImg: React.FC<DrivePhotoImgProps> = ({
 
   if (!src) {
     return (
-      <div className={`flex items-center justify-center bg-zinc-900/80 text-zinc-600 ${className}`}>
+      <div style={style} className={`flex items-center justify-center bg-zinc-900/80 text-zinc-600 ${className}`}>
         <ImageIcon className={`w-6 h-6 ${loadingOriginal ? 'animate-pulse text-zinc-400' : ''}`} />
       </div>
     );
   }
 
-  return <img src={src} alt={alt} className={className} loading="lazy" />;
+  return <img src={src} alt={alt} style={style} className={className} loading="lazy" />;
 };

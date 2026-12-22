@@ -1,19 +1,22 @@
 // Memory scrapbook sheet with integrated drag/drop photo uploader, queued preview grid,
 // per-tile progress bars, custom detail fields ("add anything"), and Google Drive sync.
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, ExternalLink, MapPin, MessageCircle, Pencil, Plus, RotateCcw, Shirt, Trash2, Upload, X } from 'lucide-react';
+import { Check, ExternalLink, GripVertical, MapPin, MessageCircle, Pencil, Plus, RotateCcw, Shirt, Trash2, Upload, X } from 'lucide-react';
 import { api } from '../../services/apiClient';
 import { useDatesUploadQueue } from '../../state/datesUploadQueue';
 import { formatShortDateLabel, formatTime12h, googleMapsSearchUrl } from '../../../shared/dates';
 import type {
   DateCustomField,
   DateMemoryDoc,
+  DateMemoryPhotoDoc,
   DatePlannedOutfitDoc,
   DatesBundle,
   OutfitDoc,
   WardrobeItemDoc,
   WorkspaceDriveInfo,
 } from '../../types';
+import { useGridReorder } from '../shared';
+import { InlineReorderButton } from '../shared/SortableControls';
 import { Button, Field, TextArea, TextInput, useToast } from '../ui';
 import { DuoDatePicker } from '../ui/DuoDatePicker';
 import { DuoTimeField } from '../ui/DuoTimeField';
@@ -25,70 +28,6 @@ import { FullScreenDateModal } from './FullScreenDateModal';
 import { DateFitCard, resolveDateFitPieces } from './DateFitCard';
 import { DateFitPickerSheet, type DateFitBuilderConfig } from './DateFitPickerSheet';
 import { ClothingViewSheet } from '../wardrobe/ClothingViewSheet';
-
-type MemoryPhotoLayoutMode = '2x2' | '3x3' | 'smart';
-
-const MEMORY_PHOTO_LAYOUT_KEY = 'duosync_memory_photo_layout';
-
-function computeSmartPhotoTileClasses(total: number): string[] {
-  const classes: string[] = [];
-  let i = 0;
-  while (i < total) {
-    const rem = total - i;
-    if (rem === 1) {
-      classes.push('col-span-6 aspect-[16/10]');
-      i += 1;
-    } else if (rem === 2) {
-      classes.push('col-span-3 aspect-square', 'col-span-3 aspect-square');
-      i += 2;
-    } else if (rem === 3) {
-      if (i === 0) {
-        classes.push(
-          'col-span-4 row-span-2 min-h-[190px] sm:min-h-[248px] h-full',
-          'col-span-2 aspect-square',
-          'col-span-2 aspect-square'
-        );
-      } else {
-        classes.push('col-span-2 aspect-square', 'col-span-2 aspect-square', 'col-span-2 aspect-square');
-      }
-      i += 3;
-    } else if (rem === 4) {
-      if (i === 0) {
-        classes.push(
-          'col-span-6 aspect-[16/10]',
-          'col-span-2 aspect-square',
-          'col-span-2 aspect-square',
-          'col-span-2 aspect-square'
-        );
-      } else {
-        classes.push(
-          'col-span-3 aspect-square',
-          'col-span-3 aspect-square',
-          'col-span-3 aspect-square',
-          'col-span-3 aspect-square'
-        );
-      }
-      i += 4;
-    } else if (i === 0) {
-      classes.push(
-        'col-span-4 row-span-2 min-h-[190px] sm:min-h-[248px] h-full',
-        'col-span-2 aspect-square',
-        'col-span-2 aspect-square'
-      );
-      i += 3;
-    } else {
-      classes.push('col-span-2 aspect-square', 'col-span-2 aspect-square', 'col-span-2 aspect-square');
-      i += 3;
-    }
-  }
-  return classes;
-}
-
-function galleryGridClass(mode: MemoryPhotoLayoutMode): string {
-  if (mode === '2x2') return 'grid grid-cols-2 gap-2.5 sm:gap-3';
-  if (mode === '3x3') return 'grid grid-cols-3 gap-2';
-  return 'grid grid-cols-6 gap-2 sm:gap-2.5 auto-rows-auto';
-}
 
 interface DraftPhoto {
   localId: string;
@@ -135,26 +74,8 @@ export const MemoryDetailSheet: React.FC<MemoryDetailSheetProps> = ({
   const uploadQueue = useDatesUploadQueue();
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const [photoLayout, setPhotoLayout] = useState<MemoryPhotoLayoutMode>(() => {
-    try {
-      const saved = localStorage.getItem(MEMORY_PHOTO_LAYOUT_KEY);
-      if (saved === '2x2' || saved === '3x3' || saved === 'smart') return saved;
-    } catch {
-      /* ignore */
-    }
-    return 'smart';
-  });
-
-  const selectPhotoLayout = (next: MemoryPhotoLayoutMode) => {
-    setPhotoLayout(next);
-    try {
-      localStorage.setItem(MEMORY_PHOTO_LAYOUT_KEY, next);
-    } catch {
-      /* ignore */
-    }
-  };
-
   const [editing, setEditing] = useState(false);
+  const [reorderingPhotos, setReorderingPhotos] = useState(false);
   const [title, setTitle] = useState('');
   const [memoryDate, setMemoryDate] = useState(todayDate);
   const [memoryTime, setMemoryTime] = useState('');
@@ -215,6 +136,44 @@ export const MemoryDetailSheet: React.FC<MemoryDetailSheetProps> = ({
   }, [memory, currentUserId, partnerId]);
 
   const activeBgUploads = memory ? uploadQueue.pendingForTarget('memory', memory.id) : [];
+
+  const memoryPhotoIds = useMemo(() => (memory?.photos ?? []).map((p) => p.id), [memory?.photos]);
+  const photoById = useMemo(
+    () => new Map((memory?.photos ?? []).map((p) => [p.id, p])),
+    [memory?.photos]
+  );
+
+  const handleCommitPhotoOrder = async (orderedIds: string[]) => {
+    if (!memory) return;
+    try {
+      const next = await api.dates.reorderPhotos(memory.id, orderedIds);
+      onBundleChange(next);
+      toast('Photo order updated');
+    } catch (err) {
+      toast(err instanceof Error ? err.message : 'Could not save photo order.', 'error');
+    }
+  };
+
+  const photoReorder = useGridReorder({
+    itemIds: memoryPhotoIds,
+    enabled: reorderingPhotos && Boolean(memory) && !editing,
+    onCommitOrder: handleCommitPhotoOrder,
+  });
+
+  const orderedPhotos = useMemo(() => {
+    const resolved = photoReorder.orderedIds
+      .map((id) => photoById.get(id))
+      .filter((p): p is DateMemoryPhotoDoc => Boolean(p));
+    return resolved.length > 0 ? resolved : memory?.photos ?? [];
+  }, [photoReorder.orderedIds, photoById, memory?.photos]);
+
+  useEffect(() => {
+    if (!open) {
+      setReorderingPhotos(false);
+    } else if ((memory?.photos.length ?? 0) <= 1 || editing) {
+      setReorderingPhotos(false);
+    }
+  }, [open, memory?.id, memory?.photos.length, editing]);
 
   const cleanupDrafts = (list: DraftPhoto[]) => {
     list.forEach((q) => URL.revokeObjectURL(q.previewUrl));
@@ -723,41 +682,29 @@ export const MemoryDetailSheet: React.FC<MemoryDetailSheetProps> = ({
             </div>
           )}
 
-          {/* Photo Gallery with 2x2 / 3x3 / Smart Arrangement Switcher */}
+          {/* Photo Gallery — Pinterest-style 2-column Masonry (original aspect ratios) + Reorder */}
           <div className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h4 className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
                 Photos ({memory.photos.length})
               </h4>
               <div className="flex items-center gap-2">
-                {memory.photos.length > 0 && (
-                  <div
-                    role="group"
-                    aria-label="Photo arrangement"
-                    className="inline-flex items-center rounded-full bg-white/[0.05] border border-white/10 p-0.5"
+                <InlineReorderButton
+                  canReorder={memory.photos.length > 1 && activeBgUploads.length === 0}
+                  reordering={reorderingPhotos}
+                  onToggleReorder={() => setReorderingPhotos((v) => !v)}
+                  itemCount={memory.photos.length}
+                />
+                {drive.status === 'connected' ? (
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    className="h-8 px-3 rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-[11px] font-semibold text-zinc-200 inline-flex items-center gap-1 cursor-pointer"
                   >
-                    {([
-                      { id: '2x2' as const, label: '2×2' },
-                      { id: '3x3' as const, label: '3×3' },
-                      { id: 'smart' as const, label: 'Smart' },
-                    ]).map((opt) => (
-                      <button
-                        key={opt.id}
-                        type="button"
-                        aria-pressed={photoLayout === opt.id}
-                        onClick={() => selectPhotoLayout(opt.id)}
-                        className={`h-6 px-2.5 rounded-full text-[10px] font-semibold transition-colors cursor-pointer ${
-                          photoLayout === opt.id
-                            ? 'bg-white text-zinc-950'
-                            : 'text-zinc-400 hover:text-white'
-                        }`}
-                      >
-                        {opt.label}
-                      </button>
-                    ))}
-                  </div>
-                )}
-                {drive.status !== 'connected' && (
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Add</span>
+                  </button>
+                ) : (
                   <Button
                     size="sm"
                     variant="secondary"
@@ -771,6 +718,12 @@ export const MemoryDetailSheet: React.FC<MemoryDetailSheetProps> = ({
                 )}
               </div>
             </div>
+
+            {reorderingPhotos && (
+              <p className="text-[11px] text-zinc-400 px-0.5">
+                Drag any photo handle to rearrange its position in the gallery, then tap Done.
+              </p>
+            )}
 
             {memory.photos.length === 0 && activeBgUploads.length === 0 ? (
               <button
@@ -809,94 +762,168 @@ export const MemoryDetailSheet: React.FC<MemoryDetailSheetProps> = ({
                 </p>
               </button>
             ) : (() => {
-              const totalTiles =
-                memory.photos.length + activeBgUploads.length + (drive.status === 'connected' ? 1 : 0);
-              const smartClasses = photoLayout === 'smart' ? computeSmartPhotoTileClasses(totalTiles) : [];
-              const tileCls = (tileIdx: number) =>
-                photoLayout === 'smart' ? smartClasses[tileIdx] || 'col-span-3 aspect-square' : 'aspect-square';
-              return (
-                <div className={galleryGridClass(photoLayout)}>
-                  {memory.photos.map((photo, idx) => {
-                    const isCover = photo.id === memory.coverPhotoId;
-                    return (
-                      <button
-                        key={photo.id}
-                        type="button"
-                        onClick={() => setLightboxIdx(idx)}
-                        className={`group relative rounded-2xl overflow-hidden border border-white/10 bg-zinc-900 cursor-pointer ${tileCls(idx)}`}
-                      >
-                        <DrivePhotoImg
-                          photoId={photo.id}
-                          thumbnailUrl={photo.thumbnailUrl}
-                          version={photo.version}
-                          alt={photo.fileName}
-                          className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
-                        />
-                        {isCover && (
-                          <span className="absolute top-1.5 left-1.5 px-2 py-0.5 rounded-full bg-black/80 border border-accent-400/50 text-[10px] font-semibold text-accent-300">
-                            Cover
-                          </span>
-                        )}
-                      </button>
-                    );
-                  })}
+              // Height-balanced 2-column Pinterest masonry so photos flow naturally at original aspect ratios
+              type MasonryItem =
+                | { key: string; kind: 'photo'; photo: DateMemoryPhotoDoc; index: number }
+                | { key: string; kind: 'upload'; item: (typeof activeBgUploads)[number] }
+                | { key: string; kind: 'add' };
 
-                  {activeBgUploads.map((q, uIdx) => (
-                    <div
-                      key={q.localId}
-                      className={`relative rounded-2xl overflow-hidden border border-white/15 bg-zinc-900 ${tileCls(memory.photos.length + uIdx)}`}
-                    >
-                      <img src={q.previewUrl} alt={q.file.name} className="w-full h-full object-cover" />
-                      <div className="absolute inset-0 bg-black/70 flex flex-col items-center justify-center gap-1.5 p-2">
-                        {q.status === 'failed' ? (
-                          <>
-                            <span className="text-[10px] font-semibold text-rose-300">Failed</span>
-                            <div className="flex items-center gap-1">
+              const cols: [MasonryItem[], MasonryItem[]] = [[], []];
+              let leftH = 0;
+              let rightH = 0;
+
+              const pushToShorter = (entry: MasonryItem, estimatedRatio: number) => {
+                if (leftH <= rightH) {
+                  cols[0].push(entry);
+                  leftH += estimatedRatio;
+                } else {
+                  cols[1].push(entry);
+                  rightH += estimatedRatio;
+                }
+              };
+
+              orderedPhotos.forEach((photo, idx) => {
+                const ratio =
+                  photo.width && photo.height && photo.width > 0
+                    ? Math.max(0.4, Math.min(2.4, photo.height / photo.width))
+                    : 1;
+                pushToShorter({ key: photo.id, kind: 'photo', photo, index: idx }, ratio);
+              });
+
+              if (!reorderingPhotos) {
+                activeBgUploads.forEach((q) => {
+                  pushToShorter({ key: q.localId, kind: 'upload', item: q }, 1);
+                });
+                if (drive.status === 'connected') {
+                  pushToShorter({ key: '__add__', kind: 'add' }, 0.72);
+                }
+              }
+
+              return (
+                <div className="flex items-start gap-2.5 sm:gap-3">
+                  {cols.map((colItems, colIdx) => (
+                    <div key={colIdx} className="flex-1 min-w-0 flex flex-col gap-2.5 sm:gap-3">
+                      {colItems.map((entry) => {
+                        if (entry.kind === 'photo') {
+                          const { photo, index: photoIdx } = entry;
+                          const isCover = photo.id === memory.coverPhotoId;
+                          const drag = photoReorder.getDragProps(photo.id);
+                          const naturalStyle =
+                            photo.width && photo.height
+                              ? { aspectRatio: `${photo.width} / ${photo.height}` }
+                              : undefined;
+                          return (
+                            <div
+                              key={photo.id}
+                              ref={photoReorder.registerRef(photo.id)}
+                              style={drag.style}
+                              className={`group relative rounded-2xl overflow-hidden border bg-zinc-900 select-none ${
+                                drag.isDragged
+                                  ? 'border-accent-400 shadow-2xl shadow-black/80 ring-2 ring-accent-400/50'
+                                  : reorderingPhotos
+                                    ? 'border-white/20'
+                                    : 'border-white/10 hover:border-white/25'
+                              }`}
+                            >
                               <button
                                 type="button"
-                                onClick={() => uploadQueue.retryItem(q.localId)}
-                                aria-label="Retry upload"
-                                className="w-7 h-7 rounded-full bg-accent-500/20 border border-accent-400/40 text-accent-200 flex items-center justify-center cursor-pointer"
+                                disabled={reorderingPhotos}
+                                onClick={() => !reorderingPhotos && setLightboxIdx(photoIdx)}
+                                className={`block w-full text-left ${reorderingPhotos ? 'cursor-default' : 'cursor-pointer'}`}
                               >
-                                <RotateCcw className="w-3 h-3" />
+                                <DrivePhotoImg
+                                  photoId={photo.id}
+                                  thumbnailUrl={photo.thumbnailUrl}
+                                  version={photo.version}
+                                  alt={photo.fileName}
+                                  style={naturalStyle}
+                                  className={`w-full h-auto block transition-transform duration-300 ${
+                                    reorderingPhotos ? '' : 'group-hover:scale-[1.02]'
+                                  }`}
+                                />
                               </button>
-                              <button
-                                type="button"
-                                onClick={() => uploadQueue.dismissItem(q.localId)}
-                                aria-label="Dismiss failed upload"
-                                className="w-7 h-7 rounded-full bg-white/10 text-zinc-200 flex items-center justify-center cursor-pointer"
-                              >
-                                <X className="w-3 h-3" />
-                              </button>
+                              {isCover && (
+                                <span className="pointer-events-none absolute top-2 left-2 px-2 py-0.5 rounded-full bg-black/80 border border-accent-400/50 text-[10px] font-semibold text-accent-300">
+                                  Cover
+                                </span>
+                              )}
+                              {reorderingPhotos && drag.handleProps && (
+                                <button
+                                  type="button"
+                                  {...drag.handleProps}
+                                  aria-label={`Reorder ${photo.fileName}`}
+                                  className="absolute top-2 right-2 w-8 h-8 rounded-full bg-black/85 border border-white/20 text-white flex items-center justify-center shadow-lg cursor-grab active:cursor-grabbing before:absolute before:-inset-2"
+                                >
+                                  <GripVertical className="w-4 h-4" />
+                                </button>
+                              )}
                             </div>
-                          </>
-                        ) : (
-                          <>
-                            <span className="text-[11px] font-mono font-semibold text-white">
-                              {q.status === 'pending' ? 'Queued' : `${q.pct}%`}
-                            </span>
-                            <div className="w-full h-1 rounded-full bg-white/15 overflow-hidden">
-                              <div
-                                className="h-full bg-accent-400 transition-all"
-                                style={{ width: `${Math.max(4, q.pct)}%` }}
-                              />
+                          );
+                        }
+
+                        if (entry.kind === 'upload') {
+                          const q = entry.item;
+                          return (
+                            <div
+                              key={q.localId}
+                              className="relative rounded-2xl overflow-hidden border border-white/15 bg-zinc-900"
+                            >
+                              <img src={q.previewUrl} alt={q.file.name} className="w-full h-auto block" />
+                              <div className="absolute inset-0 bg-black/70 flex flex-col items-center justify-center gap-1.5 p-2">
+                                {q.status === 'failed' ? (
+                                  <>
+                                    <span className="text-[10px] font-semibold text-rose-300">Failed</span>
+                                    <div className="flex items-center gap-1">
+                                      <button
+                                        type="button"
+                                        onClick={() => uploadQueue.retryItem(q.localId)}
+                                        aria-label="Retry upload"
+                                        className="w-7 h-7 rounded-full bg-accent-500/20 border border-accent-400/40 text-accent-200 flex items-center justify-center cursor-pointer"
+                                      >
+                                        <RotateCcw className="w-3 h-3" />
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => uploadQueue.dismissItem(q.localId)}
+                                        aria-label="Dismiss failed upload"
+                                        className="w-7 h-7 rounded-full bg-white/10 text-zinc-200 flex items-center justify-center cursor-pointer"
+                                      >
+                                        <X className="w-3 h-3" />
+                                      </button>
+                                    </div>
+                                  </>
+                                ) : (
+                                  <>
+                                    <span className="text-[11px] font-mono font-semibold text-white">
+                                      {q.status === 'pending' ? 'Queued' : `${q.pct}%`}
+                                    </span>
+                                    <div className="w-full h-1 rounded-full bg-white/15 overflow-hidden">
+                                      <div
+                                        className="h-full bg-accent-400 transition-all"
+                                        style={{ width: `${Math.max(4, q.pct)}%` }}
+                                      />
+                                    </div>
+                                  </>
+                                )}
+                              </div>
                             </div>
-                          </>
-                        )}
-                      </div>
+                          );
+                        }
+
+                        return (
+                          <button
+                            key={entry.key}
+                            type="button"
+                            onClick={() => fileInputRef.current?.click()}
+                            className="w-full py-7 rounded-2xl border border-dashed border-white/15 bg-white/[0.02] hover:bg-white/[0.06] flex flex-col items-center justify-center gap-1 text-zinc-400 hover:text-white transition-colors cursor-pointer"
+                          >
+                            <Plus className="w-5 h-5" />
+                            <span className="text-[11px] font-medium">Add Photos</span>
+                          </button>
+                        );
+                      })}
                     </div>
                   ))}
-
-                  {drive.status === 'connected' && (
-                    <button
-                      type="button"
-                      onClick={() => fileInputRef.current?.click()}
-                      className={`rounded-2xl border border-dashed border-white/15 bg-white/[0.02] hover:bg-white/[0.06] flex flex-col items-center justify-center gap-1 text-zinc-400 hover:text-white transition-colors cursor-pointer ${tileCls(totalTiles - 1)}`}
-                    >
-                      <Plus className="w-5 h-5" />
-                      <span className="text-[10px] font-medium">Add</span>
-                    </button>
-                  )}
                 </div>
               );
             })()}
@@ -1081,7 +1108,7 @@ export const MemoryDetailSheet: React.FC<MemoryDetailSheetProps> = ({
       )}
 
       <MemoryLightbox
-        photos={memory?.photos ?? []}
+        photos={orderedPhotos}
         initialIndex={lightboxIdx ?? 0}
         open={lightboxIdx !== null && Boolean(memory)}
         coverPhotoId={memory?.coverPhotoId ?? null}
