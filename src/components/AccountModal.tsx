@@ -32,6 +32,7 @@ import { UserAvatar } from './UserAvatar';
 import { Sheet } from './ui/Sheet';
 import { Button } from './ui/Button';
 import { HoldToConfirmButton } from './ui/HoldToConfirmButton';
+import { KeyReveal } from './ui/KeyReveal';
 import { TextInput } from './ui/Field';
 import { PasswordInput } from './ui/PasswordInput';
 import { Badge, InlineError } from './ui/Feedback';
@@ -896,12 +897,35 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                 <div className={`${surface} p-4 text-center`}>
                   <p className="text-[13px] leading-relaxed text-zinc-400">Share your invite code or enter your partner’s below.</p>
                   <p className="mt-4 text-xs font-medium text-zinc-500">Your invite code</p>
-                  <p
-                    className={`mt-1 select-all whitespace-nowrap font-mono text-2xl font-semibold tabular-nums tracking-[0.12em] ${inviteCode ? 'text-white' : 'text-zinc-700'}`}
-                    aria-live="polite"
-                  >
-                    {inviteCode || '•••••-•••••'}
-                  </p>
+                  {inviteCode ? (
+                    <div className="mt-2 flex justify-center">
+                      <KeyReveal
+                        value={inviteCode}
+                        label="Invite code"
+                        mode="toggle"
+                        prefix={2}
+                        suffix={2}
+                        hideAfter={6000}
+                        radius={14}
+                        background="#000000"
+                        color="#fafafa"
+                        accent="var(--color-accent-400, #f7b3ce)"
+                        onCopy={() => {
+                          setCopied(true);
+                          setCopyError(null);
+                          setTimeout(() => setCopied(false), 2000);
+                        }}
+                        onCopyError={() => setCopyError('Couldn’t copy automatically. Press and hold the code to copy it.')}
+                      />
+                    </div>
+                  ) : (
+                    <p
+                      className="mt-1 select-all whitespace-nowrap font-mono text-2xl font-semibold tabular-nums tracking-[0.12em] text-zinc-700"
+                      aria-live="polite"
+                    >
+                      •••••-•••••
+                    </p>
+                  )}
                   <Button
                     variant="secondary"
                     block
