@@ -70,4 +70,20 @@ describe('deleting a notification', () => {
     await her.get('/api/sync/all');
     assert.equal((await inbox(her)).notifications.some((n: any) => n.type === 'product_expiring'), false);
   });
+
+  it('archives a notification into the Archive list and restores it cleanly via unarchive', async () => {
+    const notice = await suggest('Archive target');
+    assert.ok((await inbox(her)).notifications.some((n: any) => n.id === notice.id));
+
+    assert.equal((await her.post(`/api/notifications/${notice.id}/archive`, {})).status, 200);
+    const afterInbox = await inbox(her);
+    assert.equal(afterInbox.notifications.some((n: any) => n.id === notice.id), false);
+    assert.ok((afterInbox.archivedCount ?? 0) >= 1);
+
+    const archivedRes = (await her.get('/api/notifications?archived=1')).body;
+    assert.ok(archivedRes.notifications.some((n: any) => n.id === notice.id));
+
+    assert.equal((await her.post(`/api/notifications/${notice.id}/unarchive`, {})).status, 200);
+    assert.ok((await inbox(her)).notifications.some((n: any) => n.id === notice.id));
+  });
 });

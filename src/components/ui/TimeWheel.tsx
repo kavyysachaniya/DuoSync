@@ -180,6 +180,9 @@ const Wheel: React.FC<WheelProps> = ({
     snap(target(index));
   };
 
+  const wheelStateRef = useRef({ index, choose });
+  wheelStateRef.current = { index, choose };
+
   useEffect(() => {
     const el = root.current;
     if (!el || disabled) return;
@@ -190,13 +193,13 @@ const Wheel: React.FC<WheelProps> = ({
       wheelAt.current = e.timeStamp;
       wheelDelta.current += e.deltaY * (e.deltaMode === 0 ? 1 : height);
       if (Math.abs(wheelDelta.current) >= height * 0.65) {
-        choose(index + Math.sign(wheelDelta.current));
+        wheelStateRef.current.choose(wheelStateRef.current.index + Math.sign(wheelDelta.current));
         wheelDelta.current = 0;
       }
     };
     el.addEventListener('wheel', onWheel, { passive: false });
     return () => el.removeEventListener('wheel', onWheel);
-  });
+  }, [disabled, height]);
 
   const keyDown = (e: React.KeyboardEvent) => {
     if (disabled) return;
