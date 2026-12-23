@@ -4,6 +4,7 @@ export { Sheet } from './Sheet';
 export { Field, TextInput, TextArea, inputClass } from './Field';
 export { PasswordInput } from './PasswordInput';
 export { KeyReveal } from './KeyReveal';
+export { TimeWheel } from './TimeWheel';
 export { Badge, Skeleton, InlineError, ToastProvider, useToast, type Tone } from './Feedback';
 export { IconMorph } from './IconMorph';
 export { AnimatedCheck } from './AnimatedCheck';
