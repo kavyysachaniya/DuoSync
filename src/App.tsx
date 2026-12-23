@@ -1,4 +1,4 @@
-import React, { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { motion, MotionConfig } from 'motion/react';
 import { Activity, AlertCircle, Bell, Heart, RotateCcw } from 'lucide-react';
 import { AppErrorBoundary } from './components/AppErrorBoundary';
@@ -31,7 +31,7 @@ import { UserAvatar } from './components/UserAvatar';
 import { POLICIES, POLICIES_UPDATED } from './content/policies';
 import { InstallPrompt } from './components/InstallPrompt';
 import { useAccent } from './design/accent';
-import { useToday } from './design/hooks';
+import { useReduced, useToday } from './design/hooks';
 import { disablePush, syncPush } from './services/push';
 import { ShampooBottleNavIcon, CollaredShirtNavIcon } from './components/SkinIcons';
 import { ToastProvider, useToast } from './components/ui';
@@ -504,6 +504,12 @@ function Shell({ me, setMe, onSignedOut, toastError, toastInfo }: ShellProps) {
   }));
   const datesState = useDates(me, snapshot?.version, visitedSections.dates || activeSection === 'dates', toastError);
 
+  const [slotBySection, setSlotBySection] = useState<Record<'health' | 'skin' | 'wardrobe', ProfileSlot>>({
+    health: activeSlot,
+    skin: activeSlot,
+    wardrobe: activeSlot,
+  });
+
   const selectSection = useCallback(
     (next: TopNavSection) => {
       if (next === activeSection) return;
@@ -514,10 +520,13 @@ function Shell({ me, setMe, onSignedOut, toastError, toastInfo }: ShellProps) {
       } catch {
         /* ignore */
       }
+      if (next === 'health' || next === 'skin' || next === 'wardrobe') {
+        setSlotBySection((prev) => (prev[next] === activeSlot ? prev : { ...prev, [next]: activeSlot }));
+      }
       setVisitedSections((prev) => (prev[next] ? prev : { ...prev, [next]: true }));
       setActiveSection(next);
     },
-    [activeSection]
+    [activeSection, activeSlot]
   );
 
   // Warm lazy chunks shortly after mount so switching Health -> Skin -> Fits never waits on JS fetch
@@ -566,15 +575,29 @@ function Shell({ me, setMe, onSignedOut, toastError, toastInfo }: ShellProps) {
     window.scrollTo({ top: targetY, left: 0, behavior: 'instant' as ScrollBehavior });
   }, [activeSection]);
 
-  const [displaySlot, setDisplaySlot] = useState<ProfileSlot>(activeSlot);
-  const [slotFading, setSlotFading] = useState(false);
+  const reducedMotion = useReduced();
+  const [switchStage, setSwitchStage] = useState<'idle' | 'out' | 'prep' | 'in'>('idle');
+  const [switchDir, setSwitchDir] = useState<1 | -1>(1);
   const switchTimerRef = useRef<number | null>(null);
+  const switchRafRef = useRef<number | null>(null);
+  const switchRaf2Ref = useRef<number | null>(null);
 
-  useEffect(() => {
-    return () => {
-      if (switchTimerRef.current !== null) window.clearTimeout(switchTimerRef.current);
-    };
+  const cancelSwitchTimers = useCallback(() => {
+    if (switchTimerRef.current !== null) {
+      window.clearTimeout(switchTimerRef.current);
+      switchTimerRef.current = null;
+    }
+    if (switchRafRef.current !== null) {
+      window.cancelAnimationFrame(switchRafRef.current);
+      switchRafRef.current = null;
+    }
+    if (switchRaf2Ref.current !== null) {
+      window.cancelAnimationFrame(switchRaf2Ref.current);
+      switchRaf2Ref.current = null;
+    }
   }, []);
+
+  useEffect(() => cancelSwitchTimers, [cancelSwitchTimers]);
 
   // A tapped notification says where to go: through the address when it opens the app, or by message when it is open.
   useEffect(() => {
@@ -613,12 +636,14 @@ function Shell({ me, setMe, onSignedOut, toastError, toastInfo }: ShellProps) {
       }
       if (effectiveTarget === 'health') {
         setVisitedSections((prev) => (prev.health ? prev : { ...prev, health: true }));
+        setSlotBySection((prev) => ({ ...prev, health: 'self' }));
         setActiveSection('health');
         setActiveSlot('self');
       } else if (effectiveTarget === 'skin') {
         const routineParam = parsedUrl.searchParams.get('routine');
         setDefaultChecklistSlot(routineParam === 'day' || routineParam === 'night' ? routineParam : undefined);
         setVisitedSections((prev) => (prev.skin ? prev : { ...prev, skin: true }));
+        setSlotBySection((prev) => ({ ...prev, skin: 'self' }));
         setActiveSection('skin');
         setActiveSlot('self');
         setOpenChecklistSignal((n) => n + 1);
@@ -661,12 +686,43 @@ function Shell({ me, setMe, onSignedOut, toastError, toastInfo }: ShellProps) {
   }, []);
 
   const activeProfile = activeSlot === 'partner' && partnerProfile ? partnerProfile : selfProfile;
-  const displayProfile = displaySlot === 'partner' && partnerProfile ? partnerProfile : selfProfile;
-  const displayOtherProfile = displayProfile?.slot === 'partner' ? selfProfile : partnerProfile;
-  const displayReadOnly = displayProfile?.slot === 'partner';
+  const profileForSlot = useCallback(
+    (slot: ProfileSlot) => (slot === 'partner' && partnerProfile ? partnerProfile : selfProfile),
+    [partnerProfile, selfProfile]
+  );
+  const healthProfile = profileForSlot(slotBySection.health);
+  const skinProfile = profileForSlot(slotBySection.skin);
+  const wardrobeProfile = profileForSlot(slotBySection.wardrobe);
+  const partnerOf = useCallback(
+    (slot: ProfileSlot) => (slot === 'partner' && partnerProfile ? selfProfile : partnerProfile),
+    [partnerProfile, selfProfile]
+  );
+  const visibleDisplaySlot =
+    activeSection === 'health' || activeSection === 'skin' || activeSection === 'wardrobe'
+      ? slotBySection[activeSection]
+      : activeSlot;
+  const displayProfile = profileForSlot(visibleDisplaySlot);
   const headerAvatarPhoto = me.profile?.avatarUrl ?? null;
   // The setup screens set their own accent while they are open; dashboard accent follows displayProfile so colour swaps while faded out.
   useAccent(manualWizardOpen ? undefined : displayProfile?.gender ?? me.profile?.gender);
+
+  const actionsRef = useRef(actions);
+  actionsRef.current = actions;
+  const handleUpdateGoals = useCallback((g: Parameters<typeof actions.updateGoals>[0]) => actionsRef.current.updateGoals(g), []);
+  const handleReorderProducts = useCallback((ids: string[]) => actionsRef.current.reorderItems('care_products', ids), []);
+  const handleClearSkinFocus = useCallback(() => setSkinFocusProductId(null), []);
+  const handleReorderWardrobeItems = useCallback((ids: string[]) => actionsRef.current.reorderItems('wardrobe_items', ids), []);
+  const handleReorderOutfits = useCallback((ids: string[]) => actionsRef.current.reorderItems('outfits', ids), []);
+  const handleClearDateStyle = useCallback(() => setPendingDateStyle(null), []);
+  const handleSuggestWardrobeOutfit = useCallback(
+    (id: string) => {
+      setSuggestOutfitId(id);
+      setSuggestIntent(slotBySection.wardrobe === 'partner' && partnerProfile ? 'suggest' : 'wearing');
+      setSuggestMounted(true);
+      setSuggestOpen(true);
+    },
+    [slotBySection.wardrobe, partnerProfile]
+  );
 
   // Compatibility with the dashboards' original completion lookups: `${slot}_${productId}_${date}`.
   const routineCompletionsMap = useMemo(() => {
@@ -802,34 +858,80 @@ function Shell({ me, setMe, onSignedOut, toastError, toastInfo }: ShellProps) {
       return;
     }
     if (slot === activeSlot) return;
-    if (switchTimerRef.current !== null) {
-      window.clearTimeout(switchTimerRef.current);
-      switchTimerRef.current = null;
-    }
+    cancelSwitchTimers();
+    const dir: 1 | -1 = slot === 'partner' ? 1 : -1;
+    setSwitchDir(dir);
     setActiveSlot(slot);
-    if (activeSection === 'dates') {
-      setDisplaySlot(slot);
-      setSlotFading(false);
+
+    if (activeSection === 'dates' || reducedMotion) {
+      setSlotBySection({ health: slot, skin: slot, wardrobe: slot });
+      setSwitchStage('idle');
       return;
     }
-    setSlotFading(true);
+
+    const section = activeSection;
+    // Phase 1: silky GPU-only exit while heavy child trees stay untouched (no JS frame drop)
+    setSwitchStage('out');
     switchTimerRef.current = window.setTimeout(() => {
       switchTimerRef.current = null;
-      setDisplaySlot(slot);
-      window.requestAnimationFrame(() => setSlotFading(false));
-    }, 115);
+      // Phase 2: swap ONLY the visible tab's data inside startTransition while invisible at opacity:0
+      startTransition(() => {
+        setSlotBySection((prev) => ({ ...prev, [section]: slot }));
+      });
+      setSwitchStage('prep');
+      // Wait 2 animation frames so DOM/accent commits before starting slow & smooth enter glide
+      switchRafRef.current = window.requestAnimationFrame(() => {
+        switchRaf2Ref.current = window.requestAnimationFrame(() => {
+          setSwitchStage('in');
+          switchTimerRef.current = window.setTimeout(() => {
+            switchTimerRef.current = null;
+            setSwitchStage('idle');
+          }, 420);
+        });
+      });
+    }, 185);
   };
 
   useEffect(() => {
-    if (activeSection === 'dates' && displaySlot !== activeSlot) {
-      if (switchTimerRef.current !== null) {
-        window.clearTimeout(switchTimerRef.current);
-        switchTimerRef.current = null;
-      }
-      setDisplaySlot(activeSlot);
-      setSlotFading(false);
+    if (!me.partner) return;
+    setSlotBySection((prev) => {
+      if (activeSection !== 'dates') return prev;
+      if (prev.health === activeSlot && prev.skin === activeSlot && prev.wardrobe === activeSlot) return prev;
+      return { health: activeSlot, skin: activeSlot, wardrobe: activeSlot };
+    });
+  }, [activeSection, activeSlot, me.partner]);
+
+  const activeSectionTransitionStyle = useMemo((): React.CSSProperties => {
+    if (reducedMotion || switchStage === 'idle') {
+      return {
+        opacity: 1,
+        transform: 'translate3d(0, 0, 0) scale(1)',
+        transition: 'opacity 420ms cubic-bezier(0.16, 1, 0.3, 1), transform 420ms cubic-bezier(0.16, 1, 0.3, 1)',
+      };
     }
-  }, [activeSection, activeSlot, displaySlot]);
+    if (switchStage === 'out') {
+      return {
+        opacity: 0,
+        transform: `translate3d(${-switchDir * 14}px, 0, 0) scale(0.994)`,
+        transition: 'opacity 180ms cubic-bezier(0.4, 0, 1, 1), transform 180ms cubic-bezier(0.4, 0, 1, 1)',
+        willChange: 'opacity, transform',
+      };
+    }
+    if (switchStage === 'prep') {
+      return {
+        opacity: 0,
+        transform: `translate3d(${switchDir * 16}px, 0, 0) scale(0.994)`,
+        transition: 'none',
+        willChange: 'opacity, transform',
+      };
+    }
+    return {
+      opacity: 1,
+      transform: 'translate3d(0, 0, 0) scale(1)',
+      transition: 'opacity 420ms cubic-bezier(0.16, 1, 0.3, 1), transform 420ms cubic-bezier(0.16, 1, 0.3, 1)',
+      willChange: 'opacity, transform',
+    };
+  }, [reducedMotion, switchStage, switchDir]);
 
   if (manualWizardOpen) {
     return (
@@ -953,7 +1055,7 @@ function Shell({ me, setMe, onSignedOut, toastError, toastInfo }: ShellProps) {
             <div className="relative grid grid-cols-2 items-center p-0.5 rounded-full bg-[#0A0A0F] border border-white/10 overflow-hidden">
               <motion.div
                 initial={false}
-                className={`absolute top-0.5 bottom-0.5 rounded-full shadow-sm pointer-events-none transition-colors duration-300 ${
+                className={`absolute top-0.5 bottom-0.5 rounded-full shadow-sm pointer-events-none transition-colors duration-500 ${
                   activeSlot === 'partner' && partnerProfile
                     ? pillTone(partnerProfile.gender)
                     : pillTone(selfProfile.gender)
@@ -965,7 +1067,7 @@ function Shell({ me, setMe, onSignedOut, toastError, toastInfo }: ShellProps) {
                 animate={{
                   x: activeSlot === 'partner' && partnerProfile ? '100%' : '0%',
                 }}
-                transition={spring.pill}
+                transition={{ type: 'spring', stiffness: 280, damping: 28, mass: 0.9 }}
               />
               <button
                 type="button"
@@ -1036,25 +1138,20 @@ function Shell({ me, setMe, onSignedOut, toastError, toastInfo }: ShellProps) {
         {visitedSections.health && (
           <div
             hidden={activeSection !== 'health'}
-            className="transition-opacity ease-[cubic-bezier(0.22,1,0.36,1)]"
-            style={{
-              opacity: slotFading ? 0 : 1,
-              transitionDuration: slotFading ? '110ms' : '220ms',
-              willChange: slotFading ? 'opacity' : 'auto',
-            }}
+            style={activeSection === 'health' ? activeSectionTransitionStyle : undefined}
           >
             <AppErrorBoundary compact key="boundary-health">
               <Suspense fallback={<DashboardFallback section="health" />}>
                 <HealthDashboard
-                  profile={displayProfile}
-                  readOnly={displayReadOnly}
+                  profile={healthProfile}
+                  readOnly={healthProfile.slot === 'partner'}
                   selectedDate={selectedDate}
                   todayDate={todayDate}
                   onSelectDate={setSelectedDate}
-                  logsByDate={ws.healthLogsBySlot[displayProfile.slot]}
+                  logsByDate={ws.healthLogsBySlot[healthProfile.slot]}
                   onSaveHealthLog={actions.saveHealthLog}
-                  onUpdateProfileGoals={(g) => actions.updateGoals(g)}
-                  cycle={displayProfile.gender === 'female' ? (displayReadOnly ? ws.cycleData.partner : ws.cycleData.self) : null}
+                  onUpdateProfileGoals={handleUpdateGoals}
+                  cycle={healthProfile.gender === 'female' ? (healthProfile.slot === 'partner' ? ws.cycleData.partner : ws.cycleData.self) : null}
                   onStartPeriod={actions.startPeriod}
                   onEndPeriod={actions.endPeriod}
                   onUpdatePeriod={actions.updatePeriod}
@@ -1073,19 +1170,14 @@ function Shell({ me, setMe, onSignedOut, toastError, toastInfo }: ShellProps) {
         {visitedSections.skin && (
           <div
             hidden={activeSection !== 'skin'}
-            className="transition-opacity ease-[cubic-bezier(0.22,1,0.36,1)]"
-            style={{
-              opacity: slotFading ? 0 : 1,
-              transitionDuration: slotFading ? '110ms' : '220ms',
-              willChange: slotFading ? 'opacity' : 'auto',
-            }}
+            style={activeSection === 'skin' ? activeSectionTransitionStyle : undefined}
           >
             <AppErrorBoundary compact key="boundary-skin">
               <Suspense fallback={<DashboardFallback section="skin" />}>
                 <SkinDashboard
-                  profile={displayProfile}
-                  partnerProfile={displayOtherProfile}
-                  readOnly={displayReadOnly}
+                  profile={skinProfile}
+                  partnerProfile={partnerOf(skinProfile.slot)}
+                  readOnly={skinProfile.slot === 'partner'}
                   canShare={Boolean(me.partner)}
                   products={ws.products}
                   skincareCategories={workspace.skincareCategories || DEFAULT_SKINCARE_CATEGORIES}
@@ -1093,15 +1185,15 @@ function Shell({ me, setMe, onSignedOut, toastError, toastInfo }: ShellProps) {
                   bodycareCategories={workspace.bodycareCategories || DEFAULT_BODYCARE_CATEGORIES}
                   todayDate={todayDate}
                   routineCompletionsMap={routineCompletionsMap}
-                  careRoutineSchedules={displayReadOnly ? ws.careRoutineSchedules.partner : ws.careRoutineSchedules.self}
+                  careRoutineSchedules={skinProfile.slot === 'partner' ? ws.careRoutineSchedules.partner : ws.careRoutineSchedules.self}
                   onSaveCareRoutine={actions.saveCareRoutine}
                   onToggleRoutineCompletion={actions.toggleRoutine}
                   inventory={actions}
                   onAddSubCategory={handleAddSubCategory}
                   onRemoveSubCategory={handleRemoveSubCategory}
-                  onReorderProducts={(ids) => actions.reorderItems('care_products', ids)}
+                  onReorderProducts={handleReorderProducts}
                   focusProductId={skinFocusProductId}
-                  onClearFocusProduct={() => setSkinFocusProductId(null)}
+                  onClearFocusProduct={handleClearSkinFocus}
                   openChecklistSignal={openChecklistSignal}
                   defaultChecklistSlot={defaultChecklistSlot}
                 />
@@ -1113,21 +1205,16 @@ function Shell({ me, setMe, onSignedOut, toastError, toastInfo }: ShellProps) {
         {visitedSections.wardrobe && (
           <div
             hidden={activeSection !== 'wardrobe'}
-            className="transition-opacity ease-[cubic-bezier(0.22,1,0.36,1)]"
-            style={{
-              opacity: slotFading ? 0 : 1,
-              transitionDuration: slotFading ? '110ms' : '220ms',
-              willChange: slotFading ? 'opacity' : 'auto',
-            }}
+            style={activeSection === 'wardrobe' ? activeSectionTransitionStyle : undefined}
           >
             <AppErrorBoundary compact key={`boundary-wardrobe-${fitsVisit}`}>
               <Suspense fallback={<DashboardFallback section="wardrobe" />}>
                 <WardrobeDashboard
                   key={fitsVisit}
                   selfName={selfProfile.name}
-                  profile={displayProfile}
-                  partnerProfile={displayOtherProfile}
-                  readOnly={displayReadOnly}
+                  profile={wardrobeProfile}
+                  partnerProfile={partnerOf(wardrobeProfile.slot)}
+                  readOnly={wardrobeProfile.slot === 'partner'}
                   canShare={Boolean(me.partner)}
                   onAddCategory={handleAddWardrobeCategory}
                   onSaveColor={handleAddWardrobeColor}
@@ -1140,18 +1227,12 @@ function Shell({ me, setMe, onSignedOut, toastError, toastInfo }: ShellProps) {
                   onDeleteItem={actions.deleteWardrobeItem}
                   onSaveOutfit={handleSaveOutfit}
                   onDeleteOutfit={actions.deleteOutfit}
-                  onReorderItems={(ids) => actions.reorderItems('wardrobe_items', ids)}
-                  onReorderOutfits={(ids) => actions.reorderItems('outfits', ids)}
+                  onReorderItems={handleReorderWardrobeItems}
+                  onReorderOutfits={handleReorderOutfits}
                   onCreatePartnerFit={me.partner ? handleCreatePartnerFit : undefined}
                   pendingDateStyle={pendingDateStyle}
-                  onClearDateStyle={() => setPendingDateStyle(null)}
-                  onSuggestOutfit={(id) => {
-                    setSuggestOutfitId(id);
-                    // On my own fits I say what I'm wearing; on my partner's I suggest one.
-                    setSuggestIntent(displayReadOnly ? 'suggest' : 'wearing');
-                    setSuggestMounted(true);
-                    setSuggestOpen(true);
-                  }}
+                  onClearDateStyle={handleClearDateStyle}
+                  onSuggestOutfit={handleSuggestWardrobeOutfit}
                 />
               </Suspense>
             </AppErrorBoundary>
@@ -1198,6 +1279,7 @@ function Shell({ me, setMe, onSignedOut, toastError, toastInfo }: ShellProps) {
                     setInboxOpen(true);
                   }}
                   onOpenFitsForDate={(date, forPartner) => {
+                    const nextSlot: ProfileSlot = forPartner ? 'partner' : 'self';
                     setPendingDateStyle({
                       upcomingId: date.id,
                       title: date.title,
@@ -1205,7 +1287,8 @@ function Shell({ me, setMe, onSignedOut, toastError, toastInfo }: ShellProps) {
                       token: Date.now(),
                     });
                     setVisitedSections((prev) => (prev.wardrobe ? prev : { ...prev, wardrobe: true }));
-                    setActiveSlot(forPartner ? 'partner' : 'self');
+                    setSlotBySection((prev) => ({ ...prev, wardrobe: nextSlot }));
+                    setActiveSlot(nextSlot);
                     setActiveSection('wardrobe');
                   }}
                 />
@@ -1347,27 +1430,37 @@ function Shell({ me, setMe, onSignedOut, toastError, toastInfo }: ShellProps) {
               } catch {
                 /* ignore */
               }
+              const targetSlot: ProfileSlot = whose === 'partner' && partnerProfile ? 'partner' : 'self';
+              cancelSwitchTimers();
+              setSwitchStage('idle');
+              setSlotBySection((prev) => ({ ...prev, wardrobe: targetSlot }));
               setFitsVisit((n) => n + 1);
               selectSection('wardrobe');
-              setActiveSlot(whose === 'partner' && partnerProfile ? 'partner' : 'self');
+              setActiveSlot(targetSlot);
             }}
             onOpenHealth={(whose) => {
+              cancelSwitchTimers();
+              setSwitchStage('idle');
+              if (whose) {
+                const targetSlot: ProfileSlot = whose === 'partner' && partnerProfile ? 'partner' : 'self';
+                setSlotBySection((prev) => ({ ...prev, health: targetSlot }));
+                setActiveSlot(targetSlot);
+              }
               selectSection('health');
-              if (whose) setActiveSlot(whose === 'partner' && partnerProfile ? 'partner' : 'self');
             }}
             onOpenPartnerCycle={() => {
-              selectSection('health');
               const targetSlot: ProfileSlot = partnerProfile ? 'partner' : 'self';
-              if (switchTimerRef.current !== null) {
-                window.clearTimeout(switchTimerRef.current);
-                switchTimerRef.current = null;
-              }
+              cancelSwitchTimers();
+              setSwitchStage('idle');
+              setSlotBySection((prev) => ({ ...prev, health: targetSlot }));
+              selectSection('health');
               setActiveSlot(targetSlot);
-              setDisplaySlot(targetSlot);
-              setSlotFading(false);
               setOpenCycleToken((n) => n + 1);
             }}
             onOpenSkinProduct={(productId) => {
+              cancelSwitchTimers();
+              setSwitchStage('idle');
+              setSlotBySection((prev) => ({ ...prev, skin: 'self' }));
               selectSection('skin');
               setActiveSlot('self');
               if (productId) setSkinFocusProductId(productId);
