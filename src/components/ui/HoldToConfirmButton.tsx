@@ -1,14 +1,16 @@
-// Interruptible Hold-to-Confirm safety button with a live circular ring, luminous fill sweep,
-// squash/anticipation feedback, and peak-end completion flourish. Default: 5 seconds.
-import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { motion } from 'motion/react';
+// React Bits HoldButton implementation adapted for DuoSync safety controls (5s hold, liquid meniscus wave, top notice on quick tap).
+import React, { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { Loader2 } from 'lucide-react';
-import { spring } from '../../design/motion';
-import { useReduced } from '../../design/hooks';
 import { AnimatedCheck } from './AnimatedCheck';
 import { useToast } from './Feedback';
+import './HoldButton.css';
 
-interface HoldToConfirmButtonProps {
+const TAP_MS = 350;
+const HIT_PAD = 10;
+const LINEAR = (t: number) => t;
+const EASE_OUT = (t: number) => 1 - Math.pow(1 - t, 3);
+
+export interface HoldToConfirmButtonProps {
   label: string;
   holdMessage?: string;
   holdingLabel?: string;
@@ -22,9 +24,6 @@ interface HoldToConfirmButtonProps {
   className?: string;
   onConfirm: () => void | Promise<void>;
 }
-
-const RING_RADIUS = 8.5;
-const RING_CIRC = 2 * Math.PI * RING_RADIUS;
 
 export const HoldToConfirmButton: React.FC<HoldToConfirmButtonProps> = ({
   label,
@@ -40,256 +39,302 @@ export const HoldToConfirmButton: React.FC<HoldToConfirmButtonProps> = ({
   className = '',
   onConfirm,
 }) => {
-  const reduced = useReduced();
   const toast = useToast();
-  const [holding, setHolding] = useState(false);
-  const [progress, setProgress] = useState(0); // 0..1
-  const [completed, setCompleted] = useState(false);
-  const [origin, setOrigin] = useState('50% 50%');
+  const [phase, setPhase] = useState<'idle' | 'holding' | 'done'>('idle');
+  const [input, setInput] = useState<'pointer' | 'key' | null>(null);
+  const phaseRef = useRef<'idle' | 'holding' | 'done'>('idle');
+  const inputRef = useRef<'pointer' | 'key' | null>(null);
+  const buttonRef = useRef<HTMLButtonElement | null>(null);
+  const gesture = useRef<{ pointerId: number | null; start: number; rect: DOMRect | null }>({
+    pointerId: null,
+    start: 0,
+    rect: null,
+  });
+  const timers = useRef<{ complete: number; reset: number }>({ complete: 0, reset: 0 });
+  const hintId = useId();
+  const releaseTime = 220;
+  const resetAfter = 750;
+  const inactive = disabled || loading;
 
-  const rafRef = useRef<number | null>(null);
-  const startAtRef = useRef<number>(0);
-  const doneRef = useRef(false);
-  const keyHeldRef = useRef(false);
+  const go = (next: 'idle' | 'holding' | 'done', kind: 'pointer' | 'key' | null = null) => {
+    phaseRef.current = next;
+    inputRef.current = kind;
+    setPhase(next);
+    setInput(kind);
+  };
 
-  const stopRaf = useCallback(() => {
-    if (rafRef.current !== null) {
-      cancelAnimationFrame(rafRef.current);
-      rafRef.current = null;
-    }
-  }, []);
+  const clearTimers = () => {
+    window.clearTimeout(timers.current.complete);
+    window.clearTimeout(timers.current.reset);
+  };
 
-  useEffect(() => {
-    return () => {
-      stopRaf();
+  const motionState = useRef({ raf: 0, p: 0, from: 0, to: 0, start: 0 });
+  const drive = (to: number, duration: number, ease: (t: number) => number) => {
+    const m = motionState.current;
+    cancelAnimationFrame(m.raf);
+    m.from = m.p;
+    m.to = to;
+    m.start = performance.now();
+    const step = (now: number) => {
+      const t = duration > 0 ? Math.min(1, (now - m.start) / duration) : 1;
+      m.p = m.from + (m.to - m.from) * ease(t);
+      buttonRef.current?.style.setProperty('--hb-p', m.p.toFixed(4));
+      if (t < 1) {
+        m.raf = requestAnimationFrame(step);
+        return;
+      }
+      m.raf = 0;
+      if (m.to === 1) complete();
     };
-  }, [stopRaf]);
+    m.raf = requestAnimationFrame(step);
+  };
 
-  useEffect(() => {
-    if (disabled || loading) {
-      stopRaf();
-      setHolding(false);
-      setProgress(0);
-      doneRef.current = false;
-    }
-  }, [disabled, loading, stopRaf]);
-
-  const cancelHold = useCallback(
-    (showTapMessage = false) => {
-      const elapsed = performance.now() - startAtRef.current;
-      stopRaf();
-      setHolding(false);
-      setProgress(0);
-      keyHeldRef.current = false;
-      if (showTapMessage && !doneRef.current && elapsed < 1500) {
-        toast(holdMessage || `Hold to ${label}`, 'info');
-      }
-    },
-    [stopRaf, toast, holdMessage, label]
-  );
-
-  const triggerConfirm = useCallback(() => {
-    if (doneRef.current) return;
-    doneRef.current = true;
-    stopRaf();
-    setHolding(false);
-    setProgress(1);
-    setCompleted(true);
+  const complete = () => {
+    if (phaseRef.current !== 'holding') return;
+    if (performance.now() - gesture.current.start < durationMs - 50) return;
+    clearTimers();
+    go('done', inputRef.current);
     try {
-      if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
-        navigator.vibrate([16, 40, 20]);
-      }
+      navigator.vibrate?.([16, 40, 20]);
     } catch {
       /* ignore */
     }
-    void Promise.resolve(onConfirm()).finally(() => {
-      window.setTimeout(() => {
-        doneRef.current = false;
-        setCompleted(false);
-        setProgress(0);
-      }, 450);
-    });
-  }, [onConfirm, stopRaf]);
+    void Promise.resolve(onConfirm());
+    timers.current.reset = window.setTimeout(() => {
+      go('idle');
+      drive(0, releaseTime, EASE_OUT);
+    }, resetAfter);
+  };
 
-  const startHold = useCallback(
-    (clientX?: number, clientY?: number, target?: HTMLElement | null) => {
-      if (disabled || loading || holding || doneRef.current) return;
-      if (target && clientX != null && clientY != null) {
-        const rect = target.getBoundingClientRect();
-        if (rect.width > 0 && rect.height > 0) {
-          const x = Math.round(((clientX - rect.left) / rect.width) * 100);
-          const y = Math.round(((clientY - rect.top) / rect.height) * 100);
-          setOrigin(`${Math.max(0, Math.min(100, x))}% ${Math.max(0, Math.min(100, y))}%`);
-        }
-      }
-      setHolding(true);
-      startAtRef.current = performance.now();
-      try {
-        if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
-          navigator.vibrate(8);
-        }
-      } catch {
-        /* ignore */
-      }
+  const begin = (kind: 'pointer' | 'key') => {
+    if (inactive || phaseRef.current !== 'idle') return false;
+    const button = buttonRef.current;
+    if (!button) return false;
+    if (kind === 'pointer') button.focus({ preventScroll: true });
+    gesture.current.start = performance.now();
+    gesture.current.rect = button.getBoundingClientRect();
+    try {
+      navigator.vibrate?.(8);
+    } catch {
+      /* ignore */
+    }
+    go('holding', kind);
+    drive(1, durationMs, LINEAR);
+    timers.current.complete = window.setTimeout(complete, durationMs + 100);
+    return true;
+  };
 
-      const tick = (now: number) => {
-        const p = Math.min(1, (now - startAtRef.current) / durationMs);
-        setProgress(p);
-        if (p >= 1) {
-          triggerConfirm();
-          return;
+  const release = ({ drifted = false }: { drifted?: boolean } = {}) => {
+    if (phaseRef.current !== 'holding') return;
+    clearTimers();
+    gesture.current.pointerId = null;
+    const held = performance.now() - gesture.current.start;
+    go('idle');
+    drive(0, releaseTime, EASE_OUT);
+    if (!drifted && held < TAP_MS) {
+      toast(holdMessage || `Hold to ${label}`, 'info');
+    }
+  };
+  const releaseRef = useRef(release);
+  releaseRef.current = release;
+
+  const handlePointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
+    if (e.button !== 0 || !e.isPrimary || gesture.current.pointerId !== null) return;
+    if (!begin('pointer')) return;
+    gesture.current.pointerId = e.pointerId;
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      /* ignore */
+    }
+  };
+
+  const endPointer = (e: React.PointerEvent<HTMLButtonElement>, options?: { drifted?: boolean }) => {
+    if (e.pointerId !== gesture.current.pointerId) return;
+    gesture.current.pointerId = null;
+    try {
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
+    } catch {
+      /* ignore */
+    }
+    release(options);
+  };
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLButtonElement>) => {
+    if (e.pointerId !== gesture.current.pointerId) return;
+    const r = gesture.current.rect;
+    if (!r) return;
+    const out =
+      e.clientX < r.left - HIT_PAD ||
+      e.clientX > r.right + HIT_PAD ||
+      e.clientY < r.top - HIT_PAD ||
+      e.clientY > r.bottom + HIT_PAD;
+    if (out) endPointer(e, { drifted: true });
+  };
+
+  const handlePointerLeave = (e: React.PointerEvent<HTMLButtonElement>) => {
+    if (e.pointerType !== 'touch') endPointer(e, { drifted: true });
+  };
+
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLButtonElement>) => {
+    if (e.key === 'Escape') {
+      release({ drifted: true });
+      return;
+    }
+    if (e.key === ' ' || e.key === 'Enter') {
+      e.preventDefault();
+      if (!e.repeat) begin('key');
+    }
+  };
+
+  const handleKeyUp = (e: React.KeyboardEvent<HTMLButtonElement>) => {
+    if (e.key === ' ' || e.key === 'Enter') {
+      e.preventDefault();
+      if (inputRef.current === 'key') release();
+    }
+  };
+
+  useEffect(() => {
+    if (inactive) releaseRef.current({ drifted: true });
+  }, [inactive]);
+
+  useLayoutEffect(() => {
+    const button = buttonRef.current;
+    if (!button) return undefined;
+    const measure = () => {
+      button.style.setProperty('--hb-w', `${button.offsetWidth}px`);
+      button.style.setProperty('--hb-h', `${button.offsetHeight}px`);
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(button);
+    return () => ro.disconnect();
+  }, []);
+
+  useEffect(() => {
+    if (phase !== 'holding') return undefined;
+    const cancel = () => releaseRef.current({ drifted: true });
+    const onVisibility = () => {
+      if (document.hidden) cancel();
+    };
+    window.addEventListener('blur', cancel);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.removeEventListener('blur', cancel);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [phase]);
+
+  useEffect(() => {
+    const t = timers.current;
+    const m = motionState.current;
+    return () => {
+      window.clearTimeout(t.complete);
+      window.clearTimeout(t.reset);
+      cancelAnimationFrame(m.raf);
+    };
+  }, []);
+
+  const palette =
+    tone === 'danger'
+      ? {
+          bg: 'rgba(244, 63, 94, 0.12)',
+          border: 'rgba(244, 63, 94, 0.35)',
+          fill: '#e11d48',
+          text: '#fecdd3',
+          fillText: '#ffffff',
         }
-        rafRef.current = requestAnimationFrame(tick);
-      };
-      rafRef.current = requestAnimationFrame(tick);
-    },
-    [disabled, loading, holding, durationMs, triggerConfirm]
+      : {
+          bg: 'rgba(255, 255, 255, 0.06)',
+          border: 'rgba(255, 255, 255, 0.15)',
+          fill: 'rgba(255, 255, 255, 0.25)',
+          text: '#f4f4f5',
+          fillText: '#ffffff',
+        };
+
+  const idleContent = (
+    <>
+      <span className="hold-button__icon">
+        {loading ? <Loader2 className="w-4 h-4 animate-spin" aria-hidden /> : leading}
+      </span>
+      <span>{label}</span>
+    </>
   );
 
-  const inactive = disabled || loading;
+  const doneContent = (
+    <>
+      <span className="hold-button__icon">
+        <AnimatedCheck className="w-4 h-4" strokeWidth={2.6} />
+      </span>
+      <span>{holdingLabel || label}</span>
+    </>
+  );
 
-  const baseTone =
-    tone === 'danger'
-      ? 'bg-rose-500/12 border-rose-500/35 text-rose-200 hover:bg-rose-500/20'
-      : 'bg-white/[0.06] border-white/15 text-zinc-100 hover:bg-white/[0.11]';
-  const fillGradient =
-    tone === 'danger'
-      ? 'linear-gradient(90deg, rgba(225,29,72,0.72) 0%, rgba(244,63,94,0.88) 85%, rgba(251,113,133,0.95) 100%)'
-      : 'linear-gradient(90deg, rgba(255,255,255,0.18) 0%, rgba(255,255,255,0.32) 85%, rgba(255,255,255,0.48) 100%)';
-  const sizeCls = size === 'sm' ? 'min-h-[44px] px-4 text-[13px] rounded-xl' : 'min-h-[46px] px-5 text-sm rounded-2xl';
+  const labels = (
+    <>
+      <span className="hold-button__idle" aria-hidden={phase === 'done'}>
+        {idleContent}
+      </span>
+      <span className="hold-button__done" aria-hidden={phase !== 'done'}>
+        {doneContent}
+      </span>
+    </>
+  );
+
+  const radius = size === 'sm' ? 12 : 16;
 
   return (
-    <motion.button
+    <button
+      ref={buttonRef}
       type="button"
       disabled={inactive}
-      aria-label={`${label} (press and hold to confirm)`}
+      className={`hold-button hold-button--${size}${block ? ' hold-button--block' : ''}${className ? ` ${className}` : ''}`}
+      data-phase={phase}
+      data-input={input ?? undefined}
+      data-direction="right"
+      data-glow="true"
+      aria-describedby={hintId}
+      aria-live="polite"
       aria-busy={loading || undefined}
-      onPointerDown={(e) => {
-        if (e.button !== 0 && e.pointerType === 'mouse') return;
-        try {
-          e.currentTarget.setPointerCapture(e.pointerId);
-        } catch {
-          /* ignore */
-        }
-        startHold(e.clientX, e.clientY, e.currentTarget);
-      }}
-      onPointerUp={(e) => {
-        try {
-          e.currentTarget.releasePointerCapture(e.pointerId);
-        } catch {
-          /* ignore */
-        }
-        if (holding) cancelHold(true);
-      }}
-      onPointerCancel={() => {
-        if (holding) cancelHold(false);
-      }}
-      onLostPointerCapture={() => {
-        if (holding) cancelHold(false);
-      }}
-      onKeyDown={(e) => {
-        if ((e.key === ' ' || e.key === 'Enter') && !e.repeat && !keyHeldRef.current) {
-          e.preventDefault();
-          keyHeldRef.current = true;
-          startHold();
-        }
-      }}
-      onKeyUp={(e) => {
-        if (e.key === ' ' || e.key === 'Enter') {
-          e.preventDefault();
-          if (holding) cancelHold(true);
-        }
-      }}
-      onContextMenu={(e) => e.preventDefault()}
-      style={{ transformOrigin: origin, touchAction: 'none' }}
-      animate={
-        completed && !reduced
-          ? { scaleX: [1, 1.035, 0.995, 1], scaleY: [1, 0.97, 1.02, 1] }
-          : holding && !reduced
-            ? { scaleX: 0.985, scaleY: 0.965 }
-            : { scaleX: 1, scaleY: 1 }
+      style={
+        {
+          '--hb-radius': `${radius}px`,
+          '--hb-bg': palette.bg,
+          '--hb-border': palette.border,
+          '--hb-fill': palette.fill,
+          '--hb-text': palette.text,
+          '--hb-fill-text': palette.fillText,
+          '--hb-hold': `${durationMs}ms`,
+          '--hb-cycles': durationMs / 1100,
+          '--hb-release': `${releaseTime}ms`,
+          '--hb-press': 0.97,
+          '--hb-wave': '6px',
+        } as React.CSSProperties
       }
-      transition={completed ? spring.pulse : spring.squash}
-      className={`relative overflow-hidden inline-flex items-center justify-center gap-2.5 border font-semibold select-none shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60 disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer ${
-        holding
-          ? tone === 'danger'
-            ? 'ring-2 ring-rose-400/45 border-rose-400/60'
-            : 'ring-2 ring-white/35 border-white/35'
-          : ''
-      } ${sizeCls} ${baseTone} ${block ? 'w-full' : ''} ${className}`}
+      onPointerDown={handlePointerDown}
+      onPointerMove={handlePointerMove}
+      onPointerUp={(e) => endPointer(e)}
+      onPointerCancel={(e) => endPointer(e, { drifted: true })}
+      onLostPointerCapture={(e) => endPointer(e, { drifted: true })}
+      onPointerLeave={handlePointerLeave}
+      onBlur={() => release({ drifted: true })}
+      onKeyDown={handleKeyDown}
+      onKeyUp={handleKeyUp}
+      onContextMenu={(e) => e.preventDefault()}
     >
-      {/* Left-to-right luminous fluid sweep while held */}
-      <span
-        aria-hidden="true"
-        className={`absolute inset-y-0 left-0 pointer-events-none ${
-          holding ? '' : 'transition-[width] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]'
-        }`}
-        style={{
-          width: `${Math.round(progress * 1000) / 10}%`,
-          background: fillGradient,
-        }}
-      >
-        {holding && !reduced && (
-          <span
-            className="absolute inset-y-0 right-0 w-4 bg-white/35 blur-[4px]"
-            aria-hidden="true"
-          />
-        )}
-      </span>
-
-      {/* Completion radial flourish */}
-      {completed && !reduced && (
-        <motion.span
-          initial={{ opacity: 0.7, scale: 0.85 }}
-          animate={{ opacity: 0, scale: 1.25 }}
-          transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
-          className="absolute inset-0 rounded-[inherit] bg-white/25 pointer-events-none"
-          aria-hidden="true"
-        />
-      )}
-
-      {/* Content layer */}
-      <span className="relative z-10 inline-flex items-center justify-center gap-2 min-w-0">
-        {loading ? (
-          <Loader2 className="w-4 h-4 animate-spin shrink-0" aria-hidden />
-        ) : completed ? (
-          <AnimatedCheck className="w-4 h-4 text-white shrink-0" strokeWidth={2.8} />
-        ) : holding ? (
-          <span className="relative inline-flex items-center justify-center w-5 h-5 shrink-0">
-            <svg viewBox="0 0 22 22" className="w-5 h-5 -rotate-90" aria-hidden>
-              <circle cx="11" cy="11" r={RING_RADIUS} fill="none" stroke="currentColor" strokeOpacity="0.25" strokeWidth="2.2" />
-              <circle
-                cx="11"
-                cy="11"
-                r={RING_RADIUS}
-                fill="none"
-                stroke="#ffffff"
-                strokeWidth="2.4"
-                strokeLinecap="round"
-                strokeDasharray={RING_CIRC}
-                strokeDashoffset={RING_CIRC * (1 - progress)}
-              />
-            </svg>
-            <motion.span
-              animate={reduced ? undefined : { scale: [0.8, 1.15, 0.8], opacity: [0.65, 1, 0.65] }}
-              transition={{ duration: 1.1, repeat: Infinity, ease: 'easeInOut' }}
-              className="absolute w-1.5 h-1.5 rounded-full bg-white"
-            />
-          </span>
-        ) : (
-          leading && <span className="shrink-0">{leading}</span>
-        )}
-
-        <span className="truncate">
-          {loading
-            ? 'Working…'
-            : completed
-              ? 'Confirmed'
-              : holding
-                ? holdingLabel || 'Keep holding…'
-                : label}
+      <span className="hold-button__pulse" aria-hidden="true" />
+      <span className="hold-button__label">{labels}</span>
+      <span className="hold-button__clip" aria-hidden="true">
+        <span className="hold-button__fill">
+          <span className="hold-button__label hold-button__label--fill">{labels}</span>
+        </span>
+        <span className="hold-button__crest" aria-hidden="true">
+          <span className="hold-button__label hold-button__label--fill">{labels}</span>
         </span>
       </span>
-    </motion.button>
+      <span id={hintId} className="hold-button__sr">
+        Press and hold for {Math.round(durationMs / 100) / 10} seconds to confirm
+      </span>
+    </button>
   );
 };
