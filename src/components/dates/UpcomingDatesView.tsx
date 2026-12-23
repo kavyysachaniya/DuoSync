@@ -36,7 +36,7 @@ import type {
   UpcomingDateStatus,
   WardrobeItemDoc,
 } from '../../types';
-import { AnimatedCheck, Button, Field, IconMorph, Sheet, TextArea, TextInput, useToast } from '../ui';
+import { AnimatedCheck, Button, Field, FoldSend, type FoldSendHandle, IconMorph, Sheet, TextArea, TextInput, useToast } from '../ui';
 import { DuoDatePicker } from '../ui/DuoDatePicker';
 import { DuoTimeField } from '../ui/DuoTimeField';
 import { CustomFieldsEditor } from './CustomFieldsEditor';
@@ -125,6 +125,7 @@ export const UpcomingDatesView: React.FC<UpcomingDatesViewProps> = ({
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const fitAskFoldRef = useRef<FoldSendHandle>(null);
 
   const [title, setTitle] = useState('');
   const [plannedDate, setPlannedDate] = useState(todayDate);
@@ -510,21 +511,24 @@ export const UpcomingDatesView: React.FC<UpcomingDatesViewProps> = ({
     }
   };
 
-  const handleSendFitRequest = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!fitAskTarget) return;
+  const sendFitRequest = async () => {
+    if (!fitAskTarget) throw new Error('No upcoming date selected.');
     setSendingFitReq(true);
     try {
       const next = await api.dates.requestDateFit(fitAskTarget.id, fitAskNote.trim());
       onBundleChange(next);
       toast(`Asked ${partnerName || 'your partner'} to pick a fit`);
-      setFitAskTarget(null);
-      setFitAskNote('');
     } catch (err) {
       toast(err instanceof Error ? err.message : 'Could not send fit request.', 'error');
+      throw err;
     } finally {
       setSendingFitReq(false);
     }
+  };
+
+  const handleSendFitRequest = (e: React.FormEvent) => {
+    e.preventDefault();
+    fitAskFoldRef.current?.trigger();
   };
 
   const handleToMemory = async (d: UpcomingDateDoc) => {
@@ -1381,7 +1385,10 @@ export const UpcomingDatesView: React.FC<UpcomingDatesViewProps> = ({
       {/* Ask Partner to Pick Your Fit Sheet */}
       <Sheet
         open={Boolean(fitAskTarget)}
-        onClose={() => setFitAskTarget(null)}
+        onClose={() => {
+          if (!sendingFitReq) setFitAskTarget(null);
+        }}
+        dismissible={!sendingFitReq}
         title={`Ask ${partnerName || 'Partner'} for a Fit`}
         description={fitAskTarget ? `For ${fitAskTarget.title}` : undefined}
       >
@@ -1398,9 +1405,21 @@ export const UpcomingDatesView: React.FC<UpcomingDatesViewProps> = ({
               />
             )}
           </Field>
-          <Button type="submit" block loading={sendingFitReq}>
-            Send Fit Request
-          </Button>
+          <FoldSend
+            ref={fitAskFoldRef}
+            type="submit"
+            block
+            label="Send Fit Request"
+            pendingLabel="Sending"
+            successLabel="Sent"
+            onSend={sendFitRequest}
+            onSuccess={() => {
+              window.setTimeout(() => {
+                setFitAskTarget(null);
+                setFitAskNote('');
+              }, 420);
+            }}
+          />
         </form>
       </Sheet>
 

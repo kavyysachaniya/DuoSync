@@ -1,5 +1,5 @@
 // Create / edit a fit: tap the pieces, give it a name if you like, save.
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Check, Layers, Plus, X } from 'lucide-react';
 import { OutfitDoc, OutfitInput, PartnerFitInput, WARDROBE_OCCASIONS, WardrobeItemDoc } from '../../types';
 import { ChipBar } from '../shared';
@@ -7,7 +7,7 @@ import { byUse } from '../../../shared/categories';
 import { PhotoField, usePhotoUpload } from '../forms/photo';
 import { fieldClass, SectionLabel, Toggle } from '../skin/formControls';
 import { CollaredShirtNavIcon } from '../SkinIcons';
-import { Button, InlineError, Sheet, useToast } from '../ui';
+import { Button, FoldSend, type FoldSendHandle, InlineError, Sheet, useToast } from '../ui';
 import { PillChoice } from './fields';
 
 const MAX_PIECES = 30;
@@ -71,6 +71,7 @@ export const FitFormSheet: React.FC<Props> = ({
   const [shared, setShared] = useState(false);
   const [filter, setFilter] = useState('All');
   const [saving, setSaving] = useState(false);
+  const partnerFoldRef = useRef<FoldSendHandle>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -138,29 +139,42 @@ export const FitFormSheet: React.FC<Props> = ({
     });
   };
 
+  const sendPartnerFit = async () => {
+    if (saving || coverUpload.uploading) throw new Error('Please wait.');
+    if (!chosen.length) {
+      setError('Tap at least one piece.');
+      throw new Error('Tap at least one piece.');
+    }
+    if (!onCreatePartnerFit) throw new Error('Partner fit delivery unavailable.');
+    setSaving(true);
+    try {
+      const trimmedMsg = message.trim();
+      const ok = await onCreatePartnerFit({
+        name: name.trim() || defaultName,
+        occasion,
+        itemIds: chosen.map((i) => i.id),
+        notes: notes.trim(),
+        ...(trimmedMsg ? { message: trimmedMsg } : {}),
+        ...(dateContext?.upcomingId ? { dateUpcomingId: dateContext.upcomingId } : {}),
+      });
+      if (!ok) throw new Error('Could not send fit.');
+      coverUpload.cancel();
+      toast(`Sent fit to ${partnerName}`);
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const submit = async (e?: React.FormEvent) => {
     e?.preventDefault();
+    if (forPartner && onCreatePartnerFit) {
+      partnerFoldRef.current?.trigger();
+      return;
+    }
     if (saving || coverUpload.uploading) return;
     if (!chosen.length) return setError('Tap at least one piece.');
     setSaving(true);
     try {
-      if (forPartner && onCreatePartnerFit) {
-        const trimmedMsg = message.trim();
-        const ok = await onCreatePartnerFit({
-          name: name.trim() || defaultName,
-          occasion,
-          itemIds: chosen.map((i) => i.id),
-          notes: notes.trim(),
-          ...(trimmedMsg ? { message: trimmedMsg } : {}),
-          ...(dateContext?.upcomingId ? { dateUpcomingId: dateContext.upcomingId } : {}),
-        });
-        if (!ok) return;
-        coverUpload.cancel();
-        toast(`Sent fit to ${partnerName}`);
-        onClose();
-        return;
-      }
-
       const input: OutfitInput = {
         name: name.trim() || defaultName,
         occasion,
@@ -203,15 +217,29 @@ export const FitFormSheet: React.FC<Props> = ({
               ))}
             </ul>
           )}
-          <Button block loading={saving} disabled={!chosen.length || coverUpload.uploading} onClick={() => void submit()}>
-            {coverUpload.uploading
-              ? 'Uploading cover…'
-              : !chosen.length
-                ? 'Tap pieces to add them'
-                : forPartner
-                  ? `Send to ${partnerName} · ${chosen.length} ${chosen.length === 1 ? 'piece' : 'pieces'}`
-                  : `${editing ? 'Save changes' : 'Save fit'} · ${chosen.length} ${chosen.length === 1 ? 'piece' : 'pieces'}`}
-          </Button>
+          {forPartner && onCreatePartnerFit && chosen.length > 0 && !coverUpload.uploading ? (
+            <FoldSend
+              ref={partnerFoldRef}
+              block
+              label={`Send to ${partnerName} · ${chosen.length} ${chosen.length === 1 ? 'piece' : 'pieces'}`}
+              pendingLabel="Sending"
+              successLabel="Sent"
+              onSend={sendPartnerFit}
+              onSuccess={() => {
+                window.setTimeout(onClose, 420);
+              }}
+            />
+          ) : (
+            <Button block loading={saving} disabled={!chosen.length || coverUpload.uploading} onClick={() => void submit()}>
+              {coverUpload.uploading
+                ? 'Uploading cover…'
+                : !chosen.length
+                  ? 'Tap pieces to add them'
+                  : forPartner
+                    ? `Send to ${partnerName} · ${chosen.length} ${chosen.length === 1 ? 'piece' : 'pieces'}`
+                    : `${editing ? 'Save changes' : 'Save fit'} · ${chosen.length} ${chosen.length === 1 ? 'piece' : 'pieces'}`}
+            </Button>
+          )}
         </div>
       }
     >
