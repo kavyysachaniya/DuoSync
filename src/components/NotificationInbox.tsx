@@ -41,8 +41,7 @@ import { list as listMotion, spring, tween } from '../design/motion';
 import { useReduced, useScrollLock } from '../design/hooks';
 import { useBackLayer } from '../design/backStack';
 import { UserAvatar } from './UserAvatar';
-import { Badge, Button, Skeleton, useToast } from './ui';
-import { SwipeToDelete } from './SwipeToDelete';
+import { Badge, Button, Skeleton, SwipeRow, useToast } from './ui';
 import { RESPONSE_CHOICES, RESPONSE_SENTENCE, SuggestionDetail } from './SuggestionDetail';
 
 function timeAgo(iso: string): string {
@@ -1772,18 +1771,41 @@ export const NotificationInbox: React.FC<Props> = ({
                             variants={listMotion.item}
                             exit={{ opacity: 0, height: 0, overflow: 'hidden', transition: tween.fast }}
                           >
-                            <SwipeToDelete
-                              label="Delete notification"
-                              revealed={revealedId === n.id}
-                              onRevealChange={(v) => setRevealedId(v ? n.id : null)}
-                              onDelete={() => void remove(n)}
+                            <SwipeRow
+                              label="Notification actions"
+                              direction="left"
+                              height="auto"
+                              radius={16}
+                              rowColor="#000000"
+                              drawerColor="#18181f"
+                              actionColor="#e11d48"
+                              textColor="#f4f4f5"
+                              open={revealedId === n.id}
+                              onOpenChange={(v) => setRevealedId(v ? n.id : null)}
+                              actions={[
+                                { id: 'delete', label: 'Delete', icon: <Trash2 className="w-[18px] h-[18px]" strokeWidth={2} /> },
+                                ...(!n.read
+                                  ? [
+                                      {
+                                        id: 'read',
+                                        label: 'Read',
+                                        icon: <Check className="w-[18px] h-[18px]" strokeWidth={2} />,
+                                        color: '#1f1f27',
+                                        onSelect: () => void markRead(n),
+                                      },
+                                    ]
+                                  : []),
+                              ]}
+                              onCommit={(action) => {
+                                if (action.id === 'delete') void remove(n);
+                              }}
                             >
                               <Row
                                 n={n}
                                 partnerPhotoUrl={defaultPartnerPhotoUrl}
                                 onClick={() => openRow(n)}
                               />
-                            </SwipeToDelete>
+                            </SwipeRow>
                           </motion.li>
                         ))}
                       </AnimatePresence>
