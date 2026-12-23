@@ -577,7 +577,6 @@ function Shell({ me, setMe, onSignedOut, toastError, toastInfo }: ShellProps) {
 
   const reducedMotion = useReduced();
   const [switchStage, setSwitchStage] = useState<'idle' | 'out' | 'prep' | 'in'>('idle');
-  const [switchDir, setSwitchDir] = useState<1 | -1>(1);
   const switchTimerRef = useRef<number | null>(null);
   const switchRafRef = useRef<number | null>(null);
   const switchRaf2Ref = useRef<number | null>(null);
@@ -859,8 +858,6 @@ function Shell({ me, setMe, onSignedOut, toastError, toastInfo }: ShellProps) {
     }
     if (slot === activeSlot) return;
     cancelSwitchTimers();
-    const dir: 1 | -1 = slot === 'partner' ? 1 : -1;
-    setSwitchDir(dir);
     setActiveSlot(slot);
 
     if (activeSection === 'dates' || reducedMotion) {
@@ -870,7 +867,7 @@ function Shell({ me, setMe, onSignedOut, toastError, toastInfo }: ShellProps) {
     }
 
     const section = activeSection;
-    // Phase 1: silky GPU-only exit while heavy child trees stay untouched (no JS frame drop)
+    // Phase 1: calm GPU-only dissolve out while hidden sections stay untouched
     setSwitchStage('out');
     switchTimerRef.current = window.setTimeout(() => {
       switchTimerRef.current = null;
@@ -879,17 +876,17 @@ function Shell({ me, setMe, onSignedOut, toastError, toastInfo }: ShellProps) {
         setSlotBySection((prev) => ({ ...prev, [section]: slot }));
       });
       setSwitchStage('prep');
-      // Wait 2 animation frames so DOM/accent commits before starting slow & smooth enter glide
+      // Wait 2 animation frames so DOM/accent commits before starting slow & steady dissolve-in
       switchRafRef.current = window.requestAnimationFrame(() => {
         switchRaf2Ref.current = window.requestAnimationFrame(() => {
           setSwitchStage('in');
           switchTimerRef.current = window.setTimeout(() => {
             switchTimerRef.current = null;
             setSwitchStage('idle');
-          }, 420);
+          }, 380);
         });
       });
-    }, 185);
+    }, 190);
   };
 
   useEffect(() => {
@@ -905,33 +902,29 @@ function Shell({ me, setMe, onSignedOut, toastError, toastInfo }: ShellProps) {
     if (reducedMotion || switchStage === 'idle') {
       return {
         opacity: 1,
-        transform: 'translate3d(0, 0, 0) scale(1)',
-        transition: 'opacity 420ms cubic-bezier(0.16, 1, 0.3, 1), transform 420ms cubic-bezier(0.16, 1, 0.3, 1)',
+        transition: 'opacity 380ms cubic-bezier(0.22, 1, 0.36, 1)',
       };
     }
     if (switchStage === 'out') {
       return {
         opacity: 0,
-        transform: `translate3d(${-switchDir * 14}px, 0, 0) scale(0.994)`,
-        transition: 'opacity 180ms cubic-bezier(0.4, 0, 1, 1), transform 180ms cubic-bezier(0.4, 0, 1, 1)',
-        willChange: 'opacity, transform',
+        transition: 'opacity 190ms cubic-bezier(0.4, 0, 0.2, 1)',
+        willChange: 'opacity',
       };
     }
     if (switchStage === 'prep') {
       return {
         opacity: 0,
-        transform: `translate3d(${switchDir * 16}px, 0, 0) scale(0.994)`,
         transition: 'none',
-        willChange: 'opacity, transform',
+        willChange: 'opacity',
       };
     }
     return {
       opacity: 1,
-      transform: 'translate3d(0, 0, 0) scale(1)',
-      transition: 'opacity 420ms cubic-bezier(0.16, 1, 0.3, 1), transform 420ms cubic-bezier(0.16, 1, 0.3, 1)',
-      willChange: 'opacity, transform',
+      transition: 'opacity 380ms cubic-bezier(0.22, 1, 0.36, 1)',
+      willChange: 'opacity',
     };
-  }, [reducedMotion, switchStage, switchDir]);
+  }, [reducedMotion, switchStage]);
 
   if (manualWizardOpen) {
     return (
