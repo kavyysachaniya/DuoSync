@@ -14,6 +14,19 @@ notificationsRouter.use(requireAuth);
 
 const me = (req: unknown) => auth(req as AuthenticatedRequest).userId;
 
+let archiveColumnReady: Promise<void> | null = null;
+export async function ensureNotificationArchiveColumn(): Promise<void> {
+  if (!archiveColumnReady) {
+    archiveColumnReady = sql`ALTER TABLE notifications ADD COLUMN IF NOT EXISTS archived_at TIMESTAMPTZ`
+      .then(() => undefined)
+      .catch((err) => {
+        archiveColumnReady = null;
+        throw err;
+      });
+  }
+  return archiveColumnReady;
+}
+
 // ── Message selection ──────────────────────────────────────────────────────
 interface Template {
   id: string;
@@ -304,25 +317,45 @@ notificationsRouter.get(
   '/',
   handler(async (req, res) => {
     const userId = me(req);
+    await ensureNotificationArchiveColumn();
     const limit = Math.max(1, Math.min(Math.trunc(Number(req.query.limit)) || 50, 100));
+    const showArchived = req.query.archived === '1' || req.query.archived === 'true';
     const m = await resolveWorkspaceMember(userId);
-    const rows = await sql`
-      SELECT n.id, n.type, n.payload, n.thread_id, n.read_at, n.created_at, n.sender_id,
-             sp.display_name AS sender_name, sp.gender AS sender_gender,
-             s.id AS suggestion_id, s.outfit_id, s.occasion, s.message, s.reaction, s.saved_outfit_id,
-             s.recipient_id AS suggestion_recipient, s.created_at AS suggestion_created_at,
-             (SELECT o.payload->>'intent' FROM notifications o
-               WHERE o.recipient_id = s.recipient_id AND o.dedupe_key = 'outfit_suggestion:' || s.id::text) AS original_intent
-      FROM notifications n
-      LEFT JOIN user_profiles sp ON sp.user_id = n.sender_id
-      -- A suggestion is joined only for one of its two people: its recipient, or its sender for a response.
-      LEFT JOIN outfit_suggestions s
-        ON s.id::text = n.payload->>'suggestionId' AND (
-          (n.type IN ('outfit_suggestion', 'outfit_reminder') AND s.recipient_id = n.recipient_id)
-          OR (n.type = 'outfit_response' AND s.sender_id = n.recipient_id))
-      WHERE n.recipient_id = ${userId} AND n.expires_at > now() AND n.deleted_at IS NULL
-        AND NOT (n.type = 'thread_message' AND n.read_at IS NOT NULL)
-      ORDER BY n.created_at DESC LIMIT ${limit}`;
+    const rows = showArchived
+      ? await sql`
+          SELECT n.id, n.type, n.payload, n.thread_id, n.read_at, n.archived_at, n.created_at, n.sender_id,
+                 sp.display_name AS sender_name, sp.gender AS sender_gender,
+                 s.id AS suggestion_id, s.outfit_id, s.occasion, s.message, s.reaction, s.saved_outfit_id,
+                 s.recipient_id AS suggestion_recipient, s.created_at AS suggestion_created_at,
+                 (SELECT o.payload->>'intent' FROM notifications o
+                   WHERE o.recipient_id = s.recipient_id AND o.dedupe_key = 'outfit_suggestion:' || s.id::text) AS original_intent
+          FROM notifications n
+          LEFT JOIN user_profiles sp ON sp.user_id = n.sender_id
+          LEFT JOIN outfit_suggestions s
+            ON s.id::text = n.payload->>'suggestionId' AND (
+              (n.type IN ('outfit_suggestion', 'outfit_reminder') AND s.recipient_id = n.recipient_id)
+              OR (n.type = 'outfit_response' AND s.sender_id = n.recipient_id))
+          WHERE n.recipient_id = ${userId} AND n.expires_at > now() AND n.deleted_at IS NULL
+            AND n.archived_at IS NOT NULL
+          ORDER BY n.archived_at DESC, n.created_at DESC LIMIT ${limit}`
+      : await sql`
+          SELECT n.id, n.type, n.payload, n.thread_id, n.read_at, n.archived_at, n.created_at, n.sender_id,
+                 sp.display_name AS sender_name, sp.gender AS sender_gender,
+                 s.id AS suggestion_id, s.outfit_id, s.occasion, s.message, s.reaction, s.saved_outfit_id,
+                 s.recipient_id AS suggestion_recipient, s.created_at AS suggestion_created_at,
+                 (SELECT o.payload->>'intent' FROM notifications o
+                   WHERE o.recipient_id = s.recipient_id AND o.dedupe_key = 'outfit_suggestion:' || s.id::text) AS original_intent
+          FROM notifications n
+          LEFT JOIN user_profiles sp ON sp.user_id = n.sender_id
+          -- A suggestion is joined only for one of its two people: its recipient, or its sender for a response.
+          LEFT JOIN outfit_suggestions s
+            ON s.id::text = n.payload->>'suggestionId' AND (
+              (n.type IN ('outfit_suggestion', 'outfit_reminder') AND s.recipient_id = n.recipient_id)
+              OR (n.type = 'outfit_response' AND s.sender_id = n.recipient_id))
+          WHERE n.recipient_id = ${userId} AND n.expires_at > now() AND n.deleted_at IS NULL
+            AND n.archived_at IS NULL
+            AND NOT (n.type = 'thread_message' AND n.read_at IS NOT NULL)
+          ORDER BY n.created_at DESC LIMIT ${limit}`;
 
     // Outfit previews are only exposed while the sender is still this user's partner.
     const outfitIds = rows.filter((r) => r.outfit_id && canReadOwner(userId, r.sender_id, m)).map((r) => r.outfit_id);
@@ -345,15 +378,20 @@ notificationsRouter.get(
                   FROM outfit_suggestion_responses WHERE suggestion_id = ANY(${suggestionIds}::uuid[]) ORDER BY created_at, id`
       : [];
 
-    const unread = await sql`SELECT count(*)::int AS n FROM notifications WHERE recipient_id = ${userId} AND read_at IS NULL AND expires_at > now() AND deleted_at IS NULL AND NOT (type = 'thread_message' AND read_at IS NOT NULL)`;
+    const [unread, archived] = await Promise.all([
+      sql`SELECT count(*)::int AS n FROM notifications WHERE recipient_id = ${userId} AND read_at IS NULL AND expires_at > now() AND deleted_at IS NULL AND archived_at IS NULL AND NOT (type = 'thread_message' AND read_at IS NOT NULL)`,
+      sql`SELECT count(*)::int AS n FROM notifications WHERE recipient_id = ${userId} AND expires_at > now() AND deleted_at IS NULL AND archived_at IS NOT NULL`,
+    ]);
     res.json({
       unreadCount: unread[0].n,
+      archivedCount: archived[0].n,
       notifications: rows.map((r) => {
         const o = r.outfit_id ? outfitById.get(r.outfit_id) : undefined;
         return {
           id: r.id,
           type: r.type,
           read: Boolean(r.read_at),
+          archivedAt: r.archived_at ? iso(r.archived_at) : null,
           createdAt: iso(r.created_at),
           threadId: (r.thread_id as string | null) ?? (r.payload?.threadId as string | null) ?? null,
           sender: r.sender_id ? { userId: r.sender_id, displayName: r.sender_name || '', gender: r.sender_gender ?? null } : null,
@@ -414,6 +452,40 @@ notificationsRouter.post(
     // Scoped by recipient: nobody can change another account's inbox.
     const rows = await tx(async (q) => {
       const r = await q`UPDATE notifications SET read_at = coalesce(read_at, now()) WHERE id = ${id} AND recipient_id = ${userId} RETURNING id`;
+      if (r[0]) await bumpUser(q, userId);
+      return r;
+    });
+    if (!rows[0]) throw new HttpError(404, 'Not found.', 'not_found');
+    res.json({ ok: true });
+  })
+);
+
+notificationsRouter.post(
+  '/:id/archive',
+  handler(async (req, res) => {
+    const userId = me(req);
+    await ensureNotificationArchiveColumn();
+    const id = parse(zUuid, req.params.id);
+    const rows = await tx(async (q) => {
+      const r = await q`UPDATE notifications SET archived_at = coalesce(archived_at, now()), read_at = coalesce(read_at, now())
+                        WHERE id = ${id} AND recipient_id = ${userId} AND deleted_at IS NULL RETURNING id`;
+      if (r[0]) await bumpUser(q, userId);
+      return r;
+    });
+    if (!rows[0]) throw new HttpError(404, 'Not found.', 'not_found');
+    res.json({ ok: true });
+  })
+);
+
+notificationsRouter.post(
+  '/:id/unarchive',
+  handler(async (req, res) => {
+    const userId = me(req);
+    await ensureNotificationArchiveColumn();
+    const id = parse(zUuid, req.params.id);
+    const rows = await tx(async (q) => {
+      const r = await q`UPDATE notifications SET archived_at = NULL
+                        WHERE id = ${id} AND recipient_id = ${userId} AND deleted_at IS NULL RETURNING id`;
       if (r[0]) await bumpUser(q, userId);
       return r;
     });
@@ -1105,6 +1177,40 @@ notificationsRouter.post(
   })
 );
 
+notificationsRouter.post(
+  '/:id/archive',
+  handler(async (req, res) => {
+    const userId = me(req);
+    await ensureNotificationArchiveColumn();
+    const id = parse(zUuid, req.params.id);
+    const rows = await tx(async (q) => {
+      const r = await q`UPDATE notifications SET archived_at = coalesce(archived_at, now()), read_at = coalesce(read_at, now())
+                        WHERE id = ${id} AND recipient_id = ${userId} AND deleted_at IS NULL RETURNING id`;
+      if (r[0]) await bumpUser(q, userId);
+      return r;
+    });
+    if (!rows[0]) throw new HttpError(404, 'Not found.', 'not_found');
+    res.json({ ok: true });
+  })
+);
+
+notificationsRouter.post(
+  '/:id/unarchive',
+  handler(async (req, res) => {
+    const userId = me(req);
+    await ensureNotificationArchiveColumn();
+    const id = parse(zUuid, req.params.id);
+    const rows = await tx(async (q) => {
+      const r = await q`UPDATE notifications SET archived_at = NULL
+                        WHERE id = ${id} AND recipient_id = ${userId} AND deleted_at IS NULL RETURNING id`;
+      if (r[0]) await bumpUser(q, userId);
+      return r;
+    });
+    if (!rows[0]) throw new HttpError(404, 'Not found.', 'not_found');
+    res.json({ ok: true });
+  })
+);
+
 notificationsRouter.delete(
   '/threads/:id/messages/:msgId',
   handler(async (req, res) => {
@@ -1135,6 +1241,40 @@ notificationsRouter.delete(
       await bumpUser(q, userId);
       if (m.partnerId) await bumpUser(q, m.partnerId);
     });
+    res.json({ ok: true });
+  })
+);
+
+notificationsRouter.post(
+  '/:id/archive',
+  handler(async (req, res) => {
+    const userId = me(req);
+    await ensureNotificationArchiveColumn();
+    const id = parse(zUuid, req.params.id);
+    const rows = await tx(async (q) => {
+      const r = await q`UPDATE notifications SET archived_at = coalesce(archived_at, now()), read_at = coalesce(read_at, now())
+                        WHERE id = ${id} AND recipient_id = ${userId} AND deleted_at IS NULL RETURNING id`;
+      if (r[0]) await bumpUser(q, userId);
+      return r;
+    });
+    if (!rows[0]) throw new HttpError(404, 'Not found.', 'not_found');
+    res.json({ ok: true });
+  })
+);
+
+notificationsRouter.post(
+  '/:id/unarchive',
+  handler(async (req, res) => {
+    const userId = me(req);
+    await ensureNotificationArchiveColumn();
+    const id = parse(zUuid, req.params.id);
+    const rows = await tx(async (q) => {
+      const r = await q`UPDATE notifications SET archived_at = NULL
+                        WHERE id = ${id} AND recipient_id = ${userId} AND deleted_at IS NULL RETURNING id`;
+      if (r[0]) await bumpUser(q, userId);
+      return r;
+    });
+    if (!rows[0]) throw new HttpError(404, 'Not found.', 'not_found');
     res.json({ ok: true });
   })
 );

@@ -434,6 +434,7 @@ export interface ApiNotification {
   id: string;
   type: NotificationType;
   read: boolean;
+  archivedAt?: string | null;
   createdAt: string;
   threadId?: string | null;
   sender: { userId: string; displayName: string; gender: Gender | null } | null;

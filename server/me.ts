@@ -1,6 +1,7 @@
 import { sql } from './db.js';
 import { resolveWorkspaceMember } from './membership.js';
 import { HttpError } from './security.js';
+import { ensureNotificationArchiveColumn } from './notifications.js';
 import { signMedia } from './media.js';
 import { ymd } from './serialize.js';
 import { splitHoodies } from '../shared/categories.js';
@@ -42,11 +43,12 @@ export function profileSelect(userId: string) {
  * "me" is the caller, "partner" is the other workspace member, regardless of who registered first.
  */
 export async function buildMe(userId: string) {
+  await ensureNotificationArchiveColumn();
   const [userRows, profileRows, membership, unread] = await Promise.all([
     sql`SELECT id, email, email_verified_at FROM users WHERE id = ${userId}`,
     profileSelect(userId),
     resolveWorkspaceMember(userId),
-    sql`SELECT count(*)::int AS n FROM notifications WHERE recipient_id = ${userId} AND read_at IS NULL AND expires_at > now() AND deleted_at IS NULL`,
+    sql`SELECT count(*)::int AS n FROM notifications WHERE recipient_id = ${userId} AND read_at IS NULL AND expires_at > now() AND deleted_at IS NULL AND archived_at IS NULL`,
   ]);
   const user = userRows[0];
   if (!user) throw new HttpError(401, 'Account no longer exists.', 'unauthenticated');

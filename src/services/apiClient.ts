@@ -410,9 +410,13 @@ export const api = {
   },
 
   notifications: {
-    list: () => request<{ unreadCount: number; notifications: ApiNotification[] }>('GET', '/api/notifications'),
+    list: () => request<{ unreadCount: number; archivedCount?: number; notifications: ApiNotification[] }>('GET', '/api/notifications'),
+    listArchived: () =>
+      request<{ unreadCount: number; archivedCount?: number; notifications: ApiNotification[] }>('GET', '/api/notifications?archived=1'),
     markRead: (id: string) => request('POST', `/api/notifications/${id}/read`, {}),
     markAllRead: () => request('POST', '/api/notifications/read-all', {}),
+    archive: (id: string) => request('POST', `/api/notifications/${id}/archive`, {}),
+    unarchive: (id: string) => request('POST', `/api/notifications/${id}/unarchive`, {}),
     remove: (id: string) => request('DELETE', `/api/notifications/${id}`),
     previewMessage: (occasion: string) =>
       request<{ templateId: string; message: string }>('POST', '/api/notifications/outfit-suggestions/preview-message', { occasion }),
