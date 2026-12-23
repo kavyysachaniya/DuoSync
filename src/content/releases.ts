@@ -8,6 +8,15 @@ export interface ReleaseHighlight {
 
 export const RELEASE_HIGHLIGHTS: ReleaseHighlight[] = [
   {
+    version: '4.2.6',
+    title: 'React Bits Micro-Interactions & Concentric Geometry',
+    changes: [
+      'Integrated KeyReveal invite codes, 3D inertial TimeWheel, swinging BellToggle alerts, and gliding GlideSelect menus.',
+      'Upgraded notifications with SwipeRow, partner pairing with CodeSlots, toggles with SquishSwitch, and safety actions with liquid HoldButton.',
+      'Standardized concentric border radii across nested UI surfaces and verified all Save button labels.',
+    ],
+  },
+  {
     version: '4.2.5',
     title: 'Cleaner, Concise UI Copy',
     changes: [
