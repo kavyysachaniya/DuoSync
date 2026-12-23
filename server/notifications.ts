@@ -484,7 +484,9 @@ notificationsRouter.post(
     await ensureNotificationArchiveColumn();
     const id = parse(zUuid, req.params.id);
     const rows = await tx(async (q) => {
-      const r = await q`UPDATE notifications SET archived_at = NULL
+      const r = await q`UPDATE notifications
+                        SET archived_at = NULL,
+                            read_at = CASE WHEN type = 'thread_message' THEN NULL ELSE read_at END
                         WHERE id = ${id} AND recipient_id = ${userId} AND deleted_at IS NULL RETURNING id`;
       if (r[0]) await bumpUser(q, userId);
       return r;
@@ -1201,7 +1203,9 @@ notificationsRouter.post(
     await ensureNotificationArchiveColumn();
     const id = parse(zUuid, req.params.id);
     const rows = await tx(async (q) => {
-      const r = await q`UPDATE notifications SET archived_at = NULL
+      const r = await q`UPDATE notifications
+                        SET archived_at = NULL,
+                            read_at = CASE WHEN type = 'thread_message' THEN NULL ELSE read_at END
                         WHERE id = ${id} AND recipient_id = ${userId} AND deleted_at IS NULL RETURNING id`;
       if (r[0]) await bumpUser(q, userId);
       return r;
@@ -1269,7 +1273,9 @@ notificationsRouter.post(
     await ensureNotificationArchiveColumn();
     const id = parse(zUuid, req.params.id);
     const rows = await tx(async (q) => {
-      const r = await q`UPDATE notifications SET archived_at = NULL
+      const r = await q`UPDATE notifications
+                        SET archived_at = NULL,
+                            read_at = CASE WHEN type = 'thread_message' THEN NULL ELSE read_at END
                         WHERE id = ${id} AND recipient_id = ${userId} AND deleted_at IS NULL RETURNING id`;
       if (r[0]) await bumpUser(q, userId);
       return r;

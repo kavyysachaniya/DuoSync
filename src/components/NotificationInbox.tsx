@@ -1188,13 +1188,14 @@ export const NotificationInbox: React.FC<Props> = ({
               </button>
             )}
 
-            {!isInDetail && tab === 'activity' && unread > 0 && (
+            {!isInDetail && tab === 'activity' && !showArchivedInbox && unread > 0 && (
               <button
                 type="button"
                 onClick={() => void markAll()}
                 className="hit-44 px-3 h-9 rounded-full bg-white/[0.06] hover:bg-white/[0.12] text-xs font-semibold text-zinc-200 transition-colors cursor-pointer shrink-0 flex items-center justify-center"
               >
-                Mark all read
+                <span className="hidden sm:inline">Mark all read</span>
+                <span className="sm:hidden">Read all</span>
               </button>
             )}
           </header>
