@@ -253,7 +253,6 @@ export const CycleWheel: React.FC<CycleWheelProps> = ({
 
   const svgRef = useRef<SVGSVGElement | null>(null);
   const badgeGroupRef = useRef<SVGGElement | null>(null);
-  const pointerGlowRef = useRef<SVGGElement | null>(null);
   const draggingRef = useRef(false);
   const lastDayRef = useRef<number | null>(summary.cycleDay);
   const [isHolding, setIsHolding] = useState(false);
@@ -313,12 +312,12 @@ export const CycleWheel: React.FC<CycleWheelProps> = ({
   const { headline, subline, learnLabel } = computeCenterCopy(summary, selectedDate);
   const hasCycle = summary.cycleDay !== null;
 
-  const targetDeg = summary.cycleDay !== null ? dayToDeg(summary.cycleDay, totalRingDays) : 0;
+  const targetDeg = summary.cycleDay !== null ? dayToDeg(summary.cycleDay, totalRingDays) : -90;
   const rawDeg = useMotionValue(targetDeg);
   const springDeg = useSpring(rawDeg, {
-    stiffness: reduce ? 2000 : 520,
-    damping: reduce ? 200 : 34,
-    mass: 0.75,
+    stiffness: reduce ? 2000 : 880,
+    damping: reduce ? 200 : 46,
+    mass: 0.45,
   });
 
   useEffect(() => {
@@ -330,9 +329,7 @@ export const CycleWheel: React.FC<CycleWheelProps> = ({
 
   useMotionValueEvent(springDeg, 'change', (deg) => {
     const pos = polar(cx, cy, rTrack, deg);
-    const t = `translate(${pos.x.toFixed(2)}, ${pos.y.toFixed(2)})`;
-    badgeGroupRef.current?.setAttribute('transform', t);
-    pointerGlowRef.current?.setAttribute('transform', t);
+    badgeGroupRef.current?.setAttribute('transform', `translate(${pos.x.toFixed(2)}, ${pos.y.toFixed(2)})`);
   });
 
   const selectCycleDayFromClientPoint = (clientX: number, clientY: number) => {
@@ -345,7 +342,7 @@ export const CycleWheel: React.FC<CycleWheelProps> = ({
     let deg = (Math.atan2(ny - cy, nx - cx) * 180) / Math.PI + 90;
     if (deg < 0) deg += 360;
 
-    // Map top-left open gap cleanly to either Day 1 or final day
+    // Map top-left open gap cleanly to either Day 1 (0) or final day (ARC_SPAN_DEG)
     let clampedDeg = deg;
     let ratio: number;
     if (deg > ARC_SPAN_DEG) {
@@ -356,7 +353,8 @@ export const CycleWheel: React.FC<CycleWheelProps> = ({
       ratio = deg / ARC_SPAN_DEG;
     }
 
-    rawDeg.set(clampedDeg);
+    // Match dayToDeg coordinates (-90 is 12 o'clock top) so finger angle tracks 1:1
+    rawDeg.set(clampedDeg - 90);
 
     const day = Math.min(totalRingDays, Math.max(1, Math.round(ratio * Math.max(1, totalRingDays - 1)) + 1));
     if (day !== lastDayRef.current) {
@@ -395,52 +393,9 @@ export const CycleWheel: React.FC<CycleWheelProps> = ({
 
   return (
     <div className="space-y-3">
-      {/* Spacious Interactive Cycle Ring with Full-Ring Hold & Drag Micro-Interactions */}
-      <motion.div
-        animate={
-          reduce
-            ? undefined
-            : {
-                scale: isHolding ? (summary.currentCycleStart ? 1.025 : 0.985) : 1,
-              }
-        }
-        transition={{ type: 'spring', stiffness: 420, damping: 26, mass: 0.7 }}
-        className="relative mx-auto w-full max-w-[318px] aspect-square select-none"
-      >
-        {/* Subtle ambient phase glow when holding anywhere along the ring */}
-        <motion.div
-          aria-hidden="true"
-          initial={false}
-          animate={{
-            opacity: isHolding && hasCycle ? 0.24 : 0,
-            scale: isHolding ? 1.03 : 0.92,
-          }}
-          transition={{ duration: reduce ? 0 : 0.22, ease: [0.22, 1, 0.36, 1] }}
-          className="pointer-events-none absolute inset-3 rounded-full blur-2xl"
-          style={{ background: activePhaseColors.ring }}
-        />
-
+      {/* Spacious Interactive Cycle Ring with Smooth Understated Full-Ring Hold & Drag */}
+      <div className="relative mx-auto w-full max-w-[318px] aspect-square select-none">
         <svg ref={svgRef} viewBox="0 0 340 340" className="relative w-full h-full overflow-visible">
-          {/* Outer tactile halo track along full arc during hold/drag */}
-          <motion.path
-            d={describePillArc(
-              cx,
-              cy,
-              rTrack,
-              dayToDeg(1, totalRingDays) - CAP_DEG,
-              dayToDeg(totalRingDays, totalRingDays) + CAP_DEG
-            )}
-            fill="none"
-            stroke={activePhaseColors.ring}
-            strokeLinecap="round"
-            initial={false}
-            animate={{
-              strokeOpacity: isHolding && hasCycle ? 0.2 : 0,
-              strokeWidth: isHolding ? RING_STROKE + 14 : RING_STROKE + 2,
-            }}
-            transition={{ duration: reduce ? 0 : 0.18 }}
-          />
-
           {/* Open slate base track from Day 1 clockwise to Day N */}
           <path
             d={describePillArc(
@@ -561,8 +516,6 @@ export const CycleWheel: React.FC<CycleWheelProps> = ({
               dayLog && (dayLog.flow !== 'none' || dayLog.symptoms.length > 0 || Boolean(dayLog.note))
             );
             const isCurrent = summary.cycleDay === day;
-            const isNearby =
-              isHolding && summary.cycleDay !== null && Math.abs(summary.cycleDay - day) <= 1;
             const isPeriod = day <= periodArcEndDay;
             const isFertile =
               fertileStartDay !== null && fertileEndDay !== null && day >= fertileStartDay && day <= fertileEndDay;
@@ -570,11 +523,11 @@ export const CycleWheel: React.FC<CycleWheelProps> = ({
 
             return (
               <g key={day} className="pointer-events-none">
-                {hasLog && <circle cx={pos.x} cy={pos.y} r={isNearby ? 5.5 : 4.5} fill="rgba(251, 191, 36, 0.28)" />}
+                {hasLog && <circle cx={pos.x} cy={pos.y} r={4.5} fill="rgba(251, 191, 36, 0.28)" />}
                 <circle
                   cx={pos.x}
                   cy={pos.y}
-                  r={isCurrent ? (isHolding ? 4.4 : 3.4) : isNearby ? 2.5 : hasLog ? 2.6 : 1.7}
+                  r={isCurrent ? 3.5 : hasLog ? 2.6 : 1.7}
                   fill={
                     isCurrent
                       ? '#ffffff'
@@ -604,13 +557,11 @@ export const CycleWheel: React.FC<CycleWheelProps> = ({
             style={{ touchAction: summary.currentCycleStart ? 'none' : 'manipulation' }}
             className={summary.currentCycleStart ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'}
             onPointerDown={(e) => {
-              if (!e.isPrimary || e.button !== 0) return;
+              if (!e.isPrimary || e.button !== 0 || !summary.currentCycleStart) return;
               draggingRef.current = true;
               setIsHolding(true);
-              if (summary.currentCycleStart) {
-                e.currentTarget.setPointerCapture(e.pointerId);
-                selectCycleDayFromClientPoint(e.clientX, e.clientY);
-              }
+              e.currentTarget.setPointerCapture(e.pointerId);
+              selectCycleDayFromClientPoint(e.clientX, e.clientY);
             }}
             onPointerMove={(e) => {
               if (!draggingRef.current || !summary.currentCycleStart) return;
@@ -624,26 +575,6 @@ export const CycleWheel: React.FC<CycleWheelProps> = ({
             }}
           />
 
-          {/* Soft ambient halo under the scrubbed Day badge */}
-          {currentDayPos && summary.cycleDay !== null && (
-            <g
-              ref={pointerGlowRef}
-              transform={`translate(${currentDayPos.x.toFixed(2)}, ${currentDayPos.y.toFixed(2)})`}
-              className="pointer-events-none"
-            >
-              <motion.circle
-                r={26}
-                fill={activePhaseColors.ring}
-                initial={false}
-                animate={{
-                  opacity: isHolding ? 0.28 : 0,
-                  scale: isHolding ? 1.18 : 0.7,
-                }}
-                transition={{ type: 'spring', stiffness: 420, damping: 26 }}
-              />
-            </g>
-          )}
-
           {/* Floating current cycle day badge smoothly gliding along the entire ring */}
           {currentDayPos && summary.cycleDay !== null && (
             <g
@@ -653,15 +584,15 @@ export const CycleWheel: React.FC<CycleWheelProps> = ({
             >
               <motion.g
                 initial={false}
-                animate={reduce ? undefined : { scale: isHolding ? 1.14 : 1 }}
-                transition={{ type: 'spring', stiffness: 460, damping: 24 }}
+                animate={reduce ? undefined : { scale: isHolding ? 1.07 : 1 }}
+                transition={{ type: 'spring', stiffness: 460, damping: 28 }}
                 style={{ transformOrigin: '0px 0px' }}
               >
                 <circle
                   r={18.5}
                   fill={activePhaseColors.bg}
                   stroke={activePhaseColors.ring}
-                  strokeWidth={isHolding ? 3 : 2.5}
+                  strokeWidth={2.5}
                 />
                 <text
                   y={-4.5}
@@ -708,7 +639,7 @@ export const CycleWheel: React.FC<CycleWheelProps> = ({
             {phaseExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
           </button>
         </div>
-      </motion.div>
+      </div>
 
       {/* Spacious Day-Scrubber Bar & Today Shortcut Outside the Ring */}
       <div className="rounded-2xl bg-[#0A0A0F] border border-white/[0.08] px-2.5 py-2 flex items-center justify-between gap-2">
