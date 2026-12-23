@@ -8,6 +8,15 @@ export interface ReleaseHighlight {
 
 export const RELEASE_HIGHLIGHTS: ReleaseHighlight[] = [
   {
+    version: '4.2.7',
+    title: 'Notification Archive Swipe, Smoother Switch & Radius Polish',
+    changes: [
+      'Added full-width device alert button and slow toggle-only dimming with zero screen dim.',
+      'Added swipe Archive + Delete (20% past drawer threshold) and a header Archive toggle beside Notifications.',
+      'Unified sibling Settings button radii, removed partner-switch double-fade jitter, and fixed CodeSlots mobile Backspace.',
+    ],
+  },
+  {
     version: '4.2.6',
     title: 'React Bits Micro-Interactions & Concentric Geometry',
     changes: [
