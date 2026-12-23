@@ -24,7 +24,6 @@ import {
   Palette,
   Plus,
   Search,
-  Send,
   Shirt,
   Trash2,
   UserCheck,
@@ -43,7 +42,7 @@ import { list as listMotion, spring, tween } from '../design/motion';
 import { useReduced, useScrollLock } from '../design/hooks';
 import { useBackLayer } from '../design/backStack';
 import { UserAvatar } from './UserAvatar';
-import { Badge, Button, Skeleton, SwipeRow, useToast } from './ui';
+import { Badge, Button, FoldSend, type FoldSendHandle, Skeleton, SwipeRow, useToast } from './ui';
 import { RESPONSE_CHOICES, RESPONSE_SENTENCE, SuggestionDetail } from './SuggestionDetail';
 
 function timeAgo(iso: string): string {
@@ -59,6 +58,10 @@ interface ChatThemeTokens {
   id: ChatThemeId;
   label: string;
   swatchHex: string;
+  sendBgHex: string;
+  sendInkHex: string;
+  sendSuccessHex: string;
+  sendErrorHex: string;
   mineBubbleClass: string;
   sendBtnClass: string;
   quoteBarClass: string;
@@ -71,6 +74,10 @@ const CHAT_THEMES: Record<ChatThemeId, ChatThemeTokens> = {
     id: 'default',
     label: 'Default',
     swatchHex: '#fb7185',
+    sendBgHex: '#f43f5e',
+    sendInkHex: '#ffffff',
+    sendSuccessHex: '#a7f3d0',
+    sendErrorHex: '#fecaca',
     mineBubbleClass: 'bg-rose-500/20 border-rose-400/35 text-white',
     sendBtnClass: 'bg-rose-500 hover:bg-rose-400 text-white',
     quoteBarClass: 'border-l-rose-400 bg-rose-500/10',
@@ -81,6 +88,10 @@ const CHAT_THEMES: Record<ChatThemeId, ChatThemeTokens> = {
     id: 'him_blue',
     label: 'Baby Blue',
     swatchHex: '#8ab4f8',
+    sendBgHex: '#8ab4f8',
+    sendInkHex: '#09090b',
+    sendSuccessHex: '#047857',
+    sendErrorHex: '#be123c',
     mineBubbleClass: 'bg-[#8ab4f8]/20 border-[#8ab4f8]/45 text-white',
     sendBtnClass: 'bg-[#8ab4f8] hover:bg-[#a6c8fa] text-zinc-950',
     quoteBarClass: 'border-l-[#8ab4f8] bg-[#8ab4f8]/10',
@@ -91,6 +102,10 @@ const CHAT_THEMES: Record<ChatThemeId, ChatThemeTokens> = {
     id: 'her_pink',
     label: 'Light Pink',
     swatchHex: '#f4a0c1',
+    sendBgHex: '#f4a0c1',
+    sendInkHex: '#09090b',
+    sendSuccessHex: '#047857',
+    sendErrorHex: '#be123c',
     mineBubbleClass: 'bg-[#f4a0c1]/22 border-[#f4a0c1]/45 text-white',
     sendBtnClass: 'bg-[#f4a0c1] hover:bg-[#f7b6cf] text-zinc-950',
     quoteBarClass: 'border-l-[#f4a0c1] bg-[#f4a0c1]/10',
@@ -193,6 +208,10 @@ export const NotificationInbox: React.FC<Props> = ({
   const [replySending, setReplySending] = useState(false);
   const [busy, setBusy] = useState(false);
   const [sending, setSending] = useState(false);
+  const careReplyFoldRef = useRef<FoldSendHandle>(null);
+  const cycleCareFoldRef = useRef<FoldSendHandle>(null);
+  const newChatFoldRef = useRef<FoldSendHandle>(null);
+  const threadFoldRef = useRef<FoldSendHandle>(null);
   const [revealedId, setRevealedId] = useState<string | null>(null);
 
   // Visual viewport tracking so software keyboard keeps header fixed at top and latest message visible above keyboard
@@ -750,9 +769,9 @@ export const NotificationInbox: React.FC<Props> = ({
   };
 
   const submitCareNoteReply = async () => {
-    if (!careNoteNotif || replySending) return;
+    if (!careNoteNotif || replySending) throw new Error('Busy');
     const text = replyDraft.trim();
-    if (!text) return;
+    if (!text) throw new Error('Write a reply first.');
     setReplySending(true);
     const p = careNoteNotif.payload || {};
     const who = careNoteNotif.sender?.displayName || p.senderName || defaultPartnerName || 'Your partner';
@@ -765,7 +784,6 @@ export const NotificationInbox: React.FC<Props> = ({
           message: text,
         });
         setReplyDraft('');
-        setCareNoteNotif(null);
         toast(`Reply sent to ${who}`);
         await load();
       } else {
@@ -803,6 +821,7 @@ export const NotificationInbox: React.FC<Props> = ({
       }
     } catch (err) {
       toast(err instanceof Error ? err.message : 'Could not send reply.', 'error');
+      throw err;
     } finally {
       setReplySending(false);
     }
@@ -851,6 +870,7 @@ export const NotificationInbox: React.FC<Props> = ({
       setReplyDraft(text);
       if (savedReplyTarget) setReplyTarget(savedReplyTarget);
       toast(err instanceof Error ? err.message : 'Could not send message.', 'error');
+      throw err;
     } finally {
       setReplySending(false);
       window.requestAnimationFrame(() => composerRef.current?.focus({ preventScroll: true }));
@@ -908,10 +928,9 @@ export const NotificationInbox: React.FC<Props> = ({
     }
   };
 
-  const handleCreateDirectChat = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const createDirectChat = async () => {
     const body = newChatBody.trim();
-    if (!body || creatingChat) return;
+    if (!body || creatingChat) throw new Error('Write your first message.');
     setCreatingChat(true);
     try {
       const title = newChatTitle.trim() || 'Chat';
@@ -933,9 +952,15 @@ export const NotificationInbox: React.FC<Props> = ({
       void load();
     } catch (err) {
       toast(err instanceof Error ? err.message : 'Could not start conversation.', 'error');
+      throw err;
     } finally {
       setCreatingChat(false);
     }
+  };
+
+  const handleCreateDirectChat = (e: React.FormEvent) => {
+    e.preventDefault();
+    newChatFoldRef.current?.trigger();
   };
 
   const chatSearchMatches = useMemo(() => {
@@ -1516,7 +1541,7 @@ export const NotificationInbox: React.FC<Props> = ({
                   <form
                     onSubmit={(e) => {
                       e.preventDefault();
-                      void submitCareNoteReply();
+                      careReplyFoldRef.current?.trigger();
                     }}
                     className="rounded-3xl bg-[#0A0A0F] border border-white/[0.08] p-4 space-y-3"
                   >
@@ -1552,7 +1577,7 @@ export const NotificationInbox: React.FC<Props> = ({
                         onKeyDown={(e) => {
                           if (e.key === 'Enter' && !e.shiftKey) {
                             e.preventDefault();
-                            void submitCareNoteReply();
+                            careReplyFoldRef.current?.trigger();
                           }
                         }}
                         placeholder={
@@ -1562,14 +1587,25 @@ export const NotificationInbox: React.FC<Props> = ({
                         }
                         className={`flex-1 min-h-[44px] max-h-28 resize-none rounded-2xl bg-black border border-white/12 px-3.5 py-2.5 text-sm leading-snug text-white placeholder:text-zinc-500 focus:outline-none ${theme.focusBorderClass}`}
                       />
-                      <button
+                      <FoldSend
+                        ref={careReplyFoldRef}
                         type="submit"
-                        disabled={replySending || !replyDraft.trim()}
-                        aria-label="Send reply"
-                        className={`hit-44 w-11 h-11 rounded-full disabled:opacity-40 flex items-center justify-center transition-colors cursor-pointer shrink-0 ${theme.sendBtnClass}`}
-                      >
-                        <Send className="w-4 h-4" />
-                      </button>
+                        iconOnly
+                        height={44}
+                        radius={22}
+                        background={theme.sendBgHex}
+                        color={theme.sendInkHex}
+                        successColor={theme.sendSuccessHex}
+                        errorColor={theme.sendErrorHex}
+                        disabled={!replyDraft.trim()}
+                        ariaLabel="Send reply"
+                        onSend={submitCareNoteReply}
+                        onSuccess={() => {
+                          if (careNoteNotif?.payload?.stage !== 'replied') {
+                            window.setTimeout(() => setCareNoteNotif(null), 420);
+                          }
+                        }}
+                      />
                     </div>
                   </form>
                 </motion.div>
@@ -1615,7 +1651,7 @@ export const NotificationInbox: React.FC<Props> = ({
                   <form
                     onSubmit={(e) => {
                       e.preventDefault();
-                      void submitThreadReply();
+                      cycleCareFoldRef.current?.trigger();
                     }}
                     className="rounded-3xl bg-[#0A0A0F] border border-white/[0.08] p-4 space-y-3"
                   >
@@ -1642,20 +1678,29 @@ export const NotificationInbox: React.FC<Props> = ({
                         onKeyDown={(e) => {
                           if (e.key === 'Enter' && !e.shiftKey) {
                             e.preventDefault();
-                            void submitThreadReply();
+                            cycleCareFoldRef.current?.trigger();
                           }
                         }}
                         placeholder="Write something caring..."
                         className={`flex-1 min-h-[44px] max-h-28 resize-none rounded-2xl bg-black border border-white/10 px-3.5 py-2.5 text-sm leading-snug text-white placeholder:text-zinc-600 focus:outline-none ${theme.focusBorderClass}`}
                       />
-                      <button
+                      <FoldSend
+                        ref={cycleCareFoldRef}
                         type="submit"
-                        disabled={replySending || !replyDraft.trim()}
-                        aria-label="Send care note"
-                        className={`hit-44 h-11 px-4 rounded-full text-xs font-bold disabled:opacity-40 flex items-center justify-center transition-colors cursor-pointer shrink-0 ${theme.sendBtnClass}`}
-                      >
-                        Send
-                      </button>
+                        height={44}
+                        width={96}
+                        radius={22}
+                        background={theme.sendBgHex}
+                        color={theme.sendInkHex}
+                        successColor={theme.sendSuccessHex}
+                        errorColor={theme.sendErrorHex}
+                        label="Send"
+                        pendingLabel="Sending"
+                        successLabel="Sent"
+                        disabled={!replyDraft.trim()}
+                        ariaLabel="Send care note"
+                        onSend={submitThreadReply}
+                      />
                     </div>
                   </form>
                 </motion.div>
@@ -1721,14 +1766,19 @@ export const NotificationInbox: React.FC<Props> = ({
                           placeholder="Write your first message..."
                           className="flex-1 h-10 rounded-xl bg-black border border-white/10 px-3 text-xs text-white placeholder:text-zinc-500 focus:outline-none focus:border-white/25"
                         />
-                        <Button
+                        <FoldSend
+                          ref={newChatFoldRef}
                           type="submit"
                           size="sm"
-                          loading={creatingChat}
+                          height={40}
+                          width={90}
+                          radius={12}
+                          label="Send"
+                          pendingLabel="Sending"
+                          successLabel="Sent"
                           disabled={!newChatBody.trim()}
-                        >
-                          Send
-                        </Button>
+                          onSend={createDirectChat}
+                        />
                       </div>
                     </form>
                   )}
@@ -2009,7 +2059,7 @@ export const NotificationInbox: React.FC<Props> = ({
             <form
               onSubmit={(e) => {
                 e.preventDefault();
-                void submitThreadReply();
+                threadFoldRef.current?.trigger();
               }}
               className="shrink-0 border-t border-white/[0.08] bg-black px-3 sm:px-6 py-2.5 space-y-2"
             >
@@ -2070,22 +2120,32 @@ export const NotificationInbox: React.FC<Props> = ({
                   onKeyDown={(e) => {
                     if (e.key === 'Enter' && !e.shiftKey) {
                       e.preventDefault();
-                      void submitThreadReply();
+                      threadFoldRef.current?.trigger();
                     }
                   }}
                   placeholder={`Message ${activeThread.partnerName}...`}
                   className={`flex-1 min-h-[44px] max-h-28 resize-none rounded-2xl bg-[#0A0A0F] border border-white/12 px-4 py-2.5 text-sm leading-snug text-white placeholder:text-zinc-500 focus:outline-none ${theme.focusBorderClass}`}
                 />
-                <button
-                  type="submit"
+                <span
                   onPointerDown={(e) => e.preventDefault()}
                   onMouseDown={(e) => e.preventDefault()}
-                  disabled={replySending || !replyDraft.trim()}
-                  aria-label="Send message"
-                  className={`hit-44 w-11 h-11 rounded-full disabled:opacity-40 flex items-center justify-center transition-colors cursor-pointer shrink-0 ${theme.sendBtnClass}`}
+                  className="shrink-0"
                 >
-                  <Send className="w-4 h-4" />
-                </button>
+                  <FoldSend
+                    ref={threadFoldRef}
+                    type="submit"
+                    iconOnly
+                    height={44}
+                    radius={22}
+                    background={theme.sendBgHex}
+                    color={theme.sendInkHex}
+                    successColor={theme.sendSuccessHex}
+                    errorColor={theme.sendErrorHex}
+                    disabled={!replyDraft.trim()}
+                    ariaLabel="Send message"
+                    onSend={submitThreadReply}
+                  />
+                </span>
               </div>
             </form>
           )}

@@ -139,12 +139,13 @@ export const FoldSend = forwardRef<FoldSendHandle, FoldSendProps>(function FoldS
   const done = stage === 'done';
   const failed = stage === 'error';
   const flying = stage === 'fly';
+  const visuallyDisabled = disabled && !pending && !done;
   const text = done ? safeSuccess : failed ? safeRetry : pending ? pendingLabel : safeLabel;
   const fold = reduce ? 0 : Math.max(0, foldDuration);
   const flight = reduce ? 0 : Math.max(0, flightDuration);
 
   const send = useCallback(() => {
-    if (disabled || lock.current) return;
+    if (visuallyDisabled || lock.current) return;
     lock.current = true;
     const token = ++version.current;
     const active = () => token === version.current;
@@ -206,7 +207,7 @@ export const FoldSend = forwardRef<FoldSendHandle, FoldSendProps>(function FoldS
           settle();
         }
       );
-  }, [disabled, flight, fold, resetDelay]);
+  }, [visuallyDisabled, flight, fold, resetDelay]);
 
   useImperativeHandle(ref, () => ({ trigger: send }), [send]);
 
@@ -236,9 +237,9 @@ export const FoldSend = forwardRef<FoldSendHandle, FoldSendProps>(function FoldS
       type={type}
       className={`fold-send${iconOnly ? ' fold-send--icon-only' : ''}${block ? ' w-full' : ''}${className ? ` ${className}` : ''}`}
       data-state={stage}
-      disabled={disabled}
+      disabled={visuallyDisabled}
       aria-label={ariaLabel || (failed ? `Send failed. ${safeRetry}` : text)}
-      aria-disabled={disabled || pending || done}
+      aria-disabled={visuallyDisabled || pending || done}
       aria-busy={pending}
       onClick={(e) => {
         if (type === 'submit') e.preventDefault();
@@ -250,8 +251,8 @@ export const FoldSend = forwardRef<FoldSendHandle, FoldSendProps>(function FoldS
         height: resolvedHeight,
         borderRadius: Math.min(resolvedHeight / 2, resolvedRadius),
         fontSize: iconOnly ? 12 : size === 'sm' ? 12 : 14,
-        cursor: disabled ? 'not-allowed' : pending ? 'progress' : done ? 'default' : 'pointer',
-        opacity: disabled ? 0.42 : 1,
+        cursor: visuallyDisabled ? 'not-allowed' : pending ? 'progress' : done ? 'default' : 'pointer',
+        opacity: visuallyDisabled ? 0.42 : 1,
       }}
       initial={false}
       whileTap={disabled || pending || done || reduce ? undefined : { scale: 0.965 }}

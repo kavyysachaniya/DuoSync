@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'motion/react';
 import {
@@ -50,7 +50,7 @@ import { formatSleepDuration } from '../../types';
 import { useBackLayer } from '../../design/backStack';
 import { useScrollLock } from '../../design/hooks';
 import { spring, tween } from '../../design/motion';
-import { Button, InlineError, TextInput } from '../ui';
+import { Button, FoldSend, type FoldSendHandle, InlineError, TextInput } from '../ui';
 import { DuoDatePicker } from '../ui/DuoDatePicker';
 import { CyclePastPeriodForm } from './CyclePastPeriodForm';
 import { CyclePhaseIcon } from './CyclePhaseIcon';
@@ -157,6 +157,7 @@ export const CycleFullScreenModal: React.FC<CycleFullScreenModalProps> = ({
   const [careBusy, setCareBusy] = useState(false);
   const [careSentNotice, setCareSentNotice] = useState(false);
   const [alertsBusy, setAlertsBusy] = useState(false);
+  const careFoldRef = useRef<FoldSendHandle>(null);
 
   // Track tab draft state for selectedDate
   const selectedDayLog = useMemo(
@@ -850,7 +851,7 @@ export const CycleFullScreenModal: React.FC<CycleFullScreenModalProps> = ({
                     <form
                       onSubmit={(e) => {
                         e.preventDefault();
-                        void handlePartnerCareSend();
+                        careFoldRef.current?.trigger();
                       }}
                       className="rounded-2xl bg-[#0A0A0F] border border-white/[0.08] p-3.5 space-y-2.5"
                     >
@@ -872,14 +873,19 @@ export const CycleFullScreenModal: React.FC<CycleFullScreenModalProps> = ({
                           placeholder="Write your own personal note for her..."
                           className="flex-1 h-10 rounded-xl bg-black border border-white/10 px-3 text-xs text-white placeholder:text-zinc-600 focus:outline-none focus:border-[#fb7185]/60"
                         />
-                        <Button
+                        <FoldSend
+                          ref={careFoldRef}
                           type="submit"
                           size="sm"
-                          loading={careBusy}
+                          height={40}
+                          width={94}
+                          radius={12}
+                          label="Send"
+                          pendingLabel="Sending"
+                          successLabel="Sent"
                           disabled={!careMsg.trim()}
-                        >
-                          Send
-                        </Button>
+                          onSend={handlePartnerCareSend}
+                        />
                       </div>
                     </form>
                   )}

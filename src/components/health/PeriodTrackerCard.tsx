@@ -13,7 +13,7 @@ import {
 } from '../../../shared/cycle';
 import { spring } from '../../design/motion';
 import { CircularProgressRing } from '../CircularProgressRing';
-import { Button, InlineError, Sheet, TextInput } from '../ui';
+import { Button, FoldSend, type FoldSendHandle, InlineError, Sheet, TextInput } from '../ui';
 import { CycleFullScreenModal, type CycleStudioTab } from './CycleFullScreenModal';
 import { CyclePhaseIcon } from './CyclePhaseIcon';
 import { CycleSettingsSheet } from './CycleSettingsSheet';
@@ -111,6 +111,7 @@ export const PeriodTrackerCard: React.FC<PeriodTrackerCardProps> = ({
   const [careBusy, setCareBusy] = useState(false);
   const [careSent, setCareSent] = useState(false);
   const [alertsBusy, setAlertsBusy] = useState(false);
+  const careFoldRef = useRef<FoldSendHandle>(null);
   const lastOpenCycleTokenRef = useRef<number>(openCycleToken);
 
   // Close transient sheets cleanly if switching between His and Her dashboards
@@ -207,23 +208,29 @@ export const PeriodTrackerCard: React.FC<PeriodTrackerCardProps> = ({
     setCareSheetOpen(true);
   };
 
-  const handleSendPersonalCare = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const sendPersonalCare = async () => {
     const trimmed = careDraft.trim();
-    if (!onSendCareCheckin || careBusy || !trimmed) return;
+    if (!onSendCareCheckin || careBusy || !trimmed) {
+      throw new Error('Write a note before sending.');
+    }
     setCareBusy(true);
     setCareError(null);
     try {
       await onSendCareCheckin(trimmed);
-      setCareSheetOpen(false);
       setCareDraft('');
       setCareSent(true);
       setTimeout(() => setCareSent(false), 3000);
     } catch (err) {
       setCareError(err instanceof Error ? err.message : 'Could not send care note. Try again.');
+      throw err;
     } finally {
       setCareBusy(false);
     }
+  };
+
+  const handleSendPersonalCare = (e: React.FormEvent) => {
+    e.preventDefault();
+    careFoldRef.current?.trigger();
   };
 
   const handleToggleAlerts = async () => {
@@ -579,14 +586,20 @@ export const PeriodTrackerCard: React.FC<PeriodTrackerCardProps> = ({
               >
                 Cancel
               </Button>
-              <Button
+              <FoldSend
+                ref={careFoldRef}
                 type="submit"
-                loading={careBusy}
+                block
+                label="Send Note"
+                pendingLabel="Sending"
+                successLabel="Sent"
                 disabled={!careDraft.trim()}
+                onSend={sendPersonalCare}
+                onSuccess={() => {
+                  window.setTimeout(() => setCareSheetOpen(false), 420);
+                }}
                 className="flex-1"
-              >
-                Send Note
-              </Button>
+              />
             </div>
           </form>
         </Sheet>
