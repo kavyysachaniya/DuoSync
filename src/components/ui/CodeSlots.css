@@ -1,0 +1,191 @@
+.code-slots {
+  --cs-accent: var(--color-accent-400, #f7b3ce);
+  --cs-ink: #f4f4f5;
+  --cs-slot: #0A0A0F;
+  --cs-digit: #fafafa;
+  --cs-danger: #fb7185;
+  --cs-height: 44px;
+  --cs-gap: 4px;
+  --cs-radius: 10px;
+  --cs-font: 16px;
+  --cs-pad: 5px;
+
+  position: relative;
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
+  padding: var(--cs-pad);
+  /* Concentric outer = inner (--cs-radius) + padding (5px) + 1px border */
+  border-radius: calc(var(--cs-radius) + var(--cs-pad) + 1px);
+  background: color-mix(in srgb, var(--cs-slot) 94%, var(--cs-ink) 6%);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.25);
+}
+.code-slots[data-focused] {
+  border-color: color-mix(in srgb, var(--cs-accent) 45%, rgba(255, 255, 255, 0.2));
+}
+.code-slots[data-disabled] {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.code-slots__row {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  border-radius: var(--cs-radius);
+  cursor: text;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+.code-slots__row[data-disabled] {
+  cursor: not-allowed;
+}
+.code-slots__row[data-status='success'] {
+  cursor: default;
+}
+.code-slots__input {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: transparent;
+  caret-color: transparent;
+  font-size: 16px;
+  opacity: 0;
+  cursor: inherit;
+  -webkit-appearance: none;
+  appearance: none;
+}
+.code-slots__cells {
+  display: flex;
+  align-items: center;
+  gap: var(--cs-gap);
+}
+.code-slots__wash {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: color-mix(in srgb, var(--cs-accent) 12%, var(--cs-slot));
+  color: var(--cs-accent);
+  pointer-events: none;
+}
+.code-slots__check {
+  display: grid;
+  place-items: center;
+}
+.code-slots__slot {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  height: var(--cs-height);
+  border-radius: var(--cs-radius);
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: var(--cs-slot);
+  color: var(--cs-digit);
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease,
+    color 100ms ease;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.code-slots__slot[data-filled] {
+  background: color-mix(in srgb, var(--cs-ink) 3%, var(--cs-slot));
+  border-color: rgba(255, 255, 255, 0.14);
+}
+.code-slots__slot[data-active] {
+  background: color-mix(in srgb, var(--cs-ink) 10%, var(--cs-slot));
+  border-color: color-mix(in srgb, var(--cs-accent) 55%, rgba(255, 255, 255, 0.25));
+}
+.code-slots__row[data-status='error'] .code-slots__slot {
+  background: color-mix(in srgb, var(--cs-danger) 12%, var(--cs-slot));
+  border-color: color-mix(in srgb, var(--cs-danger) 40%, transparent);
+  color: var(--cs-danger);
+}
+.code-slots__sep {
+  flex: 0 0 auto;
+  color: rgba(255, 255, 255, 0.35);
+  font-family: var(--font-mono, monospace);
+  font-size: 14px;
+  font-weight: 700;
+  user-select: none;
+  padding-inline: 1px;
+}
+.code-slots__dash {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  translate: -50% -50%;
+  width: 24%;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--cs-ink);
+  opacity: 0.24;
+}
+.code-slots__digit {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-family: var(--font-mono, inherit);
+  font-size: var(--cs-font);
+  font-weight: 600;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+.code-slots__caret {
+  position: absolute;
+  top: 28%;
+  width: 1.5px;
+  height: 44%;
+  opacity: 0;
+  pointer-events: none;
+}
+.code-slots__caret[data-show] {
+  opacity: 1;
+}
+.code-slots__caret-line {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: var(--cs-accent);
+  animation: code-slots-blink 1s linear infinite;
+}
+@keyframes code-slots-blink {
+  0%,
+  42%,
+  100% {
+    opacity: 1;
+  }
+  56%,
+  86% {
+    opacity: 0;
+  }
+}
+.code-slots__sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+@media (prefers-reduced-motion: reduce) {
+  .code-slots__slot {
+    transition: none;
+  }
+  .code-slots__caret-line {
+    animation: none;
+  }
+}

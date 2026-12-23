@@ -34,6 +34,7 @@ import { Button } from './ui/Button';
 import { HoldToConfirmButton } from './ui/HoldToConfirmButton';
 import { KeyReveal } from './ui/KeyReveal';
 import { GlideSelect } from './ui/GlideSelect';
+import { CodeSlots } from './ui/CodeSlots';
 import { TextInput } from './ui/Field';
 import { PasswordInput } from './ui/PasswordInput';
 import { Badge, InlineError } from './ui/Feedback';
@@ -931,28 +932,40 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                   {copyError && <p role="alert" className="mt-2 text-xs text-amber-300">{copyError}</p>}
                 </div>
 
-                <form onSubmit={handleJoinSubmit} className={`${surface} space-y-2.5 p-4`}>
+                <form onSubmit={handleJoinSubmit} className={`${surface} space-y-3 p-4`}>
                   <label htmlFor="partner-code" className="block text-[13px] font-medium text-zinc-200">
                     Your partner’s code
                   </label>
-                  <div className="flex flex-col gap-2 sm:flex-row">
-                    <TextInput
+                  <div className="space-y-2.5">
+                    <CodeSlots
                       id="partner-code"
-                      autoCapitalize="characters"
-                      autoComplete="off"
-                      spellCheck={false}
-                      maxLength={12}
+                      length={10}
+                      alphanumeric
+                      groupSeparatorAfter={5}
+                      ariaLabel="Your partner’s code"
+                      status={pairingStatus === 'failed' ? 'error' : 'idle'}
+                      disabled={linking}
                       value={inputCode}
-                      onChange={(e) => {
-                        setInputCode(e.target.value.toUpperCase());
-                        if (pairingStatus === 'failed') setPairingStatus('idle');
+                      slotHeight={40}
+                      fontSize={14}
+                      gap={3}
+                      radius={6}
+                      slotColor="#000000"
+                      inkColor="#f4f4f5"
+                      digitColor="#fafafa"
+                      accentColor="var(--color-accent-400, #f7b3ce)"
+                      dangerColor="#fb7185"
+                      onChange={(raw) => {
+                        const clean = raw.replace(/[^A-Za-z0-9]/g, '').toUpperCase().slice(0, 10);
+                        const formatted = clean.length > 5 ? `${clean.slice(0, 5)}-${clean.slice(5)}` : clean;
+                        setInputCode(formatted);
+                        if (clean.length > 0 && pairingStatus === 'failed') setPairingStatus('idle');
                       }}
-                      placeholder="XXXXX-XXXXX"
-                      className="min-w-0 flex-1 text-center font-mono tracking-widest sm:text-left"
                     />
                     <Button
                       type="submit"
-                      className="shrink-0 !bg-accent-500 !text-zinc-950 hover:!bg-accent-600"
+                      block
+                      className="!bg-accent-500 !text-zinc-950 hover:!bg-accent-600"
                       loading={linking}
                       disabled={inputCode.replace(/[^A-Za-z0-9]/g, '').length !== 10}
                     >

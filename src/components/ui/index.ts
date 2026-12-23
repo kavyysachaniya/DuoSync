@@ -8,6 +8,7 @@ export { TimeWheel } from './TimeWheel';
 export { BellToggle } from './BellToggle';
 export { GlideSelect, type GlideSelectOption } from './GlideSelect';
 export { SwipeRow, type SwipeAction } from './SwipeRow';
+export { CodeSlots } from './CodeSlots';
 export { Badge, Skeleton, InlineError, ToastProvider, useToast, type Tone } from './Feedback';
 export { IconMorph } from './IconMorph';
 export { AnimatedCheck } from './AnimatedCheck';
