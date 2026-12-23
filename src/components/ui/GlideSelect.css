@@ -4,6 +4,7 @@
   --gs-highlight: rgba(255, 255, 255, 0.08);
   --gs-text: #f4f4f5;
   --gs-radius: 14px;
+  --gs-trigger-radius: var(--gs-radius);
   --gs-menu-pad: 4px;
   --gs-inner-radius: max(calc(var(--gs-radius) / 2), calc(var(--gs-radius) - 1px - var(--gs-menu-pad)));
   --gs-chip: 38px;
@@ -38,7 +39,7 @@
     0 2px 6px rgba(0, 0, 0, 0.25);
   margin: 0;
   padding: 0 11px 0 13px;
-  border-radius: var(--gs-radius);
+  border-radius: var(--gs-trigger-radius);
   background: var(--gs-surface);
   color: var(--gs-text);
   font-family: inherit;

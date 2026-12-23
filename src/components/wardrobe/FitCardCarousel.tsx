@@ -35,7 +35,7 @@ export const FitCardCarousel: React.FC<FitCardCarouselProps> = ({
   disabled = false,
   detailed = false,
   onTapSlide,
-  roundedClass = 'rounded-[16px]',
+  roundedClass = 'rounded-[var(--r-fit-media,13px)]',
 }) => {
   const slides = useMemo<Slide[]>(() => {
     const out: Slide[] = [];
@@ -86,7 +86,7 @@ export const FitCardCarousel: React.FC<FitCardCarouselProps> = ({
                 className="h-full w-full object-cover"
               />
               {slideCount > 1 && (
-                <span className="pointer-events-none absolute top-2 left-2 rounded-md bg-black/65 px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-white/90 backdrop-blur-sm">
+                <span className="pointer-events-none absolute top-2 left-2 rounded-[7px] bg-black/65 px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-white/90 backdrop-blur-sm">
                   Look
                 </span>
               )}

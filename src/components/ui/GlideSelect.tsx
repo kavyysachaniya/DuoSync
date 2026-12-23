@@ -46,6 +46,7 @@ export interface GlideSelectProps {
   textColor?: string;
   size?: 'sm' | 'md' | 'lg';
   radius?: number;
+  triggerRadius?: number;
   menuWidth?: number;
   placement?: 'top' | 'bottom';
   align?: 'left' | 'right';
@@ -73,6 +74,7 @@ export const GlideSelect: React.FC<GlideSelectProps> = ({
   textColor = '#f4f4f5',
   size = 'md',
   radius = 14,
+  triggerRadius,
   menuWidth = 176,
   placement = 'bottom',
   align = 'left',
@@ -288,6 +290,7 @@ export const GlideSelect: React.FC<GlideSelectProps> = ({
           '--gs-highlight': highlightColor,
           '--gs-text': textColor,
           '--gs-radius': `${radius}px`,
+          '--gs-trigger-radius': `${triggerRadius ?? radius}px`,
           '--gs-inner-radius': `${innerRadius}px`,
           '--gs-chip': `${S.chip}px`,
           '--gs-row': `${S.row}px`,

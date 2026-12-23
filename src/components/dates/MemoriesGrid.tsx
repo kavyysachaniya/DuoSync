@@ -136,7 +136,7 @@ export const MemoriesGrid: React.FC<MemoriesGridProps> = ({
                           : 'h-48 sm:h-56 grid-cols-2'
                       }`}
                     >
-                      <div className="relative h-full min-h-0 rounded-2xl overflow-hidden bg-zinc-950 ring-1 ring-inset ring-white/[0.08]">
+                      <div className="relative h-full min-h-0 rounded-[17px] overflow-hidden bg-zinc-950 ring-1 ring-inset ring-white/[0.08]">
                         <DrivePhotoImg
                           photoId={cover.id}
                           thumbnailUrl={cover.thumbnailUrl}
@@ -147,7 +147,7 @@ export const MemoriesGrid: React.FC<MemoriesGridProps> = ({
 
                       {showThree ? (
                         <div className="grid grid-rows-[minmax(0,1fr)_minmax(0,1fr)] gap-1 h-full min-h-0 overflow-hidden">
-                          <div className="relative h-full min-h-0 rounded-2xl overflow-hidden bg-zinc-950 ring-1 ring-inset ring-white/[0.08]">
+                          <div className="relative h-full min-h-0 rounded-[17px] overflow-hidden bg-zinc-950 ring-1 ring-inset ring-white/[0.08]">
                             <DrivePhotoImg
                               photoId={extras[0].id}
                               thumbnailUrl={extras[0].thumbnailUrl}
@@ -155,7 +155,7 @@ export const MemoriesGrid: React.FC<MemoriesGridProps> = ({
                               className="absolute inset-0 w-full h-full object-cover"
                             />
                           </div>
-                          <div className="relative h-full min-h-0 rounded-2xl overflow-hidden bg-zinc-950 ring-1 ring-inset ring-white/[0.08]">
+                          <div className="relative h-full min-h-0 rounded-[17px] overflow-hidden bg-zinc-950 ring-1 ring-inset ring-white/[0.08]">
                             <DrivePhotoImg
                               photoId={extras[1].id}
                               thumbnailUrl={extras[1].thumbnailUrl}
@@ -170,7 +170,7 @@ export const MemoriesGrid: React.FC<MemoriesGridProps> = ({
                           </div>
                         </div>
                       ) : (
-                        <div className="relative h-full min-h-0 rounded-2xl overflow-hidden bg-zinc-950 ring-1 ring-inset ring-white/[0.08]">
+                        <div className="relative h-full min-h-0 rounded-[17px] overflow-hidden bg-zinc-950 ring-1 ring-inset ring-white/[0.08]">
                           <DrivePhotoImg
                             photoId={extras[0].id}
                             thumbnailUrl={extras[0].thumbnailUrl}
@@ -187,7 +187,7 @@ export const MemoriesGrid: React.FC<MemoriesGridProps> = ({
 
                     {/* Bottom Aligned Details Bento Strip */}
                     <div className="p-3.5 sm:p-4 flex items-center gap-3.5">
-                      <div className="w-13 h-14 rounded-2xl bg-black border border-white/[0.08] flex flex-col items-center justify-center shrink-0">
+                      <div className="w-13 h-14 rounded-[12px] bg-black border border-white/[0.08] flex flex-col items-center justify-center shrink-0">
                         <span className="text-[9px] font-semibold tracking-wider text-accent-400">
                           {dp.monthShort}
                         </span>
@@ -245,7 +245,7 @@ export const MemoriesGrid: React.FC<MemoriesGridProps> = ({
                         className="absolute inset-0 w-full h-full object-cover transition-transform duration-500 group-hover:scale-[1.04]"
                       />
                       <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-transparent to-transparent pointer-events-none" />
-                      <div className="absolute bottom-2 left-2.5 px-2 py-0.5 rounded-lg bg-black/75 border border-white/15 text-[10px] font-mono text-white">
+                      <div className="absolute bottom-2 left-2.5 px-2 py-0.5 rounded-[15px] bg-black/75 border border-white/15 text-[10px] font-mono text-white">
                         {dp.monthShort} {dp.day}
                       </div>
                     </div>

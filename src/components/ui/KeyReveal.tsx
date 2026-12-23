@@ -124,11 +124,10 @@ export const KeyReveal: React.FC<KeyRevealProps> = ({
       style={
         {
           width,
-          borderRadius: radius,
           background,
           color,
+          '--kr-radius': `${radius}px`,
           '--kr-accent': accent,
-          '--kr-button': `${innerRadius}px`,
         } as React.CSSProperties
       }
     >

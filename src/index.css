@@ -37,6 +37,16 @@
     --sab: env(safe-area-inset-bottom, 0px);
     --sal: env(safe-area-inset-left, 0px);
     --sar: env(safe-area-inset-right, 0px);
+
+    /* Concentric Radius Tokens */
+    --r-sheet: 28px;
+    --r-bento: 24px;
+    --r-fit: 22px;
+    --r-card: 16px;
+    --r-btn-md: 14px;
+    --r-fit-media: 13px;
+    --r-control: 12px;
+    --r-sm: 8px;
   }
   :root[data-font='system'] {
     --font-display: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;

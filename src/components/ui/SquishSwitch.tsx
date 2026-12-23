@@ -68,8 +68,8 @@ export const SquishSwitch: React.FC<SquishSwitchProps> = ({
   const max = width - inset - thumb;
   const mid = (min + max) / 2;
   const trackRadius = Math.min(radius, height / 2);
-  // Concentric inner thumb radius: trackRadius - inset (floored at trackRadius / 2)
-  const thumbRadius = Math.max(Math.round(trackRadius / 2), trackRadius - inset);
+  // Concentric inner thumb radius: trackRadius - 1px shadow border - inset (floored at trackRadius / 2)
+  const thumbRadius = Math.max(Math.round(trackRadius / 2), trackRadius - inset - 1);
 
   const isControlled = checked !== undefined;
   const [inner, setInner] = useState(defaultChecked);

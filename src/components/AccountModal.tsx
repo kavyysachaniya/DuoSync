@@ -70,7 +70,7 @@ const Section: React.FC<{ title: string; aside?: React.ReactNode; children: Reac
 );
 
 const RowIcon: React.FC<{ children: React.ReactNode }> = ({ children }) => (
-  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-white/[0.06] text-zinc-300" aria-hidden>
+  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[var(--r-sm,8px)] bg-white/[0.06] text-zinc-300" aria-hidden>
     {children}
   </span>
 );
@@ -949,7 +949,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                       slotHeight={40}
                       fontSize={14}
                       gap={3}
-                      radius={6}
+                      radius={5}
                       slotColor="#000000"
                       inkColor="#f4f4f5"
                       digitColor="#fafafa"
@@ -1084,7 +1084,8 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                   }))}
                   align="right"
                   size="md"
-                  radius={10}
+                  radius={14}
+                  triggerRadius={8}
                   menuWidth={176}
                   surfaceColor="#12121A"
                   highlightColor="rgba(255, 255, 255, 0.09)"
@@ -1236,7 +1237,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                               )}
 
                             {driveInfo.pendingMigration && driveInfo.pendingMigration.status !== 'completed' && (
-                              <div className="rounded-xl border border-accent-400/35 bg-accent-500/[0.06] p-3 space-y-2.5">
+                              <div className="rounded-[8px] border border-accent-400/35 bg-accent-500/[0.06] p-3 space-y-2.5">
                                 <div className="flex items-center justify-between gap-2">
                                   <div className="min-w-0">
                                     <p className="text-xs font-semibold text-white truncate">
@@ -1433,7 +1434,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                     {sessions && sessions.length > 0 && (
                       <ul className="space-y-2">
                         {sessions.map((s) => (
-                          <li key={s.id} className="flex items-center justify-between gap-2 rounded-xl border border-white/[0.07] bg-white/[0.02] px-3 py-2">
+                          <li key={s.id} className="flex items-center justify-between gap-2 rounded-[8px] border border-white/[0.07] bg-white/[0.02] px-3 py-2">
                             <div className="min-w-0">
                               <div className="flex items-center gap-1.5">
                                 <span className="text-xs font-medium text-zinc-100 truncate">
@@ -1450,7 +1451,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                                 type="button"
                                 disabled={revokingId === s.id}
                                 onClick={() => void handleRevokeSession(s.id)}
-                                className="px-2.5 py-1 rounded-lg bg-white/[0.06] hover:bg-rose-500/20 text-[11px] font-medium text-zinc-300 hover:text-rose-200 cursor-pointer disabled:opacity-50 shrink-0"
+                                className="px-2.5 py-1 rounded-full bg-white/[0.06] hover:bg-rose-500/20 text-[11px] font-medium text-zinc-300 hover:text-rose-200 cursor-pointer disabled:opacity-50 shrink-0"
                               >
                                 {revokingId === s.id ? '…' : 'Revoke'}
                               </button>
@@ -1546,7 +1547,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                   }}
                   className={tappableRow}
                 >
-                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-rose-500/15 text-rose-400" aria-hidden>
+                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[var(--r-sm,8px)] bg-rose-500/15 text-rose-400" aria-hidden>
                     <Trash2 className="h-4 w-4" />
                   </span>
                   <span className="min-w-0 flex-1">

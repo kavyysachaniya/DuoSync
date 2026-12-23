@@ -281,7 +281,8 @@ export const HoldToConfirmButton: React.FC<HoldToConfirmButtonProps> = ({
     </>
   );
 
-  const radius = size === 'sm' ? 12 : 16;
+  // Concentric sm button radius inside 16px Settings cards (max(16/2, 16-1-12) = 8px); md matches Sheet footer 14px.
+  const radius = size === 'sm' ? 8 : 14;
 
   return (
     <button

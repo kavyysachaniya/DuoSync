@@ -138,14 +138,14 @@ export const DateFitCard: React.FC<DateFitCardProps> = ({
                     key={piece.id}
                     type="button"
                     onClick={() => onTapPiece(piece)}
-                    className="flex items-center gap-2 rounded-xl bg-black/70 hover:bg-white/[0.06] border border-white/[0.07] px-2 py-1.5 transition-colors cursor-pointer min-w-0"
+                    className="flex items-center gap-2 rounded-[11px] bg-black/70 hover:bg-white/[0.06] border border-white/[0.07] px-2 py-1.5 transition-colors cursor-pointer min-w-0"
                   >
                     {inner}
                   </button>
                 ) : (
                   <div
                     key={piece.id}
-                    className="flex items-center gap-2 rounded-xl bg-black/70 border border-white/[0.07] px-2 py-1.5 min-w-0"
+                    className="flex items-center gap-2 rounded-[11px] bg-black/70 border border-white/[0.07] px-2 py-1.5 min-w-0"
                   >
                     {inner}
                   </div>
