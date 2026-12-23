@@ -16,6 +16,7 @@ import {
   MIN_CYCLE_LENGTH,
   MIN_PERIOD_LENGTH,
   addDaysUtc,
+  computeCycleSummary,
   formatCycleTag,
   isValidYmd,
   validatePeriodRange,
@@ -371,28 +372,49 @@ cycleRouter.put(
       return toCycleDailyLog(row);
     });
 
-    // Notify partner gently on period flow or heavy discomfort if alerts are enabled & symptoms shared.
+    // Notify partner gently on any daily check-in (any flow including spotting, any symptom/mood tag, or a note)
+    // across all cycle phases, while honoring shareWithPartner and shareSymptomsWithPartner privacy settings.
     const recentCutoff = addDaysUtc(new Date().toISOString().slice(0, 10), -2);
-    const hasHeavyOrBleed = log.flow === 'heavy' || log.flow === 'medium' || log.flow === 'light';
-    const heavySymptoms = log.symptoms.filter((s) =>
-      ['cramps', 'nausea', 'low_energy', 'fatigue', 'mood_swings', 'backache'].includes(s)
-    );
-    if (b.date >= recentCutoff && (hasHeavyOrBleed || heavySymptoms.length > 0)) {
-      const [settingsRow] = await sql`
-        SELECT share_symptoms_with_partner FROM user_cycle_settings WHERE user_id = ${userId}`;
-      const symptomsVisible = settingsRow ? settingsRow.share_symptoms_with_partner !== false : true;
+    const hasNote = log.note.trim().length > 0;
+    const hasAnyLog = log.flow !== 'none' || log.symptoms.length > 0 || hasNote;
+    if (b.date >= recentCutoff && hasAnyLog) {
+      const bundle = await loadCycleBundle(sql, userId);
+      const symptomsVisible = bundle ? bundle.settings.shareSymptomsWithPartner : true;
+      const summary = bundle ? computeCycleSummary(bundle.periods, bundle.settings, b.date, bundle.logs) : null;
+      const phaseName =
+        summary?.phase && summary.phase !== 'period' ? summary.phaseLabel.toLowerCase() : null;
+
+      let headline = 'logged a daily cycle check-in';
+      if (log.flow === 'heavy') {
+        headline = 'logged heavy period flow today';
+      } else if (log.flow === 'medium' || log.flow === 'light') {
+        headline = 'logged period & symptom check-in';
+      } else if (log.flow === 'spotting') {
+        headline = phaseName ? `logged spotting in her ${phaseName}` : 'logged spotting today';
+      } else if (phaseName) {
+        headline = `logged a ${phaseName} check-in`;
+      }
+
       const parts: string[] = [];
       if (symptomsVisible) {
         if (log.flow !== 'none') parts.push(`${log.flow} flow`);
-        if (heavySymptoms.length > 0) parts.push(heavySymptoms.slice(0, 3).map(formatCycleTag).join(', '));
+        if (log.symptoms.length > 0) parts.push(log.symptoms.slice(0, 4).map(formatCycleTag).join(', '));
+        if (hasNote) {
+          parts.push(
+            parts.length === 0 ? `Note: "${log.note.trim().slice(0, 90)}"` : 'Note added'
+          );
+        }
       }
+
       await notifyPartnerOfCycleEvent({
         ownerUserId: userId,
         dateStr: b.date,
-        headline: log.flow === 'heavy' ? 'logged heavy period flow today' : 'logged period & symptom check-in',
+        headline,
         detail: parts.length
           ? `Logged: ${parts.join(' · ')}. Send a warm check-in if you can.`
-          : 'A little extra comfort and support today helps.',
+          : symptomsVisible
+            ? 'A little extra comfort and support today helps.'
+            : 'Logged a daily check-in today. Send a warm note if you can.',
         tag: 'partner_cycle_daily',
       });
     }

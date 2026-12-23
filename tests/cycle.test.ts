@@ -596,6 +596,84 @@ describe('cycle API, PGlite constraints, partner privacy, and 2-day reminders', 
     assert.equal(himSyncMasked.body.cycleData.partner.settings.shareSymptomsWithPartner, false);
     assert.equal(himSyncMasked.body.cycleData.partner.logs.length, 0);
   });
+
+  it('notifies partner on every daily cycle log across non-period phases, spotting, mild tags, and notes', async () => {
+    await him.put('/api/data/cycle/partner-alerts', { enabled: true });
+
+    // Create a completed period 10 days ago so today is clearly in a non-period phase (follicular / ovulation)
+    const now = new Date();
+    const ymdDaysAgo = (d: number) => {
+      const copy = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - d));
+      return copy.toISOString().slice(0, 10);
+    };
+    const today = ymdDaysAgo(0);
+    const yesterday = ymdDaysAgo(1);
+    await her.post('/api/data/cycle/periods', {
+      startDate: ymdDaysAgo(10),
+      endDate: ymdDaysAgo(6),
+    });
+
+    // 1. Mild / positive mood & energy check-in on today (non-period day, flow='none')
+    const mildRes = await her.put('/api/data/cycle/daily', {
+      date: today,
+      flow: 'none',
+      symptoms: ['happy', 'clear_fluid'],
+      note: '',
+    });
+    assert.equal(mildRes.status, 200);
+
+    const himInbox1 = await him.get('/api/notifications');
+    const dailyAlert1 = himInbox1.body.notifications.find(
+      (n: any) => n.type === 'partner_cycle_alert' && n.payload?.date === today
+    );
+    assert.ok(dailyAlert1, 'Partner must receive notification on non-period phase mild check-in');
+    assert.ok(dailyAlert1.payload?.headline?.includes('check-in'));
+    assert.ok(dailyAlert1.payload?.detail?.includes('Happy'));
+
+    // 2. Spotting on yesterday also notifies partner
+    await her.put('/api/data/cycle/daily', {
+      date: yesterday,
+      flow: 'spotting',
+      symptoms: [],
+      note: '',
+    });
+    const himInbox2 = await him.get('/api/notifications');
+    const spottingAlert = himInbox2.body.notifications.find(
+      (n: any) => n.type === 'partner_cycle_alert' && n.payload?.date === yesterday
+    );
+    assert.ok(spottingAlert, 'Partner must receive notification for spotting');
+    assert.ok(spottingAlert.payload?.headline?.includes('spotting'));
+
+    // 3. Note-only check-in (flow='none', symptoms=[]) notifies partner cleanly
+    await her.put('/api/data/cycle/daily', {
+      date: today,
+      flow: 'none',
+      symptoms: [],
+      note: 'Warm evening walk helped a lot',
+    });
+    const himInbox3 = await him.get('/api/notifications');
+    const noteAlert = himInbox3.body.notifications.find(
+      (n: any) => n.type === 'partner_cycle_alert' && n.payload?.date === today
+    );
+    assert.ok(noteAlert, 'Partner must receive notification for daily note-only log');
+    assert.ok(noteAlert.payload?.detail?.includes('Warm evening walk helped a lot'));
+
+    // 4. With shareSymptomsWithPartner=false, partner is still notified but private symptoms/notes stay masked
+    await her.put('/api/data/cycle/settings', { shareSymptomsWithPartner: false });
+    await her.put('/api/data/cycle/daily', {
+      date: today,
+      flow: 'none',
+      symptoms: ['cravings'],
+      note: 'Secret diary note',
+    });
+    const himInbox4 = await him.get('/api/notifications');
+    const maskedAlert = himInbox4.body.notifications.find(
+      (n: any) => n.type === 'partner_cycle_alert' && n.payload?.date === today
+    );
+    assert.ok(maskedAlert);
+    assert.equal(maskedAlert.payload?.detail?.includes('Secret diary note'), false);
+    assert.equal(maskedAlert.payload?.detail?.includes('Cravings'), false);
+  });
 });
 
 describe('cycle prediction v2 (MAD outliers, shift adaptation & personal luteal)', () => {
