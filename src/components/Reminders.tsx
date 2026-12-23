@@ -4,7 +4,7 @@ import { Bell, Mail } from 'lucide-react';
 import { api } from '../services/apiClient';
 import { PROBLEM_HELP, deviceSubscribed, disablePush, enablePush, localTimezone } from '../services/push';
 import { EmailReminderStatus, ReminderPreferences } from '../types';
-import { BellToggle, Button } from './ui';
+import { BellToggle, Button, SquishSwitch } from './ui';
 import { TimePicker } from './forms/TimePicker';
 
 const timeLabel = (time: string) => {
@@ -185,17 +185,15 @@ export const OnboardingReminder: React.FC<{ userId: string }> = ({ userId }) => 
           <Mail className="h-3.5 w-3.5 text-zinc-400 shrink-0" />
           <span>Also receive notifications by email (off by default)</span>
         </span>
-        <button
-          type="button"
-          role="switch"
-          aria-checked={emailOn}
-          aria-label="Send reminders by email"
+        <SquishSwitch
+          ariaLabel="Send reminders by email"
+          checked={emailOn}
           disabled={!r.prefs || r.busy}
-          onClick={r.toggleEmail}
-          className={`hit-44 h-[28px] w-[46px] shrink-0 rounded-full p-0.5 transition-colors duration-200 disabled:opacity-60 ${emailOn ? 'bg-accent-500' : 'bg-white/15'}`}
-        >
-          <span className={`block h-[24px] w-[24px] rounded-full bg-white shadow transition-transform duration-200 ${emailOn ? 'translate-x-[18px]' : 'translate-x-0'}`} />
-        </button>
+          width={48}
+          height={28}
+          radius={14}
+          onChange={() => r.toggleEmail()}
+        />
       </div>
       {emailOn && !on && r.prefs && <TimeField value={r.prefs.vitalsTime} disabled={r.busy} onSave={r.setTime} />}
       <Note text={r.pushMessage} />
@@ -220,17 +218,15 @@ export const ReminderSetting: React.FC<{ userId: string; email?: string; active:
     <>
       <div className={rowClass}>
         {children}
-        <button
-          type="button"
-          role="switch"
-          aria-checked={on}
-          aria-label="Daily Reminders"
+        <SquishSwitch
+          ariaLabel="Daily Reminders"
+          checked={on}
           disabled={!r.prefs || r.busy}
-          onClick={on ? r.disable : r.enable}
-          className={`hit-44 h-[31px] w-[51px] shrink-0 rounded-full p-0.5 transition-colors duration-200 disabled:opacity-60 ${on ? 'bg-accent-500' : 'bg-white/15'}`}
-        >
-          <span className={`block h-[27px] w-[27px] rounded-full bg-white shadow transition-transform duration-200 ${on ? 'translate-x-5' : 'translate-x-0'}`} />
-        </button>
+          width={52}
+          height={30}
+          radius={15}
+          onChange={(next) => (next ? r.enable() : r.disable())}
+        />
       </div>
 
       {(on || r.pushMessage) && (
@@ -275,17 +271,15 @@ export const ReminderSetting: React.FC<{ userId: string; email?: string; active:
             {email ? `Sent to ${email}` : 'Daily email digests'}
           </span>
         </span>
-        <button
-          type="button"
-          role="switch"
-          aria-checked={emailOn}
-          aria-label="Email Reminders"
+        <SquishSwitch
+          ariaLabel="Email Reminders"
+          checked={emailOn}
           disabled={!r.prefs || r.busy}
-          onClick={r.toggleEmail}
-          className={`hit-44 h-[31px] w-[51px] shrink-0 rounded-full p-0.5 transition-colors duration-200 disabled:opacity-60 ${emailOn ? 'bg-accent-500' : 'bg-white/15'}`}
-        >
-          <span className={`block h-[27px] w-[27px] rounded-full bg-white shadow transition-transform duration-200 ${emailOn ? 'translate-x-5' : 'translate-x-0'}`} />
-        </button>
+          width={52}
+          height={30}
+          radius={15}
+          onChange={() => r.toggleEmail()}
+        />
       </div>
 
       {/* Date Alerts by Email switch row */}
@@ -299,17 +293,15 @@ export const ReminderSetting: React.FC<{ userId: string; email?: string; active:
             Invites, fit requests &amp; reminders
           </span>
         </span>
-        <button
-          type="button"
-          role="switch"
-          aria-checked={dateEmailsOn}
-          aria-label="Date Email Alerts"
+        <SquishSwitch
+          ariaLabel="Date Email Alerts"
+          checked={dateEmailsOn}
           disabled={!r.prefs || r.busy}
-          onClick={r.toggleDateEmail}
-          className={`hit-44 h-[31px] w-[51px] shrink-0 rounded-full p-0.5 transition-colors duration-200 disabled:opacity-60 ${dateEmailsOn ? 'bg-accent-500' : 'bg-white/15'}`}
-        >
-          <span className={`block h-[27px] w-[27px] rounded-full bg-white shadow transition-transform duration-200 ${dateEmailsOn ? 'translate-x-5' : 'translate-x-0'}`} />
-        </button>
+          width={52}
+          height={30}
+          radius={15}
+          onChange={() => r.toggleDateEmail()}
+        />
       </div>
 
       {r.emailMessage && (

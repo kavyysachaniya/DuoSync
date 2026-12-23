@@ -4,6 +4,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import { Check, Minus, Plus, X } from 'lucide-react';
 import { categoryError, normalizeCategory, packPills, parseSize,formatSize, stepSize, SIZE_MAX, SizeUnit } from '../../../shared/careProduct';
 import { spring, tween } from '../../design/motion';
+import { SquishSwitch } from '../ui/SquishSwitch';
 
 export const fieldClass =
   'w-full min-w-0 min-h-[44px] bg-black border border-white/10 rounded-2xl px-3.5 text-base sm:text-sm text-white placeholder:text-zinc-600 focus:outline-none focus:border-accent-400 transition-colors';
@@ -100,18 +101,22 @@ export const Stepper: React.FC<{ label: string; value: number; min: number; max:
 );
 
 export const Toggle: React.FC<{ checked: boolean; onChange: (v: boolean) => void; label: string }> = ({ checked, onChange, label }) => (
-  <button
-    type="button"
-    role="switch"
-    aria-checked={checked}
+  <div
     onClick={() => onChange(!checked)}
-    className="flex min-h-[44px] w-full items-center justify-between gap-3 text-left text-[13px] text-zinc-200"
+    className="flex min-h-[44px] w-full items-center justify-between gap-3 text-left text-[13px] text-zinc-200 cursor-pointer"
   >
     <span className="min-w-0">{label}</span>
-    <span className={`flex h-6 w-11 shrink-0 items-center rounded-full p-0.5 transition-colors ${checked ? 'bg-accent-500' : 'border border-white/10 bg-zinc-800'}`}>
-      <span className={`h-5 w-5 rounded-full bg-white transition-transform ${checked ? 'translate-x-5' : ''}`} />
+    <span onClick={(e) => e.stopPropagation()}>
+      <SquishSwitch
+        ariaLabel={label}
+        checked={checked}
+        onChange={onChange}
+        width={48}
+        height={26}
+        radius={13}
+      />
     </span>
-  </button>
+  </div>
 );
 
 /**

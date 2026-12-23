@@ -25,7 +25,7 @@ import { useReduced, useScrollLock } from '../../design/hooks';
 import { spring } from '../../design/motion';
 import { deviceSubscribed, enablePush, PROBLEM_HELP } from '../../services/push';
 import { TimePicker } from '../forms/TimePicker';
-import { BellToggle, Button, IconMorph, useToast } from '../ui';
+import { BellToggle, Button, IconMorph, SquishSwitch, useToast } from '../ui';
 
 interface CareChecklistSheetProps {
   open: boolean;
@@ -742,22 +742,14 @@ export const CareChecklistSheet: React.FC<CareChecklistSheetProps> = ({
                     Sends at your chosen time with that day’s highlighted product
                   </p>
                 </div>
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={draft.remindEnabled}
-                  aria-label={`Toggle ${slot} routine reminder`}
-                  onClick={() => setDraft((d) => ({ ...d, remindEnabled: !d.remindEnabled }))}
-                  className={`hit-44 h-[31px] w-[51px] shrink-0 rounded-full p-0.5 transition-colors cursor-pointer ${
-                    draft.remindEnabled ? 'bg-accent-500' : 'bg-white/15'
-                  }`}
-                >
-                  <span
-                    className={`block h-[27px] w-[27px] rounded-full bg-white shadow transition-transform ${
-                      draft.remindEnabled ? 'translate-x-5' : 'translate-x-0'
-                    }`}
-                  />
-                </button>
+                <SquishSwitch
+                  ariaLabel={`Toggle ${slot} routine reminder`}
+                  checked={draft.remindEnabled}
+                  width={52}
+                  height={30}
+                  radius={15}
+                  onChange={(remindEnabled) => setDraft((d) => ({ ...d, remindEnabled }))}
+                />
               </div>
 
               {draft.remindEnabled && (
@@ -868,22 +860,14 @@ export const CareChecklistSheet: React.FC<CareChecklistSheetProps> = ({
                       <Bell className="w-3.5 h-3.5 text-accent-300" />
                       <span>Remind</span>
                     </span>
-                    <button
-                      type="button"
-                      role="switch"
-                      aria-checked={draft.daysOfWeek.includes(settingsDay)}
-                      aria-label={`Notify on ${settingsMeta.full}`}
-                      onClick={() => toggleDayActive(settingsDay)}
-                      className={`h-[26px] w-[44px] rounded-full p-0.5 transition-colors cursor-pointer ${
-                        draft.daysOfWeek.includes(settingsDay) ? 'bg-accent-500' : 'bg-white/15'
-                      }`}
-                    >
-                      <span
-                        className={`block h-[22px] w-[22px] rounded-full bg-white shadow transition-transform ${
-                          draft.daysOfWeek.includes(settingsDay) ? 'translate-x-[18px]' : 'translate-x-0'
-                        }`}
-                      />
-                    </button>
+                    <SquishSwitch
+                      ariaLabel={`Notify on ${settingsMeta.full}`}
+                      checked={draft.daysOfWeek.includes(settingsDay)}
+                      width={46}
+                      height={26}
+                      radius={13}
+                      onChange={() => toggleDayActive(settingsDay)}
+                    />
                   </div>
                 )}
               </div>
