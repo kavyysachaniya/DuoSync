@@ -4,6 +4,8 @@ import { AnimatePresence, motion } from 'motion/react';
 import {
   AlarmClock,
   AlertTriangle,
+  Archive,
+  ArchiveRestore,
   ArrowDown,
   ArrowLeft,
   Bell,
@@ -150,6 +152,9 @@ export const NotificationInbox: React.FC<Props> = ({
 
   const [tab, setTab] = useState<InboxTab>('activity');
   const [items, setItems] = useState<ApiNotification[] | null>(null);
+  const [archivedItems, setArchivedItems] = useState<ApiNotification[] | null>(null);
+  const [archivedCount, setArchivedCount] = useState(0);
+  const [showArchivedInbox, setShowArchivedInbox] = useState(false);
   const [threads, setThreads] = useState<ChatThreadSummary[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
 
@@ -258,6 +263,7 @@ export const NotificationInbox: React.FC<Props> = ({
         api.notifications.getChatPreferences().catch(() => null),
       ]);
       setItems(inboxRes.notifications);
+      setArchivedCount(inboxRes.archivedCount ?? 0);
       setThreads(threadRes.threads);
       if (prefsRes) {
         setChatTheme(prefsRes.chatTheme);
@@ -346,9 +352,28 @@ export const NotificationInbox: React.FC<Props> = ({
       handledDeepLinkRef.current = null;
       seenMsgIdsRef.current.clear();
       setShowScrollBottom(false);
+      setShowArchivedInbox(false);
       stickyBottomRef.current = true;
     }
   }, [open]);
+
+  useEffect(() => {
+    if (!open || !showArchivedInbox) return;
+    let active = true;
+    void api.notifications
+      .listArchived()
+      .then((res) => {
+        if (!active) return;
+        setArchivedItems(res.notifications);
+        if (typeof res.archivedCount === 'number') setArchivedCount(res.archivedCount);
+      })
+      .catch(() => {
+        if (active) setArchivedItems([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [open, showArchivedInbox, syncVersion]);
   useEffect(() => {
     const tid = open && activeThread?.id ? activeThread.id : null;
     if (!tid) {
@@ -518,9 +543,10 @@ export const NotificationInbox: React.FC<Props> = ({
     setReplyDraft('');
   }, []);
 
-  // Back button closes lightbox first, then detail view, then full-screen inbox.
+  // Back button closes lightbox first, then detail view, then archived view, then full-screen inbox.
   useBackLayer(open && avatarExpanded, () => setAvatarExpanded(false));
-  useBackLayer(open && !isInDetail && !avatarExpanded, onClose);
+  useBackLayer(open && showArchivedInbox && !isInDetail && !avatarExpanded, () => setShowArchivedInbox(false));
+  useBackLayer(open && !isInDetail && !showArchivedInbox && !avatarExpanded, onClose);
   useBackLayer(open && isInDetail && !avatarExpanded, leaveDetail);
 
   const markRead = async (n: ApiNotification) => {
@@ -534,15 +560,49 @@ export const NotificationInbox: React.FC<Props> = ({
     }
   };
 
-  const remove = async (n: ApiNotification) => {
+  const remove = async (n: ApiNotification, fromArchived = false) => {
     setRevealedId(null);
-    setItems((prev) => prev?.filter((x) => x.id !== n.id) ?? prev);
-    if (!n.read) onUnreadChange(Math.max(0, unread - 1));
+    if (fromArchived) {
+      setArchivedItems((prev) => prev?.filter((x) => x.id !== n.id) ?? prev);
+      setArchivedCount((c) => Math.max(0, c - 1));
+    } else {
+      setItems((prev) => prev?.filter((x) => x.id !== n.id) ?? prev);
+      if (!n.read) onUnreadChange(Math.max(0, unread - 1));
+    }
     try {
       await api.notifications.remove(n.id);
       toast('Notification deleted');
     } catch (err) {
       toast(err instanceof Error ? err.message : 'Could not delete that notification.', 'error');
+      void load();
+    }
+  };
+
+  const archiveNotification = async (n: ApiNotification) => {
+    setRevealedId(null);
+    setItems((prev) => prev?.filter((x) => x.id !== n.id) ?? prev);
+    setArchivedCount((c) => c + 1);
+    setArchivedItems((prev) => (prev ? [{ ...n, read: true, archivedAt: new Date().toISOString() }, ...prev] : prev));
+    if (!n.read) onUnreadChange(Math.max(0, unread - 1));
+    try {
+      await api.notifications.archive(n.id);
+      toast('Notification archived');
+    } catch (err) {
+      toast(err instanceof Error ? err.message : 'Could not archive that notification.', 'error');
+      void load();
+    }
+  };
+
+  const unarchiveNotification = async (n: ApiNotification) => {
+    setRevealedId(null);
+    setArchivedItems((prev) => prev?.filter((x) => x.id !== n.id) ?? prev);
+    setArchivedCount((c) => Math.max(0, c - 1));
+    setItems((prev) => (prev ? [{ ...n, archivedAt: null }, ...prev] : prev));
+    try {
+      await api.notifications.unarchive(n.id);
+      toast('Moved back to Inbox');
+    } catch (err) {
+      toast(err instanceof Error ? err.message : 'Could not restore that notification.', 'error');
       void load();
     }
   };
@@ -1017,10 +1077,35 @@ export const NotificationInbox: React.FC<Props> = ({
                 </button>
               )}
 
-              <div className="min-w-0 flex flex-col justify-center">
+              <div className="min-w-0 flex items-center gap-2">
                 <h2 className="text-base font-bold font-display text-white tracking-tight truncate leading-tight">
                   {headerTitle}
                 </h2>
+                {!isInDetail && tab === 'activity' && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRevealedId(null);
+                      setShowArchivedInbox((v) => !v);
+                    }}
+                    aria-pressed={showArchivedInbox}
+                    aria-label={showArchivedInbox ? 'Show inbox notifications' : 'Show archived notifications'}
+                    title={showArchivedInbox ? 'Back to Inbox' : 'Archived notifications'}
+                    className={`hit-44 h-8 px-2.5 rounded-full border text-[11px] font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer shrink-0 ${
+                      showArchivedInbox
+                        ? 'bg-accent-500 text-zinc-950 border-accent-400'
+                        : 'bg-white/[0.05] hover:bg-white/[0.1] border-white/[0.1] text-zinc-300 hover:text-white'
+                    }`}
+                  >
+                    <Archive className="w-3.5 h-3.5" />
+                    <span>{showArchivedInbox ? 'Inbox' : 'Archive'}</span>
+                    {!showArchivedInbox && archivedCount > 0 && (
+                      <span className="px-1.5 py-0.5 rounded-full bg-white/10 text-[10px] font-mono leading-none">
+                        {archivedCount}
+                      </span>
+                    )}
+                  </button>
+                )}
               </div>
             </div>
 
@@ -1286,7 +1371,10 @@ export const NotificationInbox: React.FC<Props> = ({
                 </button>
                 <button
                   type="button"
-                  onClick={() => setTab('chats')}
+                  onClick={() => {
+                    setShowArchivedInbox(false);
+                    setTab('chats');
+                  }}
                   className={`relative z-10 h-9 rounded-full text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
                     tab === 'chats' ? 'text-zinc-950 font-bold' : 'text-zinc-400 hover:text-white'
                   }`}
@@ -1750,66 +1838,141 @@ export const NotificationInbox: React.FC<Props> = ({
                       {loadError}
                     </p>
                   )}
-                  {items && items.length === 0 && (
-                    <div className="flex flex-col items-center gap-3 py-16 text-center">
-                      <span className="flex h-14 w-14 items-center justify-center rounded-full bg-white/[0.05]">
-                        <Bell className="h-6 w-6 text-zinc-500" />
-                      </span>
-                      <p className="text-base font-semibold text-white">You’re all caught up</p>
-                      <p className="max-w-[18rem] text-sm leading-relaxed text-zinc-500">
-                        Care messages, cycle updates, fit ideas, and product reminders appear here.
-                      </p>
-                    </div>
-                  )}
-                  {items && items.length > 0 && (
-                    <motion.ul variants={listMotion.container} initial="hidden" animate="show" className="divide-y divide-white/[0.06]">
-                      <AnimatePresence initial={false}>
-                        {items.map((n) => (
-                          <motion.li
-                            key={n.id}
-                            custom={reduced}
-                            variants={listMotion.item}
-                            exit={{ opacity: 0, height: 0, overflow: 'hidden', transition: tween.fast }}
-                          >
-                            <SwipeRow
-                              label="Notification actions"
-                              direction="left"
-                              height="auto"
-                              radius={16}
-                              rowColor="#000000"
-                              drawerColor="#18181f"
-                              actionColor="#e11d48"
-                              textColor="#f4f4f5"
-                              open={revealedId === n.id}
-                              onOpenChange={(v) => setRevealedId(v ? n.id : null)}
-                              actions={[
-                                { id: 'delete', label: 'Delete', icon: <Trash2 className="w-[18px] h-[18px]" strokeWidth={2} /> },
-                                ...(!n.read
-                                  ? [
-                                      {
-                                        id: 'read',
-                                        label: 'Read',
-                                        icon: <Check className="w-[18px] h-[18px]" strokeWidth={2} />,
-                                        color: '#1f1f27',
-                                        onSelect: () => void markRead(n),
-                                      },
-                                    ]
-                                  : []),
-                              ]}
-                              onCommit={(action) => {
-                                if (action.id === 'delete') void remove(n);
-                              }}
-                            >
-                              <Row
-                                n={n}
-                                partnerPhotoUrl={defaultPartnerPhotoUrl}
-                                onClick={() => openRow(n)}
-                              />
-                            </SwipeRow>
-                          </motion.li>
+                  {showArchivedInbox ? (
+                    archivedItems === null ? (
+                      <div className="divide-y divide-white/[0.06]" aria-busy="true" aria-label="Loading archived notifications">
+                        {[0, 1, 2].map((i) => (
+                          <div key={i} className="flex min-h-[72px] items-start gap-3 px-2 py-3">
+                            <Skeleton className="h-12 w-12 rounded-full shrink-0 mt-0.5" />
+                            <div className="min-w-0 flex-1 space-y-2">
+                              <Skeleton className="h-4 w-44 rounded-full" />
+                              <Skeleton className="h-3.5 w-56 rounded-full" />
+                            </div>
+                          </div>
                         ))}
-                      </AnimatePresence>
-                    </motion.ul>
+                      </div>
+                    ) : archivedItems.length === 0 ? (
+                      <div className="flex flex-col items-center gap-3 py-16 text-center">
+                        <span className="flex h-14 w-14 items-center justify-center rounded-full bg-white/[0.05]">
+                          <Archive className="h-6 w-6 text-zinc-500" />
+                        </span>
+                        <p className="text-base font-semibold text-white">No archived notifications</p>
+                        <p className="max-w-[18rem] text-sm leading-relaxed text-zinc-500">
+                          Swipe left on any notification and tap Archive to keep it tucked away here.
+                        </p>
+                      </div>
+                    ) : (
+                      <motion.ul variants={listMotion.container} initial="hidden" animate="show" className="divide-y divide-white/[0.06]">
+                        <AnimatePresence initial={false}>
+                          {archivedItems.map((n) => (
+                            <motion.li
+                              key={n.id}
+                              custom={reduced}
+                              variants={listMotion.item}
+                              exit={{ opacity: 0, height: 0, overflow: 'hidden', transition: tween.fast }}
+                            >
+                              <SwipeRow
+                                label="Archived notification actions"
+                                direction="left"
+                                height="auto"
+                                radius={16}
+                                actionWidth={72}
+                                commitPastDrawer={0.2}
+                                rowColor="#000000"
+                                drawerColor="#27272a"
+                                actionColor="#e11d48"
+                                textColor="#f4f4f5"
+                                open={revealedId === n.id}
+                                onOpenChange={(v) => setRevealedId(v ? n.id : null)}
+                                actions={[
+                                  { id: 'delete', label: 'Delete', icon: <Trash2 className="w-[18px] h-[18px]" strokeWidth={2} /> },
+                                  {
+                                    id: 'unarchive',
+                                    label: 'Restore',
+                                    icon: <ArchiveRestore className="w-[18px] h-[18px]" strokeWidth={2} />,
+                                    color: '#27272a',
+                                    dismiss: true,
+                                  },
+                                ]}
+                                onCommit={(action) => {
+                                  if (action.id === 'delete') void remove(n, true);
+                                  else if (action.id === 'unarchive') void unarchiveNotification(n);
+                                }}
+                              >
+                                <Row
+                                  n={n}
+                                  partnerPhotoUrl={defaultPartnerPhotoUrl}
+                                  onClick={() => openRow(n)}
+                                />
+                              </SwipeRow>
+                            </motion.li>
+                          ))}
+                        </AnimatePresence>
+                      </motion.ul>
+                    )
+                  ) : (
+                    <>
+                      {items && items.length === 0 && (
+                        <div className="flex flex-col items-center gap-3 py-16 text-center">
+                          <span className="flex h-14 w-14 items-center justify-center rounded-full bg-white/[0.05]">
+                            <Bell className="h-6 w-6 text-zinc-500" />
+                          </span>
+                          <p className="text-base font-semibold text-white">You’re all caught up</p>
+                          <p className="max-w-[18rem] text-sm leading-relaxed text-zinc-500">
+                            Care messages, cycle updates, fit ideas, and product reminders appear here.
+                          </p>
+                        </div>
+                      )}
+                      {items && items.length > 0 && (
+                        <motion.ul variants={listMotion.container} initial="hidden" animate="show" className="divide-y divide-white/[0.06]">
+                          <AnimatePresence initial={false}>
+                            {items.map((n) => (
+                              <motion.li
+                                key={n.id}
+                                custom={reduced}
+                                variants={listMotion.item}
+                                exit={{ opacity: 0, height: 0, overflow: 'hidden', transition: tween.fast }}
+                              >
+                                <SwipeRow
+                                  label="Notification actions"
+                                  direction="left"
+                                  height="auto"
+                                  radius={16}
+                                  actionWidth={72}
+                                  commitPastDrawer={0.2}
+                                  rowColor="#000000"
+                                  drawerColor="#27272a"
+                                  actionColor="#e11d48"
+                                  textColor="#f4f4f5"
+                                  open={revealedId === n.id}
+                                  onOpenChange={(v) => setRevealedId(v ? n.id : null)}
+                                  actions={[
+                                    { id: 'delete', label: 'Delete', icon: <Trash2 className="w-[18px] h-[18px]" strokeWidth={2} /> },
+                                    {
+                                      id: 'archive',
+                                      label: 'Archive',
+                                      icon: <Archive className="w-[18px] h-[18px]" strokeWidth={2} />,
+                                      color: '#27272a',
+                                      dismiss: true,
+                                    },
+                                  ]}
+                                  onCommit={(action) => {
+                                    if (action.id === 'delete') void remove(n);
+                                    else if (action.id === 'archive') void archiveNotification(n);
+                                  }}
+                                >
+                                  <Row
+                                    n={n}
+                                    partnerPhotoUrl={defaultPartnerPhotoUrl}
+                                    onClick={() => openRow(n)}
+                                  />
+                                </SwipeRow>
+                              </motion.li>
+                            ))}
+                          </AnimatePresence>
+                        </motion.ul>
+                      )}
+                    </>
                   )}
                 </motion.div>
               )}

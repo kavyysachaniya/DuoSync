@@ -73,6 +73,8 @@ export interface SwipeRowProps {
   resistance?: number;
   collapseMs?: number;
   commitAt?: number;
+  /** Optional fraction (e.g. 0.2) past the revealed drawer width D before full-swipe Delete commits. */
+  commitPastDrawer?: number;
   fullSwipe?: boolean;
   disabled?: boolean;
   open?: boolean;
@@ -101,6 +103,7 @@ export const SwipeRow: React.FC<SwipeRowProps> = ({
   resistance = 0.55,
   collapseMs = 200,
   commitAt = 0.6,
+  commitPastDrawer,
   fullSwipe = true,
   disabled = false,
   open: openProp,
@@ -148,7 +151,10 @@ export const SwipeRow: React.FC<SwipeRowProps> = ({
   const spread = useMotionValue(0);
   const spreading = useRef(false);
   const landed = useMotionValue(0);
-  const commitPoint = () => Math.max(commitAt * w.current, D + A / 2);
+  const commitPoint = () =>
+    commitPastDrawer !== undefined
+      ? Math.min(w.current * 0.9, D + Math.max(36, Math.round(w.current * commitPastDrawer)))
+      : Math.max(commitAt * w.current, D + A / 2);
   const canCommit = () => fullSwipe && n > 0 && commitPoint() <= w.current;
   const exposed = useTransform(x, (v) => s * v);
   const surfaceXf = useTransform(x, (v) => `translateX(${v}px)`);
