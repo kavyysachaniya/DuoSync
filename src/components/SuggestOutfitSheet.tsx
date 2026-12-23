@@ -1,8 +1,8 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Dices, Send, Shirt } from 'lucide-react';
+import { Dices, Shirt } from 'lucide-react';
 import { api } from '../services/apiClient';
 import { OCCASIONS, OutfitDoc, SuggestionIntent, WardrobeItemDoc } from '../types';
-import { Button, Field, InlineError, Sheet, TextArea, TextInput, useToast } from './ui';
+import { Button, Field, FoldSend, InlineError, Sheet, TextArea, TextInput, useToast } from './ui';
 
 interface Props {
   open: boolean;
@@ -69,7 +69,11 @@ export const SuggestOutfitSheet: React.FC<Props> = ({ open, onClose, intent, par
 
   const send = async () => {
     setError(null);
-    if (!chosen) return setError('Choose a fit to send.');
+    if (!chosen) {
+      const msg = 'Choose a fit to send.';
+      setError(msg);
+      throw new Error(msg);
+    }
     setBusy(true);
     try {
       const note = message.trim();
@@ -81,9 +85,10 @@ export const SuggestOutfitSheet: React.FC<Props> = ({ open, onClose, intent, par
         ...(own ? { message: note } : !wearing && template ? { templateId: template.id } : {}),
       });
       toast(res.duplicate ? 'Already sent a moment ago' : `Sent to ${partnerName}`);
-      onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not send this fit.');
+      const msg = err instanceof Error ? err.message : 'Could not send this fit.';
+      setError(msg);
+      throw err;
     } finally {
       setBusy(false);
     }
@@ -104,9 +109,17 @@ export const SuggestOutfitSheet: React.FC<Props> = ({ open, onClose, intent, par
       description={wearing ? 'They will get a notification that you are wearing this.' : 'They will get a notification with your pick and a note.'}
       dismissible={!busy}
       footer={
-        <Button block loading={busy} leading={<Send className="h-4 w-4" />} disabled={outfits.length === 0} onClick={send}>
-          {wearing ? `Tell ${partnerName}` : 'Send suggestion'}
-        </Button>
+        <FoldSend
+          block
+          label={wearing ? `Tell ${partnerName}` : 'Send suggestion'}
+          pendingLabel="Sending"
+          successLabel="Sent"
+          disabled={outfits.length === 0 || !chosen}
+          onSend={send}
+          onSuccess={() => {
+            window.setTimeout(onClose, 420);
+          }}
+        />
       }
     >
       {outfits.length === 0 ? (
