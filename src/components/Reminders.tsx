@@ -1,10 +1,10 @@
 // The daily check-in & outfit reminder settings: push notifications and/or email reminders.
 import React, { useCallback, useEffect, useState } from 'react';
-import { Bell, BellOff, Mail } from 'lucide-react';
+import { Bell, Mail } from 'lucide-react';
 import { api } from '../services/apiClient';
 import { PROBLEM_HELP, deviceSubscribed, disablePush, enablePush, localTimezone } from '../services/push';
 import { EmailReminderStatus, ReminderPreferences } from '../types';
-import { Button } from './ui';
+import { BellToggle, Button } from './ui';
 import { TimePicker } from './forms/TimePicker';
 
 const timeLabel = (time: string) => {
@@ -235,24 +235,30 @@ export const ReminderSetting: React.FC<{ userId: string; email?: string; active:
 
       {(on || r.pushMessage) && (
         <div className="space-y-2.5 border-t border-white/[0.06] px-4 py-3">
-          {on && !r.here && (
-            <div className="space-y-2">
-              <p className="text-xs leading-relaxed text-amber-200">This device is not receiving push notifications yet.</p>
-              <Button size="sm" block variant="secondary" loading={r.busyAction === 'enable'} disabled={r.busy} onClick={r.enable}>
-                Enable push on this device
-              </Button>
+          {on && (
+            <div className="flex flex-col items-center gap-2">
+              {!r.here && (
+                <p className="text-xs leading-relaxed text-amber-200 text-center">
+                  This device is not receiving push notifications yet.
+                </p>
+              )}
+              <BellToggle
+                size="sm"
+                pressed={r.here}
+                disabled={r.busy}
+                offLabel="Enable device alerts"
+                onLabel="Alerts active on device"
+                color="#f4f4f5"
+                background="#12121A"
+                onColor="#09090b"
+                onBackground="var(--color-accent-500, #f4a0c1)"
+                badge={false}
+                onChange={(next) => {
+                  if (next) void r.enable();
+                  else void r.forgetDevice();
+                }}
+              />
             </div>
-          )}
-          {on && r.here && (
-            <button
-              type="button"
-              disabled={r.busy}
-              onClick={r.forgetDevice}
-              className="flex min-h-[36px] w-full items-center justify-center gap-1.5 text-xs font-medium text-zinc-500 transition-colors hover:text-zinc-200 disabled:opacity-50 cursor-pointer"
-            >
-              <BellOff className="h-3.5 w-3.5" aria-hidden />
-              Stop notifications on this device
-            </button>
           )}
           <Note text={r.pushMessage} />
         </div>

@@ -25,7 +25,7 @@ import { useReduced, useScrollLock } from '../../design/hooks';
 import { spring } from '../../design/motion';
 import { deviceSubscribed, enablePush, PROBLEM_HELP } from '../../services/push';
 import { TimePicker } from '../forms/TimePicker';
-import { Button, IconMorph, useToast } from '../ui';
+import { BellToggle, Button, IconMorph, useToast } from '../ui';
 
 interface CareChecklistSheetProps {
   open: boolean;
@@ -771,15 +771,21 @@ export const CareChecklistSheet: React.FC<CareChecklistSheetProps> = ({
                   />
 
                   {!pushSubscribed && (
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      block
-                      loading={enablingPush}
-                      onClick={() => void handleEnableDevicePush()}
-                    >
-                      Allow notifications on this device
-                    </Button>
+                    <div className="flex justify-center pt-0.5">
+                      <BellToggle
+                        size="sm"
+                        pressed={pushSubscribed}
+                        disabled={enablingPush}
+                        offLabel="Allow notifications"
+                        onLabel="Notifications active"
+                        color="#f4f4f5"
+                        background="#12121A"
+                        onColor="#09090b"
+                        onBackground="var(--color-accent-500, #f4a0c1)"
+                        badge={false}
+                        onChange={() => void handleEnableDevicePush()}
+                      />
+                    </div>
                   )}
                 </div>
               )}
