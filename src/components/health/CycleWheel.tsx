@@ -1,5 +1,5 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { motion, useMotionValue, useMotionValueEvent, useReducedMotion, useSpring } from 'motion/react';
+import React, { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { animate, motion, useMotionValue, useMotionValueEvent, useReducedMotion, type AnimationPlaybackControls } from 'motion/react';
 import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp } from 'lucide-react';
 import {
   addDaysUtc,
@@ -254,12 +254,17 @@ export const CycleWheel: React.FC<CycleWheelProps> = ({
   const svgRef = useRef<SVGSVGElement | null>(null);
   const badgeGroupRef = useRef<SVGGElement | null>(null);
   const draggingRef = useRef(false);
+  const rawClockRef = useRef(0);
+  const scrubClockRef = useRef(0);
+  const dragDaysRef = useRef<number | null>(null);
+  const animRef = useRef<AnimationPlaybackControls | null>(null);
   const lastDayRef = useRef<number | null>(summary.cycleDay);
   const [isHolding, setIsHolding] = useState(false);
   const reduce = useReducedMotion();
 
   const avgCycle = summary.averages.effectiveCycleLength || settings.averageCycleLength || 28;
-  const totalRingDays = Math.max(avgCycle, summary.cycleDay ?? avgCycle);
+  const computedRingDays = Math.max(avgCycle, summary.cycleDay ?? avgCycle);
+  const totalRingDays = dragDaysRef.current ?? computedRingDays;
   const effectivePeriodLen =
     summary.currentPeriodLength ?? summary.averages.effectivePeriodLength ?? settings.averagePeriodLength ?? 5;
 
@@ -313,49 +318,52 @@ export const CycleWheel: React.FC<CycleWheelProps> = ({
   const hasCycle = summary.cycleDay !== null;
 
   const targetDeg = summary.cycleDay !== null ? dayToDeg(summary.cycleDay, totalRingDays) : -90;
-  const rawDeg = useMotionValue(targetDeg);
-  const springDeg = useSpring(rawDeg, {
-    stiffness: reduce ? 2000 : 880,
-    damping: reduce ? 200 : 46,
-    mass: 0.45,
-  });
+  const degMv = useMotionValue(targetDeg);
 
-  useEffect(() => {
+  const applyBadgeTransform = useCallback(
+    (deg: number) => {
+      if (!badgeGroupRef.current) return;
+      const pos = polar(cx, cy, rTrack, deg);
+      badgeGroupRef.current.setAttribute('transform', `translate(${pos.x.toFixed(2)}, ${pos.y.toFixed(2)})`);
+    },
+    [cx, cy, rTrack]
+  );
+
+  useMotionValueEvent(degMv, 'change', applyBadgeTransform);
+
+  // Sync badge position cleanly when selected day changes outside dragging (Today / < > buttons / initial mount)
+  useLayoutEffect(() => {
     lastDayRef.current = summary.cycleDay;
-    if (!draggingRef.current && summary.cycleDay !== null) {
-      rawDeg.set(dayToDeg(summary.cycleDay, totalRingDays));
+    if (draggingRef.current || summary.cycleDay === null) return;
+    const nextDeg = dayToDeg(summary.cycleDay, totalRingDays);
+    animRef.current?.stop();
+    if (reduce) {
+      degMv.set(nextDeg);
+      applyBadgeTransform(nextDeg);
+    } else {
+      animRef.current = animate(degMv, nextDeg, {
+        duration: 0.22,
+        ease: [0.22, 1, 0.36, 1],
+      });
     }
-  }, [summary.cycleDay, totalRingDays, rawDeg]);
+    applyBadgeTransform(degMv.get());
+  }, [summary.cycleDay, totalRingDays, degMv, applyBadgeTransform, reduce]);
 
-  useMotionValueEvent(springDeg, 'change', (deg) => {
-    const pos = polar(cx, cy, rTrack, deg);
-    badgeGroupRef.current?.setAttribute('transform', `translate(${pos.x.toFixed(2)}, ${pos.y.toFixed(2)})`);
-  });
-
-  const selectCycleDayFromClientPoint = (clientX: number, clientY: number) => {
-    if (!summary.currentCycleStart || !svgRef.current) return;
+  const computeClockDegFromPoint = (clientX: number, clientY: number): number | null => {
+    if (!svgRef.current) return null;
     const rect = svgRef.current.getBoundingClientRect();
-    if (rect.width <= 0 || rect.height <= 0) return;
-
+    if (rect.width <= 0 || rect.height <= 0) return null;
     const nx = ((clientX - rect.left) / rect.width) * 340;
     const ny = ((clientY - rect.top) / rect.height) * 340;
     let deg = (Math.atan2(ny - cy, nx - cx) * 180) / Math.PI + 90;
     if (deg < 0) deg += 360;
+    return deg;
+  };
 
-    // Map top-left open gap cleanly to either Day 1 (0) or final day (ARC_SPAN_DEG)
-    let clampedDeg = deg;
-    let ratio: number;
-    if (deg > ARC_SPAN_DEG) {
-      const gapMid = ARC_SPAN_DEG + (360 - ARC_SPAN_DEG) / 2;
-      ratio = deg >= gapMid ? 0 : 1;
-      clampedDeg = deg >= gapMid ? 0 : ARC_SPAN_DEG;
-    } else {
-      ratio = deg / ARC_SPAN_DEG;
-    }
-
-    // Match dayToDeg coordinates (-90 is 12 o'clock top) so finger angle tracks 1:1
-    rawDeg.set(clampedDeg - 90);
-
+  const commitDayFromClockDeg = (clockDeg: number) => {
+    if (!summary.currentCycleStart) return;
+    const clamped = Math.min(ARC_SPAN_DEG, Math.max(0, clockDeg));
+    const ratio = clamped / ARC_SPAN_DEG;
     const day = Math.min(totalRingDays, Math.max(1, Math.round(ratio * Math.max(1, totalRingDays - 1)) + 1));
     if (day !== lastDayRef.current) {
       lastDayRef.current = day;
@@ -373,15 +381,63 @@ export const CycleWheel: React.FC<CycleWheelProps> = ({
     }
   };
 
+  const handleRingPointerDown = (e: React.PointerEvent<SVGCircleElement>) => {
+    if (!e.isPrimary || e.button !== 0 || !summary.currentCycleStart) return;
+    const deg = computeClockDegFromPoint(e.clientX, e.clientY);
+    if (deg === null) return;
+
+    animRef.current?.stop();
+    draggingRef.current = true;
+    dragDaysRef.current = computedRingDays;
+    setIsHolding(true);
+    e.currentTarget.setPointerCapture(e.pointerId);
+
+    const gapMid = ARC_SPAN_DEG + (360 - ARC_SPAN_DEG) / 2;
+    const clamped = deg > ARC_SPAN_DEG ? (deg >= gapMid ? 0 : ARC_SPAN_DEG) : deg;
+    rawClockRef.current = deg;
+    scrubClockRef.current = clamped;
+
+    const targetArcDeg = clamped - 90;
+    degMv.set(targetArcDeg);
+    applyBadgeTransform(targetArcDeg);
+    commitDayFromClockDeg(clamped);
+  };
+
+  const handleRingPointerMove = (e: React.PointerEvent<SVGCircleElement>) => {
+    if (!draggingRef.current || !summary.currentCycleStart) return;
+    const deg = computeClockDegFromPoint(e.clientX, e.clientY);
+    if (deg === null) return;
+
+    animRef.current?.stop();
+    // Signed shortest-angle delta ensures clockwise drag ALWAYS goes forward and counter-clockwise ALWAYS goes backward
+    const delta = ((deg - rawClockRef.current + 540) % 360) - 180;
+    rawClockRef.current = deg;
+    const nextClock = Math.min(ARC_SPAN_DEG, Math.max(0, scrubClockRef.current + delta));
+    scrubClockRef.current = nextClock;
+
+    degMv.set(nextClock - 90);
+    commitDayFromClockDeg(nextClock);
+  };
+
   const endDrag = (pointerEl?: Element | null, pointerId?: number) => {
     if (!draggingRef.current) return;
     draggingRef.current = false;
+    dragDaysRef.current = null;
     setIsHolding(false);
-    if (summary.cycleDay !== null) {
-      rawDeg.set(dayToDeg(summary.cycleDay, totalRingDays));
-    }
     if (pointerEl && pointerId !== undefined && pointerEl.hasPointerCapture(pointerId)) {
       pointerEl.releasePointerCapture(pointerId);
+    }
+    if (summary.cycleDay !== null) {
+      const snappedDeg = dayToDeg(summary.cycleDay, computedRingDays);
+      animRef.current?.stop();
+      if (reduce) {
+        degMv.set(snappedDeg);
+      } else {
+        animRef.current = animate(degMv, snappedDeg, {
+          duration: 0.18,
+          ease: [0.22, 1, 0.36, 1],
+        });
+      }
     }
   };
 
@@ -395,7 +451,12 @@ export const CycleWheel: React.FC<CycleWheelProps> = ({
     <div className="space-y-3">
       {/* Spacious Interactive Cycle Ring with Smooth Understated Full-Ring Hold & Drag */}
       <div className="relative mx-auto w-full max-w-[318px] aspect-square select-none">
-        <svg ref={svgRef} viewBox="0 0 340 340" className="relative w-full h-full overflow-visible">
+        <svg
+          ref={svgRef}
+          viewBox="0 0 340 340"
+          style={{ touchAction: summary.currentCycleStart ? 'none' : 'manipulation' }}
+          className="relative w-full h-full overflow-visible"
+        >
           {/* Open slate base track from Day 1 clockwise to Day N */}
           <path
             d={describePillArc(
@@ -546,42 +607,30 @@ export const CycleWheel: React.FC<CycleWheelProps> = ({
             );
           })}
 
-          {/* Full-Ring Interactive Hold & Drag Surface covering outer arc through inner day dots */}
+          {/* Full-Ring Interactive Hold & Drag Surface covering outer rim through inner day dots */}
           <circle
             cx={cx}
             cy={cy}
-            r={114}
+            r={116}
             fill="none"
             stroke="transparent"
-            strokeWidth={96}
+            strokeWidth={116}
             style={{ touchAction: summary.currentCycleStart ? 'none' : 'manipulation' }}
             className={summary.currentCycleStart ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'}
-            onPointerDown={(e) => {
-              if (!e.isPrimary || e.button !== 0 || !summary.currentCycleStart) return;
-              draggingRef.current = true;
-              setIsHolding(true);
-              e.currentTarget.setPointerCapture(e.pointerId);
-              selectCycleDayFromClientPoint(e.clientX, e.clientY);
-            }}
-            onPointerMove={(e) => {
-              if (!draggingRef.current || !summary.currentCycleStart) return;
-              selectCycleDayFromClientPoint(e.clientX, e.clientY);
-            }}
+            onPointerDown={handleRingPointerDown}
+            onPointerMove={handleRingPointerMove}
             onPointerUp={(e) => endDrag(e.currentTarget, e.pointerId)}
             onPointerCancel={(e) => endDrag(e.currentTarget, e.pointerId)}
             onLostPointerCapture={() => {
               draggingRef.current = false;
+              dragDaysRef.current = null;
               setIsHolding(false);
             }}
           />
 
-          {/* Floating current cycle day badge smoothly gliding along the entire ring */}
+          {/* Floating current cycle day badge smoothly gliding forward & backward without React overwrite */}
           {currentDayPos && summary.cycleDay !== null && (
-            <g
-              ref={badgeGroupRef}
-              transform={`translate(${currentDayPos.x.toFixed(2)}, ${currentDayPos.y.toFixed(2)})`}
-              className="pointer-events-none"
-            >
+            <g ref={badgeGroupRef} className="pointer-events-none">
               <motion.g
                 initial={false}
                 animate={reduce ? undefined : { scale: isHolding ? 1.07 : 1 }}
@@ -619,7 +668,7 @@ export const CycleWheel: React.FC<CycleWheelProps> = ({
           )}
         </svg>
 
-        {/* Clean Un-Cramped 3-Line Center Copy */}
+        {/* Clean Un-Cramped Steady 3-Line Center Copy */}
         <div className="absolute inset-0 flex flex-col items-center justify-center px-16 text-center pointer-events-none">
           <span className="text-xs font-medium text-zinc-400">
             {formatWheelDate(selectedDate, todayDate)}
@@ -627,13 +676,11 @@ export const CycleWheel: React.FC<CycleWheelProps> = ({
           <h3 className="mt-1.5 text-[18px] sm:text-[20px] font-bold font-display text-white leading-snug max-w-[168px]">
             {headline}
           </h3>
-          {subline && (
-            <p className="mt-0.5 text-xs text-zinc-400">{subline}</p>
-          )}
+          <p className="mt-0.5 min-h-[16px] text-xs text-zinc-400">{subline || '\u00A0'}</p>
           <button
             type="button"
             onClick={onTogglePhaseLearn}
-            className="pointer-events-auto mt-2 inline-flex items-center gap-0.5 text-xs font-medium text-[#5eead4] hover:text-[#99f6e4] transition-colors cursor-pointer"
+            className="pointer-events-auto mt-1.5 inline-flex items-center gap-0.5 text-xs font-medium text-[#5eead4] hover:text-[#99f6e4] transition-colors cursor-pointer"
           >
             <span>{learnLabel}</span>
             {phaseExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
