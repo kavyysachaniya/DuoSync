@@ -8,6 +8,14 @@ export interface ReleaseHighlight {
 
 export const RELEASE_HIGHLIGHTS: ReleaseHighlight[] = [
   {
+    version: '4.2.9',
+    title: 'Smoother Partner Switch & Precision Cycle Ring Drag',
+    changes: [
+      'Eliminated Kavy/Sneha switching lag via per-section memoization and slow, fluid directional glide transitions.',
+      'Fixed 90° coordinate offset on the Cycle Wheel ring for 1:1 smooth, understated hold-and-drag scrubbing.',
+    ],
+  },
+  {
     version: '4.2.8',
     title: 'FoldSend Animations, Full-Ring Cycle Scrub & All-Phase Cycle Alerts',
     changes: [
