@@ -961,7 +961,10 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                         const clean = raw.replace(/[^A-Za-z0-9]/g, '').toUpperCase().slice(0, 10);
                         const formatted = clean.length > 5 ? `${clean.slice(0, 5)}-${clean.slice(5)}` : clean;
                         setInputCode(formatted);
-                        if (clean.length > 0 && pairingStatus === 'failed') setPairingStatus('idle');
+                        if (clean.length > 0 && pairingStatus === 'failed') {
+                          setPairingStatus('idle');
+                          setJoinError(null);
+                        }
                       }}
                     />
                     <Button

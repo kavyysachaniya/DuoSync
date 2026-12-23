@@ -279,6 +279,9 @@ export const CodeSlots: React.FC<CodeSlotsProps> = ({
     const input = e.nativeEvent as InputEvent;
     if (input.inputType === 'deleteContentBackward') return backspace();
     if (input.inputType === 'deleteContentForward') return clearSlot(active);
+    const prevLen = slotsRef.current.filter(Boolean).length;
+    const nextVal = cleanInput(e.target.value);
+    if (!input.data && nextVal.length < prevLen) return backspace();
     const chars = cleanInput(input.data ?? e.target.value);
     insert(chars, chars.length >= length ? 0 : active);
   };
@@ -409,7 +412,7 @@ export const CodeSlots: React.FC<CodeSlotsProps> = ({
   }, [autoFocus]);
 
   const view = slots.length === length ? slots : Array.from({ length }, (_, i) => slots[i] ?? '');
-  const editing = focused && !busy && !veiled && status === 'idle';
+  const editing = focused && !busy && !veiled && (status === 'idle' || status === 'error');
   const showCaret = caret && editing && !view[active] && !groupSeparatorAfter;
 
   return (
@@ -453,7 +456,7 @@ export const CodeSlots: React.FC<CodeSlotsProps> = ({
           aria-invalid={status === 'error'}
           aria-describedby={`${uid}-count`}
           disabled={disabled}
-          readOnly={status === 'success' || isFull(view)}
+          readOnly={status === 'success'}
           onKeyDown={onKeyDown}
           onPaste={onPaste}
           onChange={onInput}
