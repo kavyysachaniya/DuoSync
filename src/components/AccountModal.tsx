@@ -33,6 +33,7 @@ import { Sheet } from './ui/Sheet';
 import { Button } from './ui/Button';
 import { HoldToConfirmButton } from './ui/HoldToConfirmButton';
 import { KeyReveal } from './ui/KeyReveal';
+import { GlideSelect } from './ui/GlideSelect';
 import { TextInput } from './ui/Field';
 import { PasswordInput } from './ui/PasswordInput';
 import { Badge, InlineError } from './ui/Feedback';
@@ -195,8 +196,6 @@ export const AccountModal: React.FC<AccountModalProps> = ({
   const [deletingData, setDeletingData] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [fontChoice, setFontChoice] = useState<FontChoice>(() => getFontPreference());
-  const [fontMenuOpen, setFontMenuOpen] = useState(false);
-  const fontMenuRef = useRef<HTMLDivElement>(null);
 
   // Change password, Active sessions & Data export states
   const [pwOpen, setPwOpen] = useState(false);
@@ -377,15 +376,6 @@ export const AccountModal: React.FC<AccountModalProps> = ({
   const [exportBusy, setExportBusy] = useState<'csv' | 'json' | null>(null);
   const [exportNote, setExportNote] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (!fontMenuOpen) return;
-    const onDown = (e: PointerEvent) => {
-      if (!fontMenuRef.current?.contains(e.target as Node)) setFontMenuOpen(false);
-    };
-    window.addEventListener('pointerdown', onDown);
-    return () => window.removeEventListener('pointerdown', onDown);
-  }, [fontMenuOpen]);
-
   const expectedDeleteName = (me.profile?.displayName || '').trim() || me.user.email;
   const deleteNameMatches = deleteConfirmName.trim() === expectedDeleteName;
 
@@ -410,7 +400,6 @@ export const AccountModal: React.FC<AccountModalProps> = ({
     setDeletePassword('');
     setDeleteError(null);
     setFontChoice(getFontPreference());
-    setFontMenuOpen(false);
     setPwOpen(false);
     setCurPw('');
     setNewPw('');
@@ -1062,56 +1051,33 @@ export const AccountModal: React.FC<AccountModalProps> = ({
           {/* Preferences */}
           <Section title="App Preferences">
             <div className="space-y-3">
-              <div ref={fontMenuRef} className={`${surface} ${rowClass} relative`}>
+              <div className={`${surface} ${rowClass} relative`}>
                 <RowIcon>
                   <Type className="h-4 w-4" />
                 </RowIcon>
                 <span className="min-w-0 flex-1 text-sm font-medium text-zinc-100">App Font</span>
-                <button
-                  type="button"
-                  aria-haspopup="listbox"
-                  aria-expanded={fontMenuOpen}
-                  onClick={() => setFontMenuOpen((v) => !v)}
-                  className="min-h-[38px] rounded-xl border border-white/[0.12] bg-black/50 px-3 py-1.5 flex items-center gap-2 text-xs font-semibold text-white hover:bg-white/[0.07] transition-colors cursor-pointer active:scale-[0.98]"
-                >
-                  <span style={{ fontFamily: FONT_OPTIONS.find((f) => f.id === fontChoice)?.previewFont }}>
-                    {FONT_OPTIONS.find((f) => f.id === fontChoice)?.label ?? 'Default'}
-                  </span>
-                  <ChevronDown className={`h-3.5 w-3.5 text-zinc-400 transition-transform duration-200 ${fontMenuOpen ? 'rotate-180' : ''}`} />
-                </button>
-
-                {fontMenuOpen && (
-                  <div
-                    role="listbox"
-                    aria-label="App Font"
-                    className="absolute right-3 top-full mt-1.5 z-40 w-44 rounded-2xl border border-white/[0.14] bg-[#12121A] p-1.5 shadow-2xl space-y-0.5"
-                  >
-                    {FONT_OPTIONS.map((opt) => {
-                      const active = fontChoice === opt.id;
-                      return (
-                        <button
-                          key={opt.id}
-                          type="button"
-                          role="option"
-                          aria-selected={active}
-                          onClick={() => {
-                            setFontChoice(opt.id);
-                            setFontPreference(opt.id);
-                            setFontMenuOpen(false);
-                          }}
-                          className={`w-full flex items-center justify-between gap-2 rounded-xl px-3 py-2 text-left text-[13px] transition-colors cursor-pointer ${
-                            active
-                              ? 'bg-white/[0.12] text-white font-semibold'
-                              : 'text-zinc-300 hover:bg-white/[0.06] hover:text-white'
-                          }`}
-                        >
-                          <span style={{ fontFamily: opt.previewFont }}>{opt.label}</span>
-                          {active && <Check className="h-3.5 w-3.5 text-accent-400 shrink-0" />}
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
+                <GlideSelect
+                  ariaLabel="App Font"
+                  value={fontChoice}
+                  onChange={(val) => {
+                    const next = val as FontChoice;
+                    setFontChoice(next);
+                    setFontPreference(next);
+                  }}
+                  options={FONT_OPTIONS.map((opt) => ({
+                    value: opt.id,
+                    textValue: opt.label,
+                    label: <span style={{ fontFamily: opt.previewFont }}>{opt.label}</span>,
+                  }))}
+                  align="right"
+                  size="md"
+                  radius={10}
+                  menuWidth={176}
+                  surfaceColor="#12121A"
+                  highlightColor="rgba(255, 255, 255, 0.09)"
+                  accentColor="var(--color-accent-400, #f7b3ce)"
+                  textColor="#f4f4f5"
+                />
               </div>
 
               <div className={`${surface} divide-y divide-white/[0.06] overflow-hidden`}>
