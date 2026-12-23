@@ -8,10 +8,12 @@ export const accentHex = (gender: string | null | undefined) => (gender === 'fem
 export function useAccent(gender: string | null | undefined) {
   useEffect(() => {
     if (!gender) return;
-    const root = document.documentElement;
-    root.dataset.accent = gender === 'female' ? 'female' : 'male';
-    return () => {
-      delete root.dataset.accent;
-    };
+    document.documentElement.dataset.accent = gender === 'female' ? 'female' : 'male';
   }, [gender]);
+
+  useEffect(() => {
+    return () => {
+      delete document.documentElement.dataset.accent;
+    };
+  }, []);
 }

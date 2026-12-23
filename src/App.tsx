@@ -1,4 +1,4 @@
-import React, { Suspense, startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { motion, MotionConfig } from 'motion/react';
 import { Activity, AlertCircle, Bell, Heart, RotateCcw } from 'lucide-react';
 import { AppErrorBoundary } from './components/AppErrorBoundary';
@@ -567,14 +567,14 @@ function Shell({ me, setMe, onSignedOut, toastError, toastInfo }: ShellProps) {
   }, [activeSection]);
 
   const [displaySlot, setDisplaySlot] = useState<ProfileSlot>(activeSlot);
-  const [slotPhase, setSlotPhase] = useState<'idle' | 'out' | 'prep' | 'in'>('idle');
-  const [slotDirection, setSlotDirection] = useState<1 | -1>(1);
+  const [slotFading, setSlotFading] = useState(false);
+  const switchTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
-    if (slotPhase === 'idle' && displaySlot !== activeSlot) {
-      setDisplaySlot(activeSlot);
-    }
-  }, [activeSlot, displaySlot, slotPhase]);
+    return () => {
+      if (switchTimerRef.current !== null) window.clearTimeout(switchTimerRef.current);
+    };
+  }, []);
 
   // A tapped notification says where to go: through the address when it opens the app, or by message when it is open.
   useEffect(() => {
@@ -802,58 +802,34 @@ function Shell({ me, setMe, onSignedOut, toastError, toastInfo }: ShellProps) {
       return;
     }
     if (slot === activeSlot) return;
+    if (switchTimerRef.current !== null) {
+      window.clearTimeout(switchTimerRef.current);
+      switchTimerRef.current = null;
+    }
+    setActiveSlot(slot);
     if (activeSection === 'dates') {
-      setActiveSlot(slot);
       setDisplaySlot(slot);
-      setSlotPhase('idle');
+      setSlotFading(false);
       return;
     }
-    setSlotDirection(slot === 'partner' ? 1 : -1);
-    setActiveSlot(slot);
-    setSlotPhase('out');
+    setSlotFading(true);
+    switchTimerRef.current = window.setTimeout(() => {
+      switchTimerRef.current = null;
+      setDisplaySlot(slot);
+      window.requestAnimationFrame(() => setSlotFading(false));
+    }, 115);
   };
 
   useEffect(() => {
-    if (slotPhase === 'idle') return;
-    if (activeSection === 'dates') {
-      setDisplaySlot(activeSlot);
-      setSlotPhase('idle');
-      return;
-    }
-    const safety = window.setTimeout(() => {
-      setDisplaySlot(activeSlot);
-      setSlotPhase('idle');
-    }, 550);
-    return () => window.clearTimeout(safety);
-  }, [slotPhase, activeSection, activeSlot]);
-
-  const slotAnimateProps = (sectionKey: TopNavSection) => ({
-    animate:
-      slotPhase === 'out'
-        ? { opacity: 0, x: -14 * slotDirection }
-        : slotPhase === 'prep'
-        ? { opacity: 0, x: 14 * slotDirection }
-        : { opacity: 1, x: 0 },
-    transition:
-      slotPhase === 'prep'
-        ? { duration: 0 }
-        : slotPhase === 'out'
-        ? { duration: 0.16, ease: [0.4, 0, 1, 1] as const }
-        : { duration: 0.34, ease: [0.22, 1, 0.36, 1] as const },
-    onAnimationComplete: () => {
-      if (activeSection !== sectionKey) return;
-      if (slotPhase === 'out') {
-        startTransition(() => {
-          setDisplaySlot(activeSlot);
-          setSlotPhase('prep');
-        });
-      } else if (slotPhase === 'prep') {
-        setSlotPhase('in');
-      } else if (slotPhase === 'in') {
-        setSlotPhase('idle');
+    if (activeSection === 'dates' && displaySlot !== activeSlot) {
+      if (switchTimerRef.current !== null) {
+        window.clearTimeout(switchTimerRef.current);
+        switchTimerRef.current = null;
       }
-    },
-  });
+      setDisplaySlot(activeSlot);
+      setSlotFading(false);
+    }
+  }, [activeSection, activeSlot, displaySlot]);
 
   if (manualWizardOpen) {
     return (
@@ -1058,15 +1034,14 @@ function Shell({ me, setMe, onSignedOut, toastError, toastInfo }: ShellProps) {
       {/* Main Content Area: keep visited sections mounted so images & exact scroll offsets stay preserved */}
       <main className="max-w-6xl w-full mx-auto flex-1 px-3 sm:px-6 pt-3 sm:pt-5 pb-[calc(5.5rem+env(safe-area-inset-bottom,0px))] sm:pb-12 min-w-0 min-h-[calc(100dvh-9.5rem)]">
         {visitedSections.health && (
-          <motion.div
+          <div
             hidden={activeSection !== 'health'}
-            initial={false}
-            style={
-              activeSection === 'health' && slotPhase === 'idle'
-                ? { animation: 'sectionEnter 460ms var(--ease-ios) both' }
-                : undefined
-            }
-            {...slotAnimateProps('health')}
+            className="transition-opacity ease-[cubic-bezier(0.22,1,0.36,1)]"
+            style={{
+              opacity: slotFading ? 0 : 1,
+              transitionDuration: slotFading ? '110ms' : '220ms',
+              willChange: slotFading ? 'opacity' : 'auto',
+            }}
           >
             <AppErrorBoundary compact key="boundary-health">
               <Suspense fallback={<DashboardFallback section="health" />}>
@@ -1092,19 +1067,18 @@ function Shell({ me, setMe, onSignedOut, toastError, toastInfo }: ShellProps) {
                 />
               </Suspense>
             </AppErrorBoundary>
-          </motion.div>
+          </div>
         )}
 
         {visitedSections.skin && (
-          <motion.div
+          <div
             hidden={activeSection !== 'skin'}
-            initial={false}
-            style={
-              activeSection === 'skin' && slotPhase === 'idle'
-                ? { animation: 'sectionEnter 460ms var(--ease-ios) both' }
-                : undefined
-            }
-            {...slotAnimateProps('skin')}
+            className="transition-opacity ease-[cubic-bezier(0.22,1,0.36,1)]"
+            style={{
+              opacity: slotFading ? 0 : 1,
+              transitionDuration: slotFading ? '110ms' : '220ms',
+              willChange: slotFading ? 'opacity' : 'auto',
+            }}
           >
             <AppErrorBoundary compact key="boundary-skin">
               <Suspense fallback={<DashboardFallback section="skin" />}>
@@ -1133,19 +1107,18 @@ function Shell({ me, setMe, onSignedOut, toastError, toastInfo }: ShellProps) {
                 />
               </Suspense>
             </AppErrorBoundary>
-          </motion.div>
+          </div>
         )}
 
         {visitedSections.wardrobe && (
-          <motion.div
+          <div
             hidden={activeSection !== 'wardrobe'}
-            initial={false}
-            style={
-              activeSection === 'wardrobe' && slotPhase === 'idle'
-                ? { animation: 'sectionEnter 460ms var(--ease-ios) both' }
-                : undefined
-            }
-            {...slotAnimateProps('wardrobe')}
+            className="transition-opacity ease-[cubic-bezier(0.22,1,0.36,1)]"
+            style={{
+              opacity: slotFading ? 0 : 1,
+              transitionDuration: slotFading ? '110ms' : '220ms',
+              willChange: slotFading ? 'opacity' : 'auto',
+            }}
           >
             <AppErrorBoundary compact key={`boundary-wardrobe-${fitsVisit}`}>
               <Suspense fallback={<DashboardFallback section="wardrobe" />}>
@@ -1182,19 +1155,11 @@ function Shell({ me, setMe, onSignedOut, toastError, toastInfo }: ShellProps) {
                 />
               </Suspense>
             </AppErrorBoundary>
-          </motion.div>
+          </div>
         )}
 
         {visitedSections.dates && (
-          <motion.div
-            hidden={activeSection !== 'dates'}
-            initial={false}
-            style={
-              activeSection === 'dates' && slotPhase === 'idle'
-                ? { animation: 'sectionEnter 460ms var(--ease-ios) both' }
-                : undefined
-            }
-          >
+          <div hidden={activeSection !== 'dates'}>
             <AppErrorBoundary compact key="boundary-dates">
               <Suspense fallback={<DashboardFallback section="wardrobe" />}>
                 <DatesDashboard
@@ -1246,7 +1211,7 @@ function Shell({ me, setMe, onSignedOut, toastError, toastInfo }: ShellProps) {
                 />
               </Suspense>
             </AppErrorBoundary>
-          </motion.div>
+          </div>
         )}
       </main>
 
@@ -1393,9 +1358,13 @@ function Shell({ me, setMe, onSignedOut, toastError, toastInfo }: ShellProps) {
             onOpenPartnerCycle={() => {
               selectSection('health');
               const targetSlot: ProfileSlot = partnerProfile ? 'partner' : 'self';
+              if (switchTimerRef.current !== null) {
+                window.clearTimeout(switchTimerRef.current);
+                switchTimerRef.current = null;
+              }
               setActiveSlot(targetSlot);
               setDisplaySlot(targetSlot);
-              setSlotPhase('idle');
+              setSlotFading(false);
               setOpenCycleToken((n) => n + 1);
             }}
             onOpenSkinProduct={(productId) => {
