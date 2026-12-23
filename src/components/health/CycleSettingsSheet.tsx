@@ -114,11 +114,7 @@ export const CycleSettingsSheet: React.FC<CycleSettingsSheetProps> = ({
         </div>
 
         {/* 2) Daily symptoms, mood & notes */}
-        <div
-          className={`pt-3 border-t border-white/[0.06] flex items-center justify-between gap-3 transition-opacity ${
-            shareWithPartner ? 'opacity-100' : 'opacity-45 pointer-events-none'
-          }`}
-        >
+        <div className="pt-3 border-t border-white/[0.06] flex items-center justify-between gap-3">
           <div className="min-w-0 flex-1">
             <p className="text-sm font-medium text-white">Share daily symptoms &amp; notes</p>
             <p className="mt-0.5 text-xs text-zinc-400 leading-relaxed">
@@ -139,11 +135,7 @@ export const CycleSettingsSheet: React.FC<CycleSettingsSheetProps> = ({
       </div>
 
       {/* Partner Alerts when you log periods / heavy symptoms */}
-      <div
-        className={`rounded-2xl border border-white/[0.08] bg-black/70 p-3.5 flex items-center justify-between gap-3 transition-opacity ${
-          shareWithPartner ? 'opacity-100' : 'opacity-45 pointer-events-none'
-        }`}
-      >
+      <div className="rounded-2xl border border-white/[0.08] bg-black/70 p-3.5 flex items-center justify-between gap-3">
         <div className="min-w-0 flex-1">
           <p className="text-sm font-medium text-white">Notify partner on period days</p>
           <p className="mt-0.5 text-xs text-zinc-400 leading-relaxed">

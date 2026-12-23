@@ -188,7 +188,7 @@ export const OnboardingReminder: React.FC<{ userId: string }> = ({ userId }) => 
         <SquishSwitch
           ariaLabel="Send reminders by email"
           checked={emailOn}
-          disabled={!r.prefs || r.busy}
+          disabled={!r.prefs || r.busyAction === 'toggleEmail' || r.busyAction === 'setEmail'}
           width={48}
           height={28}
           radius={14}
@@ -221,7 +221,7 @@ export const ReminderSetting: React.FC<{ userId: string; email?: string; active:
         <SquishSwitch
           ariaLabel="Daily Reminders"
           checked={on}
-          disabled={!r.prefs || r.busy}
+          disabled={!r.prefs || r.busyAction === 'enable' || r.busyAction === 'disable'}
           width={52}
           height={30}
           radius={15}
@@ -232,16 +232,18 @@ export const ReminderSetting: React.FC<{ userId: string; email?: string; active:
       {(on || r.pushMessage) && (
         <div className="space-y-2.5 border-t border-white/[0.06] px-4 py-3">
           {on && (
-            <div className="flex flex-col items-center gap-2">
+            <div className="space-y-2">
               {!r.here && (
                 <p className="text-xs leading-relaxed text-amber-200 text-center">
                   This device is not receiving push notifications yet.
                 </p>
               )}
               <BellToggle
+                block
                 size="sm"
+                radius={8}
                 pressed={r.here}
-                disabled={r.busy}
+                disabled={r.busyAction === 'enable' || r.busyAction === 'forget'}
                 offLabel="Enable device alerts"
                 onLabel="Alerts active on device"
                 color="#f4f4f5"
@@ -274,7 +276,7 @@ export const ReminderSetting: React.FC<{ userId: string; email?: string; active:
         <SquishSwitch
           ariaLabel="Email Reminders"
           checked={emailOn}
-          disabled={!r.prefs || r.busy}
+          disabled={!r.prefs || r.busyAction === 'toggleEmail'}
           width={52}
           height={30}
           radius={15}
@@ -284,7 +286,7 @@ export const ReminderSetting: React.FC<{ userId: string; email?: string; active:
 
       {/* Date Alerts by Email switch row */}
       <div className={`${rowClass} border-t border-white/[0.06]`}>
-        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-white/[0.06] text-zinc-300" aria-hidden>
+        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[var(--r-sm,8px)] bg-white/[0.06] text-zinc-300" aria-hidden>
           <Mail className="h-4 w-4" />
         </span>
         <span className="min-w-0 flex-1">
@@ -296,7 +298,7 @@ export const ReminderSetting: React.FC<{ userId: string; email?: string; active:
         <SquishSwitch
           ariaLabel="Date Email Alerts"
           checked={dateEmailsOn}
-          disabled={!r.prefs || r.busy}
+          disabled={!r.prefs || r.busyAction === 'toggleDateEmail'}
           width={52}
           height={30}
           radius={15}

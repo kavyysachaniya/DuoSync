@@ -55,6 +55,7 @@ export interface BellToggleProps {
   defaultPressed?: boolean;
   onChange?: (pressed: boolean) => void;
   disabled?: boolean;
+  block?: boolean;
   className?: string;
 }
 
@@ -86,6 +87,7 @@ export const BellToggle: React.FC<BellToggleProps> = ({
   defaultPressed = false,
   onChange,
   disabled = false,
+  block = false,
   className = '',
 }) => {
   const [inner, setInner] = useState(defaultPressed);
@@ -196,7 +198,7 @@ export const BellToggle: React.FC<BellToggleProps> = ({
   return (
     <motion.span
       ref={rootRef}
-      className={`bell-toggle${className ? ` ${className}` : ''}`}
+      className={`bell-toggle${block ? ' bell-toggle--block' : ''}${className ? ` ${className}` : ''}`}
       data-on={on ? 'true' : 'false'}
       data-disabled={disabled ? '' : undefined}
       style={

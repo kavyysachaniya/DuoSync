@@ -763,9 +763,11 @@ export const CareChecklistSheet: React.FC<CareChecklistSheetProps> = ({
                   />
 
                   {!pushSubscribed && (
-                    <div className="flex justify-center pt-0.5">
+                    <div className="pt-0.5">
                       <BellToggle
+                        block
                         size="sm"
+                        radius={8}
                         pressed={pushSubscribed}
                         disabled={enablingPush}
                         offLabel="Allow notifications"
