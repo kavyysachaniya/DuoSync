@@ -264,7 +264,7 @@ export const ReminderSetting: React.FC<{ userId: string; email?: string; active:
 
       {/* Email Reminders switch row */}
       <div className={`${rowClass} border-t border-white/[0.06]`}>
-        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-white/[0.06] text-zinc-300" aria-hidden>
+        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[var(--r-sm,8px)] bg-white/[0.06] text-zinc-300" aria-hidden>
           <Mail className="h-4 w-4" />
         </span>
         <span className="min-w-0 flex-1">

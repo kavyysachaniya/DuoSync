@@ -19,6 +19,7 @@ export interface HoldToConfirmButtonProps {
   disabled?: boolean;
   block?: boolean;
   size?: 'sm' | 'md';
+  radius?: number;
   tone?: 'danger' | 'neutral';
   leading?: React.ReactNode;
   className?: string;
@@ -34,6 +35,7 @@ export const HoldToConfirmButton: React.FC<HoldToConfirmButtonProps> = ({
   disabled = false,
   block = false,
   size = 'md',
+  radius: radiusProp,
   tone = 'danger',
   leading,
   className = '',
@@ -282,7 +284,7 @@ export const HoldToConfirmButton: React.FC<HoldToConfirmButtonProps> = ({
   );
 
   // Concentric sm button radius inside 16px Settings cards (max(16/2, 16-1-12) = 8px); md matches Sheet footer 14px.
-  const radius = size === 'sm' ? 8 : 14;
+  const radius = radiusProp ?? (size === 'sm' ? 8 : 14);
 
   return (
     <button

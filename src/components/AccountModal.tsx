@@ -846,7 +846,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                     disabled={unlinking}
                     aria-label="Unlink partner"
                     title="Unlink partner"
-                    className={`hit-44 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl transition-colors cursor-pointer disabled:opacity-50 ${
+                    className={`hit-44 flex h-9 w-9 shrink-0 items-center justify-center rounded-[var(--r-sm,8px)] transition-colors cursor-pointer disabled:opacity-50 ${
                       confirmUnlink
                         ? 'bg-rose-500/20 text-rose-300'
                         : 'bg-white/[0.06] text-rose-400 hover:bg-rose-500/15 hover:text-rose-300'
@@ -864,6 +864,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                       <Button
                         size="sm"
                         variant="secondary"
+                        className="!rounded-[var(--r-sm,8px)]"
                         disabled={unlinking}
                         onClick={() => setConfirmUnlink(false)}
                       >
@@ -871,6 +872,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                       </Button>
                       <HoldToConfirmButton
                         size="sm"
+                        radius={8}
                         label="Unlink"
                         holdMessage="Hold to Unlink"
                         holdingLabel="Unlinking…"
@@ -1124,6 +1126,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                         <Button
                           size="sm"
                           variant={driveConfirmDisconnect ? 'danger' : 'secondary'}
+                          className="!rounded-[var(--r-sm,8px)]"
                           onClick={() => setDriveConfirmDisconnect((v) => !v)}
                         >
                           {driveConfirmDisconnect ? 'Cancel' : 'Disconnect'}
@@ -1132,6 +1135,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                         <Button
                           size="sm"
                           variant="secondary"
+                          className="!rounded-[var(--r-sm,8px)]"
                           disabled={driveBusy || driveInfo === null || !driveInfo.oauthConfigured}
                           loading={driveBusy || driveInfo === null}
                           onClick={() => void handleConnectDrive('connect')}
@@ -1150,6 +1154,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                           <Button
                             size="sm"
                             variant="secondary"
+                            className="!rounded-[var(--r-sm,8px)]"
                             disabled={driveBusy}
                             onClick={() => setDriveConfirmDisconnect(false)}
                           >
@@ -1157,6 +1162,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                           </Button>
                           <HoldToConfirmButton
                             size="sm"
+                            radius={8}
                             label="Disconnect"
                             holdMessage="Hold to Disconnect"
                             holdingLabel="Disconnecting…"
@@ -1201,6 +1207,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                                 size="sm"
                                 variant="secondary"
                                 block
+                                className="!rounded-[var(--r-sm,8px)]"
                                 leading={<FolderSync className="w-3.5 h-3.5" />}
                                 disabled={driveSyncBusy || driveRefreshBusy || migrationBusy}
                                 loading={driveSyncBusy}
@@ -1212,6 +1219,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                                 size="sm"
                                 variant="secondary"
                                 block
+                                className="!rounded-[var(--r-sm,8px)]"
                                 leading={<RefreshCw className="w-3.5 h-3.5" />}
                                 disabled={driveRefreshBusy || driveSyncBusy || migrationBusy}
                                 loading={driveRefreshBusy}
@@ -1227,6 +1235,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                                   size="sm"
                                   variant="secondary"
                                   block
+                                  className="!rounded-[var(--r-sm,8px)]"
                                   leading={<ArrowRightLeft className="w-3.5 h-3.5" />}
                                   disabled={driveBusy || driveSyncBusy || driveRefreshBusy || migrationBusy}
                                   loading={driveBusy}
@@ -1278,6 +1287,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                                   <Button
                                     size="sm"
                                     block
+                                    className="!rounded-[6px]"
                                     disabled={migrationBusy}
                                     loading={migrationBusy}
                                     onClick={() => void handleRunMigration()}
@@ -1286,6 +1296,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                                   </Button>
                                   <HoldToConfirmButton
                                     size="sm"
+                                    radius={6}
                                     block
                                     tone="neutral"
                                     label="Cancel Migration"
@@ -1466,6 +1477,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                           size="sm"
                           variant="secondary"
                           block
+                          className="!rounded-[var(--r-sm,8px)]"
                           disabled={loggingOutAll}
                           onClick={() => setConfirmLogoutAll(false)}
                         >
@@ -1473,6 +1485,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                         </Button>
                         <HoldToConfirmButton
                           size="sm"
+                          radius={8}
                           block
                           label="Log Out All"
                           holdMessage="Hold to Log Out All"
@@ -1486,6 +1499,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                         size="sm"
                         variant="secondary"
                         block
+                        className="!rounded-[var(--r-sm,8px)]"
                         loading={loggingOutAll}
                         onClick={() => setConfirmLogoutAll(true)}
                       >
@@ -1516,6 +1530,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                       <Button
                         size="sm"
                         variant="secondary"
+                        className="!rounded-[var(--r-sm,8px)]"
                         loading={exportBusy === 'csv'}
                         disabled={exportBusy !== null}
                         onClick={() => void handleExport('csv')}
@@ -1525,6 +1540,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                       <Button
                         size="sm"
                         variant="secondary"
+                        className="!rounded-[var(--r-sm,8px)]"
                         loading={exportBusy === 'json'}
                         disabled={exportBusy !== null}
                         onClick={() => void handleExport('json')}
@@ -1586,6 +1602,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                     <div className="flex flex-col-reverse gap-2 sm:grid sm:grid-cols-2">
                       <Button
                         variant="secondary"
+                        className="!rounded-[var(--r-sm,8px)]"
                         disabled={deletingData}
                         onClick={() => {
                           setConfirmDelete(false);
@@ -1598,6 +1615,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                       </Button>
                       <HoldToConfirmButton
                         block
+                        radius={8}
                         loading={deletingData}
                         disabled={!deleteNameMatches || !deletePassword}
                         label="Delete Account"
