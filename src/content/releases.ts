@@ -8,6 +8,14 @@ export interface ReleaseHighlight {
 
 export const RELEASE_HIGHLIGHTS: ReleaseHighlight[] = [
   {
+    version: '4.3.0',
+    title: 'Steady Bidirectional Cycle Scrubbing & Pure Calm Dissolve',
+    changes: [
+      'Upgraded Cycle Wheel drag to track smoothly forward and backward without React layout bounce or mobile touch interception.',
+      'Switched partner toggle back to a pure calm opacity dissolve while keeping per-section zero-lag optimization.',
+    ],
+  },
+  {
     version: '4.2.9',
     title: 'Smoother Partner Switch & Precision Cycle Ring Drag',
     changes: [
