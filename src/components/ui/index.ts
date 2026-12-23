@@ -1,4 +1,5 @@
 export { Button, type ButtonProps } from './Button';
+export { FoldSend, type FoldSendProps, type FoldSendHandle } from './FoldSend';
 export { HoldToConfirmButton } from './HoldToConfirmButton';
 export { Sheet } from './Sheet';
 export { Field, TextInput, TextArea, inputClass } from './Field';
