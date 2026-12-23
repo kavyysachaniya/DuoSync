@@ -8,6 +8,15 @@ export interface ReleaseHighlight {
 
 export const RELEASE_HIGHLIGHTS: ReleaseHighlight[] = [
   {
+    version: '4.2.8',
+    title: 'FoldSend Animations, Full-Ring Cycle Scrub & All-Phase Cycle Alerts',
+    changes: [
+      'Integrated React Bits FoldSend kinetic paper-plane send buttons across wear shares, fit suggestions, date invites, fit requests, care notes, and chat threads.',
+      'Upgraded the full-screen Cycle Wheel so holding and dragging anywhere along the ring gives tactile spring lift, phase glow, haptic day ticks, and smooth badge gliding.',
+      'Enabled daily partner cycle notifications across all cycle phases whenever she logs any flow (including spotting), tag, or note.',
+    ],
+  },
+  {
     version: '4.2.7',
     title: 'Notification Archive Swipe, Smoother Switch & Radius Polish',
     changes: [
