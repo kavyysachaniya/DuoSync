@@ -403,23 +403,23 @@ export const MemoryDetailSheet: React.FC<MemoryDetailSheetProps> = ({
     }
   };
 
-  const handleDeletePhoto = async (photoId: string) => {
+  const handleDeletePhoto = async (photoId: string, permanent = false) => {
     try {
-      const next = await api.dates.deletePhoto(photoId);
+      const next = await api.dates.deletePhoto(photoId, permanent);
       onBundleChange(next);
-      toast('Photo moved to Drive Trash');
+      toast(permanent ? 'Photo deleted permanently' : 'Photo moved to Drive Trash');
     } catch (err) {
       toast(err instanceof Error ? err.message : 'Could not delete photo.', 'error');
     }
   };
 
-  const handleDeleteMemory = async () => {
+  const handleDeleteMemory = async (permanent = false) => {
     if (!memory) return;
     setSaving(true);
     try {
-      const next = await api.dates.deleteMemory(memory.id);
+      const next = await api.dates.deleteMemory(memory.id, permanent);
       onBundleChange(next);
-      toast('Memory deleted');
+      toast(permanent ? 'Memory deleted permanently' : 'Memory moved to Drive Trash');
       onClose();
     } catch (err) {
       toast(err instanceof Error ? err.message : 'Could not delete memory.', 'error');
@@ -1225,14 +1225,39 @@ export const MemoryDetailSheet: React.FC<MemoryDetailSheetProps> = ({
           {/* Delete Memory */}
           <div className="pt-3 border-t border-white/[0.06]">
             {confirmDelete ? (
-              <div className="flex items-center justify-between gap-2 rounded-2xl bg-rose-500/10 border border-rose-400/30 p-3">
-                <span className="text-xs text-rose-200">Move Drive folder to Trash?</span>
-                <div className="flex items-center gap-2">
-                  <Button size="sm" variant="secondary" onClick={() => setConfirmDelete(false)}>
+              <div className="rounded-2xl bg-rose-500/10 border border-rose-400/30 p-3.5 space-y-2.5">
+                <div className="space-y-0.5">
+                  <p className="text-xs font-semibold text-rose-100">Delete this memory?</p>
+                  <p className="text-[11px] text-rose-200/80">
+                    Move its Google Drive folder to Trash, or delete it permanently (cannot be undone).
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center justify-end gap-2">
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    className="!rounded-[10px]"
+                    disabled={saving}
+                    onClick={() => setConfirmDelete(false)}
+                  >
                     Keep
                   </Button>
-                  <Button size="sm" loading={saving} onClick={() => void handleDeleteMemory()}>
-                    Delete
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    className="!rounded-[10px]"
+                    loading={saving}
+                    onClick={() => void handleDeleteMemory(false)}
+                  >
+                    Move to Trash
+                  </Button>
+                  <Button
+                    size="sm"
+                    className="!rounded-[10px] !bg-rose-600 hover:!bg-rose-500 !text-white !border-rose-500/50"
+                    loading={saving}
+                    onClick={() => void handleDeleteMemory(true)}
+                  >
+                    Delete Permanently
                   </Button>
                 </div>
               </div>
@@ -1260,7 +1285,7 @@ export const MemoryDetailSheet: React.FC<MemoryDetailSheetProps> = ({
         driveFolderUrl={memory?.driveFolderUrl ?? null}
         onClose={() => setLightboxIdx(null)}
         onSetCover={(pid) => void handleSetCover(pid)}
-        onDeletePhoto={(pid) => void handleDeletePhoto(pid)}
+        onDeletePhoto={(pid, permanent) => void handleDeletePhoto(pid, permanent)}
         onBundleChange={onBundleChange}
       />
 

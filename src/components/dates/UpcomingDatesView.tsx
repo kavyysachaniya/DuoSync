@@ -1353,14 +1353,30 @@ export const UpcomingDatesView: React.FC<UpcomingDatesViewProps> = ({
                 </Button>
 
                 {confirmDelete ? (
-                  <div className="flex items-center justify-between gap-2 rounded-2xl bg-rose-500/10 border border-rose-400/30 p-3">
-                    <span className="text-xs text-rose-200">Delete this planned date?</span>
-                    <div className="flex items-center gap-2">
-                      <Button size="sm" variant="secondary" onClick={() => setConfirmDelete(false)}>
+                  <div className="rounded-2xl bg-rose-500/10 border border-rose-400/30 p-3.5 space-y-2.5">
+                    <div className="space-y-0.5">
+                      <p className="text-xs font-semibold text-rose-100">Delete this planned date permanently?</p>
+                      <p className="text-[11px] text-rose-200/80">
+                        Removes the planned date, prep checklist, and scheduled reminders.
+                      </p>
+                    </div>
+                    <div className="flex items-center justify-end gap-2">
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        className="!rounded-[10px]"
+                        disabled={saving}
+                        onClick={() => setConfirmDelete(false)}
+                      >
                         Keep
                       </Button>
-                      <Button size="sm" loading={saving} onClick={() => void handleDelete(active.id)}>
-                        Delete
+                      <Button
+                        size="sm"
+                        className="!rounded-[10px] !bg-rose-600 hover:!bg-rose-500 !text-white !border-rose-500/50"
+                        loading={saving}
+                        onClick={() => void handleDelete(active.id)}
+                      >
+                        Delete Permanently
                       </Button>
                     </div>
                   </div>

@@ -514,6 +514,15 @@ export const api = {
         '/api/dates/drive/organize-sync',
         {}
       ),
+    cleanupDrive: (d?: { permanent?: boolean }) =>
+      request<{
+        scannedFiles: number;
+        mergedFolders: number;
+        removedDuplicates: number;
+        removedOrphans: number;
+        permanent: boolean;
+        bundle: DatesBundle;
+      }>('POST', '/api/dates/drive/cleanup', { permanent: d?.permanent ?? true }),
     runDriveMigration: (batchSize = 12) =>
       request<{ migration: WorkspaceDriveMigrationInfo; completed: boolean; bundle: DatesBundle }>(
         'POST',
@@ -529,7 +538,11 @@ export const api = {
       id: string,
       d: Partial<Pick<DateMemoryDoc, 'title' | 'memoryDate' | 'memoryTime' | 'venue' | 'whereWent' | 'description' | 'moments' | 'customFields'>>
     ) => request<{ bundle: DatesBundle }>('PATCH', `/api/dates/memories/${id}`, d).then((r) => r.bundle),
-    deleteMemory: (id: string) => request<{ bundle: DatesBundle }>('DELETE', `/api/dates/memories/${id}`).then((r) => r.bundle),
+    deleteMemory: (id: string, permanent = false) =>
+      request<{ bundle: DatesBundle }>(
+        'DELETE',
+        `/api/dates/memories/${id}${permanent ? '?permanent=true' : ''}`
+      ).then((r) => r.bundle),
     initPhotoUpload: (d: { targetType: 'memory' | 'idea'; targetId: string; fileName: string; mimeType: string }) =>
       request<{ uploadUrl: string; folderId: string }>('POST', '/api/dates/photos/upload-init', d),
     completePhotoUpload: (d: {
@@ -561,8 +574,11 @@ export const api = {
       request<{ bundle: DatesBundle }>('PATCH', `/api/dates/memories/${memoryId}/photos/reorder`, { orderedIds }).then(
         (r) => r.bundle
       ),
-    deletePhoto: (photoId: string) =>
-      request<{ bundle: DatesBundle }>('DELETE', `/api/dates/photos/${photoId}`).then((r) => r.bundle),
+    deletePhoto: (photoId: string, permanent = false) =>
+      request<{ bundle: DatesBundle }>(
+        'DELETE',
+        `/api/dates/photos/${photoId}${permanent ? '?permanent=true' : ''}`
+      ).then((r) => r.bundle),
     fetchOriginalBlob: async (photoId: string, version?: number) => {
       const qs = version != null ? `?v=${encodeURIComponent(String(version))}` : '';
       const res = await authorizedRaw('GET', `/api/dates/photos/${photoId}/original${qs}`);
@@ -772,8 +788,11 @@ export const api = {
       id: string,
       d: Partial<Pick<DateIdeaDoc, 'title' | 'description' | 'estimatedBudget' | 'notes' | 'vibeTags' | 'customFields'>>
     ) => request<{ bundle: DatesBundle }>('PATCH', `/api/dates/ideas/${id}`, d).then((r) => r.bundle),
-    deleteIdea: (id: string) =>
-      request<{ bundle: DatesBundle }>('DELETE', `/api/dates/ideas/${id}`).then((r) => r.bundle),
+    deleteIdea: (id: string, permanent = false) =>
+      request<{ bundle: DatesBundle }>(
+        'DELETE',
+        `/api/dates/ideas/${id}${permanent ? '?permanent=true' : ''}`
+      ).then((r) => r.bundle),
     sendIdeaRequest: (
       ideaId: string,
       d: { proposedDate: string; proposedTime?: string | null; message?: string }

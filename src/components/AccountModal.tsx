@@ -219,6 +219,8 @@ export const AccountModal: React.FC<AccountModalProps> = ({
   const [driveError, setDriveError] = useState<string | null>(null);
   const [driveNotice, setDriveNotice] = useState<string | null>(null);
   const [driveSyncBusy, setDriveSyncBusy] = useState(false);
+  const [driveCleanupBusy, setDriveCleanupBusy] = useState(false);
+  const [driveCleanupConfirm, setDriveCleanupConfirm] = useState(false);
   const [driveRefreshBusy, setDriveRefreshBusy] = useState(false);
   const [driveMenuOpen, setDriveMenuOpen] = useState(false);
   const [migrationBusy, setMigrationBusy] = useState(false);
@@ -229,6 +231,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
     setDriveError(null);
     setDriveNotice(null);
     setDriveBusy(false);
+    setDriveCleanupConfirm(false);
     setDriveConfirmDisconnect(false);
     api.dates
       .bundle()
@@ -360,6 +363,58 @@ export const AccountModal: React.FC<AccountModalProps> = ({
     } finally {
       document.removeEventListener('visibilitychange', onVis);
       setDriveSyncBusy(false);
+    }
+  };
+
+  const handleCleanupDrive = async (permanent = true) => {
+    setDriveCleanupBusy(true);
+    setDriveError(null);
+    setDriveNotice(null);
+    nudgeNotificationPermissionOnce();
+    const tag = 'duosync-bg-drive-cleanup';
+    const onVis = () => {
+      if (document.visibilityState === 'hidden') {
+        void updateBgTaskNotification({
+          tag,
+          title: 'Cleaning Google Drive duplicates',
+          body: 'Scanning Memories, Skincare & Fits folders in background...',
+          url: '/?open=dates',
+          force: true,
+        });
+      } else {
+        void clearBgTaskNotification(tag);
+      }
+    };
+    document.addEventListener('visibilitychange', onVis);
+    onVis();
+    try {
+      const res = await withBackgroundWorkLock(tag, () => api.dates.cleanupDrive({ permanent }));
+      setDriveInfo(res.bundle.drive);
+      setDriveCleanupConfirm(false);
+      const changed = res.mergedFolders + res.removedDuplicates + res.removedOrphans;
+      const summaryText =
+        changed === 0
+          ? `Drive scanned (${res.scannedFiles} files) — no duplicate folders, extra copies, or orphaned images found.`
+          : `Cleaned up ${res.removedDuplicates} duplicate(s), ${res.removedOrphans} orphan(s), and merged ${res.mergedFolders} duplicate folder(s) across ${res.scannedFiles} files (${res.permanent ? 'deleted permanently' : 'moved to Trash'}).`;
+      setDriveNotice(summaryText);
+      void finishBgTaskNotification({
+        tag,
+        title: 'Drive cleanup complete',
+        body: summaryText,
+        url: '/?open=dates',
+      });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Could not clean up Google Drive duplicates.';
+      setDriveError(msg);
+      void finishBgTaskNotification({
+        tag,
+        title: 'Drive cleanup paused',
+        body: msg,
+        url: '/?open=dates',
+      });
+    } finally {
+      document.removeEventListener('visibilitychange', onVis);
+      setDriveCleanupBusy(false);
     }
   };
 
@@ -1307,7 +1362,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                                 block
                                 className="!rounded-[var(--r-sm,8px)]"
                                 leading={<FolderSync className="w-3.5 h-3.5" />}
-                                disabled={driveSyncBusy || driveRefreshBusy || migrationBusy}
+                                disabled={driveSyncBusy || driveRefreshBusy || driveCleanupBusy || migrationBusy}
                                 loading={driveSyncBusy}
                                 onClick={() => void handleOrganizeSync()}
                               >
@@ -1319,13 +1374,65 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                                 block
                                 className="!rounded-[var(--r-sm,8px)]"
                                 leading={<RefreshCw className="w-3.5 h-3.5" />}
-                                disabled={driveRefreshBusy || driveSyncBusy || migrationBusy}
+                                disabled={driveRefreshBusy || driveSyncBusy || driveCleanupBusy || migrationBusy}
                                 loading={driveRefreshBusy}
                                 onClick={() => void handleRefreshDriveStatus()}
                               >
                                 Refresh Drive Status
                               </Button>
                             </div>
+
+                            {driveCleanupConfirm ? (
+                              <div className="rounded-[8px] border border-white/[0.1] bg-black/45 p-3 space-y-2.5">
+                                <div className="space-y-0.5">
+                                  <p className="text-xs font-semibold text-white">Clean Up Drive Duplicates &amp; Orphans</p>
+                                  <p className="text-[11px] text-zinc-400">
+                                    Merges duplicate folders across Memories, Skincare &amp; Fits, deduplicates identical copies, and removes leftover unreferenced images.
+                                  </p>
+                                </div>
+                                <div className="flex flex-wrap items-center justify-end gap-2">
+                                  <Button
+                                    size="sm"
+                                    variant="secondary"
+                                    className="!rounded-[6px]"
+                                    disabled={driveCleanupBusy}
+                                    onClick={() => setDriveCleanupConfirm(false)}
+                                  >
+                                    Cancel
+                                  </Button>
+                                  <Button
+                                    size="sm"
+                                    variant="secondary"
+                                    className="!rounded-[6px]"
+                                    loading={driveCleanupBusy}
+                                    onClick={() => void handleCleanupDrive(false)}
+                                  >
+                                    Move to Trash
+                                  </Button>
+                                  <Button
+                                    size="sm"
+                                    className="!rounded-[6px] !bg-rose-600 hover:!bg-rose-500 !text-white !border-rose-500/50"
+                                    loading={driveCleanupBusy}
+                                    onClick={() => void handleCleanupDrive(true)}
+                                  >
+                                    Delete Permanently
+                                  </Button>
+                                </div>
+                              </div>
+                            ) : (
+                              <Button
+                                size="sm"
+                                variant="secondary"
+                                block
+                                className="!rounded-[var(--r-sm,8px)]"
+                                leading={<Trash2 className="w-3.5 h-3.5" />}
+                                disabled={driveSyncBusy || driveRefreshBusy || driveCleanupBusy || migrationBusy}
+                                loading={driveCleanupBusy}
+                                onClick={() => setDriveCleanupConfirm(true)}
+                              >
+                                Clean Up Drive Duplicates
+                              </Button>
+                            )}
 
                             {(!driveInfo.pendingMigration || driveInfo.pendingMigration.status === 'completed') &&
                               driveInfo.oauthConfigured && (
@@ -1335,7 +1442,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                                   block
                                   className="!rounded-[var(--r-sm,8px)]"
                                   leading={<ArrowRightLeft className="w-3.5 h-3.5" />}
-                                  disabled={driveBusy || driveSyncBusy || driveRefreshBusy || migrationBusy}
+                                  disabled={driveBusy || driveSyncBusy || driveRefreshBusy || driveCleanupBusy || migrationBusy}
                                   loading={driveBusy}
                                   onClick={() => void handleConnectDrive('migrate')}
                                 >

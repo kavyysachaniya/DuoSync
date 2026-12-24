@@ -163,12 +163,12 @@ export const DateIdeasView: React.FC<DateIdeasViewProps> = ({
     }
   };
 
-  const handleDelete = async (id: string) => {
+  const handleDelete = async (id: string, permanent = false) => {
     setSaving(true);
     try {
-      const next = await api.dates.deleteIdea(id);
+      const next = await api.dates.deleteIdea(id, permanent);
       onBundleChange(next);
-      toast('Idea deleted');
+      toast(permanent ? 'Idea deleted permanently' : 'Idea deleted');
       setModalOpen(false);
     } catch (err) {
       toast(err instanceof Error ? err.message : 'Could not delete idea.', 'error');
@@ -619,14 +619,43 @@ export const DateIdeasView: React.FC<DateIdeasViewProps> = ({
 
             <div className="pt-3 border-t border-white/[0.06]">
               {confirmDelete ? (
-                <div className="flex items-center justify-between gap-2 rounded-2xl bg-rose-500/10 border border-rose-400/30 p-3">
-                  <span className="text-xs text-rose-200">Delete this idea from your wishlist?</span>
-                  <div className="flex items-center gap-2">
-                    <Button size="sm" variant="secondary" onClick={() => setConfirmDelete(false)}>
+                <div className="rounded-2xl bg-rose-500/10 border border-rose-400/30 p-3.5 space-y-2.5">
+                  <div className="space-y-0.5">
+                    <p className="text-xs font-semibold text-rose-100">Delete this idea from your wishlist?</p>
+                    {active.refDriveFileId && (
+                      <p className="text-[11px] text-rose-200/80">
+                        Move its reference image to Drive Trash or delete permanently.
+                      </p>
+                    )}
+                  </div>
+                  <div className="flex flex-wrap items-center justify-end gap-2">
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      className="!rounded-[10px]"
+                      disabled={saving}
+                      onClick={() => setConfirmDelete(false)}
+                    >
                       Keep
                     </Button>
-                    <Button size="sm" loading={saving} onClick={() => void handleDelete(active.id)}>
-                      Delete
+                    {active.refDriveFileId && (
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        className="!rounded-[10px]"
+                        loading={saving}
+                        onClick={() => void handleDelete(active.id, false)}
+                      >
+                        Move to Trash
+                      </Button>
+                    )}
+                    <Button
+                      size="sm"
+                      className="!rounded-[10px] !bg-rose-600 hover:!bg-rose-500 !text-white !border-rose-500/50"
+                      loading={saving}
+                      onClick={() => void handleDelete(active.id, true)}
+                    >
+                      Delete Permanently
                     </Button>
                   </div>
                 </div>
