@@ -314,10 +314,10 @@ export async function cleanupWorkspaceDriveDuplicates(
             OR m.id IN (SELECT image_media_id FROM wardrobe_items WHERE image_media_id IS NOT NULL)
             OR EXISTS (
               SELECT 1 FROM wardrobe_items wi
-              WHERE wi.owner_user_id = m.owner_user_id AND m.id::text = ANY(wi.image_media_ids)
+              WHERE wi.owner_user_id = m.owner_user_id AND m.id = ANY(wi.image_media_ids)
             )
             OR m.id IN (SELECT cover_media_id FROM outfits WHERE cover_media_id IS NOT NULL)
-            OR m.id IN (SELECT avatar_media_id FROM users WHERE avatar_media_id IS NOT NULL)
+            OR m.id IN (SELECT avatar_media_id FROM user_profiles WHERE avatar_media_id IS NOT NULL)
             OR m.id IN (SELECT thumb_media_id FROM date_memory_photos WHERE thumb_media_id IS NOT NULL)
             OR m.id IN (SELECT ref_thumb_media_id FROM date_ideas WHERE ref_thumb_media_id IS NOT NULL)
           )`,

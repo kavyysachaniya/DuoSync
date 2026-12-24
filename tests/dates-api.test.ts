@@ -1,5 +1,6 @@
 import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import { memoryBucket, pairedCouple, signUp, startServer } from './helpers.ts';
 import { solidPng } from './png.ts';
 
@@ -14,7 +15,7 @@ describe('Dates section API (v4.0.0)', () => {
 
   // Offline in-memory mock standing in for Google Drive v3 API (isolated per Google account token)
   const accountForToken = (at: string) =>
-    at.includes('at-new') || at.includes('rt-new') ? 'new' : 'old';
+    at.includes('cleanup') ? 'cleanup' : at.includes('at-new') || at.includes('rt-new') ? 'new' : 'old';
   const driveFolders = new Map<string, { id: string; account: string; name: string; parentId: string | null; trashed: boolean }>();
   const driveFiles = new Map<string, { id: string; account: string; name: string; mimeType: string; parents: string[]; trashed: boolean; body: Buffer }>();
   const driveCalls: string[] = [];
@@ -57,7 +58,16 @@ describe('Dates section API (v4.0.0)', () => {
         const f = driveFolders.get(folderId);
         if (f) {
           if (opts.name) f.name = opts.name;
-          if (opts.addParentId !== undefined) f.parentId = opts.addParentId;
+          if (opts.removeParentId && opts.addParentId) {
+            f.parentId = opts.addParentId;
+          } else if (opts.addParentId !== undefined) {
+            f.parentId = opts.addParentId;
+          }
+        }
+        const file = driveFiles.get(folderId);
+        if (file) {
+          if (opts.removeParentId) file.parents = file.parents.filter((p) => p !== opts.removeParentId);
+          if (opts.addParentId && !file.parents.includes(opts.addParentId)) file.parents.push(opts.addParentId);
         }
         driveCalls.push(`renameFolder:${folderId}:${opts.name ?? ''}`);
       },
@@ -67,6 +77,57 @@ describe('Dates section API (v4.0.0)', () => {
         const file = driveFiles.get(fileOrFolderId);
         if (file) file.trashed = true;
         driveCalls.push(`trash:${fileOrFolderId}`);
+      },
+      async deleteItemPermanently(_at, fileOrFolderId) {
+        driveFolders.delete(fileOrFolderId);
+        driveFiles.delete(fileOrFolderId);
+        driveCalls.push(`deletePermanent:${fileOrFolderId}`);
+      },
+      async listChildren(at, parentId, opts) {
+        const account = accountForToken(at);
+        const out: Array<{
+          id: string;
+          name: string;
+          mimeType: string;
+          size: number;
+          md5Checksum?: string;
+          parents: string[];
+          trashed: boolean;
+        }> = [];
+        const folderMime = 'application/vnd.google-apps.folder';
+        if (!opts?.mimeType || opts.mimeType === folderMime) {
+          for (const f of driveFolders.values()) {
+            if (!f.trashed && f.account === account && f.parentId === parentId) {
+              out.push({
+                id: f.id,
+                name: f.name,
+                mimeType: folderMime,
+                size: 0,
+                parents: f.parentId ? [f.parentId] : [],
+                trashed: false,
+              });
+            }
+          }
+        }
+        if (!opts?.mimeType || opts.mimeType !== folderMime) {
+          for (const file of driveFiles.values()) {
+            const matchParent = parentId ? file.parents.includes(parentId) : file.parents.length === 0;
+            if (!file.trashed && file.account === account && matchParent) {
+              if (!opts?.mimeType || file.mimeType === opts.mimeType) {
+                out.push({
+                  id: file.id,
+                  name: file.name,
+                  mimeType: file.mimeType,
+                  size: file.body.length,
+                  md5Checksum: crypto.createHash('md5').update(file.body).digest('hex'),
+                  parents: file.parents,
+                  trashed: false,
+                });
+              }
+            }
+          }
+        }
+        return out;
       },
       async initResumableUpload(_at, opts) {
         return `https://mock-drive.local/upload/${encodeURIComponent(opts.folderId)}/${encodeURIComponent(opts.fileName)}`;
@@ -94,7 +155,15 @@ describe('Dates section API (v4.0.0)', () => {
         const account = accountForToken(at);
         const f = driveFiles.get(fileId);
         if (!f || f.account !== account) return null;
-        return { id: f.id, name: f.name, mimeType: f.mimeType, size: f.body.length, parents: f.parents, trashed: f.trashed };
+        return {
+          id: f.id,
+          name: f.name,
+          mimeType: f.mimeType,
+          size: f.body.length,
+          md5Checksum: crypto.createHash('md5').update(f.body).digest('hex'),
+          parents: f.parents,
+          trashed: f.trashed,
+        };
       },
       async streamFileMedia(at, fileId) {
         const account = accountForToken(at);
@@ -1063,5 +1132,189 @@ describe('Dates section API (v4.0.0)', () => {
       reorderedRes.body.bundle.memories[0].photos.map((p: { id: string }) => p.id),
       reversedIds
     );
+  });
+
+  it('cleans up Drive duplicates & orphans across sections, cleans up purged media, and supports permanent delete in Dates', async () => {
+    const { a } = await pairedCouple(
+      srv.base,
+      { email: 'clean.her@example.com', name: 'Sneha', gender: 'female' },
+      { email: 'clean.him@example.com', name: 'Kavya', gender: 'male' }
+    );
+
+    const connRes = await a.get('/api/dates/drive/connect');
+    const authUrl = new URL(connRes.body.authUrl);
+    const state = authUrl.searchParams.get('state')!;
+    const nonceCookie = (connRes.cookies || []).find((c) => c.startsWith('duosync_drive_nonce='));
+    await fetch(`${srv.base}/api/dates/drive/callback?code=cleanup-code&state=${encodeURIComponent(state)}`, {
+      redirect: 'manual',
+      headers: nonceCookie ? { Cookie: nonceCookie } : undefined,
+    });
+
+    // 1. Create a skincare product with image -> sync to Drive -> delete product -> verify purgeMedia trashes Drive file
+    const mediaBuf = solidPng(16, 16, [120, 140, 220]);
+    const uploadProdImg = await a.post('/api/media', {
+      kind: 'skincare',
+      data: `data:image/png;base64,${mediaBuf.toString('base64')}`,
+    });
+    assert.equal(uploadProdImg.status, 201);
+    const prodImgId = uploadProdImg.body.media.id as string;
+
+    const prodRes = await a.post('/api/data/care-products', {
+      segment: 'skincare',
+      subCategory: 'Cleanser',
+      name: 'Cleanser Cleanup Test',
+      brand: 'DuoLab',
+      productType: 'Cleanser',
+      size: '150ml',
+      imageMediaId: prodImgId,
+      shared: false,
+      notes: '',
+      routineTime: 'am',
+      scheduleType: 'daily',
+      scheduledDays: [],
+      units: [],
+    });
+    assert.equal(prodRes.status, 201);
+
+    const syncRes = await a.post('/api/dates/drive/organize-sync', {});
+    assert.equal(syncRes.status, 200);
+    assert.equal(syncRes.body.synced, 1);
+
+    const [syncedMo] = (
+      await srv.pg.query('SELECT drive_file_id, drive_folder_id FROM media_objects WHERE id = $1', [prodImgId])
+    ).rows as Array<{ drive_file_id: string | null; drive_folder_id: string | null }>;
+    assert.ok(syncedMo.drive_file_id);
+    const prodDriveFileId = syncedMo.drive_file_id!;
+    const prodDriveFolderId = syncedMo.drive_folder_id!;
+
+    // Simulate duplicate copies & an orphan + duplicate sibling folder in Google Drive
+    const dupCopyId = 'drv-cleanup-dup-copy';
+    const orphanFileId = 'drv-cleanup-orphan-copy';
+    const dupFolderId = 'fld-dup-skincare';
+    driveFolders.set(dupFolderId, {
+      id: dupFolderId,
+      account: 'cleanup',
+      name: 'Skincare',
+      parentId: null,
+      trashed: false,
+    });
+    driveFiles.set(dupCopyId, {
+      id: dupCopyId,
+      account: 'cleanup',
+      name: 'Cleanser-dup.png',
+      mimeType: 'image/png',
+      parents: [prodDriveFolderId],
+      trashed: false,
+      body: Buffer.from(mediaBuf),
+    });
+    driveFiles.set(orphanFileId, {
+      id: orphanFileId,
+      account: 'cleanup',
+      name: 'old-deleted-serum.png',
+      mimeType: 'image/png',
+      parents: [prodDriveFolderId],
+      trashed: false,
+      body: solidPng(12, 12, [10, 20, 30]),
+    });
+
+    const cleanupRes = await a.post('/api/dates/drive/cleanup', { permanent: true });
+    assert.equal(cleanupRes.status, 200);
+    assert.equal(cleanupRes.body.mergedFolders, 1);
+    assert.equal(cleanupRes.body.removedDuplicates, 1);
+    assert.equal(cleanupRes.body.removedOrphans, 1);
+    assert.ok(driveFiles.has(prodDriveFileId), 'live product file should remain intact');
+    assert.ok(!driveFiles.has(dupCopyId), 'duplicate MD5 file should be removed permanently');
+    assert.ok(!driveFiles.has(orphanFileId), 'unreferenced orphan file should be removed permanently');
+    assert.ok(!driveFolders.has(dupFolderId), 'duplicate folder should be removed permanently');
+
+    // Deleting the skincare product should trigger purgeMedia -> trashes its Drive file too
+    const delProdRes = await a.del(`/api/data/care-products/${prodRes.body.product.id}`);
+    assert.equal(delProdRes.status, 200);
+    await new Promise((r) => setTimeout(r, 80));
+    assert.equal(driveFiles.get(prodDriveFileId)?.trashed, true);
+
+    // 2. Permanent delete in Dates: Photo, Idea, and Memory
+    const memRes = await a.post('/api/dates/memories', {
+      title: 'Permanent Delete Check',
+      memoryDate: '2026-12-20',
+    });
+    const memId = memRes.body.id as string;
+    const memFolderId = memRes.body.bundle.memories.find((m: { id: string }) => m.id === memId).driveFolderId as string;
+
+    const p1DriveId = 'drv-cleanup-perm-p1';
+    const p2DriveId = 'drv-cleanup-perm-p2';
+    for (const fid of [p1DriveId, p2DriveId]) {
+      driveFiles.set(fid, {
+        id: fid,
+        account: 'cleanup',
+        name: `${fid}.png`,
+        mimeType: 'image/png',
+        parents: [memFolderId],
+        trashed: false,
+        body: solidPng(14, 14, [90, 90, 90]),
+      });
+    }
+    const c1 = await a.post('/api/dates/photos/upload-complete', {
+      targetType: 'memory',
+      targetId: memId,
+      driveFileId: p1DriveId,
+      fileName: 'p1.png',
+      mimeType: 'image/png',
+      byteSize: 80,
+    });
+    const photo1Id = c1.body.uploadedPhotoId as string;
+    await a.post('/api/dates/photos/upload-complete', {
+      targetType: 'memory',
+      targetId: memId,
+      driveFileId: p2DriveId,
+      fileName: 'p2.png',
+      mimeType: 'image/png',
+      byteSize: 80,
+    });
+
+    // Permanent delete single photo
+    const delPhotoPerm = await a.del(`/api/dates/photos/${photo1Id}?permanent=true`);
+    assert.equal(delPhotoPerm.status, 200);
+    assert.ok(!driveFiles.has(p1DriveId));
+    assert.ok(driveCalls.includes(`deletePermanent:${p1DriveId}`));
+
+    // Permanent delete entire memory (folder permanently deleted)
+    const delMemPerm = await a.del(`/api/dates/memories/${memId}?permanent=true`);
+    assert.equal(delMemPerm.status, 200);
+    assert.ok(!driveFolders.has(memFolderId));
+    assert.ok(driveCalls.includes(`deletePermanent:${memFolderId}`));
+
+    // Idea permanent delete
+    const ideaRes = await a.post('/api/dates/ideas', { title: 'Permanent Idea Test' });
+    const ideaId = ideaRes.body.id as string;
+    const initIdea = await a.post('/api/dates/photos/upload-init', {
+      targetType: 'idea',
+      targetId: ideaId,
+      fileName: 'idea.png',
+      mimeType: 'image/png',
+    });
+    const ideaFolder = initIdea.body.folderId as string;
+    const ideaDriveFile = 'drv-cleanup-idea-perm';
+    driveFiles.set(ideaDriveFile, {
+      id: ideaDriveFile,
+      account: 'cleanup',
+      name: 'idea.png',
+      mimeType: 'image/png',
+      parents: [ideaFolder],
+      trashed: false,
+      body: solidPng(12, 12, [40, 40, 40]),
+    });
+    await a.post('/api/dates/photos/upload-complete', {
+      targetType: 'idea',
+      targetId: ideaId,
+      driveFileId: ideaDriveFile,
+      fileName: 'idea.png',
+      mimeType: 'image/png',
+      byteSize: 70,
+    });
+    const delIdeaPerm = await a.del(`/api/dates/ideas/${ideaId}?permanent=true`);
+    assert.equal(delIdeaPerm.status, 200);
+    assert.ok(!driveFiles.has(ideaDriveFile));
+    assert.ok(driveCalls.includes(`deletePermanent:${ideaDriveFile}`));
   });
 });
