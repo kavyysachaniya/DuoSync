@@ -1190,31 +1190,6 @@ export const NotificationInbox: React.FC<Props> = ({
                 <h2 className="text-base font-bold font-display text-white tracking-tight truncate leading-tight">
                   {headerTitle}
                 </h2>
-                {!isInDetail && tab === 'activity' && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setRevealedId(null);
-                      setShowArchivedInbox((v) => !v);
-                    }}
-                    aria-pressed={showArchivedInbox}
-                    aria-label={showArchivedInbox ? 'Show inbox notifications' : 'Show archived notifications'}
-                    title={showArchivedInbox ? 'Back to Inbox' : 'Archived notifications'}
-                    className={`hit-44 h-8 px-2.5 rounded-full border text-[11px] font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer shrink-0 ${
-                      showArchivedInbox
-                        ? 'bg-accent-500 text-zinc-950 border-accent-400'
-                        : 'bg-white/[0.05] hover:bg-white/[0.1] border-white/[0.1] text-zinc-300 hover:text-white'
-                    }`}
-                  >
-                    <Archive className="w-3.5 h-3.5" />
-                    <span>{showArchivedInbox ? 'Inbox' : 'Archive'}</span>
-                    {!showArchivedInbox && archivedCount > 0 && (
-                      <span className="px-1.5 py-0.5 rounded-full bg-white/10 text-[10px] font-mono leading-none">
-                        {archivedCount}
-                      </span>
-                    )}
-                  </button>
-                )}
               </div>
             </div>
 
@@ -1292,6 +1267,32 @@ export const NotificationInbox: React.FC<Props> = ({
                 >
                   <span className="hidden sm:inline">Read all</span>
                   <span className="sm:hidden">Read</span>
+                </button>
+              )}
+
+              {!isInDetail && tab === 'activity' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRevealedId(null);
+                    setShowArchivedInbox((v) => !v);
+                  }}
+                  aria-pressed={showArchivedInbox}
+                  aria-label={showArchivedInbox ? 'Show inbox notifications' : 'Show archived notifications'}
+                  title={showArchivedInbox ? 'Back to Inbox' : 'Archived notifications'}
+                  className={`hit-44 h-9 px-3 rounded-full border text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer shrink-0 ${
+                    showArchivedInbox
+                      ? 'bg-accent-500 text-zinc-950 border-accent-400'
+                      : 'bg-white/[0.05] hover:bg-white/[0.1] border-white/[0.1] text-zinc-200 hover:text-white'
+                  }`}
+                >
+                  <Archive className="w-3.5 h-3.5" />
+                  <span>{showArchivedInbox ? 'Inbox' : 'Archive'}</span>
+                  {!showArchivedInbox && archivedCount > 0 && (
+                    <span className="px-1.5 py-0.5 rounded-full bg-white/10 text-[10px] font-mono leading-none">
+                      {archivedCount}
+                    </span>
+                  )}
                 </button>
               )}
             </div>
