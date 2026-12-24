@@ -233,7 +233,7 @@ notificationsRouter.post(
       return { id: created.id, duplicate: false, message: resolved.message, push: created.push };
     });
     const { push, ...reply } = result;
-    if (push) await sendPush(push.to, push);
+    if (push) await sendPush(push.to, push, { category: 'fits' });
     res.status(reply.duplicate ? 200 : 201).json(reply);
   })
 );
@@ -307,7 +307,7 @@ notificationsRouter.post(
       return { id: created.id, outfitId: outfit.id as string, duplicate: false, message: resolved.message, push: created.push };
     });
     const { push, ...reply } = result;
-    if (push) await sendPush(push.to, push);
+    if (push) await sendPush(push.to, push, { category: 'fits' });
     res.status(201).json(reply);
   })
 );
@@ -580,7 +580,11 @@ const RESPONSE_PUSH: Record<Response, string> = {
 async function respondAndNotify(userId: string, id: string, response: Response, remindAt: Date | null) {
   const result = await respond(userId, id, response, remindAt);
   if (!result.duplicate) {
-    await sendPush(result.senderId, { title: 'DuoSync', body: `${result.responder} ${RESPONSE_PUSH[response]}`, url: '/?open=notifications', tag: `response:${id}` });
+    await sendPush(
+      result.senderId,
+      { title: 'DuoSync', body: `${result.responder} ${RESPONSE_PUSH[response]}`, url: '/?open=notifications', tag: `response:${id}` },
+      { category: 'fits' }
+    );
   }
   return result;
 }

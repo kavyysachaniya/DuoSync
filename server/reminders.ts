@@ -392,12 +392,16 @@ export async function sendDueCareRoutineReminders(now: Date = new Date()): Promi
     let attemptedFailed = false;
 
     if (pushReady && row.has_push) {
-      const delivery = await sendPush(row.user_id as string, {
-        title: `DuoSync · ${routineName}`,
-        body,
-        url: `/?open=skin&routine=${row.slot}`,
-        tag: `care-routine:${row.slot}`,
-      });
+      const delivery = await sendPush(
+        row.user_id as string,
+        {
+          title: `DuoSync · ${routineName}`,
+          body,
+          url: `/?open=skin&routine=${row.slot}`,
+          tag: `care-routine:${row.slot}`,
+        },
+        { category: 'skin' }
+      );
       if (delivery.sent > 0) deliveredAny = true;
       else if (delivery.failed > 0) attemptedFailed = true;
     }

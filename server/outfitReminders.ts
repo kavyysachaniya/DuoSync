@@ -19,12 +19,16 @@ export async function pushOutfitReminders(fired: FiredReminder[]): Promise<void>
   const canEmail = emailProviderConfigured();
   await Promise.all(
     fired.map(async (r) => {
-      await sendPush(r.userId, {
-        title: 'DuoSync',
-        body: `Reminder: ${r.senderName || 'your partner'}’s fit is waiting for your answer.`,
-        url: '/?open=notifications',
-        tag: 'outfit-reminder',
-      });
+      await sendPush(
+        r.userId,
+        {
+          title: 'DuoSync',
+          body: `Reminder: ${r.senderName || 'your partner'}’s fit is waiting for your answer.`,
+          url: '/?open=notifications',
+          tag: 'outfit-reminder',
+        },
+        { category: 'fits' }
+      );
       if (canEmail && r.emailEnabled && r.recipientEmail) {
         await sendEmail(outfitReminderEmail(r.recipientEmail, r.senderName, r.message || '', r.occasion));
       }

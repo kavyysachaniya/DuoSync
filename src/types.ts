@@ -422,6 +422,12 @@ export interface ReminderPreferences {
   /** HH:MM in the person's own timezone. */
   vitalsTime: string;
   timezone: string;
+  datePushAlerts?: boolean;
+  fitPushAlerts?: boolean;
+  skinPushAlerts?: boolean;
+  partnerCycleAlerts?: boolean;
+  partnerCycleEmailAlerts?: boolean;
+  chatNotificationsEnabled?: boolean;
 }
 
 export interface EmailReminderStatus {

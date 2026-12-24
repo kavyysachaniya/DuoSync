@@ -116,7 +116,9 @@ pushRouter.post(
 // ── Reminder preference ────────────────────────────────────────────────────
 async function preferencesRow(userId: string) {
   const [row] = await sql`
-    SELECT vitals_enabled, email_enabled, date_email_alerts, vitals_time, timezone
+    SELECT vitals_enabled, email_enabled, date_email_alerts, vitals_time, timezone,
+           date_push_alerts, fit_push_alerts, skin_push_alerts,
+           partner_cycle_alerts, partner_cycle_email_alerts, chat_notifications_enabled
     FROM reminder_preferences
     WHERE user_id = ${userId}`;
   return row;
@@ -129,6 +131,12 @@ function toPreferences(row: Awaited<ReturnType<typeof preferencesRow>>) {
     vitalsEnabled: Boolean(row?.vitals_enabled),
     vitalsTime: (row?.vitals_time as string) ?? '20:00',
     timezone: (row?.timezone as string) ?? 'UTC',
+    datePushAlerts: row ? row.date_push_alerts !== false : true,
+    fitPushAlerts: row ? row.fit_push_alerts !== false : true,
+    skinPushAlerts: row ? row.skin_push_alerts !== false : true,
+    partnerCycleAlerts: Boolean(row?.partner_cycle_alerts),
+    partnerCycleEmailAlerts: Boolean(row?.partner_cycle_email_alerts),
+    chatNotificationsEnabled: row ? row.chat_notifications_enabled !== false : true,
   };
 }
 
@@ -171,6 +179,12 @@ pushRouter.put(
         dateEmailsEnabled: z.boolean().optional(),
         vitalsTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'expected HH:MM').optional(),
         timezone: timezone.optional(),
+        datePushAlerts: z.boolean().optional(),
+        fitPushAlerts: z.boolean().optional(),
+        skinPushAlerts: z.boolean().optional(),
+        partnerCycleAlerts: z.boolean().optional(),
+        partnerCycleEmailAlerts: z.boolean().optional(),
+        chatNotificationsEnabled: z.boolean().optional(),
       }),
       req.body
     );
@@ -184,6 +198,12 @@ pushRouter.put(
       dateEmailsEnabled: b.dateEmailsEnabled ?? currentDateEmails,
       time: b.vitalsTime ?? current.vitalsTime,
       zone: b.timezone ?? current.timezone,
+      datePushAlerts: b.datePushAlerts ?? current.datePushAlerts,
+      fitPushAlerts: b.fitPushAlerts ?? current.fitPushAlerts,
+      skinPushAlerts: b.skinPushAlerts ?? current.skinPushAlerts,
+      partnerCycleAlerts: b.partnerCycleAlerts ?? current.partnerCycleAlerts,
+      partnerCycleEmailAlerts: b.partnerCycleEmailAlerts ?? current.partnerCycleEmailAlerts,
+      chatNotificationsEnabled: b.chatNotificationsEnabled ?? current.chatNotificationsEnabled,
     };
     // If today's time has already gone by, the first reminder is tomorrow's, not one the moment this is saved.
     const clock = localClock(new Date(), next.zone);
@@ -199,17 +219,27 @@ pushRouter.put(
       next.zone !== current.timezone;
     await sql`
       INSERT INTO reminder_preferences (
-        user_id, vitals_enabled, email_enabled, date_email_alerts, vitals_time, timezone, last_vitals_sent_on
+        user_id, vitals_enabled, email_enabled, date_email_alerts, vitals_time, timezone, last_vitals_sent_on,
+        date_push_alerts, fit_push_alerts, skin_push_alerts, partner_cycle_alerts, partner_cycle_email_alerts,
+        chat_notifications_enabled
       )
       VALUES (
         ${userId}, ${next.enabled}, ${next.emailEnabled}, ${next.dateEmailsEnabled},
-        ${next.time}, ${next.zone}, ${switched ? passed : null}
+        ${next.time}, ${next.zone}, ${switched ? passed : null},
+        ${next.datePushAlerts}, ${next.fitPushAlerts}, ${next.skinPushAlerts},
+        ${next.partnerCycleAlerts}, ${next.partnerCycleEmailAlerts}, ${next.chatNotificationsEnabled}
       )
       ON CONFLICT (user_id) DO UPDATE SET vitals_enabled = excluded.vitals_enabled,
         email_enabled = excluded.email_enabled,
         date_email_alerts = excluded.date_email_alerts,
         vitals_time = excluded.vitals_time,
         timezone = excluded.timezone,
+        date_push_alerts = excluded.date_push_alerts,
+        fit_push_alerts = excluded.fit_push_alerts,
+        skin_push_alerts = excluded.skin_push_alerts,
+        partner_cycle_alerts = excluded.partner_cycle_alerts,
+        partner_cycle_email_alerts = excluded.partner_cycle_email_alerts,
+        chat_notifications_enabled = excluded.chat_notifications_enabled,
         last_vitals_sent_on = CASE WHEN ${rearm} THEN NULL ELSE greatest(reminder_preferences.last_vitals_sent_on, excluded.last_vitals_sent_on) END,
         updated_at = now()`;
     const saved = await preferencesRow(userId);

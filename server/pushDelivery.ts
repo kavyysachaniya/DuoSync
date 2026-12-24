@@ -65,11 +65,32 @@ export interface PushOutcome {
   failed: number;
 }
 
+export interface PushSendOptions {
+  category?: 'dates' | 'fits' | 'skin';
+}
+
+export async function isPushCategoryEnabled(userId: string, category?: PushSendOptions['category']): Promise<boolean> {
+  if (!category) return true;
+  try {
+    const [pref] = await sql`
+      SELECT date_push_alerts, fit_push_alerts, skin_push_alerts
+      FROM reminder_preferences
+      WHERE user_id = ${userId}`;
+    if (!pref) return true;
+    if (category === 'dates') return pref.date_push_alerts !== false;
+    if (category === 'fits') return pref.fit_push_alerts !== false;
+    return pref.skin_push_alerts !== false;
+  } catch {
+    return true;
+  }
+}
+
 /** Sends one message to every device of `userId` that is still signed in. */
-export async function sendPush(userId: string, message: PushMessage): Promise<PushOutcome> {
+export async function sendPush(userId: string, message: PushMessage, opts?: PushSendOptions): Promise<PushOutcome> {
   const outcome: PushOutcome = { sent: 0, removed: 0, failed: 0 };
   const vapid = vapidConfig();
   if (!vapid) return outcome;
+  if (!(await isPushCategoryEnabled(userId, opts?.category))) return outcome;
   try {
     const devices = await sql`
       SELECT p.id, p.endpoint, p.p256dh, p.auth_secret FROM push_subscriptions p

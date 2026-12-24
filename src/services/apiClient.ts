@@ -488,7 +488,20 @@ export const api = {
     preferences: () =>
       request<{ preferences: ReminderPreferences; emailReminders?: EmailReminderStatus }>('GET', '/api/push/preferences'),
     savePreferences: (
-      d: Partial<Pick<ReminderPreferences, 'vitalsEnabled' | 'vitalsTime' | 'timezone'>> & {
+      d: Partial<
+        Pick<
+          ReminderPreferences,
+          | 'vitalsEnabled'
+          | 'vitalsTime'
+          | 'timezone'
+          | 'datePushAlerts'
+          | 'fitPushAlerts'
+          | 'skinPushAlerts'
+          | 'partnerCycleAlerts'
+          | 'partnerCycleEmailAlerts'
+          | 'chatNotificationsEnabled'
+        >
+      > & {
         emailEnabled?: boolean;
         dateEmailsEnabled?: boolean;
       }
@@ -577,6 +590,8 @@ export const api = {
     }) => request<{ bundle: DatesBundle }>('POST', '/api/dates/photos/replace-complete', d).then((r) => r.bundle),
     setMemoryCover: (memoryId: string, photoId: string) =>
       request<{ bundle: DatesBundle }>('PATCH', `/api/dates/memories/${memoryId}/cover`, { photoId }).then((r) => r.bundle),
+    updatePhotoCaption: (photoId: string, caption: string) =>
+      request<{ bundle: DatesBundle }>('PATCH', `/api/dates/photos/${photoId}`, { caption }).then((r) => r.bundle),
     reorderPhotos: (memoryId: string, orderedIds: string[]) =>
       request<{ bundle: DatesBundle }>('PATCH', `/api/dates/memories/${memoryId}/photos/reorder`, { orderedIds }).then(
         (r) => r.bundle

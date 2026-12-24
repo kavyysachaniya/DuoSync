@@ -1740,12 +1740,16 @@ datesRouter.post(
       ? `${outcome.senderName} asked you to pick their outfit for ${outcome.dateTitle} (${outcome.plannedDate}): "${note.trim()}"`
       : `${outcome.senderName} asked you to pick their outfit for ${outcome.dateTitle} (${outcome.plannedDate}).`;
 
-    await sendPush(outcome.partnerId, {
-      title: `${outcome.senderName} needs a fit for ${outcome.dateTitle}`,
-      body: note.trim() || `Pick or create an outfit for ${outcome.plannedDate}`,
-      url: '/?open=dates&sub=upcoming',
-      tag: `date-fit-req:${id}`,
-    }).catch(() => undefined);
+    await sendPush(
+      outcome.partnerId,
+      {
+        title: `${outcome.senderName} needs a fit for ${outcome.dateTitle}`,
+        body: note.trim() || `Pick or create an outfit for ${outcome.plannedDate}`,
+        url: '/?open=dates&sub=upcoming',
+        tag: `date-fit-req:${id}`,
+      },
+      { category: 'dates' }
+    ).catch(() => undefined);
 
     await sendDateEmailIfOptedIn(sql, outcome.partnerId, {
       subject: `Pick a fit for ${outcome.dateTitle} — DuoSync`,
@@ -1853,12 +1857,16 @@ datesRouter.put(
     });
 
     if (outcome.notifyUser) {
-      await sendPush(outcome.notifyUser, {
-        title: `${outcome.senderName} picked "${outcome.outfitName}" for you`,
-        body: `Linked to ${outcome.dateTitle}`,
-        url: '/?open=dates&sub=upcoming',
-        tag: `date-fit-link:${id}`,
-      }).catch(() => undefined);
+      await sendPush(
+        outcome.notifyUser,
+        {
+          title: `${outcome.senderName} picked "${outcome.outfitName}" for you`,
+          body: `Linked to ${outcome.dateTitle}`,
+          url: '/?open=dates&sub=upcoming',
+          tag: `date-fit-link:${id}`,
+        },
+        { category: 'dates' }
+      ).catch(() => undefined);
     }
 
     res.json({ bundle: await loadDatesBundle(sql, outcome.workspaceId, userId) });
@@ -2247,12 +2255,16 @@ datesRouter.post(
       };
     });
 
-    await sendPush(outcome.partnerId, {
-      title: `Date Invite from ${outcome.senderName}`,
-      body: `${outcome.ideaTitle} · ${outcome.notifId ? b.proposedDate : ''}`.trim(),
-      url: `/?open=notifications&notif=${outcome.notifId}`,
-      tag: `date-request:${outcome.workspaceId}`,
-    }).catch(() => undefined);
+    await sendPush(
+      outcome.partnerId,
+      {
+        title: `Date Invite from ${outcome.senderName}`,
+        body: `${outcome.ideaTitle} · ${outcome.notifId ? b.proposedDate : ''}`.trim(),
+        url: `/?open=notifications&notif=${outcome.notifId}`,
+        tag: `date-request:${outcome.workspaceId}`,
+      },
+      { category: 'dates' }
+    ).catch(() => undefined);
 
     await sendDateEmailIfOptedIn(sql, outcome.partnerId, {
       subject: `Date invite: ${outcome.ideaTitle} — DuoSync`,
@@ -2422,12 +2434,16 @@ datesRouter.post(
     });
 
     if (outcome.notifId && outcome.pushTitle) {
-      await sendPush(outcome.otherUserId, {
-        title: outcome.pushTitle,
-        body: outcome.pushBody,
-        url: outcome.notifId ? `/?open=notifications&notif=${outcome.notifId}` : '/?open=dates',
-        tag: `date-reply:${requestId}`,
-      }).catch(() => undefined);
+      await sendPush(
+        outcome.otherUserId,
+        {
+          title: outcome.pushTitle,
+          body: outcome.pushBody,
+          url: outcome.notifId ? `/?open=notifications&notif=${outcome.notifId}` : '/?open=dates',
+          tag: `date-reply:${requestId}`,
+        },
+        { category: 'dates' }
+      ).catch(() => undefined);
 
       await sendDateEmailIfOptedIn(sql, outcome.otherUserId, {
         subject: `${outcome.pushTitle} — DuoSync`,
