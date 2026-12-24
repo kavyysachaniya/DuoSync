@@ -3,7 +3,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, ExternalLink, GripVertical, MapPin, MessageCircle, Pencil, Plus, RotateCcw, Shirt, Trash2, Upload, X } from 'lucide-react';
 import { api } from '../../services/apiClient';
-import { useDatesUploadQueue } from '../../state/datesUploadQueue';
+import { MAX_DATES_UPLOAD_BATCH, useDatesUploadQueue } from '../../state/datesUploadQueue';
 import { formatShortDateLabel, formatTime12h, googleMapsSearchUrl } from '../../../shared/dates';
 import type {
   DateCustomField,
@@ -300,7 +300,9 @@ export const MemoryDetailSheet: React.FC<MemoryDetailSheetProps> = ({
   }, [open, memory, editing]);
 
   const enqueueFiles = (fileList: FileList | File[]) => {
-    const incoming = Array.from(fileList).filter((f) => f.type.startsWith('image/') || !f.type).slice(0, 10);
+    const incoming = Array.from(fileList)
+      .filter((f) => f.type.startsWith('image/') || !f.type)
+      .slice(0, MAX_DATES_UPLOAD_BATCH);
     if (incoming.length === 0) return;
 
     if (memory) {
@@ -316,9 +318,9 @@ export const MemoryDetailSheet: React.FC<MemoryDetailSheetProps> = ({
       });
       toast(`Uploading ${incoming.length} photo${incoming.length === 1 ? '' : 's'} in background`);
     } else {
-      const remaining = Math.max(0, 10 - draftPhotos.length);
+      const remaining = Math.max(0, MAX_DATES_UPLOAD_BATCH - draftPhotos.length);
       if (remaining === 0) {
-        toast('Up to 10 photos can be uploaded per batch.', 'error');
+        toast(`Up to ${MAX_DATES_UPLOAD_BATCH} photos can be uploaded per batch.`, 'error');
         return;
       }
       const batch: DraftPhoto[] = incoming.slice(0, remaining).map((file) => ({
@@ -538,7 +540,7 @@ export const MemoryDetailSheet: React.FC<MemoryDetailSheetProps> = ({
                   <p className="text-xs font-semibold text-zinc-200">
                     {drive.status === 'connected' ? 'Tap or drop photos to attach' : 'Connect Google Drive to attach photos'}
                   </p>
-                  <p className="text-[11px] text-zinc-500">Up to 10 photos · Tap to edit</p>
+                  <p className="text-[11px] text-zinc-500">Up to {MAX_DATES_UPLOAD_BATCH} photos · Tap to edit</p>
                 </button>
               ) : (
                 <div className="grid grid-cols-3 gap-2">
@@ -587,7 +589,7 @@ export const MemoryDetailSheet: React.FC<MemoryDetailSheetProps> = ({
                       </div>
                     );
                   })}
-                  {draftPhotos.length < 10 && (
+                  {draftPhotos.length < MAX_DATES_UPLOAD_BATCH && (
                     <button
                       type="button"
                       onClick={() => fileInputRef.current?.click()}

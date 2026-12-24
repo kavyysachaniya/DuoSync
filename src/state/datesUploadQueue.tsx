@@ -14,7 +14,7 @@ import {
 
 const UPLOAD_BG_TAG = 'duosync-bg-upload';
 
-export const MAX_DATES_UPLOAD_BATCH = 10;
+export const MAX_DATES_UPLOAD_BATCH = 50;
 
 export type UploadItemStatus = 'pending' | 'uploading' | 'failed';
 
