@@ -273,7 +273,7 @@ dataRouter.put(
       const { row, membership } = await writableProduct(q, userId, id, true);
       if (b.imageMediaId) await assertOwnMedia(q, userId, b.imageMediaId, 'skincare');
       if (b.imageMediaId !== undefined && row.image_media_id && row.image_media_id !== b.imageMediaId) replaced = row.image_media_id;
-      if (b.shared !== undefined && row.owner_user_id !== userId) {
+      if (b.shared !== undefined && b.shared !== row.shared && row.owner_user_id !== userId) {
         throw new HttpError(403, 'Only the owner can change sharing.', 'read_only');
       }
       const ws = sharedWorkspace(b.shared, membership);
@@ -1021,7 +1021,7 @@ dataRouter.put(
         ? normalizeMediaIdList(b.imageMediaIds, b.imageMediaId)
         : existingIds.length > 1
         ? b.imageMediaId
-          ? [b.imageMediaId, ...existingIds.filter((x) => x !== b.imageMediaId)].slice(0, 5)
+          ? [b.imageMediaId, ...existingIds.filter((x) => x !== b.imageMediaId)].slice(0, 8)
           : existingIds.slice(1)
         : normalizeMediaIdList(undefined, b.imageMediaId);
       // Photos already on a shared item stay allowed when edited by a partner; newly added ones must belong to caller.

@@ -17,11 +17,13 @@ import {
   MIN_PERIOD_LENGTH,
   addDaysUtc,
   computeCycleSummary,
+  diffDays,
   formatCycleTag,
   isValidYmd,
   validatePeriodRange,
   type CycleBundle,
 } from '../shared/cycle.js';
+import { localClock } from './reminders.js';
 
 export const cycleRouter = Router();
 
@@ -257,9 +259,34 @@ cycleRouter.post(
     const endDate = b.endDate ?? null;
     const period = await tx(async (q) => {
       await requireFemaleOwner(q, userId);
+      const [pref] = await q`SELECT timezone FROM reminder_preferences WHERE user_id = ${userId}`;
+      const tz = typeof pref?.timezone === 'string' && pref.timezone ? pref.timezone : 'Asia/Kolkata';
+      const localToday = localClock(new Date(), tz).date;
+      const utcTomorrow = addDaysUtc(new Date().toISOString().slice(0, 10), 1);
+      const maxAllowedDate = localToday > utcTomorrow ? localToday : utcTomorrow;
+      if (b.startDate > maxAllowedDate) {
+        throw new HttpError(400, 'Period start date cannot be in the future.', 'future_period_date');
+      }
+
+      const [settingsRow] = await q`SELECT average_period_length FROM user_cycle_settings WHERE user_id = ${userId}`;
+      const avgLen = Number(settingsRow?.average_period_length || DEFAULT_CYCLE_SETTINGS.averagePeriodLength);
+
       const existingRows = await q`
         SELECT * FROM user_cycle_periods WHERE user_id = ${userId} ORDER BY start_date ASC FOR UPDATE`;
       const existing = existingRows.map(toCyclePeriod);
+
+      // Auto-close older stale unclosed periods before validating/inserting a newer cycle start
+      for (const old of existing) {
+        if (old.endDate === null && old.startDate < b.startDate && diffDays(old.startDate, b.startDate) >= avgLen) {
+          const maxPossibleEnd = addDaysUtc(b.startDate, -1);
+          const inferredEnd = addDaysUtc(old.startDate, Math.max(0, avgLen - 1));
+          const closedEnd = inferredEnd <= maxPossibleEnd ? inferredEnd : maxPossibleEnd;
+          await q`
+            UPDATE user_cycle_periods SET end_date = ${closedEnd}, updated_at = now() WHERE id = ${old.id}`;
+          old.endDate = closedEnd;
+        }
+      }
+
       const problem = validatePeriodRange(b.startDate, endDate, existing);
       if (problem) {
         const isOverlap = problem.includes('overlaps');

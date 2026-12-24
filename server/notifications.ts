@@ -1179,42 +1179,6 @@ notificationsRouter.post(
   })
 );
 
-notificationsRouter.post(
-  '/:id/archive',
-  handler(async (req, res) => {
-    const userId = me(req);
-    await ensureNotificationArchiveColumn();
-    const id = parse(zUuid, req.params.id);
-    const rows = await tx(async (q) => {
-      const r = await q`UPDATE notifications SET archived_at = coalesce(archived_at, now()), read_at = coalesce(read_at, now())
-                        WHERE id = ${id} AND recipient_id = ${userId} AND deleted_at IS NULL RETURNING id`;
-      if (r[0]) await bumpUser(q, userId);
-      return r;
-    });
-    if (!rows[0]) throw new HttpError(404, 'Not found.', 'not_found');
-    res.json({ ok: true });
-  })
-);
-
-notificationsRouter.post(
-  '/:id/unarchive',
-  handler(async (req, res) => {
-    const userId = me(req);
-    await ensureNotificationArchiveColumn();
-    const id = parse(zUuid, req.params.id);
-    const rows = await tx(async (q) => {
-      const r = await q`UPDATE notifications
-                        SET archived_at = NULL,
-                            read_at = CASE WHEN type = 'thread_message' THEN NULL ELSE read_at END
-                        WHERE id = ${id} AND recipient_id = ${userId} AND deleted_at IS NULL RETURNING id`;
-      if (r[0]) await bumpUser(q, userId);
-      return r;
-    });
-    if (!rows[0]) throw new HttpError(404, 'Not found.', 'not_found');
-    res.json({ ok: true });
-  })
-);
-
 notificationsRouter.delete(
   '/threads/:id/messages/:msgId',
   handler(async (req, res) => {
@@ -1245,42 +1209,6 @@ notificationsRouter.delete(
       await bumpUser(q, userId);
       if (m.partnerId) await bumpUser(q, m.partnerId);
     });
-    res.json({ ok: true });
-  })
-);
-
-notificationsRouter.post(
-  '/:id/archive',
-  handler(async (req, res) => {
-    const userId = me(req);
-    await ensureNotificationArchiveColumn();
-    const id = parse(zUuid, req.params.id);
-    const rows = await tx(async (q) => {
-      const r = await q`UPDATE notifications SET archived_at = coalesce(archived_at, now()), read_at = coalesce(read_at, now())
-                        WHERE id = ${id} AND recipient_id = ${userId} AND deleted_at IS NULL RETURNING id`;
-      if (r[0]) await bumpUser(q, userId);
-      return r;
-    });
-    if (!rows[0]) throw new HttpError(404, 'Not found.', 'not_found');
-    res.json({ ok: true });
-  })
-);
-
-notificationsRouter.post(
-  '/:id/unarchive',
-  handler(async (req, res) => {
-    const userId = me(req);
-    await ensureNotificationArchiveColumn();
-    const id = parse(zUuid, req.params.id);
-    const rows = await tx(async (q) => {
-      const r = await q`UPDATE notifications
-                        SET archived_at = NULL,
-                            read_at = CASE WHEN type = 'thread_message' THEN NULL ELSE read_at END
-                        WHERE id = ${id} AND recipient_id = ${userId} AND deleted_at IS NULL RETURNING id`;
-      if (r[0]) await bumpUser(q, userId);
-      return r;
-    });
-    if (!rows[0]) throw new HttpError(404, 'Not found.', 'not_found');
     res.json({ ok: true });
   })
 );
