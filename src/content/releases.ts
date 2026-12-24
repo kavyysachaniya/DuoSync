@@ -8,6 +8,15 @@ export interface ReleaseHighlight {
 
 export const RELEASE_HIGHLIGHTS: ReleaseHighlight[] = [
   {
+    version: '4.3.3',
+    title: 'Dark Autofill Lock, Smooth KeyReveal Accent & Auto-Refresh Updates',
+    changes: [
+      'Blocked bright white browser :-webkit-autofill backgrounds across all dark password and form inputs.',
+      'Resolved real hex accents inside PasswordInput KeyReveal transitions for crisp React Bits animation without flash.',
+      'Added no-cache HTML revalidation and live version-check auto-refresh so installed PWAs always load the latest release.',
+    ],
+  },
+  {
     version: '4.3.2',
     title: 'Exact KeyReveal Passwords, Stacked Chat Back & Background Work Locks',
     changes: [
