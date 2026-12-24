@@ -25,6 +25,12 @@ import { buildMe } from './me.js';
 import { detachMember } from './membership.js';
 import { removeObjects } from './media.js';
 import {
+  clearDriveTokenCache,
+  driveDriver,
+  getWorkspaceDriveSession,
+  revokeDriveRefreshToken,
+} from './googleDrive.js';
+import {
   HttpError,
   REFRESH_COOKIE,
   clearRefreshCookie,
@@ -404,7 +410,7 @@ authRouter.delete(
     if (Date.now() - reauthAt.getTime() > DELETE_REAUTH_WINDOW_SECONDS * 1000) {
       throw new HttpError(403, 'Please confirm your password again before deleting your account.', 'reauth_required');
     }
-    const keys = await tx(async (q) => {
+    const cleanup = await tx(async (q) => {
       const [acct] = await q`
         SELECT coalesce(up.display_name, '') AS display_name, u.email
         FROM users u
@@ -414,12 +420,76 @@ authRouter.delete(
       if (!expectedName || confirmName !== expectedName) {
         throw new HttpError(400, 'Type your exact account name to confirm deletion.', 'name_mismatch');
       }
-      await detachMember(q, userId, 'account_deleted');
-      const media = await q`SELECT object_key FROM media_objects WHERE owner_user_id = ${userId}`;
+
+      // Capture Drive credentials & orphaned Drive file IDs before detachMember/CASCADE removes the rows.
+      const [membership] = await q`SELECT workspace_id FROM workspace_members WHERE user_id = ${userId} LIMIT 1`;
+      const preWorkspaceId = (membership?.workspace_id as string | undefined) ?? null;
+      let driveRefreshToRevoke: string | null = null;
+      if (preWorkspaceId) {
+        const [drvRow] = await q`
+          SELECT encrypted_refresh_token
+          FROM workspace_google_drive
+          WHERE workspace_id = ${preWorkspaceId}`;
+        driveRefreshToRevoke = (drvRow?.encrypted_refresh_token as string | undefined) ?? null;
+      }
+
+      const media = await q`SELECT object_key, drive_file_id FROM media_objects WHERE owner_user_id = ${userId}`;
+      const orphanDriveRows = preWorkspaceId
+        ? await q`
+            SELECT DISTINCT m.drive_file_id
+            FROM media_objects m
+            WHERE m.owner_user_id = ${userId}
+              AND m.drive_file_id IS NOT NULL
+              AND NOT EXISTS (
+                SELECT 1 FROM date_memory_photos p
+                WHERE p.drive_file_id = m.drive_file_id AND p.trashed_at IS NULL
+              )
+              AND NOT EXISTS (
+                SELECT 1 FROM date_ideas i WHERE i.ref_drive_file_id = m.drive_file_id
+              )
+              AND NOT EXISTS (
+                SELECT 1 FROM media_objects m2
+                WHERE m2.owner_user_id <> ${userId} AND m2.drive_file_id = m.drive_file_id
+              )`
+        : [];
+
+      const detached = await detachMember(q, userId, 'account_deleted');
+      if (detached?.workspaceId && detached.partnerId) {
+        // Reveal any upcoming surprises created by the deleted user so the surviving partner isn't locked out.
+        await q`
+          UPDATE upcoming_dates
+          SET is_surprise = false, updated_at = now()
+          WHERE workspace_id = ${detached.workspaceId}
+            AND created_by = ${userId}
+            AND is_surprise = true
+            AND status <> 'completed'`;
+      }
+
       await q`DELETE FROM users WHERE id = ${userId}`; // media rows cascade
-      return media.map((m) => m.object_key as string);
+      return {
+        keys: media.map((m) => m.object_key as string),
+        workspaceId: detached?.workspaceId ?? preWorkspaceId,
+        hadPartner: Boolean(detached?.partnerId),
+        driveRefreshToRevoke: !detached?.partnerId ? driveRefreshToRevoke : null,
+        orphanDriveFileIds: detached?.partnerId ? orphanDriveRows.map((r) => String(r.drive_file_id)) : [],
+      };
     });
-    await removeObjects(keys); // stored files go with the account
+
+    await removeObjects(cleanup.keys); // stored files go with the account
+    if (cleanup.workspaceId && !cleanup.hadPartner) {
+      clearDriveTokenCache(cleanup.workspaceId);
+      if (cleanup.driveRefreshToRevoke) {
+        await revokeDriveRefreshToken(cleanup.driveRefreshToRevoke);
+      }
+    } else if (cleanup.workspaceId && cleanup.orphanDriveFileIds.length > 0) {
+      const sess = await getWorkspaceDriveSession(cleanup.workspaceId).catch(() => null);
+      if (sess) {
+        const drv = driveDriver();
+        await Promise.allSettled(
+          cleanup.orphanDriveFileIds.map((fileId) => drv.trashItem(sess.accessToken, fileId))
+        );
+      }
+    }
     clearRefreshCookie(res);
     res.json({ ok: true });
   })
