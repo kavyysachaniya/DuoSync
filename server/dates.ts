@@ -318,8 +318,11 @@ async function loadDatesBundle(q: Sql, workspaceId: string, viewerUserId?: strin
       FROM workspace_google_drive WHERE workspace_id = ${workspaceId}`,
     q`SELECT * FROM date_memories WHERE workspace_id = ${workspaceId}
       ORDER BY memory_date DESC, created_at DESC`,
-    q`SELECT * FROM date_memory_photos WHERE workspace_id = ${workspaceId}
-      ORDER BY sort_order ASC, created_at ASC`,
+    q`SELECT p.*, up.display_name AS uploaded_by_name
+      FROM date_memory_photos p
+      LEFT JOIN user_profiles up ON up.user_id = p.uploaded_by
+      WHERE p.workspace_id = ${workspaceId}
+      ORDER BY p.sort_order ASC, p.created_at ASC`,
     q`SELECT u.*,
         (SELECT m.id FROM date_memories m WHERE m.source_upcoming_id = u.id LIMIT 1) AS linked_memory_id
       FROM upcoming_dates u
@@ -462,6 +465,8 @@ async function loadDatesBundle(q: Sql, workspaceId: string, viewerUserId?: strin
       id: r.id as string,
       memoryId: mid,
       uploadedBy: (r.uploaded_by as string | null) ?? null,
+      uploadedByName: (r.uploaded_by_name as string | null) ?? null,
+      caption: (r.caption as string) || '',
       driveFileId: r.drive_file_id as string,
       fileName: (r.file_name as string) || 'photo.jpg',
       mimeType: (r.mime_type as string) || 'image/jpeg',
@@ -1343,6 +1348,29 @@ datesRouter.delete(
     }
 
     res.json({ bundle: await loadDatesBundle(sql, outcome.workspaceId, userId) });
+  })
+);
+
+datesRouter.patch(
+  '/photos/:photoId',
+  handler(async (req, res) => {
+    const userId = me(req);
+    const photoId = parse(zUuid, req.params.photoId);
+    const b = parse(z.object({ caption: z.string().trim().max(500) }), req.body);
+
+    const workspaceId = await tx(async (q) => {
+      const m = await requireMembership(userId, null, q);
+      const [updated] = await q`
+        UPDATE date_memory_photos
+        SET caption = ${b.caption}, updated_at = now()
+        WHERE id = ${photoId} AND workspace_id = ${m.workspaceId}
+        RETURNING id`;
+      if (!updated) throw new HttpError(404, 'Photo not found.', 'not_found');
+      await bumpWorkspace(q, m.workspaceId);
+      return m.workspaceId;
+    });
+
+    res.json({ bundle: await loadDatesBundle(sql, workspaceId, userId) });
   })
 );
 

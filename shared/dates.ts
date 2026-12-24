@@ -95,6 +95,8 @@ export interface DateMemoryPhotoDoc {
   id: string;
   memoryId: string;
   uploadedBy: string | null;
+  uploadedByName?: string | null;
+  caption?: string;
   driveFileId: string;
   fileName: string;
   mimeType: string;
