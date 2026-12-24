@@ -47,6 +47,15 @@ export const SkinFilterSheet: React.FC<SkinFilterSheetProps> = ({
   useScrollLock(isOpen);
 
   useEffect(() => {
+    if (!isOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [isOpen, onClose]);
+
+  useEffect(() => {
     if (isOpen) {
       setTempRoutine(routineFilter);
       setTempStock(stockFilter);
@@ -89,7 +98,17 @@ export const SkinFilterSheet: React.FC<SkinFilterSheetProps> = ({
             transition={spring.sheet}
             className="relative z-10 w-full max-w-md rounded-t-[28px] sm:rounded-[28px] bg-[#0E0E13] border border-white/[0.12] p-5 sm:p-6 space-y-5 max-h-[85vh] overflow-y-auto no-scrollbar shadow-2xl"
           >
-            <div className="flex items-center justify-between pb-1 border-b border-white/[0.06]">
+            <div
+              onTouchStart={(e) => {
+                if (e.touches.length === 1) (e.currentTarget as HTMLDivElement).dataset.sy = String(e.touches[0].clientY);
+              }}
+              onTouchEnd={(e) => {
+                const startY = Number((e.currentTarget as HTMLDivElement).dataset.sy || 0);
+                delete (e.currentTarget as HTMLDivElement).dataset.sy;
+                if (startY && (e.changedTouches[0]?.clientY ?? 0) - startY > 68) onClose();
+              }}
+              className="flex items-center justify-between pb-1 border-b border-white/[0.06]"
+            >
               <div>
                 <h3 className="text-base font-semibold text-white">Filter Products</h3>
                 <p className="text-xs text-white/60 mt-0.5">Filter by routine and bottle stock</p>

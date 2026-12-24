@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ArrowLeft, Bell, Check, ChevronDown, Clock, Moon, RotateCcw, Settings2, Star, Sun } from 'lucide-react';
-import { AnimatePresence, motion } from 'motion/react';
+import { AnimatePresence, animate, motion, useMotionValue } from 'motion/react';
 import {
   CARE_WEEKDAY_NAMES,
   addDaysToYmd,
@@ -129,12 +129,30 @@ export const CareChecklistSheet: React.FC<CareChecklistSheetProps> = ({
 
   const [draft, setDraft] = useState<CareRoutineSchedule>(() => fallbackSchedule('night'));
   const [saving, setSaving] = useState(false);
+  const swipeX = useMotionValue(0);
+  const edgeSwipeRef = useRef<{ x0: number; y0: number; active: boolean } | null>(null);
 
   useScrollLock(open);
   useBackLayer(open && !saving, () => {
     if (view === 'settings') setView('checklist');
     else onClose();
   });
+
+  useEffect(() => {
+    swipeX.set(0);
+    edgeSwipeRef.current = null;
+  }, [open, view, swipeX]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || saving) return;
+      if (view === 'settings') setView('checklist');
+      else onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, saving, view, onClose]);
   const [pushSubscribed, setPushSubscribed] = useState(true);
   const [enablingPush, setEnablingPush] = useState(false);
 
@@ -452,10 +470,50 @@ export const CareChecklistSheet: React.FC<CareChecklistSheetProps> = ({
           role="dialog"
           aria-modal="true"
           aria-label={titleText}
+          style={{ x: swipeX }}
           initial={reduced ? { opacity: 0 } : { opacity: 0, x: 28 }}
           animate={{ opacity: 1, x: 0 }}
           exit={reduced ? { opacity: 0 } : { opacity: 0, x: 24 }}
           transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+          onTouchStart={(e) => {
+            if (saving || reduced || e.touches.length !== 1) {
+              edgeSwipeRef.current = null;
+              return;
+            }
+            const t = e.touches[0];
+            edgeSwipeRef.current = t.clientX <= 28 ? { x0: t.clientX, y0: t.clientY, active: false } : null;
+          }}
+          onTouchMove={(e) => {
+            const g = edgeSwipeRef.current;
+            if (!g || saving || e.touches.length !== 1) return;
+            const dx = e.touches[0].clientX - g.x0;
+            const dy = Math.abs(e.touches[0].clientY - g.y0);
+            if (!g.active) {
+              if (Math.abs(dx) < 10 && dy < 10) return;
+              if (dx > 0 && dx > dy * 1.15) g.active = true;
+              else {
+                edgeSwipeRef.current = null;
+                return;
+              }
+            }
+            if (g.active) swipeX.set(Math.max(0, dx * 0.92));
+          }}
+          onTouchEnd={() => {
+            const g = edgeSwipeRef.current;
+            edgeSwipeRef.current = null;
+            const dx = swipeX.get();
+            if (g?.active && dx > 86 && !saving) {
+              swipeX.set(0);
+              if (view === 'settings') setView('checklist');
+              else onClose();
+            } else {
+              animate(swipeX, 0, spring.swipe);
+            }
+          }}
+          onTouchCancel={() => {
+            edgeSwipeRef.current = null;
+            animate(swipeX, 0, spring.swipe);
+          }}
           className="fixed inset-0 z-50 bg-black text-zinc-100 flex flex-col"
         >
           {/* Sticky Top Bar */}

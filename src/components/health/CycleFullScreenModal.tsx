@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { AnimatePresence, motion } from 'motion/react';
+import { AnimatePresence, animate, motion, useMotionValue } from 'motion/react';
 import {
   Activity,
   BarChart3,
@@ -158,6 +158,8 @@ export const CycleFullScreenModal: React.FC<CycleFullScreenModalProps> = ({
   const [careSentNotice, setCareSentNotice] = useState(false);
   const [alertsBusy, setAlertsBusy] = useState(false);
   const careFoldRef = useRef<FoldSendHandle>(null);
+  const studioSwipeX = useMotionValue(0);
+  const studioEdgeRef = useRef<{ x0: number; y0: number; active: boolean } | null>(null);
 
   // Track tab draft state for selectedDate
   const selectedDayLog = useMemo(
@@ -196,7 +198,24 @@ export const CycleFullScreenModal: React.FC<CycleFullScreenModalProps> = ({
     onClose();
   };
 
-  useBackLayer(open, handleClose, !savingTrack);
+  useBackLayer(open && !showPastForm, handleClose, !savingTrack);
+  useBackLayer(open && showPastForm, () => setShowPastForm(false));
+
+  useEffect(() => {
+    studioSwipeX.set(0);
+    studioEdgeRef.current = null;
+  }, [open, studioSwipeX]);
+
+  useEffect(() => {
+    if (!open || settingsOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (showPastForm) setShowPastForm(false);
+      else if (!savingTrack) handleClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, settingsOpen, showPastForm, savingTrack]);
 
   useEffect(() => {
     if (!open) return;
@@ -517,8 +536,47 @@ export const CycleFullScreenModal: React.FC<CycleFullScreenModalProps> = ({
           animate={{ opacity: 1, y: 0, scale: 1 }}
           exit={{ opacity: 0, y: 28, scale: 0.97 }}
           transition={spring.modal}
+          onTouchStart={(e) => {
+            if (settingsOpen || savingTrack || e.touches.length !== 1) {
+              studioEdgeRef.current = null;
+              return;
+            }
+            const t = e.touches[0];
+            studioEdgeRef.current = t.clientX <= 28 ? { x0: t.clientX, y0: t.clientY, active: false } : null;
+          }}
+          onTouchMove={(e) => {
+            const g = studioEdgeRef.current;
+            if (!g || e.touches.length !== 1) return;
+            const dx = e.touches[0].clientX - g.x0;
+            const dy = Math.abs(e.touches[0].clientY - g.y0);
+            if (!g.active) {
+              if (Math.abs(dx) < 10 && dy < 10) return;
+              if (dx > 0 && dx > dy * 1.15) g.active = true;
+              else {
+                studioEdgeRef.current = null;
+                return;
+              }
+            }
+            if (g.active) studioSwipeX.set(Math.max(0, dx * 0.92));
+          }}
+          onTouchEnd={() => {
+            const g = studioEdgeRef.current;
+            studioEdgeRef.current = null;
+            const dx = studioSwipeX.get();
+            if (g?.active && dx > 86) {
+              studioSwipeX.set(0);
+              if (showPastForm) setShowPastForm(false);
+              else handleClose();
+            } else {
+              animate(studioSwipeX, 0, spring.swipe);
+            }
+          }}
+          onTouchCancel={() => {
+            studioEdgeRef.current = null;
+            animate(studioSwipeX, 0, spring.swipe);
+          }}
           className="fixed inset-0 z-50 bg-black text-zinc-100 flex flex-col overflow-hidden"
-          style={{ paddingTop: 'var(--sat)', paddingBottom: 'var(--sab)' }}
+          style={{ x: studioSwipeX, paddingTop: 'var(--sat)', paddingBottom: 'var(--sab)' }}
         >
           {/* Top Bar */}
           <header className="shrink-0 h-14 px-3 sm:px-5 border-b border-white/[0.06] bg-black/95 backdrop-blur-md flex items-center justify-between gap-2">

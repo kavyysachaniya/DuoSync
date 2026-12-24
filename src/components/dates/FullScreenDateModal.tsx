@@ -62,6 +62,15 @@ export const FullScreenDateModal: React.FC<FullScreenDateModalProps> = ({
     gestureRef.current = null;
   }, [open, title, swipeX]);
 
+  useEffect(() => {
+    if (!open || !dismissible) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, dismissible, onClose]);
+
   if (typeof document === 'undefined') return null;
 
   return createPortal(

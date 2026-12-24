@@ -568,6 +568,21 @@ export const NotificationInbox: React.FC<Props> = ({
   useBackLayer(open && !isInDetail && !showArchivedInbox && !avatarExpanded, onClose);
   useBackLayer(open && isInDetail && !avatarExpanded, leaveDetail);
 
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (avatarExpanded) setAvatarExpanded(false);
+      else if (confirmDeleteOpen) setConfirmDeleteOpen(false);
+      else if (themePickerOpen) setThemePickerOpen(false);
+      else if (isInDetail) leaveDetail();
+      else if (showArchivedInbox) setShowArchivedInbox(false);
+      else onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, avatarExpanded, confirmDeleteOpen, themePickerOpen, isInDetail, showArchivedInbox, leaveDetail, onClose]);
+
   const markRead = async (n: ApiNotification) => {
     if (n.read) return;
     setItems((prev) => prev?.map((x) => (x.id === n.id ? { ...x, read: true } : x)) ?? prev);
@@ -1019,6 +1034,7 @@ export const NotificationInbox: React.FC<Props> = ({
   const onTouchEnd = () => {
     if (swipeDx > 82) {
       if (isInDetail) leaveDetail();
+      else if (showArchivedInbox) setShowArchivedInbox(false);
       else onClose();
     }
     swipeStartRef.current = null;

@@ -1,8 +1,8 @@
 import React, { useEffect, useId, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { AnimatePresence, motion } from 'motion/react';
+import { AnimatePresence, animate, motion, useMotionValue } from 'motion/react';
 import { X } from 'lucide-react';
-import { backdrop, sheetVariants } from '../../design/motion';
+import { backdrop, sheetVariants, spring } from '../../design/motion';
 import { useIsDesktop, useReduced, useScrollLock } from '../../design/hooks';
 import { useBackLayer } from '../../design/backStack';
 
@@ -47,8 +47,15 @@ export const Sheet: React.FC<SheetProps> = ({
   const reduced = useReduced();
   const titleId = useId();
   const panelRef = useRef<HTMLDivElement>(null);
+  const dragY = useMotionValue(0);
+  const touchSwipeRef = useRef<{ x0: number; y0: number; active: boolean } | null>(null);
   useScrollLock(open);
   useBackLayer(open, onClose, dismissible);
+
+  useEffect(() => {
+    dragY.set(0);
+    touchSwipeRef.current = null;
+  }, [open, dragY]);
 
   // Kept in a ref so a parent re-render (e.g. a background sync) never re-runs the effect and steals input focus.
   const latest = useRef({ onClose, dismissible });
@@ -93,14 +100,43 @@ export const Sheet: React.FC<SheetProps> = ({
             role="dialog"
             aria-modal="true"
             aria-labelledby={titleId}
+            style={!isDesktop ? { y: dragY } : undefined}
             variants={sheetVariants(isDesktop, reduced)}
             initial="hidden"
             animate="show"
             exit="exit"
             className={`relative w-full ${WIDTH[size]} max-h-[92dvh] sm:max-h-[88dvh] flex flex-col rounded-t-[28px] sm:rounded-[28px] bg-[#0A0A0F] border border-white/10 text-zinc-100 shadow-2xl outline-none overflow-hidden will-change-transform`}
           >
-            <div className="sm:hidden mx-auto mt-2.5 h-1 w-9 rounded-full bg-white/15 shrink-0" aria-hidden />
-            <header className="shrink-0 flex items-start justify-between gap-3 px-5 pt-4 pb-3">
+            <div
+              onTouchStart={(e) => {
+                if (isDesktop || !dismissible || reduced || e.touches.length !== 1) return;
+                touchSwipeRef.current = { x0: e.touches[0].clientX, y0: e.touches[0].clientY, active: true };
+              }}
+              onTouchMove={(e) => {
+                const s = touchSwipeRef.current;
+                if (!s?.active || isDesktop || !dismissible || e.touches.length !== 1) return;
+                const dy = e.touches[0].clientY - s.y0;
+                const dx = Math.abs(e.touches[0].clientX - s.x0);
+                if (dy > 8 && dy > dx * 1.1) dragY.set(dy);
+              }}
+              onTouchEnd={() => {
+                const s = touchSwipeRef.current;
+                touchSwipeRef.current = null;
+                if (!s?.active) return;
+                if (dragY.get() > 76 && dismissible) {
+                  dragY.set(0);
+                  onClose();
+                } else {
+                  animate(dragY, 0, spring.swipe);
+                }
+              }}
+              onTouchCancel={() => {
+                touchSwipeRef.current = null;
+                animate(dragY, 0, spring.swipe);
+              }}
+            >
+              <div className="sm:hidden mx-auto mt-2.5 h-1 w-9 rounded-full bg-white/15 shrink-0" aria-hidden />
+              <header className="shrink-0 flex items-start justify-between gap-3 px-5 pt-4 pb-3">
               <div className="min-w-0 flex-1">
                 {eyebrow && <p className="text-[11px] font-semibold uppercase tracking-wider text-accent-400">{eyebrow}</p>}
                 <h2 id={titleId} className="text-lg sm:text-xl font-semibold text-white text-balance leading-snug">
@@ -122,6 +158,7 @@ export const Sheet: React.FC<SheetProps> = ({
                 )}
               </div>
             </header>
+            </div>
             <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-5 pb-5 space-y-4">{children}</div>
             {footer && (
               <footer className="shrink-0 border-t border-white/10 bg-[#0A0A0F] px-5 pt-3 pb-[max(1rem,env(safe-area-inset-bottom,0px))]">

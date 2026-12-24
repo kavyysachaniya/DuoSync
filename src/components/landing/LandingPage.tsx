@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   motion,
   AnimatePresence,
@@ -45,6 +45,15 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onAuthSuccess }) => {
 
   const [withCode, setWithCode] = useState(false);
   useBackLayer(authModalOpen, () => setAuthModalOpen(false));
+
+  useEffect(() => {
+    if (!authModalOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setAuthModalOpen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [authModalOpen]);
 
   const openAuth = (mode: 'signin' | 'signup', haveCode = false) => {
     setWithCode(haveCode);
@@ -143,6 +152,9 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onAuthSuccess }) => {
             role="dialog"
             aria-modal="true"
             aria-label="Account Access"
+            onClick={(e) => {
+              if (e.target === e.currentTarget) setAuthModalOpen(false);
+            }}
             className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md overflow-y-auto no-scrollbar"
           >
             <motion.div

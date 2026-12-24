@@ -173,8 +173,17 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
     setPreviewSummary(false);
   }, [profile.slot]);
   const effectiveReadOnly = readOnly || previewSummary;
-  useBackLayer(isGoalsOpen && !readOnly, () => setIsGoalsOpen(false));
+  useBackLayer(isGoalsOpen && !readOnly, () => setIsGoalsOpen(false), savingField !== 'goals');
   useScrollLock(isGoalsOpen && !readOnly);
+
+  useEffect(() => {
+    if (!isGoalsOpen || readOnly) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && savingField !== 'goals') setIsGoalsOpen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [isGoalsOpen, readOnly, savingField]);
   const [goalName, setGoalName] = useState(profile.name);
   const [goalWeightUnit, setGoalWeightUnit] = useState<'kg' | 'lbs'>(profile.weightUnit);
   const [goalTargetWeight, setGoalTargetWeight] = useState(String(profile.targetWeight));
@@ -1426,10 +1435,29 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
       {isGoalsOpen &&
         !readOnly &&
         createPortal(
-          <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/75 backdrop-blur-sm p-0 sm:p-4">
+          <div
+            onClick={(e) => {
+              if (e.target === e.currentTarget && savingField !== 'goals') setIsGoalsOpen(false);
+            }}
+            className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/75 backdrop-blur-sm p-0 sm:p-4"
+          >
             <div className="w-full sm:max-w-md max-h-[90dvh] flex flex-col rounded-t-3xl sm:rounded-3xl bg-[#0A0A0F] border border-white/10 text-zinc-100 shadow-2xl overflow-hidden">
             {/* Modal Header */}
-            <div className="shrink-0 p-4 sm:p-5 pb-3 border-b border-white/10 bg-[#0A0A0F]">
+            <div
+              onTouchStart={(e) => {
+                if (savingField === 'goals' || e.touches.length !== 1) return;
+                (e.currentTarget as HTMLDivElement).dataset.sy = String(e.touches[0].clientY);
+              }}
+              onTouchEnd={(e) => {
+                const startY = Number((e.currentTarget as HTMLDivElement).dataset.sy || 0);
+                delete (e.currentTarget as HTMLDivElement).dataset.sy;
+                const endY = e.changedTouches[0]?.clientY ?? 0;
+                if (startY && endY - startY > 72 && savingField !== 'goals') {
+                  setIsGoalsOpen(false);
+                }
+              }}
+              className="shrink-0 p-4 sm:p-5 pb-3 border-b border-white/10 bg-[#0A0A0F]"
+            >
               <div className="w-10 h-1 bg-zinc-700 rounded-full mx-auto mb-3 sm:hidden" />
               <div className="flex items-center justify-between">
                 <div>
