@@ -250,11 +250,12 @@ const realDriveDriver: DriveStorageDriver = {
 
   async ensureFolder(accessToken, name, parentId) {
     const safeName = name.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+    const safeParent = parentId ? parentId.replace(/\\/g, '\\\\').replace(/'/g, "\\'") : null;
     const qParts = [
       `mimeType='${DRIVE_FOLDER_MIME}'`,
       'trashed=false',
       `name='${safeName}'`,
-      parentId ? `'${parentId}' in parents` : `'root' in parents`,
+      safeParent ? `'${safeParent}' in parents` : `'root' in parents`,
     ];
     const searchUrl = `${DRIVE_API_BASE}/files?${new URLSearchParams({
       q: qParts.join(' and '),
@@ -321,7 +322,8 @@ const realDriveDriver: DriveStorageDriver = {
   },
 
   async listChildren(accessToken, parentId, opts) {
-    const qParts = ['trashed=false', parentId ? `'${parentId}' in parents` : `'root' in parents`];
+    const safeParent = parentId ? parentId.replace(/\\/g, '\\\\').replace(/'/g, "\\'") : null;
+    const qParts = ['trashed=false', safeParent ? `'${safeParent}' in parents` : `'root' in parents`];
     if (opts?.mimeType) {
       const safeMime = opts.mimeType.replace(/'/g, "\\'");
       qParts.push(`mimeType='${safeMime}'`);
@@ -370,6 +372,7 @@ const realDriveDriver: DriveStorageDriver = {
         name: opts.fileName,
         parents: [opts.folderId],
       }),
+      signal: AbortSignal.timeout(DRIVE_FETCH_TIMEOUT_MS),
     });
     if (!resp.ok) {
       const text = await resp.text();
@@ -396,6 +399,7 @@ const realDriveDriver: DriveStorageDriver = {
         method: 'PATCH',
         headers,
         body: JSON.stringify({ mimeType: opts.mimeType }),
+        signal: AbortSignal.timeout(DRIVE_FETCH_TIMEOUT_MS),
       }
     );
     if (!resp.ok) {
@@ -547,10 +551,17 @@ export async function getWorkspaceDriveSession(
   }
 
   try {
-    const refreshed = await driveDriver().refreshAccessToken(refreshToken);
-    accessTokenCache.set(workspaceId, {
-      token: refreshed.accessToken,
-      expiresAt: Date.now() + refreshed.expiresIn * 1000,
+    const refreshed = await withWorkspaceDriveLock(`refresh:${workspaceId}`, async () => {
+      const again = accessTokenCache.get(workspaceId);
+      if (again && again.expiresAt > Date.now() + 60_000) {
+        return { accessToken: again.token, expiresIn: Math.ceil((again.expiresAt - Date.now()) / 1000) };
+      }
+      const next = await driveDriver().refreshAccessToken(refreshToken);
+      accessTokenCache.set(workspaceId, {
+        token: next.accessToken,
+        expiresAt: Date.now() + next.expiresIn * 1000,
+      });
+      return next;
     });
     return {
       accessToken: refreshed.accessToken,
@@ -563,7 +574,7 @@ export async function getWorkspaceDriveSession(
   } catch (err: any) {
     if (err?.isAuthErr) {
       accessTokenCache.delete(workspaceId);
-      await q`
+      await sql`
         UPDATE workspace_google_drive
         SET status = 'needs_reauth', last_error = ${String(err.message || 'Authorization revoked')}, updated_at = now()
         WHERE workspace_id = ${workspaceId}`;

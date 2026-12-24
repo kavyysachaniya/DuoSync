@@ -743,6 +743,14 @@ datesRouter.post(
         SET drive_file_id = NULL, drive_folder_id = NULL
         FROM workspace_members wm
         WHERE wm.user_id = mo.owner_user_id AND wm.workspace_id = ${m.workspaceId}`;
+      await q`
+        UPDATE date_memories
+        SET drive_folder_id = NULL, updated_at = now()
+        WHERE workspace_id = ${m.workspaceId} AND drive_folder_id IS NOT NULL`;
+      await q`
+        UPDATE date_ideas
+        SET ref_drive_folder_id = NULL, updated_at = now()
+        WHERE workspace_id = ${m.workspaceId} AND ref_drive_folder_id IS NOT NULL`;
       await bumpWorkspace(q, m.workspaceId);
       return { workspaceId: m.workspaceId, encryptedToken: (removed?.encrypted_refresh_token as string | undefined) ?? null };
     });
@@ -974,25 +982,25 @@ datesRouter.post(
           (mem.drive_folder_id as string | null) ?? null
         )) || '';
     } else {
-      const [idea] = await sql`
-        SELECT id, title, ref_drive_folder_id FROM date_ideas
-        WHERE id = ${b.targetId} AND workspace_id = ${m.workspaceId}`;
-      if (!idea) throw new HttpError(404, 'Date idea not found.', 'not_found');
-      if (idea.status === 'scheduled') {
-        throw new HttpError(409, 'This date idea is already scheduled.', 'already_scheduled');
-      }
-      const existing = (idea.ref_drive_folder_id as string | null) ?? null;
-      if (existing) {
-        folderId = existing;
-      } else {
+      folderId = await withWorkspaceDriveLock(`idea-folder:${b.targetId}`, async () => {
+        const [idea] = await sql`
+          SELECT id, title, status, ref_drive_folder_id FROM date_ideas
+          WHERE id = ${b.targetId} AND workspace_id = ${m.workspaceId}`;
+        if (!idea) throw new HttpError(404, 'Date idea not found.', 'not_found');
+        if (idea.status === 'scheduled') {
+          throw new HttpError(409, 'This date idea is already scheduled.', 'already_scheduled');
+        }
+        const existing = (idea.ref_drive_folder_id as string | null) ?? null;
+        if (existing) return existing;
         const { accessToken, ideasFolderId } = await ensureIdeasFolder(m.workspaceId);
-        folderId = await driveDriver().ensureFolder(
+        const createdId = await driveDriver().ensureFolder(
           accessToken,
           folderLabelWithId(String(idea.title || ''), 'Date Idea', b.targetId),
           ideasFolderId
         );
-        await sql`UPDATE date_ideas SET ref_drive_folder_id = ${folderId}, updated_at = now() WHERE id = ${b.targetId}`;
-      }
+        await sql`UPDATE date_ideas SET ref_drive_folder_id = ${createdId}, updated_at = now() WHERE id = ${b.targetId}`;
+        return createdId;
+      });
     }
 
     const origin = trustedOrigin(req.headers.origin);
@@ -1061,6 +1069,7 @@ datesRouter.post(
     let uploadedPhotoId: string | null = null;
     let oldIdeaThumbId: string | null = null;
     let oldIdeaDriveFileId: string | null = null;
+    let duplicateThumbToPurge: string | null = null;
 
     try {
       await tx(async (q) => {
@@ -1077,7 +1086,7 @@ datesRouter.post(
             WHERE memory_id = ${b.targetId} AND drive_file_id = ${meta.id} LIMIT 1`;
           if (existingPhoto) {
             uploadedPhotoId = existingPhoto.id as string;
-            if (thumbId) await purgeMedia([thumbId]).catch(() => undefined);
+            duplicateThumbToPurge = thumbId;
             return;
           }
           const [ord] = await q`
@@ -1099,16 +1108,16 @@ datesRouter.post(
           }
         } else {
           const [idea] = await q`
-            SELECT id, ref_drive_folder_id, ref_drive_file_id, ref_thumb_media_id FROM date_ideas
+            SELECT id, status, ref_drive_folder_id, ref_drive_file_id, ref_thumb_media_id FROM date_ideas
             WHERE id = ${b.targetId} AND workspace_id = ${m.workspaceId} FOR UPDATE`;
           if (!idea) throw new HttpError(404, 'Date idea not found.', 'not_found');
-      if (idea.status === 'scheduled') {
-        throw new HttpError(409, 'This date idea is already scheduled.', 'already_scheduled');
-      }
+          if (idea.status === 'scheduled') {
+            throw new HttpError(409, 'This date idea is already scheduled.', 'already_scheduled');
+          }
           if (idea.ref_drive_folder_id && meta.parents.length > 0 && !meta.parents.includes(idea.ref_drive_folder_id as string)) {
             throw new HttpError(403, 'Drive file does not belong to this idea folder.', 'folder_mismatch');
           }
-          oldIdeaThumbId = thumbId ? ((idea.ref_thumb_media_id as string | null) ?? null) : null;
+          oldIdeaThumbId = (idea.ref_thumb_media_id as string | null) ?? null;
           oldIdeaDriveFileId =
             idea.ref_drive_file_id && idea.ref_drive_file_id !== meta.id
               ? (idea.ref_drive_file_id as string)
@@ -1116,7 +1125,7 @@ datesRouter.post(
           await q`
             UPDATE date_ideas
             SET ref_drive_file_id = ${meta.id},
-                ref_thumb_media_id = coalesce(${thumbId}, ref_thumb_media_id),
+                ref_thumb_media_id = ${thumbId},
                 ref_photo_version = ref_photo_version + 1,
                 updated_at = now()
             WHERE id = ${b.targetId}`;
@@ -1128,6 +1137,7 @@ datesRouter.post(
       throw err;
     }
 
+    if (duplicateThumbToPurge) await purgeMedia([duplicateThumbToPurge]).catch(() => undefined);
     if (oldIdeaThumbId) await purgeMedia([oldIdeaThumbId]).catch(() => undefined);
     if (oldIdeaDriveFileId) {
       await driveDriver().trashItem(session.accessToken, oldIdeaDriveFileId).catch(() => undefined);
@@ -1162,9 +1172,12 @@ datesRouter.post(
       driveFileId = photo.drive_file_id as string;
     } else {
       const [idea] = await sql`
-        SELECT ref_drive_file_id FROM date_ideas
+        SELECT status, ref_drive_file_id FROM date_ideas
         WHERE id = ${b.targetId} AND workspace_id = ${m.workspaceId}`;
       if (!idea || !idea.ref_drive_file_id) throw new HttpError(404, 'Idea photo not found.', 'not_found');
+      if (idea.status === 'scheduled') {
+        throw new HttpError(409, 'This date idea is already scheduled.', 'already_scheduled');
+      }
       driveFileId = idea.ref_drive_file_id as string;
     }
 
@@ -1220,32 +1233,32 @@ datesRouter.post(
           if (photo.drive_file_id !== b.driveFileId) {
             throw new HttpError(403, 'Drive file does not match this photo.', 'drive_file_mismatch');
           }
-          oldThumbId = newThumbId ? ((photo.thumb_media_id as string | null) ?? null) : null;
+          oldThumbId = (photo.thumb_media_id as string | null) ?? null;
           await q`
             UPDATE date_memory_photos
             SET mime_type = ${b.mimeType || meta.mimeType},
                 byte_size = ${b.byteSize || meta.size},
                 width = coalesce(${b.width ?? null}, width),
                 height = coalesce(${b.height ?? null}, height),
-                thumb_media_id = coalesce(${newThumbId}, thumb_media_id),
+                thumb_media_id = ${newThumbId},
                 photo_version = photo_version + 1,
                 updated_at = now()
             WHERE id = ${b.targetId}`;
         } else {
           const [idea] = await q`
-            SELECT id, ref_drive_file_id, ref_thumb_media_id FROM date_ideas
+            SELECT id, status, ref_drive_file_id, ref_thumb_media_id FROM date_ideas
             WHERE id = ${b.targetId} AND workspace_id = ${m.workspaceId} FOR UPDATE`;
           if (!idea) throw new HttpError(404, 'Date idea not found.', 'not_found');
-      if (idea.status === 'scheduled') {
-        throw new HttpError(409, 'This date idea is already scheduled.', 'already_scheduled');
-      }
+          if (idea.status === 'scheduled') {
+            throw new HttpError(409, 'This date idea is already scheduled.', 'already_scheduled');
+          }
           if (idea.ref_drive_file_id !== b.driveFileId) {
             throw new HttpError(403, 'Drive file does not match this date idea.', 'drive_file_mismatch');
           }
-          oldThumbId = newThumbId ? ((idea.ref_thumb_media_id as string | null) ?? null) : null;
+          oldThumbId = (idea.ref_thumb_media_id as string | null) ?? null;
           await q`
             UPDATE date_ideas
-            SET ref_thumb_media_id = coalesce(${newThumbId}, ref_thumb_media_id),
+            SET ref_thumb_media_id = ${newThumbId},
                 ref_photo_version = ref_photo_version + 1,
                 updated_at = now()
             WHERE id = ${b.targetId}`;
@@ -1592,10 +1605,17 @@ datesRouter.delete(
   handler(async (req, res) => {
     const userId = me(req);
     const id = parse(zUuid, req.params.id);
-    const itemId = parse(z.string().trim().min(1).max(64), req.params.itemId);
+    const itemId = parse(zChecklistItemId, req.params.itemId);
 
     const workspaceId = await tx(async (q) => {
       const m = await requireMembership(userId, null, q);
+      const [up] = await q`
+        SELECT id, is_surprise, status, created_by FROM upcoming_dates
+        WHERE id = ${id} AND workspace_id = ${m.workspaceId} FOR UPDATE`;
+      if (!up) throw new HttpError(404, 'Upcoming date not found.', 'not_found');
+      if (up.is_surprise && up.status !== 'completed' && up.created_by !== userId) {
+        throw new HttpError(403, 'This surprise date can only be changed by the partner who planned it.', 'surprise_hidden');
+      }
       await q`
         DELETE FROM date_checklist_reminders
         WHERE upcoming_date_id = ${id} AND checklist_item_id = ${itemId} AND workspace_id = ${m.workspaceId}`;
@@ -2114,15 +2134,14 @@ datesRouter.delete(
       const session = await getWorkspaceDriveSession(outcome.workspaceId).catch(() => null);
       if (session) {
         const drv = driveDriver();
-        const targetId =
-          outcome.refFileId ??
-          (outcome.refFolderId && outcome.refFolderId !== session.ideasFolderId ? outcome.refFolderId : null);
-        if (targetId) {
-          const op =
-            permanent && drv.deleteItemPermanently
-              ? drv.deleteItemPermanently(session.accessToken, targetId)
-              : drv.trashItem(session.accessToken, targetId);
-          await op.catch(() => undefined);
+        const removeNode = (nodeId: string) =>
+          (permanent && drv.deleteItemPermanently
+            ? drv.deleteItemPermanently(session.accessToken, nodeId)
+            : drv.trashItem(session.accessToken, nodeId)
+          ).catch(() => undefined);
+        if (outcome.refFileId) await removeNode(outcome.refFileId);
+        if (outcome.refFolderId && outcome.refFolderId !== session.ideasFolderId) {
+          await removeNode(outcome.refFolderId);
         }
       }
     }

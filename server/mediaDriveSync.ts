@@ -94,6 +94,7 @@ export function structuredPathForRecord(opts: {
   partnerFolder: string;
   careSegment?: string | null;
 }): { segments: string[]; cacheKey: string } {
+  const partnerSlug = opts.partnerFolder.trim().toLowerCase().replace(/\s+/g, '_') || 'partner';
   if (opts.mediaKind === 'skincare') {
     const seg =
       opts.careSegment === 'haircare'
@@ -103,12 +104,12 @@ export function structuredPathForRecord(opts: {
           : 'Skincare';
     return {
       segments: ['Skincare', opts.partnerFolder, seg],
-      cacheKey: `skincare:${opts.ownerUserId}:${seg.toLowerCase()}`,
+      cacheKey: `skincare:${opts.ownerUserId}:${partnerSlug}:${seg.toLowerCase()}`,
     };
   }
   return {
     segments: ['Fits', opts.partnerFolder, 'Clothing & Accessories'],
-    cacheKey: `fits:${opts.ownerUserId}:clothing`,
+    cacheKey: `fits:${opts.ownerUserId}:${partnerSlug}:clothing`,
   };
 }
 
@@ -298,7 +299,7 @@ export async function cleanupWorkspaceDriveDuplicates(
     };
 
     // 1. Collect all currently active/referenced Drive file & folder IDs from Neon DB
-    const [memRows, memPhotoRows, ideaRows, liveMediaRows, allMediaRows] = await Promise.all([
+    const [memRows, memPhotoRows, ideaRows, liveMediaRows, allMediaRows, partnerFolders] = await Promise.all([
       sql`SELECT id, drive_folder_id FROM date_memories WHERE workspace_id = ${workspaceId}`,
       sql`SELECT id, memory_id, drive_file_id, thumb_media_id, sort_order, created_at
           FROM date_memory_photos WHERE workspace_id = ${workspaceId}
@@ -326,11 +327,13 @@ export async function cleanupWorkspaceDriveDuplicates(
         FROM media_objects m
         JOIN workspace_members wm ON wm.user_id = m.owner_user_id
         WHERE wm.workspace_id = ${workspaceId} AND m.drive_file_id IS NOT NULL`,
+      resolvePartnerFolderNames(workspaceId),
     ]);
 
     const liveDateFileIds = new Set<string>();
     const liveMediaFileIds = new Set<string>();
     const canonicalFolderSet = new Set<string>();
+    const myPartnerNames = new Set<string>([...partnerFolders.values()].map((n) => n.trim().toLowerCase()));
     if (driveRow.root_folder_id) canonicalFolderSet.add(String(driveRow.root_folder_id));
     if (driveRow.ideas_folder_id) canonicalFolderSet.add(String(driveRow.ideas_folder_id));
     for (const fid of Object.values((driveRow.year_folder_ids as Record<string, string>) || {})) {
@@ -360,6 +363,8 @@ export async function cleanupWorkspaceDriveDuplicates(
     const fileRemap = new Map<string, string>();
     const folderRemap = new Map<string, string>();
     const presentFileIds = new Set<string>();
+    const listedFoldersOk = new Set<string>();
+    const isAppCreatedFileName = (name: string) => /-[0-9a-f]{8}\.(?:jpe?g|png|webp)$/i.test(name.trim());
 
     if (drv.listChildren) {
       await withDriveSessionRetry(workspaceId, async (token) => {
@@ -377,7 +382,7 @@ export async function cleanupWorkspaceDriveDuplicates(
           }
         }
 
-        const mergeFolderList = async (folders: typeof rootChildren, parentId: string | null) => {
+        const mergeFolderList = async (folders: typeof rootChildren) => {
           const sorted = [...folders].sort((a, b) => {
             const ac = canonicalFolderSet.has(a.id) ? 0 : 1;
             const bc = canonicalFolderSet.has(b.id) ? 0 : 1;
@@ -386,7 +391,12 @@ export async function cleanupWorkspaceDriveDuplicates(
           const canonical = sorted[0];
           for (let i = 1; i < sorted.length; i++) {
             const dupFolder = sorted[i];
-            const dupChildren = await drv.listChildren!(token, dupFolder.id).catch(() => []);
+            let dupChildren: typeof folders;
+            try {
+              dupChildren = await drv.listChildren!(token, dupFolder.id);
+            } catch {
+              continue; // Keep duplicate folder intact if listing transiently failed
+            }
             for (const ch of dupChildren) {
               await drv.renameOrMoveFolder(token, ch.id, {
                 addParentId: canonical.id,
@@ -397,28 +407,32 @@ export async function cleanupWorkspaceDriveDuplicates(
             mergedFolders++;
             await removeDriveNode(token, dupFolder.id).catch(() => undefined);
           }
-          // Avoid unused parentId lint notice while keeping signature clear
-          void parentId;
           return canonical.id;
         };
 
         const topCanonicalFolders: Array<{ id: string; scope: 'dates' | 'media' }> = [];
         for (const [name, list] of rootGroups.entries()) {
-          const canonicalId = await mergeFolderList(list, null);
+          const canonicalId = await mergeFolderList(list);
           topCanonicalFolders.push({
             id: canonicalId,
             scope: name === 'Skincare' || name === 'Fits' ? 'media' : 'dates',
           });
         }
 
-        // Also cover structured roots if Drive root scan didn't return them (e.g. non-root parent)
         const seenTop = new Set(topCanonicalFolders.map((t) => t.id));
         if (driveRow.root_folder_id && !seenTop.has(String(driveRow.root_folder_id))) {
           topCanonicalFolders.push({ id: String(driveRow.root_folder_id), scope: 'dates' });
         }
 
-        const visitFolder = async (folderId: string, scope: 'dates' | 'media') => {
-          const children = await drv.listChildren!(token, folderId).catch(() => []);
+        const visitFolder = async (folderId: string, scope: 'dates' | 'media', depth: number) => {
+          let children: typeof rootChildren;
+          try {
+            children = await drv.listChildren!(token, folderId);
+          } catch {
+            // Do not clear DB drive_file_id pointers if Drive listing transiently failed for this folder
+            return;
+          }
+          listedFoldersOk.add(folderId);
           const subFoldersByName = new Map<string, typeof children>();
           const files: typeof children = [];
 
@@ -434,22 +448,21 @@ export async function cleanupWorkspaceDriveDuplicates(
             }
           }
 
-          // Deduplicate files inside this folder
+          // Deduplicate files inside this folder (exact MD5 copies + app-created orphans)
           const groupsBySig = new Map<string, typeof files>();
           for (const file of files) {
             scannedFiles++;
             presentFileIds.add(file.id);
             const sig = file.md5Checksum
               ? `md5:${file.md5Checksum}`
-              : scope === 'media'
-                ? `media:${file.name.trim()}::${file.size}`
-                : `name:${file.name.trim()}::${file.size}`;
+              : `name:${file.name.trim()}::${file.size}`;
             const arr = groupsBySig.get(sig) ?? [];
             arr.push(file);
             groupsBySig.set(sig, arr);
           }
 
           const liveSet = scope === 'dates' ? liveDateFileIds : liveMediaFileIds;
+          const isIdeaFolder = Boolean(driveRow.ideas_folder_id && folderId === driveRow.ideas_folder_id);
           for (const group of groupsBySig.values()) {
             const liveOnes = group.filter((g) => liveSet.has(g.id));
             if (liveOnes.length > 0) {
@@ -462,24 +475,37 @@ export async function cleanupWorkspaceDriveDuplicates(
                 await removeDriveNode(token, item.id).catch(() => undefined);
               }
             } else {
-              // Unreferenced orphan files (either deleted/edited items or interrupted uploads)
-              for (const orphan of group) {
-                presentFileIds.delete(orphan.id);
-                removedOrphans++;
-                await removeDriveNode(token, orphan.id).catch(() => undefined);
+              // Remove exact duplicate copies even when none is referenced, keeping manually-added Drive files intact;
+              // remove unreferenced files only when clearly app-created (-<hex8>.ext) or inside app-owned idea folders.
+              let keptManual = false;
+              for (const candidate of group) {
+                const appOwned = scope === 'media' ? isAppCreatedFileName(candidate.name) : isIdeaFolder;
+                if (appOwned || keptManual) {
+                  presentFileIds.delete(candidate.id);
+                  if (keptManual) removedDuplicates++;
+                  else removedOrphans++;
+                  await removeDriveNode(token, candidate.id).catch(() => undefined);
+                } else {
+                  keptManual = true;
+                }
               }
             }
           }
 
-          // Merge duplicate subfolders with same name, then recurse
-          for (const siblingList of subFoldersByName.values()) {
-            const canonicalSubId = await mergeFolderList(siblingList, folderId);
-            await visitFolder(canonicalSubId, scope);
+          // Only recurse into folders belonging to this workspace (plus their exact-name duplicates)
+          for (const [subName, siblingList] of subFoldersByName.entries()) {
+            const belongsHere =
+              siblingList.some((s) => canonicalFolderSet.has(s.id)) ||
+              (scope === 'media' && depth === 0 && myPartnerNames.has(subName.trim().toLowerCase())) ||
+              (scope === 'media' && depth >= 1);
+            if (!belongsHere) continue;
+            const canonicalSubId = await mergeFolderList(siblingList);
+            await visitFolder(canonicalSubId, scope, depth + 1);
           }
         };
 
         for (const top of topCanonicalFolders) {
-          await visitFolder(top.id, top.scope);
+          await visitFolder(top.id, top.scope, 0);
         }
       });
     }
@@ -542,12 +568,14 @@ export async function cleanupWorkspaceDriveDuplicates(
         await q`DELETE FROM date_memory_photos WHERE id = ANY(${dupPhotoIds}::uuid[])`;
       }
 
-      // Clear stale media_objects pointers whose Drive files were orphaned or deleted externally
+      // Clear stale media_objects pointers only if their folder was listed cleanly (never on transient errors)
       if (drv.listChildren) {
         for (const mo of allMediaRows) {
           const fid = mo.drive_file_id as string;
+          const folder = (mo.drive_folder_id as string | null) ?? null;
+          const canonicalFolder = folder ? (folderRemap.get(folder) ?? folder) : null;
           const mapped = fileRemap.get(fid) ?? fid;
-          if (!presentFileIds.has(mapped)) {
+          if ((!canonicalFolder || listedFoldersOk.has(canonicalFolder)) && !presentFileIds.has(mapped)) {
             await q`UPDATE media_objects SET drive_file_id = NULL, drive_folder_id = NULL WHERE id = ${mo.id}`;
           }
         }
@@ -698,6 +726,7 @@ export async function runDriveMigrationBatch(
   workspaceId: string,
   batchSize = 8
 ): Promise<{ migration: WorkspaceDriveMigrationInfo; completed: boolean }> {
+  return withWorkspaceDriveLock(`migrate:${workspaceId}`, async () => {
   const [driveRow] = await sql`
     SELECT google_email, encrypted_refresh_token, root_folder_id, ideas_folder_id, year_folder_ids,
            structured_folder_ids, pending_migration
@@ -734,7 +763,7 @@ export async function runDriveMigrationBatch(
     mig.folderMap[driveRow.root_folder_id as string] = mig.targetRootFolderId;
   }
 
-  const [memPhotos, ideaRefs, structuredMedia, partnerFolders] = await Promise.all([
+  const [memPhotos, emptyMemories, ideaRefs, structuredMedia, partnerFolders] = await Promise.all([
     sql`
       SELECT p.id, p.memory_id, p.drive_file_id, p.file_name, p.mime_type, p.byte_size,
              m.title AS memory_title, m.memory_date, m.drive_folder_id AS memory_folder_id
@@ -742,6 +771,11 @@ export async function runDriveMigrationBatch(
       JOIN date_memories m ON m.id = p.memory_id
       WHERE p.workspace_id = ${workspaceId}
       ORDER BY p.created_at ASC`,
+    sql`
+      SELECT id, title, memory_date, drive_folder_id
+      FROM date_memories
+      WHERE workspace_id = ${workspaceId}
+        AND NOT EXISTS (SELECT 1 FROM date_memory_photos p WHERE p.memory_id = date_memories.id)`,
     sql`
       SELECT id, title, ref_drive_folder_id, ref_drive_file_id
       FROM date_ideas
@@ -768,10 +802,34 @@ export async function runDriveMigrationBatch(
 
   const verifiedSet = new Set<string>(mig.verifiedFileIds);
   const migratedMediaSet = new Set<string>(mig.mediaIdsMigrated);
-  const memNewFolderById: Record<string, string> = {};
   let processedNow = 0;
 
   try {
+    // 0. Ensure empty memory folders also map into target Drive cleanly
+    for (const em of emptyMemories) {
+      const memId = em.id as string;
+      const oldMemFolderId = (em.drive_folder_id as string | null) ?? null;
+      if (!oldMemFolderId && mig.folderMap[`memFolder:${memId}`]) continue;
+      if (oldMemFolderId && mig.folderMap[oldMemFolderId]) continue;
+      const yr = ymd(em.memory_date)?.slice(0, 4) || String(new Date().getUTCFullYear());
+      const oldYrFolderId = (driveRow.year_folder_ids as Record<string, string> | null)?.[yr] ?? null;
+      const newYrFolderId =
+        mig.targetYearFolderIds[yr] ??
+        (await ensureTargetFolder(targetToken, mig, oldYrFolderId, yr, mig.targetRootFolderId));
+      mig.targetYearFolderIds[yr] = newYrFolderId;
+      const cleanTitle =
+        ((em.title as string) || 'Untitled Memory').trim().replace(/[\r\n/\\]+/g, ' ').slice(0, 96) ||
+        'Untitled Memory';
+      const newMemFolderId = await ensureTargetFolder(
+        targetToken,
+        mig,
+        oldMemFolderId,
+        `${cleanTitle} [${memId.slice(0, 8)}]`,
+        newYrFolderId
+      );
+      mig.folderMap[`memFolder:${memId}`] = newMemFolderId;
+    }
+
     // 1. Migrate Memory photos (+ recreate Year & Memory folder structure)
     for (const p of memPhotos) {
       if (processedNow >= batchSize) break;
@@ -791,10 +849,11 @@ export async function runDriveMigrationBatch(
         'Untitled Memory';
       const memFolderLabel = `${cleanTitle} [${String(p.memory_id).slice(0, 8)}]`;
       const oldMemFolderId = (p.memory_folder_id as string | null) ?? null;
+      const memFolderKey = `memFolder:${p.memory_id as string}`;
       const newMemFolderId =
-        memNewFolderById[p.memory_id as string] ??
+        mig.folderMap[memFolderKey] ??
         (await ensureTargetFolder(targetToken, mig, oldMemFolderId, memFolderLabel, newYrFolderId));
-      memNewFolderById[p.memory_id as string] = newMemFolderId;
+      mig.folderMap[memFolderKey] = newMemFolderId;
 
       let newFileId = mapped;
       if (!newFileId) {
@@ -979,16 +1038,18 @@ export async function runDriveMigrationBatch(
         }
         const oldMemFolder = p.memory_folder_id as string | null;
         const mappedMemFolder =
-          (oldMemFolder && mig.folderMap[oldMemFolder]) || memNewFolderById[p.memory_id as string];
+          (oldMemFolder && mig.folderMap[oldMemFolder]) || mig.folderMap[`memFolder:${p.memory_id as string}`];
         if (mappedMemFolder) {
           await q`UPDATE date_memories SET drive_folder_id = ${mappedMemFolder}, updated_at = now() WHERE id = ${p.memory_id}`;
         }
       }
 
       // Also update any empty memories (0 photos) that had an old Drive folder
-      const emptyMems = await q`SELECT id, drive_folder_id FROM date_memories WHERE workspace_id = ${workspaceId} AND drive_folder_id IS NOT NULL`;
+      const emptyMems = await q`SELECT id, drive_folder_id FROM date_memories WHERE workspace_id = ${workspaceId}`;
       for (const em of emptyMems) {
-        const mapped = mig.folderMap[em.drive_folder_id as string];
+        const mapped =
+          (em.drive_folder_id && mig.folderMap[em.drive_folder_id as string]) ||
+          mig.folderMap[`memFolder:${em.id as string}`];
         if (mapped) {
           await q`UPDATE date_memories SET drive_folder_id = ${mapped}, updated_at = now() WHERE id = ${em.id}`;
         }
@@ -1041,6 +1102,7 @@ export async function runDriveMigrationBatch(
     SET pending_migration = ${JSON.stringify(mig)}::jsonb, updated_at = now()
     WHERE workspace_id = ${workspaceId}`;
   return { migration: toPublicMigrationInfo(mig)!, completed: false };
+  });
 }
 
 export async function cancelDriveMigration(workspaceId: string): Promise<void> {
