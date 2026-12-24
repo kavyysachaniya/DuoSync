@@ -1,5 +1,3 @@
-import { isBackgroundWorkBusy } from '../utils/bgTaskNotification';
-
 export interface PwaResumeEnvironment {
   document: {
     visibilityState: DocumentVisibilityState;
@@ -106,7 +104,7 @@ export function startBrowserPwaResume(): () => void {
         .catch(() => {
           /* ignore offline check */
         });
-      // Also verify live deployed version cleanly so backgrounded PWAs never stay stuck on an old version
+      // Notify the UI if a newer backend release is live instead of force-reloading when switching apps
       void fetch('/api', { cache: 'no-store' })
         .then((r) => (r.ok ? r.json() : null))
         .then((data: { version?: string } | null) => {
@@ -114,18 +112,11 @@ export function startBrowserPwaResume(): () => void {
             data?.version &&
             typeof __APP_VERSION__ === 'string' &&
             data.version !== __APP_VERSION__ &&
-            sessionStorage.getItem('duosync_reloaded_ver') !== data.version
+            sessionStorage.getItem('duosync_dismissed_ver') !== data.version
           ) {
-            const performReload = () => {
-              if (sessionStorage.getItem('duosync_reloaded_ver') === data.version) return;
-              sessionStorage.setItem('duosync_reloaded_ver', data.version!);
-              window.location.reload();
-            };
-            if (!isBackgroundWorkBusy()) {
-              performReload();
-            } else {
-              window.addEventListener('duosync:bg-work-idle', performReload, { once: true });
-            }
+            window.dispatchEvent(
+              new CustomEvent('duosync:update-available', { detail: { version: data.version } })
+            );
           }
         })
         .catch(() => {

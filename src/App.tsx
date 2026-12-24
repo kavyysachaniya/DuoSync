@@ -353,8 +353,53 @@ function Root() {
       <Shell key={me.user.id} me={me} setMe={update} onSignedOut={signedOut} toastError={toastError} toastInfo={toastInfo} />
     );
 
+  const [updateVersion, setUpdateVersion] = useState<string | null>(null);
+
+  useEffect(() => {
+    const onUpdateAvailable = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ version?: string } | undefined>).detail;
+      const ver = detail?.version || 'new';
+      try {
+        if (sessionStorage.getItem('duosync_dismissed_ver') === ver) return;
+      } catch {
+        /* ignore */
+      }
+      setUpdateVersion(ver);
+    };
+    window.addEventListener('duosync:update-available', onUpdateAvailable);
+    return () => window.removeEventListener('duosync:update-available', onUpdateAvailable);
+  }, []);
+
   return (
     <>
+      {updateVersion && (
+        <div className="fixed top-3 left-1/2 -translate-x-1/2 z-[95] flex items-center gap-2 rounded-full bg-[#12121A]/95 backdrop-blur-xl border border-white/15 px-3.5 py-1.5 shadow-2xl">
+          <span className="text-[11px] font-medium text-zinc-200">Update available</span>
+          <button
+            type="button"
+            onClick={() => window.location.reload()}
+            className="h-6 px-2.5 rounded-full bg-white text-zinc-950 hover:bg-zinc-200 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+          >
+            <RotateCcw className="w-3 h-3" />
+            <span>Refresh</span>
+          </button>
+          <button
+            type="button"
+            aria-label="Dismiss update notice"
+            onClick={() => {
+              try {
+                sessionStorage.setItem('duosync_dismissed_ver', updateVersion);
+              } catch {
+                /* ignore */
+              }
+              setUpdateVersion(null);
+            }}
+            className="text-zinc-400 hover:text-white text-xs px-1 cursor-pointer"
+          >
+            ✕
+          </button>
+        </div>
+      )}
       {screenView}
       <InstallPrompt />
     </>
