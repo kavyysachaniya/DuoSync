@@ -113,8 +113,10 @@ export const MemoryDetailSheet: React.FC<MemoryDetailSheetProps> = ({
   const [measuredDims, setMeasuredDims] = useState<Record<string, { w: number; h: number }>>({});
   const galleryRef = useRef<HTMLDivElement | null>(null);
   const [galleryWidth, setGalleryWidth] = useState<number>(340);
+  const lastSortChangeAtRef = useRef<number>(0);
 
   const selectPhotoSort = (next: MemoryPhotoSortKey) => {
+    lastSortChangeAtRef.current = Date.now();
     if (next === 'random') setShuffleSeed((s) => s + 1);
     setPhotoSort(next);
     if (next !== 'custom') setReorderingPhotos(false);
@@ -892,8 +894,8 @@ export const MemoryDetailSheet: React.FC<MemoryDetailSheetProps> = ({
 
               const extraPositions: {
                 key: string;
-                kind: 'upload' | 'add';
-                item?: (typeof activeBgUploads)[number];
+                kind: 'upload';
+                item: (typeof activeBgUploads)[number];
                 left: number;
                 top: number;
                 height: number;
@@ -913,23 +915,12 @@ export const MemoryDetailSheet: React.FC<MemoryDetailSheetProps> = ({
                   });
                   colHeights[col] += h + colGap;
                 });
-                if (drive.status === 'connected') {
-                  const col = colHeights[0] <= colHeights[1] ? 0 : 1;
-                  const h = Math.round(colWidth * 0.72);
-                  extraPositions.push({
-                    key: '__add__',
-                    kind: 'add',
-                    left: col === 0 ? 0 : colWidth + colGap,
-                    top: colHeights[col],
-                    height: h,
-                  });
-                  colHeights[col] += h + colGap;
-                }
               }
 
               const totalHeight = Math.max(120, colHeights[0], colHeights[1]);
 
               return (
+                <div className="space-y-3">
                 <div
                   ref={galleryRef}
                   className="relative w-full"
@@ -966,7 +957,11 @@ export const MemoryDetailSheet: React.FC<MemoryDetailSheetProps> = ({
                         <button
                           type="button"
                           disabled={reorderingPhotos}
-                          onClick={() => !reorderingPhotos && setLightboxIdx(pos.displayIndex)}
+                          onClick={() => {
+                            if (reorderingPhotos) return;
+                            if (Date.now() - lastSortChangeAtRef.current < 320) return;
+                            setLightboxIdx(pos.displayIndex);
+                          }}
                           className={`block w-full h-full text-left ${reorderingPhotos ? 'cursor-default' : 'cursor-pointer'}`}
                         >
                           <DrivePhotoImg
@@ -1067,25 +1062,19 @@ export const MemoryDetailSheet: React.FC<MemoryDetailSheetProps> = ({
                       );
                     }
 
-                    return (
-                      <button
-                        key={entry.key}
-                        type="button"
-                        onClick={() => fileInputRef.current?.click()}
-                        style={{
-                          position: 'absolute',
-                          left: `${entry.left}px`,
-                          top: `${entry.top}px`,
-                          width: `${colWidth}px`,
-                          height: `${entry.height}px`,
-                        }}
-                        className="rounded-2xl border border-dashed border-white/15 bg-white/[0.02] hover:bg-white/[0.06] flex flex-col items-center justify-center gap-1 text-zinc-400 hover:text-white transition-colors cursor-pointer"
-                      >
-                        <Plus className="w-5 h-5" />
-                        <span className="text-[11px] font-medium">Add Photos</span>
-                      </button>
-                    );
+                    return null;
                   })}
+                </div>
+                {!reorderingPhotos && drive.status === 'connected' && (
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    className="w-full min-h-[56px] py-3.5 px-4 rounded-2xl border border-dashed border-white/15 bg-white/[0.02] hover:bg-white/[0.06] flex items-center justify-center gap-2 text-zinc-300 hover:text-white transition-colors cursor-pointer"
+                  >
+                    <Plus className="w-4 h-4 text-accent-400" />
+                    <span className="text-xs font-semibold">Add Photos</span>
+                  </button>
+                )}
                 </div>
               );
             })()}

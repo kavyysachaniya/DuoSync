@@ -14,4 +14,5 @@ export { SquishSwitch } from './SquishSwitch';
 export { Badge, Skeleton, InlineError, ToastProvider, useToast, type Tone } from './Feedback';
 export { IconMorph } from './IconMorph';
 export { AnimatedCheck } from './AnimatedCheck';
+export { AnimatedCheckbox, type AnimatedCheckboxProps } from './AnimatedCheckbox';
 export { MaskedReveal } from './MaskedReveal';

@@ -36,7 +36,7 @@ import type {
   UpcomingDateStatus,
   WardrobeItemDoc,
 } from '../../types';
-import { AnimatedCheck, Button, Field, FoldSend, type FoldSendHandle, HoldToConfirmButton, IconMorph, Sheet, TextArea, TextInput, useToast } from '../ui';
+import { AnimatedCheck, AnimatedCheckbox, Button, Field, FoldSend, type FoldSendHandle, HoldToConfirmButton, IconMorph, Sheet, TextArea, TextInput, useToast } from '../ui';
 import { DuoDatePicker } from '../ui/DuoDatePicker';
 import { DuoTimeField } from '../ui/DuoTimeField';
 import { CustomFieldsEditor } from './CustomFieldsEditor';
@@ -952,47 +952,47 @@ export const UpcomingDatesView: React.FC<UpcomingDatesViewProps> = ({
             </div>
 
             <div className="rounded-2xl bg-[#0A0A0F] border border-white/[0.08] p-3.5 space-y-2.5">
-              <label className="flex items-start justify-between gap-3 text-xs text-zinc-200 cursor-pointer">
+              <label className="flex items-start justify-between gap-3 text-xs text-zinc-200 cursor-pointer min-h-[36px]">
                 <div>
                   <span className="block font-medium text-white">Surprise Mode</span>
                   <span className="text-[11px] text-zinc-500">
                     Hides title, venue, notes &amp; checklist from {partnerName || 'your partner'} until the date
                   </span>
                 </div>
-                <input
-                  type="checkbox"
+                <AnimatedCheckbox
                   checked={isSurprise}
-                  onChange={(e) => setIsSurprise(e.target.checked)}
-                  className="accent-accent-500 w-4 h-4 mt-0.5 shrink-0"
+                  onChange={setIsSurprise}
+                  ariaLabel="Surprise Mode"
+                  className="mt-0.5"
                 />
               </label>
               <div className="border-t border-white/[0.06] pt-2.5 space-y-2.5">
-                <label className="flex items-start justify-between gap-3 text-xs text-zinc-200 cursor-pointer">
+                <label className="flex items-start justify-between gap-3 text-xs text-zinc-200 cursor-pointer min-h-[36px]">
                   <div>
                     <span className="block font-medium text-white">Automatic reminders</span>
                     <span className="text-[11px] text-zinc-500">
                       Sends 2 days before &amp; 1 day before at 9:30 PM IST
                     </span>
                   </div>
-                  <input
-                    type="checkbox"
+                  <AnimatedCheckbox
                     checked={remindDayBefore}
-                    onChange={(e) => setRemindDayBefore(e.target.checked)}
-                    className="accent-accent-500 w-4 h-4 mt-0.5 shrink-0"
+                    onChange={setRemindDayBefore}
+                    ariaLabel="Automatic reminders"
+                    className="mt-0.5"
                   />
                 </label>
-                <label className="flex items-start justify-between gap-3 text-xs text-zinc-200 cursor-pointer">
+                <label className="flex items-start justify-between gap-3 text-xs text-zinc-200 cursor-pointer min-h-[36px]">
                   <div>
                     <span className="block font-medium text-white">Same-day / 2-hour alert</span>
                     <span className="text-[11px] text-zinc-500">
                       Notifies 2 hours before planned time (or 9:00 AM IST)
                     </span>
                   </div>
-                  <input
-                    type="checkbox"
+                  <AnimatedCheckbox
                     checked={remindSameDay}
-                    onChange={(e) => setRemindSameDay(e.target.checked)}
-                    className="accent-accent-500 w-4 h-4 mt-0.5 shrink-0"
+                    onChange={setRemindSameDay}
+                    ariaLabel="Same-day / 2-hour alert"
+                    className="mt-0.5"
                   />
                 </label>
               </div>

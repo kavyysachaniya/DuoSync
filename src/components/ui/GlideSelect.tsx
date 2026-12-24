@@ -180,6 +180,24 @@ export const GlideSelect: React.FC<GlideSelectProps> = ({
       close('instant');
       return;
     }
+    if (!viaKey && typeof document !== 'undefined') {
+      // Absorb the trailing synthetic click emitted after pointerup so it never clicks elements beneath the closing menu.
+      let cleared = false;
+      const swallowClick = (ev: MouseEvent) => {
+        if (cleared) return;
+        cleared = true;
+        ev.preventDefault();
+        ev.stopPropagation();
+        document.removeEventListener('click', swallowClick, true);
+      };
+      document.addEventListener('click', swallowClick, true);
+      window.setTimeout(() => {
+        if (!cleared) {
+          cleared = true;
+          document.removeEventListener('click', swallowClick, true);
+        }
+      }, 360);
+    }
     if (it.value !== current) {
       if (value === undefined) setInner(it.value);
       onChange?.(it.value, it);
