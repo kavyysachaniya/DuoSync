@@ -1229,7 +1229,7 @@ export const MemoryDetailSheet: React.FC<MemoryDetailSheetProps> = ({
             {confirmDelete ? (
               <div className="rounded-2xl bg-rose-500/10 border border-rose-400/30 p-3.5 space-y-2.5">
                 <p className="text-xs font-semibold text-rose-100">Delete this memory?</p>
-                <div className="grid grid-cols-[auto_minmax(0,1fr)_minmax(0,1.35fr)] gap-2 items-center">
+                <div className="grid grid-cols-[auto_auto_minmax(0,1fr)] gap-2 items-center">
                   <Button
                     size="sm"
                     variant="secondary"
@@ -1242,20 +1242,19 @@ export const MemoryDetailSheet: React.FC<MemoryDetailSheetProps> = ({
                   <Button
                     size="sm"
                     variant="secondary"
-                    block
-                    className="!rounded-[10px] !px-2.5 !text-xs whitespace-nowrap"
+                    className="!rounded-[10px] !px-3.5 !text-xs whitespace-nowrap"
                     disabled={saving}
                     loading={saving}
                     onClick={() => void handleDeleteMemory(false)}
                   >
-                    Move to Trash
+                    Trash
                   </Button>
                   <HoldToConfirmButton
                     size="sm"
                     radius={10}
                     block
                     tone="danger"
-                    className="!px-2.5 !text-xs"
+                    className="!px-3 !text-xs"
                     label="Delete Permanently"
                     holdMessage="Hold to Delete Memory Permanently"
                     holdingLabel="Deleting…"

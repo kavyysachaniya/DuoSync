@@ -624,7 +624,7 @@ export const DateIdeasView: React.FC<DateIdeasViewProps> = ({
                   <div
                     className={`grid gap-2 items-center ${
                       active.refDriveFileId
-                        ? 'grid-cols-[auto_minmax(0,1fr)_minmax(0,1.35fr)]'
+                        ? 'grid-cols-[auto_auto_minmax(0,1fr)]'
                         : 'grid-cols-[auto_minmax(0,1fr)]'
                     }`}
                   >
@@ -641,13 +641,12 @@ export const DateIdeasView: React.FC<DateIdeasViewProps> = ({
                       <Button
                         size="sm"
                         variant="secondary"
-                        block
-                        className="!rounded-[10px] !px-2.5 !text-xs whitespace-nowrap"
+                        className="!rounded-[10px] !px-3.5 !text-xs whitespace-nowrap"
                         disabled={saving}
                         loading={saving}
                         onClick={() => void handleDelete(active.id, false)}
                       >
-                        Move to Trash
+                        Trash
                       </Button>
                     )}
                     <HoldToConfirmButton
@@ -655,7 +654,7 @@ export const DateIdeasView: React.FC<DateIdeasViewProps> = ({
                       radius={10}
                       block
                       tone="danger"
-                      className="!px-2.5 !text-xs"
+                      className="!px-3 !text-xs"
                       label="Delete Permanently"
                       holdMessage="Hold to Delete Idea Permanently"
                       holdingLabel="Deleting…"

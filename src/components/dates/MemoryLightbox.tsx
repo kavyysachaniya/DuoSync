@@ -266,9 +266,9 @@ export const MemoryLightbox: React.FC<MemoryLightboxProps> = ({
                     if (photos.length <= 1) onClose();
                     else setIndex((i) => Math.max(0, i - 1));
                   }}
-                  className="h-10 px-3 rounded-full bg-white/[0.08] hover:bg-white/[0.15] border border-white/10 text-xs font-semibold text-zinc-200 whitespace-nowrap cursor-pointer"
+                  className="h-10 px-3.5 rounded-full bg-white/[0.08] hover:bg-white/[0.15] border border-white/10 text-xs font-semibold text-zinc-200 whitespace-nowrap cursor-pointer"
                 >
-                  Move to Trash
+                  Trash
                 </button>
                 <HoldToConfirmButton
                   size="sm"

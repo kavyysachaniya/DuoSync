@@ -1385,7 +1385,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                             {driveCleanupConfirm ? (
                               <div className="rounded-[8px] border border-white/[0.1] bg-black/45 p-3 space-y-2.5">
                                 <p className="text-xs font-semibold text-white">Clean Up Drive Duplicates &amp; Orphans</p>
-                                <div className="grid grid-cols-[auto_minmax(0,1fr)_minmax(0,1.35fr)] gap-2 items-center">
+                                <div className="grid grid-cols-[auto_auto_minmax(0,1fr)] gap-2 items-center">
                                   <Button
                                     size="sm"
                                     variant="secondary"
@@ -1398,20 +1398,19 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                                   <Button
                                     size="sm"
                                     variant="secondary"
-                                    block
-                                    className="!rounded-[var(--r-sm,8px)] !px-2.5 !text-xs whitespace-nowrap"
+                                    className="!rounded-[var(--r-sm,8px)] !px-3.5 !text-xs whitespace-nowrap"
                                     disabled={driveCleanupBusy}
                                     loading={driveCleanupBusy}
                                     onClick={() => void handleCleanupDrive(false)}
                                   >
-                                    Move to Trash
+                                    Trash
                                   </Button>
                                   <HoldToConfirmButton
                                     size="sm"
                                     radius={8}
                                     block
                                     tone="danger"
-                                    className="!px-2.5 !text-xs"
+                                    className="!px-3 !text-xs"
                                     label="Delete Permanently"
                                     holdMessage="Hold to Delete Permanently"
                                     holdingLabel="Deleting…"
