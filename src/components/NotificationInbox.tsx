@@ -2731,7 +2731,7 @@ const Row: React.FC<{
               type="button"
               disabled={dateBusy}
               onClick={() => onDateAction?.('accept')}
-              className="h-8 px-3 rounded-full bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/35 text-[11px] font-semibold text-emerald-200 inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+              className="h-8 px-3 rounded-full bg-white hover:bg-zinc-200 text-[11px] font-semibold text-zinc-950 inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
             >
               <Check className="w-3.5 h-3.5" />
               <span>Accept</span>
@@ -2749,7 +2749,7 @@ const Row: React.FC<{
               type="button"
               disabled={dateBusy}
               onClick={() => onDateAction?.('decline')}
-              className="h-8 px-3 rounded-full bg-white/[0.04] hover:bg-rose-500/15 border border-white/10 hover:border-rose-400/30 text-[11px] font-medium text-zinc-300 hover:text-rose-200 inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+              className="h-8 px-3 rounded-full bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-[11px] font-semibold text-rose-300 inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
             >
               <X className="w-3.5 h-3.5" />
               <span>Decline</span>
@@ -2759,7 +2759,7 @@ const Row: React.FC<{
                 type="button"
                 disabled={dateBusy}
                 onClick={onOpenDateChat}
-                className="h-8 px-2.5 rounded-full bg-white/[0.04] hover:bg-white/[0.1] border border-white/10 text-[11px] font-medium text-zinc-300 inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                className="h-8 px-2.5 rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-[11px] font-medium text-zinc-200 inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
               >
                 <MessageCircle className="w-3.5 h-3.5" />
                 <span>Chat</span>

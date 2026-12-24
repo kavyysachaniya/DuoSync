@@ -673,6 +673,35 @@ describe('cycle API, PGlite constraints, partner privacy, and 2-day reminders', 
     assert.ok(maskedAlert);
     assert.equal(maskedAlert.payload?.detail?.includes('Secret diary note'), false);
     assert.equal(maskedAlert.payload?.detail?.includes('Cravings'), false);
+
+    // 5. Rapid edits on the same headline within 15m update inbox payload without buzzing duplicate pushes
+    const { setTestPushTransport } = await import('../server/pushDelivery.js');
+    const webpush = (await import('web-push')).default;
+    const keys = webpush.generateVAPIDKeys();
+    process.env.VAPID_PUBLIC_KEY = keys.publicKey;
+    process.env.VAPID_PRIVATE_KEY = keys.privateKey;
+    process.env.VAPID_SUBJECT = 'mailto:test@duosync.app';
+    await him.post('/api/push/subscriptions', {
+      endpoint: 'https://fcm.googleapis.com/fcm/send/him-cycle-debounce',
+      keys: {
+        p256dh: 'BNcRdreALRFXTkOOUHK1EtK2wtaz5Ry4YfYCA_0QTpQtUbVlUls0VJXg7A8u-Ts1XbjhazAkj7I99e8QcYP7DkM',
+        auth: 'tBHItJI5svbpez7KI4CCXg',
+      },
+      device: 'Test Chrome',
+    });
+    const pushed: string[] = [];
+    setTestPushTransport(async (_t, payload) => {
+      pushed.push(JSON.parse(payload).title);
+    });
+    try {
+      await her.put('/api/data/cycle/settings', { shareSymptomsWithPartner: true });
+      const threeDaysAgo = ymdDaysAgo(2);
+      await her.put('/api/data/cycle/daily', { date: threeDaysAgo, flow: 'none', symptoms: ['happy'], note: '' });
+      await her.put('/api/data/cycle/daily', { date: threeDaysAgo, flow: 'none', symptoms: ['happy', 'energetic'], note: '' });
+      assert.equal(pushed.length, 1);
+    } finally {
+      setTestPushTransport(null);
+    }
   });
 });
 

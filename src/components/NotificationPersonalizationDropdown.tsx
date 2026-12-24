@@ -256,7 +256,7 @@ export const NotificationPersonalizationDropdown: React.FC<Props> = ({
                         type="button"
                         disabled={savingKey === 'testPush'}
                         onClick={() => void sendTestPush()}
-                        className="text-[11px] font-medium text-accent-300 hover:text-accent-200 cursor-pointer disabled:opacity-50"
+                        className="h-7 px-2.5 rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-[11px] font-medium text-zinc-200 cursor-pointer disabled:opacity-50 transition-colors"
                       >
                         {savingKey === 'testPush' ? 'Sending…' : 'Send Test Push'}
                       </button>

@@ -148,9 +148,15 @@ async function notifyPartnerOfCycleEvent(opts: {
       WHERE recipient_id = ${row.partner_id} AND dedupe_key = ${dedupeKey}
       LIMIT 1`;
     const prevCreatedMs = existingNotif?.created_at ? new Date(String(existingNotif.created_at)).getTime() : 0;
-    const prevHeadline = (existingNotif?.payload as { headline?: string } | undefined)?.headline;
+    const prevPayload = existingNotif?.payload as { headline?: string; emailSent?: boolean } | undefined;
+    const prevHeadline = prevPayload?.headline;
     const withinBurstWindow = Boolean(existingNotif) && Date.now() - prevCreatedMs < 15 * 60_000;
-    const shouldDeliverAlert = !withinBurstWindow || prevHeadline !== opts.headline;
+    const shouldSendPush = !withinBurstWindow || prevHeadline !== opts.headline;
+    const shouldSendEmail =
+      emailProviderConfigured() &&
+      Boolean(row.partner_cycle_email_opt_in) &&
+      Boolean(row.partner_email) &&
+      (shouldSendPush || !prevPayload?.emailSent);
 
     const ownerName = (row.owner_name as string) || 'Your partner';
     const [inserted] = await sql`
@@ -164,6 +170,7 @@ async function notifyPartnerOfCycleEvent(opts: {
           headline: opts.headline,
           detail: opts.detail,
           date: opts.dateStr,
+          emailSent: shouldSendEmail || Boolean(prevPayload?.emailSent),
         })}::jsonb,
         ${dedupeKey}
       )
@@ -174,7 +181,7 @@ async function notifyPartnerOfCycleEvent(opts: {
       RETURNING id`;
     await bumpUser(sql, row.partner_id as string);
 
-    if (shouldDeliverAlert && vapidConfig() && (row.notify_partner_on_log || row.partner_opt_in)) {
+    if (shouldSendPush && vapidConfig() && (row.notify_partner_on_log || row.partner_opt_in)) {
       await sendPush(row.partner_id as string, {
         title: `${ownerName} ${opts.headline}`,
         body: opts.detail,
@@ -182,7 +189,7 @@ async function notifyPartnerOfCycleEvent(opts: {
         tag: dedupeKey,
       });
     }
-    if (shouldDeliverAlert && emailProviderConfigured() && row.partner_cycle_email_opt_in && row.partner_email) {
+    if (shouldSendEmail && row.partner_email) {
       await sendEmail(
         partnerCycleAlertEmail(row.partner_email as string, ownerName, opts.headline, opts.detail)
       );
