@@ -448,6 +448,7 @@ export async function runScheduledReminders(now: Date = new Date()) {
     sent: 0,
     twoDaysSent: 0,
     oneDaySent: 0,
+    sameDaySent: 0,
     checklistDue: 0,
     checklistSent: 0,
   });

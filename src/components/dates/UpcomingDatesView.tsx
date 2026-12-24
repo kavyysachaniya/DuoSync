@@ -134,6 +134,7 @@ export const UpcomingDatesView: React.FC<UpcomingDatesViewProps> = ({
   const [description, setDescription] = useState('');
   const [status, setStatus] = useState<UpcomingDateStatus>('planned');
   const [remindDayBefore, setRemindDayBefore] = useState(true);
+  const [remindSameDay, setRemindSameDay] = useState(true);
   const [isSurprise, setIsSurprise] = useState(false);
   const [checklist, setChecklist] = useState<DateChecklistItem[]>([]);
   const [newFormTask, setNewFormTask] = useState('');
@@ -292,6 +293,7 @@ export const UpcomingDatesView: React.FC<UpcomingDatesViewProps> = ({
     setDescription(d?.description || '');
     setStatus(d?.status || 'planned');
     setRemindDayBefore(d ? d.remindDayBefore : true);
+    setRemindSameDay(d ? Boolean(d.remindSameDay) : true);
     setIsSurprise(d ? Boolean(d.isSurprise) : false);
     setChecklist(d?.checklist ?? []);
     setNewFormTask('');
@@ -379,7 +381,7 @@ export const UpcomingDatesView: React.FC<UpcomingDatesViewProps> = ({
         description: description.trim(),
         status,
         remindDayBefore,
-        remindSameDay: selectedDate ? selectedDate.remindSameDay : false,
+        remindSameDay,
         isSurprise,
         checklist: nextChecklist,
         customFields: cleanCustom,
@@ -402,11 +404,11 @@ export const UpcomingDatesView: React.FC<UpcomingDatesViewProps> = ({
     }
   };
 
-  const optSeqRef = useRef<Record<string, Partial<Record<'status' | 'checklist' | 'remindDayBefore', number>>>>({});
+  const optSeqRef = useRef<Record<string, Partial<Record<'status' | 'checklist' | 'remindDayBefore' | 'remindSameDay', number>>>>({});
 
   const applyOptimistic = (
     id: string,
-    field: 'status' | 'checklist' | 'remindDayBefore',
+    field: 'status' | 'checklist' | 'remindDayBefore' | 'remindSameDay',
     patch: Partial<UpcomingDateDoc>
   ): number => {
     const prevMap = optSeqRef.current[id] ?? {};
@@ -418,7 +420,7 @@ export const UpcomingDatesView: React.FC<UpcomingDatesViewProps> = ({
 
   const clearOptimisticField = (
     id: string,
-    field: 'status' | 'checklist' | 'remindDayBefore',
+    field: 'status' | 'checklist' | 'remindDayBefore' | 'remindSameDay',
     seq: number
   ) => {
     if (optSeqRef.current[id]?.[field] !== seq) return;
@@ -494,6 +496,22 @@ export const UpcomingDatesView: React.FC<UpcomingDatesViewProps> = ({
       toast(err instanceof Error ? err.message : 'Could not update reminders.', 'error');
     } finally {
       clearOptimisticField(d.id, 'remindDayBefore', seq);
+    }
+  };
+
+  const handleToggleSameDay = async (d: UpcomingDateDoc) => {
+    const enable = !d.remindSameDay;
+    const seq = applyOptimistic(d.id, 'remindSameDay', { remindSameDay: enable });
+    toast(enable ? 'Same-day / 2h alert on' : 'Same-day alert muted');
+    try {
+      const next = await api.dates.updateUpcoming(d.id, {
+        remindSameDay: enable,
+      });
+      onBundleChange(next);
+    } catch (err) {
+      toast(err instanceof Error ? err.message : 'Could not update reminder.', 'error');
+    } finally {
+      clearOptimisticField(d.id, 'remindSameDay', seq);
     }
   };
 
@@ -948,7 +966,7 @@ export const UpcomingDatesView: React.FC<UpcomingDatesViewProps> = ({
                   className="accent-accent-500 w-4 h-4 mt-0.5 shrink-0"
                 />
               </label>
-              <div className="border-t border-white/[0.06] pt-2.5">
+              <div className="border-t border-white/[0.06] pt-2.5 space-y-2.5">
                 <label className="flex items-start justify-between gap-3 text-xs text-zinc-200 cursor-pointer">
                   <div>
                     <span className="block font-medium text-white">Automatic reminders</span>
@@ -960,6 +978,20 @@ export const UpcomingDatesView: React.FC<UpcomingDatesViewProps> = ({
                     type="checkbox"
                     checked={remindDayBefore}
                     onChange={(e) => setRemindDayBefore(e.target.checked)}
+                    className="accent-accent-500 w-4 h-4 mt-0.5 shrink-0"
+                  />
+                </label>
+                <label className="flex items-start justify-between gap-3 text-xs text-zinc-200 cursor-pointer">
+                  <div>
+                    <span className="block font-medium text-white">Same-day / 2-hour alert</span>
+                    <span className="text-[11px] text-zinc-500">
+                      Notifies 2 hours before planned time (or 9:00 AM IST)
+                    </span>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={remindSameDay}
+                    onChange={(e) => setRemindSameDay(e.target.checked)}
                     className="accent-accent-500 w-4 h-4 mt-0.5 shrink-0"
                   />
                 </label>
@@ -1002,28 +1034,52 @@ export const UpcomingDatesView: React.FC<UpcomingDatesViewProps> = ({
               </div>
 
               {active.status !== 'completed' && !hiddenForMe && (
-                <button
-                  type="button"
-                  disabled={busyId === active.id}
-                  onClick={() => void handleToggleReminders(active)}
-                  className={`h-8 px-3 rounded-full border text-[11px] font-semibold inline-flex items-center gap-1.5 cursor-pointer ${
-                    active.remindDayBefore
-                      ? 'bg-accent-500/15 border-accent-400/35 text-accent-300'
-                      : 'bg-white/[0.04] border-white/10 text-zinc-400'
-                  }`}
-                >
-                  {active.remindDayBefore ? (
-                    <>
-                      <Bell className="w-3.5 h-3.5" />
-                      <span>Reminders On</span>
-                    </>
-                  ) : (
-                    <>
-                      <BellOff className="w-3.5 h-3.5" />
-                      <span>Muted</span>
-                    </>
-                  )}
-                </button>
+                <>
+                  <button
+                    type="button"
+                    disabled={busyId === active.id}
+                    onClick={() => void handleToggleReminders(active)}
+                    className={`h-8 px-3 rounded-full border text-[11px] font-semibold inline-flex items-center gap-1.5 cursor-pointer ${
+                      active.remindDayBefore
+                        ? 'bg-accent-500/15 border-accent-400/35 text-accent-300'
+                        : 'bg-white/[0.04] border-white/10 text-zinc-400'
+                    }`}
+                  >
+                    {active.remindDayBefore ? (
+                      <>
+                        <Bell className="w-3.5 h-3.5" />
+                        <span>2d &amp; 1d On</span>
+                      </>
+                    ) : (
+                      <>
+                        <BellOff className="w-3.5 h-3.5" />
+                        <span>2d &amp; 1d Off</span>
+                      </>
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busyId === active.id}
+                    onClick={() => void handleToggleSameDay(active)}
+                    className={`h-8 px-3 rounded-full border text-[11px] font-semibold inline-flex items-center gap-1.5 cursor-pointer ${
+                      active.remindSameDay
+                        ? 'bg-accent-500/15 border-accent-400/35 text-accent-300'
+                        : 'bg-white/[0.04] border-white/10 text-zinc-400'
+                    }`}
+                  >
+                    {active.remindSameDay ? (
+                      <>
+                        <BellRing className="w-3.5 h-3.5" />
+                        <span>{active.plannedTime ? '2h Before On' : 'Same-Day On'}</span>
+                      </>
+                    ) : (
+                      <>
+                        <BellOff className="w-3.5 h-3.5" />
+                        <span>Same-Day Off</span>
+                      </>
+                    )}
+                  </button>
+                </>
               )}
             </div>
 

@@ -9,6 +9,8 @@ import { ymd } from './serialize.js';
 
 export const DATES_REMINDER_TZ = 'Asia/Kolkata';
 export const DATES_REMINDER_MINUTES = 21 * 60 + 30; // 9:30 PM IST (16:00 UTC)
+export const SAME_DAY_DEFAULT_MINUTES = 9 * 60; // 9:00 AM IST when date has no specific time
+export const SAME_DAY_LEAD_MINUTES = 120; // 2 hours before planned_time
 
 function addDaysYmd(baseYmd: string, delta: number): string {
   const dt = new Date(`${baseYmd}T12:00:00Z`);
@@ -34,17 +36,19 @@ export interface UpcomingReminderResult {
   sent: number;
   twoDaysSent: number;
   oneDaySent: number;
+  sameDaySent: number;
   checklistDue: number;
   checklistSent: number;
 }
 
-/** Sends 2-day-before and 1-day-before upcoming date reminders at 9:30 PM IST idempotently with failure rollback. */
+/** Sends 2-day-before, 1-day-before (9:30 PM IST), and same-day / 2-hour-before upcoming date reminders idempotently. */
 export async function sendDueUpcomingDateReminders(now: Date = new Date()): Promise<UpcomingReminderResult> {
   const result: UpcomingReminderResult = {
     due: 0,
     sent: 0,
     twoDaysSent: 0,
     oneDaySent: 0,
+    sameDaySent: 0,
     checklistDue: 0,
     checklistSent: 0,
   };
@@ -149,14 +153,18 @@ export async function sendDueUpcomingDateReminders(now: Date = new Date()): Prom
 
         if (pushReady) {
           hadChannelAttempt = true;
-          const p = await sendPush(uid, {
-            title: pushTitle,
-            body,
-            url: deepLinkUrl,
-            tag: `date-rem-${isTwoDays ? '2d' : '1d'}:${row.id}`,
-            renotify: true,
-            actions: [{ action: 'open', title: 'Open Date' }],
-          });
+          const p = await sendPush(
+            uid,
+            {
+              title: pushTitle,
+              body,
+              url: deepLinkUrl,
+              tag: `date-rem-${isTwoDays ? '2d' : '1d'}:${row.id}`,
+              renotify: true,
+              actions: [{ action: 'open', title: 'Open Date' }],
+            },
+            { category: 'dates' }
+          );
           if (p.sent > 0) deliveredAny = true;
           else if (p.failed > 0) attemptedFailed = true;
         }
@@ -195,6 +203,123 @@ export async function sendDueUpcomingDateReminders(now: Date = new Date()): Prom
           await sql`UPDATE upcoming_dates SET day_before_notified_at = NULL, updated_at = now() WHERE id = ${row.id}`;
         }
       }
+    }
+  }
+
+  // Same-day / 2-hour-before upcoming date alerts (IST)
+  const sameDayRows = await sql`
+    SELECT u.id, u.workspace_id, u.created_by, u.title, u.planned_date, u.planned_time, u.venue, u.status,
+           u.is_surprise, u.remind_same_day, u.same_day_notified_at
+    FROM upcoming_dates u
+    WHERE u.status IN ('planned', 'confirmed')
+      AND u.remind_same_day = true
+      AND u.same_day_notified_at IS NULL
+      AND u.planned_date = ${clock.date}::date`;
+
+  for (const row of sameDayRows) {
+    const pt = row.planned_time as string | null;
+    let targetMinutes = SAME_DAY_DEFAULT_MINUTES;
+    if (pt && /^\d{2}:\d{2}$/.test(pt)) {
+      const [h, m] = pt.split(':').map(Number);
+      targetMinutes = Math.max(0, h * 60 + m - SAME_DAY_LEAD_MINUTES);
+    }
+    if (!isWithinReminderWindow(clock.minutes, targetMinutes)) continue;
+
+    const [claimed] = await sql`
+      UPDATE upcoming_dates SET same_day_notified_at = now(), updated_at = now()
+      WHERE id = ${row.id} AND same_day_notified_at IS NULL
+      RETURNING id`;
+    if (!claimed) continue;
+
+    result.due++;
+    const plannedDate = ymd(row.planned_date)!;
+    const members = await sql`
+      SELECT wm.user_id, u.email, coalesce(rp.date_email_alerts, false) AS date_email_alerts
+      FROM workspace_members wm
+      JOIN users u ON u.id = wm.user_id
+      LEFT JOIN reminder_preferences rp ON rp.user_id = wm.user_id
+      WHERE wm.workspace_id = ${row.workspace_id}`;
+
+    const deepLinkUrl = `/?open=dates&sub=upcoming&upcomingId=${row.id}`;
+    let deliveredAny = false;
+    let attemptedFailed = false;
+    let hadChannelAttempt = false;
+
+    for (const m of members) {
+      const uid = m.user_id as string;
+      const hideSurprise = Boolean(row.is_surprise) && uid !== row.created_by;
+      const titleLabel = hideSurprise ? 'Mystery Surprise Date' : String(row.title);
+      const venueVal = hideSurprise ? '' : String(row.venue || '');
+      const venueSuffix = venueVal ? ` · ${venueVal}` : '';
+      const friendlyTime = formatFriendlyTime(pt);
+      const timeSuffix = friendlyTime ? ` at ${friendlyTime}` : '';
+
+      const pushTitle = hideSurprise ? 'DuoSync · Surprise Date Today' : 'DuoSync · Today’s Date';
+      const body = hideSurprise
+        ? `Today is your surprise date${timeSuffix}!`
+        : friendlyTime
+          ? `Coming up soon: ${titleLabel} at ${friendlyTime}${venueSuffix}.`
+          : `Today: ${titleLabel}${venueSuffix}. Enjoy your date!`;
+
+      await sql`
+        INSERT INTO notifications (recipient_id, type, payload, dedupe_key)
+        VALUES (
+          ${uid},
+          'date_reminder',
+          ${JSON.stringify({
+            upcomingId: row.id,
+            kind: 'same_day',
+            title: titleLabel,
+            plannedDate,
+            plannedTime: pt ?? null,
+            venue: venueVal,
+            when: friendlyTime ? 'in_2_hours' : 'today',
+            isSurprise: hideSurprise,
+          })}::jsonb,
+          ${`date_rem_0d:${row.id}:${uid}`}
+        )
+        ON CONFLICT (recipient_id, dedupe_key) DO NOTHING`;
+      await bumpUser(sql, uid);
+
+      if (pushReady) {
+        hadChannelAttempt = true;
+        const p = await sendPush(
+          uid,
+          {
+            title: pushTitle,
+            body,
+            url: deepLinkUrl,
+            tag: `date-rem-0d:${row.id}`,
+            renotify: true,
+            actions: [{ action: 'open', title: 'Open Date' }],
+          },
+          { category: 'dates' }
+        );
+        if (p.sent > 0) deliveredAny = true;
+        else if (p.failed > 0) attemptedFailed = true;
+      }
+      if (emailReady && m.date_email_alerts && m.email) {
+        hadChannelAttempt = true;
+        const er = await sendEmail(
+          dateAlertEmail({
+            to: m.email as string,
+            subject: `Today: ${titleLabel} — DuoSync`,
+            headline: hideSurprise ? 'Your surprise date is today' : `Today: ${titleLabel}`,
+            bodyLine: body,
+            ctaLabel: 'Open Upcoming Date',
+            path: deepLinkUrl,
+          })
+        );
+        if (er.delivered) deliveredAny = true;
+        else attemptedFailed = true;
+      }
+    }
+
+    if (deliveredAny || !hadChannelAttempt) {
+      result.sent++;
+      result.sameDaySent++;
+    } else if (attemptedFailed) {
+      await sql`UPDATE upcoming_dates SET same_day_notified_at = NULL, updated_at = now() WHERE id = ${row.id}`;
     }
   }
 
@@ -286,14 +411,18 @@ export async function sendDueChecklistItemReminders(now: Date = new Date()): Pro
 
       if (pushReady) {
         hadChannelAttempt = true;
-        const p = await sendPush(uid, {
-          title: 'DuoSync · Prep Reminder',
-          body,
-          url: deepLinkUrl,
-          tag: `date-chk:${row.id}`,
-          renotify: true,
-          actions: [{ action: 'open', title: 'View Checklist' }],
-        });
+        const p = await sendPush(
+          uid,
+          {
+            title: 'DuoSync · Prep Reminder',
+            body,
+            url: deepLinkUrl,
+            tag: `date-chk:${row.id}`,
+            renotify: true,
+            actions: [{ action: 'open', title: 'View Checklist' }],
+          },
+          { category: 'dates' }
+        );
         if (p.sent > 0) deliveredAny = true;
         else if (p.failed > 0) attemptedFailed = true;
       }
