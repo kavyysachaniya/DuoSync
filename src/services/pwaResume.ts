@@ -104,6 +104,23 @@ export function startBrowserPwaResume(): () => void {
         .catch(() => {
           /* ignore offline check */
         });
+      // Also verify live deployed version cleanly so backgrounded PWAs never stay stuck on an old version
+      void fetch('/api', { cache: 'no-store' })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data: { version?: string } | null) => {
+          if (
+            data?.version &&
+            typeof __APP_VERSION__ === 'string' &&
+            data.version !== __APP_VERSION__ &&
+            sessionStorage.getItem('duosync_reloaded_ver') !== data.version
+          ) {
+            sessionStorage.setItem('duosync_reloaded_ver', data.version);
+            window.location.reload();
+          }
+        })
+        .catch(() => {
+          /* ignore transient offline */
+        });
     },
   });
 }

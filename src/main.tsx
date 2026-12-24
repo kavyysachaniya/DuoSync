@@ -12,6 +12,14 @@ startBrowserPwaResume();
 
 // Register Progressive Web App Service Worker for Chrome/Brave/Edge installation
 if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
+  const hadController = Boolean(navigator.serviceWorker.controller);
+  let reloadedForSw = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!hadController || reloadedForSw) return;
+    reloadedForSw = true;
+    window.location.reload();
+  });
+
   window.addEventListener('load', () => {
     navigator.serviceWorker
       .register('/sw.js')
