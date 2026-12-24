@@ -8,6 +8,15 @@ export interface ReleaseHighlight {
 
 export const RELEASE_HIGHLIGHTS: ReleaseHighlight[] = [
   {
+    version: '4.3.7',
+    title: 'Notification Preferences Dropdown, Date Reminders, Captions & Offline Sync',
+    changes: [
+      'Added a unified Notification Preferences dropdown inside Activity/Alerts to personalize device push and email toggles across Dates, Health Vitals, Cycle, Skincare, Fits, and Chat.',
+      'Added Same-Day / 2-Hour-Before Upcoming Date reminders (IST), inline Accept/Suggest/Decline/Chat date actions in Activity, and pre-upload duplicate detection with multi-wave photo batching.',
+      'Added photo captions & uploader attribution in Memories, persistent offline Health log recovery in localStorage, and clean surviving-partner/Drive cleanup on account deletion.',
+    ],
+  },
+  {
     version: '4.3.6',
     title: 'Reliability Audit Fixes, Smart Drive Cleanup & Upload Guardrails',
     changes: [
