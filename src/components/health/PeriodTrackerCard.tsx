@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { motion } from 'motion/react';
-import { BarChart3, Bell, BellOff, Calendar, Heart, Plus, SlidersHorizontal } from 'lucide-react';
+import { BarChart3, Calendar, Heart, Plus, SlidersHorizontal } from 'lucide-react';
 import {
   DEFAULT_CYCLE_SETTINGS,
   computeCycleSummary,
@@ -110,7 +110,6 @@ export const PeriodTrackerCard: React.FC<PeriodTrackerCardProps> = ({
   const [periodBusy, setPeriodBusy] = useState(false);
   const [careBusy, setCareBusy] = useState(false);
   const [careSent, setCareSent] = useState(false);
-  const [alertsBusy, setAlertsBusy] = useState(false);
   const careFoldRef = useRef<FoldSendHandle>(null);
   const lastOpenCycleTokenRef = useRef<number>(0);
 
@@ -200,8 +199,6 @@ export const PeriodTrackerCard: React.FC<PeriodTrackerCardProps> = ({
   // Keep the Period card progress ring consistently pinkish-red regardless of cycle phase.
   const ringStrokeHex = '#fb7185';
 
-  const partnerAlertsEnabled = Boolean(cycle?.partnerCycleAlerts || settings.notifyPartnerOnLog);
-
   const openCareComposer = () => {
     setCareError(null);
     setCareDraft('');
@@ -233,16 +230,6 @@ export const PeriodTrackerCard: React.FC<PeriodTrackerCardProps> = ({
     careFoldRef.current?.trigger();
   };
 
-  const handleToggleAlerts = async () => {
-    if (!onTogglePartnerAlerts || alertsBusy) return;
-    setAlertsBusy(true);
-    try {
-      await onTogglePartnerAlerts(!cycle?.partnerCycleAlerts);
-    } finally {
-      setAlertsBusy(false);
-    }
-  };
-
   return (
     <section
       id="card-cycle"
@@ -262,7 +249,7 @@ export const PeriodTrackerCard: React.FC<PeriodTrackerCardProps> = ({
           <span className="text-[11px] font-mono tabular-nums text-zinc-400">
             {effectiveCycleLength}d cycle
           </span>
-          {!readOnly ? (
+          {!readOnly && (
             <button
               type="button"
               onClick={() => setSettingsOpen(true)}
@@ -271,23 +258,6 @@ export const PeriodTrackerCard: React.FC<PeriodTrackerCardProps> = ({
             >
               <SlidersHorizontal className="w-3.5 h-3.5" />
             </button>
-          ) : (
-            onTogglePartnerAlerts && (
-              <button
-                type="button"
-                disabled={alertsBusy}
-                onClick={() => void handleToggleAlerts()}
-                aria-label="Toggle partner cycle alerts"
-                title={partnerAlertsEnabled ? 'Cycle alerts on' : 'Turn on cycle alerts'}
-                className={`hit-44 w-7 h-7 rounded-lg border flex items-center justify-center transition-colors cursor-pointer ${
-                  cycle?.partnerCycleAlerts
-                    ? 'bg-rose-400/20 border-rose-400/40 text-rose-300'
-                    : 'bg-white/[0.04] hover:bg-white/[0.08] border-white/[0.08] text-zinc-400 hover:text-white'
-                }`}
-              >
-                {cycle?.partnerCycleAlerts ? <Bell className="w-3.5 h-3.5" /> : <BellOff className="w-3.5 h-3.5" />}
-              </button>
-            )
           )}
         </div>
       </div>

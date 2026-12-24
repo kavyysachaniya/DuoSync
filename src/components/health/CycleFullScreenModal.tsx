@@ -4,8 +4,6 @@ import { AnimatePresence, animate, motion, useMotionValue } from 'motion/react';
 import {
   Activity,
   BarChart3,
-  Bell,
-  BellOff,
   Calendar as CalendarIcon,
   CalendarPlus,
   Check,
@@ -16,7 +14,6 @@ import {
   Copy,
   Droplet,
   Heart,
-  Mail,
   Pencil,
   Plus,
   Search,
@@ -156,7 +153,6 @@ export const CycleFullScreenModal: React.FC<CycleFullScreenModalProps> = ({
   const [careMsg, setCareMsg] = useState('');
   const [careBusy, setCareBusy] = useState(false);
   const [careSentNotice, setCareSentNotice] = useState(false);
-  const [alertsBusy, setAlertsBusy] = useState(false);
   const careFoldRef = useRef<FoldSendHandle>(null);
   const studioSwipeX = useMotionValue(0);
   const studioEdgeRef = useRef<{ x0: number; y0: number; active: boolean } | null>(null);
@@ -378,16 +374,6 @@ export const CycleFullScreenModal: React.FC<CycleFullScreenModalProps> = ({
       setTimeout(() => setCareSentNotice(false), 3000);
     } finally {
       setCareBusy(false);
-    }
-  };
-
-  const handleToggleAlerts = async (opts?: { enabled?: boolean; emailEnabled?: boolean }) => {
-    if (!onTogglePartnerAlerts || alertsBusy) return;
-    setAlertsBusy(true);
-    try {
-      await onTogglePartnerAlerts(opts ?? { enabled: !cycle?.partnerCycleAlerts });
-    } finally {
-      setAlertsBusy(false);
     }
   };
 
@@ -628,23 +614,6 @@ export const CycleFullScreenModal: React.FC<CycleFullScreenModalProps> = ({
                 </>
               ) : (
                 <div className="flex items-center gap-1.5">
-                  {onTogglePartnerAlerts && (
-                    <button
-                      type="button"
-                      disabled={alertsBusy}
-                      onClick={() => void handleToggleAlerts()}
-                      className={`hit-44 h-9 px-2.5 rounded-xl border text-[11px] font-semibold flex items-center gap-1.5 transition-colors cursor-pointer ${
-                        cycle?.partnerCycleAlerts
-                          ? 'bg-[#fb7185]/15 border-[#fb7185]/35 text-[#fda4af]'
-                          : 'bg-white/[0.04] hover:bg-white/[0.08] border-white/[0.08] text-zinc-300'
-                      }`}
-                    >
-                      {cycle?.partnerCycleAlerts ? <Bell className="w-3.5 h-3.5" /> : <BellOff className="w-3.5 h-3.5" />}
-                      <span className="hidden sm:inline">
-                        {cycle?.partnerCycleAlerts ? 'Alerts On' : 'Alerts Off'}
-                      </span>
-                    </button>
-                  )}
                   <span className="px-2.5 py-1 rounded-full bg-white/[0.06] border border-white/[0.08] text-[10px] font-medium text-zinc-400">
                     View only
                   </span>
@@ -946,46 +915,6 @@ export const CycleFullScreenModal: React.FC<CycleFullScreenModalProps> = ({
                         />
                       </div>
                     </form>
-                  )}
-
-                  {/* Partner Notification Channel Choices (Push/In-app vs Email, independent opt-ins) */}
-                  {onTogglePartnerAlerts && (
-                    <div className="rounded-2xl bg-[#0A0A0F] border border-white/[0.08] p-3.5 space-y-2.5">
-                      <div>
-                        <p className="text-xs font-semibold text-white">Your Cycle Alerts</p>
-                        <p className="text-[11px] text-zinc-400">
-                          Choose how you want to be notified when she shares cycle updates or her period approaches.
-                        </p>
-                      </div>
-                      <div className="grid grid-cols-2 gap-2">
-                        <button
-                          type="button"
-                          disabled={alertsBusy}
-                          onClick={() => void handleToggleAlerts({ enabled: !cycle?.partnerCycleAlerts })}
-                          className={`min-h-[42px] px-3 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 ${
-                            cycle?.partnerCycleAlerts
-                              ? 'bg-[#fb7185]/18 border-[#fb7185]/45 text-[#fda4af]'
-                              : 'bg-black/70 border-white/[0.08] text-zinc-300 hover:border-white/20'
-                          }`}
-                        >
-                          {cycle?.partnerCycleAlerts ? <Bell className="w-3.5 h-3.5 shrink-0" /> : <BellOff className="w-3.5 h-3.5 shrink-0" />}
-                          <span>{cycle?.partnerCycleAlerts ? 'Reminders On' : 'Reminders Off'}</span>
-                        </button>
-                        <button
-                          type="button"
-                          disabled={alertsBusy}
-                          onClick={() => void handleToggleAlerts({ emailEnabled: !cycle?.partnerCycleEmailAlerts })}
-                          className={`min-h-[42px] px-3 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 ${
-                            cycle?.partnerCycleEmailAlerts
-                              ? 'bg-[#38bdf8]/18 border-[#38bdf8]/45 text-[#7dd3fc]'
-                              : 'bg-black/70 border-white/[0.08] text-zinc-300 hover:border-white/20'
-                          }`}
-                        >
-                          <Mail className="w-3.5 h-3.5 shrink-0" />
-                          <span>{cycle?.partnerCycleEmailAlerts ? 'Emails On' : 'Emails Off'}</span>
-                        </button>
-                      </div>
-                    </div>
                   )}
 
                   <div className="rounded-2xl bg-[#0A0A0F] border border-white/[0.06] p-3">

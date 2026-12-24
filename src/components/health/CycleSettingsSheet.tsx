@@ -33,10 +33,6 @@ export const CycleSettingsSheet: React.FC<CycleSettingsSheetProps> = ({
   const [shareSymptomsWithPartner, setShareSymptomsWithPartner] = useState(
     settings.shareSymptomsWithPartner ?? true
   );
-  const [reminderEnabled, setReminderEnabled] = useState(settings.reminderEnabled);
-  const [notifyPartnerOnLog, setNotifyPartnerOnLog] = useState(
-    settings.notifyPartnerOnLog ?? false
-  );
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -46,8 +42,6 @@ export const CycleSettingsSheet: React.FC<CycleSettingsSheetProps> = ({
     setPeriodLength(settings.averagePeriodLength);
     setShareWithPartner(settings.shareWithPartner);
     setShareSymptomsWithPartner(settings.shareSymptomsWithPartner ?? true);
-    setReminderEnabled(settings.reminderEnabled);
-    setNotifyPartnerOnLog(settings.notifyPartnerOnLog ?? false);
     setError(null);
   }, [open, settings]);
 
@@ -65,8 +59,6 @@ export const CycleSettingsSheet: React.FC<CycleSettingsSheetProps> = ({
         averagePeriodLength: periodLength,
         shareWithPartner,
         shareSymptomsWithPartner,
-        reminderEnabled,
-        notifyPartnerOnLog,
       });
       if (updated) onClose();
     } finally {
@@ -81,7 +73,7 @@ export const CycleSettingsSheet: React.FC<CycleSettingsSheetProps> = ({
       dismissible={!saving}
       eyebrow="Cycle Preferences"
       title="Cycle Settings"
-      description="Fine-tune cycle length defaults, partner visibility, and pre-period alerts."
+      description="Fine-tune cycle length defaults and partner visibility."
       footer={
         <div className="grid grid-cols-2 gap-2.5">
           <Button variant="secondary" block disabled={saving} onClick={onClose}>
@@ -132,45 +124,6 @@ export const CycleSettingsSheet: React.FC<CycleSettingsSheetProps> = ({
             onChange={(next) => setShareSymptomsWithPartner(next)}
           />
         </div>
-      </div>
-
-      {/* Partner Alerts when you log periods / heavy symptoms */}
-      <div className="rounded-2xl border border-white/[0.08] bg-black/70 p-3.5 flex items-center justify-between gap-3">
-        <div className="min-w-0 flex-1">
-          <p className="text-sm font-medium text-white">Notify partner on period days</p>
-          <p className="mt-0.5 text-xs text-zinc-400 leading-relaxed">
-            Sends your partner a gentle heads-up 2 days before predicted period and when you log a period or heavy symptoms.
-          </p>
-        </div>
-        <SquishSwitch
-          ariaLabel="Notify partner on period days"
-          disabled={!shareWithPartner}
-          checked={shareWithPartner && notifyPartnerOnLog}
-          trackOnColor="#fb7185"
-          width={52}
-          height={30}
-          radius={15}
-          onChange={(next) => setNotifyPartnerOnLog(next)}
-        />
-      </div>
-
-      {/* 2-day pre-period reminder toggle (self) */}
-      <div className="rounded-2xl border border-white/[0.08] bg-black/70 p-3.5 flex items-center justify-between gap-3">
-        <div className="min-w-0 flex-1">
-          <p className="text-sm font-medium text-white">2-day pre-period reminder</p>
-          <p className="mt-0.5 text-xs text-zinc-400 leading-relaxed">
-            Sends a push notification and/or email 2 days before your predicted next period start (using your enabled DuoSync notification channels).
-          </p>
-        </div>
-        <SquishSwitch
-          ariaLabel="2-day pre-period reminder"
-          checked={reminderEnabled}
-          trackOnColor="#fb7185"
-          width={52}
-          height={30}
-          radius={15}
-          onChange={(next) => setReminderEnabled(next)}
-        />
       </div>
 
       {/* Average cycle length */}
