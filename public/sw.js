@@ -2,7 +2,12 @@
 const CACHE_NAME = 'duosync-pwa-v4';
 
 self.addEventListener('install', (event) => {
-  self.skipWaiting();
+  event.waitUntil(
+    caches
+      .open(CACHE_NAME)
+      .then((cache) => cache.add('/').catch(() => {}))
+      .then(() => self.skipWaiting())
+  );
 });
 
 self.addEventListener('activate', (event) => {
@@ -171,7 +176,7 @@ self.addEventListener('fetch', (event) => {
           if (isHtmlResponse(networkResponse)) {
             event.waitUntil(cacheResponse(event.request, networkResponse, url.pathname !== '/'));
           }
-        } else if (!isHtmlResponse(networkResponse)) {
+        } else if (url.pathname !== '/sw.js' && !isHtmlResponse(networkResponse)) {
           event.waitUntil(cacheResponse(event.request, networkResponse, false));
         }
         return networkResponse;

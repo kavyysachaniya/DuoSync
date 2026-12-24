@@ -1,3 +1,5 @@
+import { isBackgroundWorkBusy } from '../utils/bgTaskNotification';
+
 export interface PwaResumeEnvironment {
   document: {
     visibilityState: DocumentVisibilityState;
@@ -114,8 +116,16 @@ export function startBrowserPwaResume(): () => void {
             data.version !== __APP_VERSION__ &&
             sessionStorage.getItem('duosync_reloaded_ver') !== data.version
           ) {
-            sessionStorage.setItem('duosync_reloaded_ver', data.version);
-            window.location.reload();
+            const performReload = () => {
+              if (sessionStorage.getItem('duosync_reloaded_ver') === data.version) return;
+              sessionStorage.setItem('duosync_reloaded_ver', data.version!);
+              window.location.reload();
+            };
+            if (!isBackgroundWorkBusy()) {
+              performReload();
+            } else {
+              window.addEventListener('duosync:bg-work-idle', performReload, { once: true });
+            }
           }
         })
         .catch(() => {

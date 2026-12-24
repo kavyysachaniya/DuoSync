@@ -86,19 +86,39 @@ export async function finishBgTaskNotification(opts: {
   }
 }
 
+let activeBgWorkCount = 0;
+
+/** Returns true while backgrounded uploads, Drive sync, or migration work holds a Web Lock. */
+export function isBackgroundWorkBusy(): boolean {
+  return activeBgWorkCount > 0;
+}
+
 /**
  * Acquires a Web Lock while background work runs so Chromium Android/Desktop
  * avoids freezing the backgrounded PWA mid-upload or mid-migration.
  */
 export async function withBackgroundWorkLock<T>(lockName: string, work: () => Promise<T>): Promise<T> {
+  activeBgWorkCount += 1;
+  const done = () => {
+    activeBgWorkCount = Math.max(0, activeBgWorkCount - 1);
+    if (activeBgWorkCount === 0 && typeof window !== 'undefined') {
+      window.dispatchEvent(new Event('duosync:bg-work-idle'));
+    }
+  };
   if (typeof navigator !== 'undefined' && navigator.locks && typeof navigator.locks.request === 'function') {
     try {
       return await navigator.locks.request(lockName, work);
     } catch {
-      return work();
+      return await work();
+    } finally {
+      done();
     }
   }
-  return work();
+  try {
+    return await work();
+  } finally {
+    done();
+  }
 }
 
 export function nudgeNotificationPermissionOnce(): void {

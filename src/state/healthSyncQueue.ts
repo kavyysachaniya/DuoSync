@@ -16,19 +16,25 @@ interface DateQueue {
   inFlight: Map<HealthFieldKey, PendingField>;
   timer: ReturnType<typeof setTimeout> | null;
   waiters: Array<() => void>;
+  retries: number;
 }
 
 export interface HealthSyncQueueOptions {
   debounceMs?: number;
+  retryDelayMs?: number;
+  maxRetries?: number;
   persist: (
     date: string,
     updates: HealthLogUpdates
   ) => Promise<{ log: HealthLogDoc } | undefined>;
   onPatchSelfLog: (date: string, updates: HealthLogUpdates, serverLog?: HealthLogDoc) => void;
+  onError?: (err: unknown) => void;
   onSettled?: () => void;
 }
 
 const DEFAULT_DEBOUNCE_MS = 160;
+const DEFAULT_RETRY_DELAY_MS = 1500;
+const DEFAULT_MAX_RETRIES = 2;
 
 /**
  * Coalesces rapid bursts (+250 ml water, +30m sleep, +0.1 weight) and serializes server saves
@@ -36,6 +42,8 @@ const DEFAULT_DEBOUNCE_MS = 160;
  */
 export function createHealthSyncQueue(options: HealthSyncQueueOptions) {
   const debounceMs = options.debounceMs ?? DEFAULT_DEBOUNCE_MS;
+  const retryDelayMs = options.retryDelayMs ?? DEFAULT_RETRY_DELAY_MS;
+  const maxRetries = options.maxRetries ?? DEFAULT_MAX_RETRIES;
   const byDate = new Map<string, DateQueue>();
   let globalSeq = 0;
   let activeRequests = 0;
@@ -49,6 +57,7 @@ export function createHealthSyncQueue(options: HealthSyncQueueOptions) {
         inFlight: new Map(),
         timer: null,
         waiters: [],
+        retries: 0,
       };
       byDate.set(date, q);
     }
@@ -85,6 +94,7 @@ export function createHealthSyncQueue(options: HealthSyncQueueOptions) {
     q.pending.clear();
 
     activeRequests += 1;
+    let shouldRetry = false;
     try {
       const result = await options.persist(date, payload);
       if (disposed) return;
@@ -98,9 +108,26 @@ export function createHealthSyncQueue(options: HealthSyncQueueOptions) {
         }
       }
       q.inFlight.clear();
+      q.retries = 0;
 
       if (result?.log) {
         options.onPatchSelfLog(date, stillPendingOverrides, result.log);
+      }
+    } catch (err) {
+      if (disposed) return;
+      if (q.retries < maxRetries) {
+        q.retries += 1;
+        shouldRetry = true;
+        // Restore any failed in-flight values back into pending unless superseded by newer taps
+        for (const [key, sent] of q.inFlight.entries()) {
+          const newer = q.pending.get(key);
+          if (!newer || newer.seq < sent.seq) {
+            q.pending.set(key, sent);
+          }
+        }
+      } else {
+        q.retries = 0;
+        options.onError?.(err);
       }
     } finally {
       activeRequests = Math.max(0, activeRequests - 1);
@@ -109,11 +136,11 @@ export function createHealthSyncQueue(options: HealthSyncQueueOptions) {
       for (const resolve of batchWaiters) resolve();
 
       if (!disposed && q.pending.size > 0 && !q.timer) {
-        // Another tap happened mid-flight; wait for debounce or flush quickly.
+        // Another tap happened mid-flight or transient save is retrying.
         q.timer = setTimeout(() => {
           q.timer = null;
           void flushDate(date);
-        }, debounceMs);
+        }, shouldRetry ? retryDelayMs : debounceMs);
       } else {
         cleanupIfEmpty(date, q);
         if (!disposed && isIdle()) {

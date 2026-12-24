@@ -151,7 +151,14 @@ async function parse<T>(res: Response): Promise<T> {
 }
 
 async function authorizedRaw(method: string, url: string, body?: unknown): Promise<Response> {
-  if (!accessToken && (await refreshSession()).outcome === 'unavailable') throw unreachable();
+  if (!accessToken) {
+    const { outcome } = await refreshSession();
+    if (outcome === 'unavailable') throw unreachable();
+    if (outcome === 'ended' || !accessToken) {
+      if (!leftOnPurpose) listeners.forEach((fn) => fn());
+      throw new ApiError('Your session has ended. Please sign in again.', 401, 'session_ended');
+    }
+  }
   const sent = accessToken;
   let res = await raw(method, url, body, sent);
   if (res.status === 401) {

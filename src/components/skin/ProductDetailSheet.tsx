@@ -171,7 +171,12 @@ export const ProductDetailSheet: React.FC<Props> = ({ product, onClose, today, o
 
   // Routine
   const weekly = p.scheduleType === 'weekly' || p.routineTime === 'weekly';
-  const done = (date: string) => Boolean(completions[completionKey(viewSlot, p.id, date)]?.completed);
+  const done = (date: string) =>
+    Boolean(
+      completions[completionKey(viewSlot, p.id, date)]?.completed ||
+        completions[completionKey(viewSlot, p.id, date, 'day')]?.completed ||
+        completions[completionKey(viewSlot, p.id, date, 'night')]?.completed
+    );
   const doneDay = Boolean(completions[completionKey(viewSlot, p.id, today, 'day')]?.completed);
   const doneNight = Boolean(completions[completionKey(viewSlot, p.id, today, 'night')]?.completed);
   const doneToday =

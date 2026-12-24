@@ -112,7 +112,7 @@ export const PeriodTrackerCard: React.FC<PeriodTrackerCardProps> = ({
   const [careSent, setCareSent] = useState(false);
   const [alertsBusy, setAlertsBusy] = useState(false);
   const careFoldRef = useRef<FoldSendHandle>(null);
-  const lastOpenCycleTokenRef = useRef<number>(openCycleToken);
+  const lastOpenCycleTokenRef = useRef<number>(0);
 
   // Close transient sheets cleanly if switching between His and Her dashboards
   useEffect(() => {
@@ -166,7 +166,7 @@ export const PeriodTrackerCard: React.FC<PeriodTrackerCardProps> = ({
   const hasDailyDetails = currentFlow !== 'none' || currentSymptoms.length > 0 || Boolean(dayLog?.note);
 
   const togglePeriod = async () => {
-    if (readOnly || periodBusy) return;
+    if (readOnly || periodBusy || selectedDate > todayDate) return;
     setPeriodBusy(true);
     try {
       if (effectiveOpenPeriod) {
@@ -352,7 +352,7 @@ export const PeriodTrackerCard: React.FC<PeriodTrackerCardProps> = ({
                 type="button"
                 whileTap={{ scale: 0.96 }}
                 transition={spring.snappy}
-                disabled={periodBusy || Boolean(activePeriod && !effectiveOpenPeriod)}
+                disabled={periodBusy || selectedDate > todayDate || Boolean(activePeriod && !effectiveOpenPeriod)}
                 onClick={() => void togglePeriod()}
                 className={`h-11 sm:h-12 min-h-[44px] rounded-xl text-xs font-bold flex items-center justify-center px-2 transition-colors cursor-pointer disabled:opacity-45 truncate ${
                   effectiveOpenPeriod

@@ -26,6 +26,7 @@ export function createBackStack(env: BackEnv) {
   let depth = 0; // history entries this module has added below the current one
   let travelling = 0; // id of our own history.go() that has not landed yet
   let trips = 0;
+  let stalledTrips = 0;
   let queued = false;
 
   const state = () => (env.history.state ?? {}) as Record<string, unknown>;
@@ -39,16 +40,18 @@ export function createBackStack(env: BackEnv) {
     if (travelling) return;
     const wanted = layers.filter((l) => !l.closing).length;
     while (depth < wanted) {
+      stalledTrips = 0;
       depth += 1;
       env.history.pushState({ ...state(), [KEY]: depth }, '');
     }
-    if (depth > wanted) {
+    if (depth > wanted && stalledTrips < 2) {
       const trip = (travelling = ++trips);
       env.history.go(wanted - depth);
       env.later(() => {
         if (travelling !== trip) return;
         travelling = 0; // the browser never reported arriving: carry on from where we are
         depth = depthOf();
+        stalledTrips += 1;
         schedule();
       }, 1000);
     }
@@ -61,6 +64,7 @@ export function createBackStack(env: BackEnv) {
 
   env.onPop(() => {
     depth = depthOf();
+    stalledTrips = 0;
     if (travelling) {
       travelling = 0;
       schedule();
@@ -70,7 +74,7 @@ export function createBackStack(env: BackEnv) {
     const open = layers.filter((l) => !l.closing);
     for (let i = open.length - 1; i >= depth; i--) {
       const layer = open[i];
-      if (!layer.canClose()) continue;
+      if (!layer.canClose()) break;
       layer.closing = true;
       layer.close();
       env.later(() => {

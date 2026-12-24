@@ -23,6 +23,8 @@ export function useDates(
   bundleRef.current = bundle;
   const lastSelfApplyAtRef = useRef<number>(0);
   const seqRef = useRef<number>(0);
+  const onErrorRef = useRef(onError);
+  onErrorRef.current = onError;
   const trailingTimerRef = useRef<number | null>(null);
   const hasWorkspace = Boolean(workspaceId);
 
@@ -49,14 +51,14 @@ export function useDates(
       setBundle(next);
     } catch (err) {
       if (userIdRef.current === forUser && workspaceIdRef.current === forWorkspace && seq === seqRef.current) {
-        onError(err instanceof Error ? err.message : 'Could not load dates.');
+        onErrorRef.current(err instanceof Error ? err.message : 'Could not load dates.');
       }
     } finally {
       if (userIdRef.current === forUser && workspaceIdRef.current === forWorkspace && seq === seqRef.current) {
         setLoading(false);
       }
     }
-  }, [onError]);
+  }, []);
 
   useEffect(() => {
     if (!enabled || !hasWorkspace) return;
@@ -81,6 +83,7 @@ export function useDates(
   }, [enabled, hasWorkspace, workspaceVersion, refresh]);
 
   const applyBundle = useCallback((next: DatesBundle) => {
+    seqRef.current += 1;
     lastSelfApplyAtRef.current = Date.now();
     setBundle(next);
   }, []);

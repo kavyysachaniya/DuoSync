@@ -3,6 +3,7 @@ import App from './App.tsx';
 import './index.css';
 import './services/pwaInstall';
 import {startBrowserPwaResume} from './services/pwaResume';
+import {isBackgroundWorkBusy} from './utils/bgTaskNotification';
 
 if (typeof window !== 'undefined' && 'scrollRestoration' in window.history) {
   window.history.scrollRestoration = 'manual';
@@ -17,7 +18,11 @@ if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
   navigator.serviceWorker.addEventListener('controllerchange', () => {
     if (!hadController || reloadedForSw) return;
     reloadedForSw = true;
-    window.location.reload();
+    if (!isBackgroundWorkBusy()) {
+      window.location.reload();
+    } else {
+      window.addEventListener('duosync:bg-work-idle', () => window.location.reload(), { once: true });
+    }
   });
 
   window.addEventListener('load', () => {

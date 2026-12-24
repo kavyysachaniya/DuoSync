@@ -152,10 +152,31 @@ export function useWorkspace(me: Me | null, onMeChange: (me: Me) => void, onErro
   const patchRef = useRef(patch);
   patchRef.current = patch;
 
+  const onErrorRef = useRef(onError);
+  onErrorRef.current = onError;
+  const refreshRef = useRef(refresh);
+  refreshRef.current = refresh;
+
   useEffect(() => {
     if (!userId) return;
     const queue = createHealthSyncQueue({
-      persist: (date, updates) => guardRef.current(() => api.data.saveHealthLog({ date, ...updates })),
+      persist: async (date, updates) => {
+        try {
+          return await api.data.saveHealthLog({ date, ...updates });
+        } catch (err) {
+          // Only retry transient network/5xx errors; hard 4xx rejections roll back immediately.
+          if (err instanceof ApiError && err.status >= 400 && err.status < 500) {
+            onErrorRef.current(err.message);
+            void refreshRef.current();
+            return undefined;
+          }
+          throw err;
+        }
+      },
+      onError: (err) => {
+        onErrorRef.current(err instanceof ApiError || err instanceof Error ? err.message : 'Could not save health update.');
+        void refreshRef.current();
+      },
       onPatchSelfLog: (date, updates, serverLog) => {
         patchRef.current((s) => {
           const existing = s.healthLogs.find((l) => l.profileSlot === 'self' && l.date === date);
