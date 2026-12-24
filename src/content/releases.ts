@@ -8,6 +8,15 @@ export interface ReleaseHighlight {
 
 export const RELEASE_HIGHLIGHTS: ReleaseHighlight[] = [
   {
+    version: '4.3.6',
+    title: 'Reliability Audit Fixes, Smart Drive Cleanup & Upload Guardrails',
+    changes: [
+      'Scoped Drive cleanup safely to workspace folders, exact MD5 duplicates, and app-created orphan files while preserving manually added Drive files.',
+      'Deferred PWA auto-reloads while uploads or Drive migrations run, fixed upload queue lock races, and added transient health-log retry.',
+      'Fixed scheduled idea guards, shared product edits, 8-photo wardrobe saves, future period prevention, SW offline caching, and compact Trash / Delete Permanently button rows.',
+    ],
+  },
+  {
     version: '4.3.5',
     title: '50-Photo Batch Uploads & Unified Hold-to-Delete Controls',
     changes: [
