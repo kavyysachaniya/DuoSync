@@ -1368,9 +1368,9 @@ describe('Dates section API (v4.0.0)', () => {
       skinPushAlerts: true,
     });
     assert.equal(prefUpdate.status, 200);
-    assert.equal(prefUpdate.body.preferences.datePushAlerts, false);
-    assert.equal(prefUpdate.body.preferences.fitPushAlerts, false);
-    assert.equal(prefUpdate.body.preferences.skinPushAlerts, true);
+    assert.equal(prefUpdate.body.categoryPreferences.datePushAlerts, false);
+    assert.equal(prefUpdate.body.categoryPreferences.fitPushAlerts, false);
+    assert.equal(prefUpdate.body.categoryPreferences.skinPushAlerts, true);
 
     // 2. Same-day 2-hour-before reminder (2099-06-15 19:00 IST = 13:30 UTC -> 2h before = 11:30 UTC)
     const upRes = await a.post('/api/dates/upcoming', {

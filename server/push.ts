@@ -131,6 +131,11 @@ function toPreferences(row: Awaited<ReturnType<typeof preferencesRow>>) {
     vitalsEnabled: Boolean(row?.vitals_enabled),
     vitalsTime: (row?.vitals_time as string) ?? '20:00',
     timezone: (row?.timezone as string) ?? 'UTC',
+  };
+}
+
+function toCategoryPreferences(row: Awaited<ReturnType<typeof preferencesRow>>) {
+  return {
     datePushAlerts: row ? row.date_push_alerts !== false : true,
     fitPushAlerts: row ? row.fit_push_alerts !== false : true,
     skinPushAlerts: row ? row.skin_push_alerts !== false : true,
@@ -152,7 +157,11 @@ pushRouter.get(
   '/preferences',
   handler(async (req, res) => {
     const row = await preferencesRow(session(req).userId);
-    res.json({ preferences: toPreferences(row), emailReminders: toEmailReminders(row) });
+    res.json({
+      preferences: toPreferences(row),
+      emailReminders: toEmailReminders(row),
+      categoryPreferences: toCategoryPreferences(row),
+    });
   })
 );
 
@@ -190,6 +199,7 @@ pushRouter.put(
     );
     const row = await preferencesRow(userId);
     const current = toPreferences(row);
+    const currentCats = toCategoryPreferences(row);
     const currentEmail = Boolean(row?.email_enabled);
     const currentDateEmails = Boolean(row?.date_email_alerts);
     const next = {
@@ -198,12 +208,12 @@ pushRouter.put(
       dateEmailsEnabled: b.dateEmailsEnabled ?? currentDateEmails,
       time: b.vitalsTime ?? current.vitalsTime,
       zone: b.timezone ?? current.timezone,
-      datePushAlerts: b.datePushAlerts ?? current.datePushAlerts,
-      fitPushAlerts: b.fitPushAlerts ?? current.fitPushAlerts,
-      skinPushAlerts: b.skinPushAlerts ?? current.skinPushAlerts,
-      partnerCycleAlerts: b.partnerCycleAlerts ?? current.partnerCycleAlerts,
-      partnerCycleEmailAlerts: b.partnerCycleEmailAlerts ?? current.partnerCycleEmailAlerts,
-      chatNotificationsEnabled: b.chatNotificationsEnabled ?? current.chatNotificationsEnabled,
+      datePushAlerts: b.datePushAlerts ?? currentCats.datePushAlerts,
+      fitPushAlerts: b.fitPushAlerts ?? currentCats.fitPushAlerts,
+      skinPushAlerts: b.skinPushAlerts ?? currentCats.skinPushAlerts,
+      partnerCycleAlerts: b.partnerCycleAlerts ?? currentCats.partnerCycleAlerts,
+      partnerCycleEmailAlerts: b.partnerCycleEmailAlerts ?? currentCats.partnerCycleEmailAlerts,
+      chatNotificationsEnabled: b.chatNotificationsEnabled ?? currentCats.chatNotificationsEnabled,
     };
     // If today's time has already gone by, the first reminder is tomorrow's, not one the moment this is saved.
     const clock = localClock(new Date(), next.zone);
@@ -243,7 +253,11 @@ pushRouter.put(
         last_vitals_sent_on = CASE WHEN ${rearm} THEN NULL ELSE greatest(reminder_preferences.last_vitals_sent_on, excluded.last_vitals_sent_on) END,
         updated_at = now()`;
     const saved = await preferencesRow(userId);
-    res.json({ preferences: toPreferences(saved), emailReminders: toEmailReminders(saved) });
+    res.json({
+      preferences: toPreferences(saved),
+      emailReminders: toEmailReminders(saved),
+      categoryPreferences: toCategoryPreferences(saved),
+    });
   })
 );
 

@@ -486,7 +486,14 @@ export const api = {
     test: () => request<{ sent: number }>('POST', '/api/push/test', {}),
     testEmail: () => request<{ ok: boolean }>('POST', '/api/push/test-email', {}),
     preferences: () =>
-      request<{ preferences: ReminderPreferences; emailReminders?: EmailReminderStatus }>('GET', '/api/push/preferences'),
+      request<{
+        preferences: ReminderPreferences;
+        emailReminders?: EmailReminderStatus;
+        categoryPreferences?: Partial<ReminderPreferences>;
+      }>('GET', '/api/push/preferences').then((res) => ({
+        ...res,
+        preferences: { ...res.preferences, ...(res.categoryPreferences ?? {}) },
+      })),
     savePreferences: (
       d: Partial<
         Pick<
@@ -505,7 +512,15 @@ export const api = {
         emailEnabled?: boolean;
         dateEmailsEnabled?: boolean;
       }
-    ) => request<{ preferences: ReminderPreferences; emailReminders?: EmailReminderStatus }>('PUT', '/api/push/preferences', d),
+    ) =>
+      request<{
+        preferences: ReminderPreferences;
+        emailReminders?: EmailReminderStatus;
+        categoryPreferences?: Partial<ReminderPreferences>;
+      }>('PUT', '/api/push/preferences', d).then((res) => ({
+        ...res,
+        preferences: { ...res.preferences, ...(res.categoryPreferences ?? {}) },
+      })),
   },
 
   media: {
