@@ -27,7 +27,7 @@ function safePath(url) {
   if (url === '/') return '/';
   const patterns = [
     /^\/\?open=notifications(&(thread|notif)=[0-9a-f-]{36})?$/i,
-    /^\/\?open=health$/i,
+    /^\/\?open=health(&(who=(self|partner)|cycle=1))*$/i,
     /^\/\?open=skin(&routine=(day|night))?$/i,
     /^\/\?open=dates(&sub=(memories|upcoming|ideas))?(&upcomingId=[0-9a-f-]{36})?(&check=[A-Za-z0-9_-]{1,64})?$/i,
   ];

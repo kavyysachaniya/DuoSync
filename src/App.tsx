@@ -556,20 +556,29 @@ function Shell({ me, setMe, onSignedOut, toastError, toastInfo }: ShellProps) {
   });
 
   const selectSection = useCallback(
-    (next: TopNavSection) => {
-      if (next === activeSection) return;
-      const currentY = window.scrollY;
-      scrollBySectionRef.current[activeSection] = currentY;
-      try {
-        sessionStorage.setItem(`duosync_scroll_${activeSection}`, String(currentY));
-      } catch {
-        /* ignore */
+    (next: TopNavSection, slotOverride?: ProfileSlot) => {
+      const targetSlot =
+        slotOverride === 'partner' && !partnerProfileRef.current ? 'self' : slotOverride;
+      if (next !== activeSection) {
+        const currentY = window.scrollY;
+        scrollBySectionRef.current[activeSection] = currentY;
+        try {
+          sessionStorage.setItem(`duosync_scroll_${activeSection}`, String(currentY));
+        } catch {
+          /* ignore */
+        }
       }
       if (next === 'health' || next === 'skin' || next === 'wardrobe') {
-        setSlotBySection((prev) => (prev[next] === activeSlot ? prev : { ...prev, [next]: activeSlot }));
+        const resolvedSlot = targetSlot ?? activeSlot;
+        setSlotBySection((prev) =>
+          prev[next] === resolvedSlot ? prev : { ...prev, [next]: resolvedSlot }
+        );
+        if (targetSlot && targetSlot !== activeSlot) {
+          setActiveSlot(targetSlot);
+        }
       }
       setVisitedSections((prev) => (prev[next] ? prev : { ...prev, [next]: true }));
-      setActiveSection(next);
+      if (next !== activeSection) setActiveSection(next);
     },
     [activeSection, activeSlot]
   );
@@ -679,10 +688,17 @@ function Shell({ me, setMe, onSignedOut, toastError, toastInfo }: ShellProps) {
         setInboxOpen(false);
       }
       if (effectiveTarget === 'health') {
+        const whoParam = parsedUrl.searchParams.get('who');
+        const cycleParam = parsedUrl.searchParams.get('cycle');
+        const targetSlot: ProfileSlot =
+          whoParam === 'partner' && partnerProfileRef.current ? 'partner' : 'self';
         setVisitedSections((prev) => (prev.health ? prev : { ...prev, health: true }));
-        setSlotBySection((prev) => ({ ...prev, health: 'self' }));
+        setSlotBySection((prev) => ({ ...prev, health: targetSlot }));
         setActiveSection('health');
-        setActiveSlot('self');
+        setActiveSlot(targetSlot);
+        if (cycleParam === '1') {
+          setOpenCycleToken((n) => n + 1);
+        }
       } else if (effectiveTarget === 'skin') {
         const routineParam = parsedUrl.searchParams.get('routine');
         setDefaultChecklistSlot(routineParam === 'day' || routineParam === 'night' ? routineParam : undefined);
@@ -730,6 +746,8 @@ function Shell({ me, setMe, onSignedOut, toastError, toastInfo }: ShellProps) {
   }, []);
 
   const activeProfile = activeSlot === 'partner' && partnerProfile ? partnerProfile : selfProfile;
+  const partnerProfileRef = useRef(partnerProfile);
+  partnerProfileRef.current = partnerProfile;
   const profileForSlot = useCallback(
     (slot: ProfileSlot) => (slot === 'partner' && partnerProfile ? partnerProfile : selfProfile),
     [partnerProfile, selfProfile]
@@ -1474,36 +1492,30 @@ function Shell({ me, setMe, onSignedOut, toastError, toastInfo }: ShellProps) {
               const targetSlot: ProfileSlot = whose === 'partner' && partnerProfile ? 'partner' : 'self';
               cancelSwitchTimers();
               setSwitchStage('idle');
-              setSlotBySection((prev) => ({ ...prev, wardrobe: targetSlot }));
               setFitsVisit((n) => n + 1);
-              selectSection('wardrobe');
-              setActiveSlot(targetSlot);
+              selectSection('wardrobe', targetSlot);
             }}
             onOpenHealth={(whose) => {
               cancelSwitchTimers();
               setSwitchStage('idle');
-              if (whose) {
-                const targetSlot: ProfileSlot = whose === 'partner' && partnerProfile ? 'partner' : 'self';
-                setSlotBySection((prev) => ({ ...prev, health: targetSlot }));
-                setActiveSlot(targetSlot);
-              }
-              selectSection('health');
+              const targetSlot: ProfileSlot | undefined = whose
+                ? whose === 'partner' && partnerProfile
+                  ? 'partner'
+                  : 'self'
+                : undefined;
+              selectSection('health', targetSlot);
             }}
             onOpenPartnerCycle={() => {
               const targetSlot: ProfileSlot = partnerProfile ? 'partner' : 'self';
               cancelSwitchTimers();
               setSwitchStage('idle');
-              setSlotBySection((prev) => ({ ...prev, health: targetSlot }));
-              selectSection('health');
-              setActiveSlot(targetSlot);
+              selectSection('health', targetSlot);
               setOpenCycleToken((n) => n + 1);
             }}
             onOpenSkinProduct={(productId) => {
               cancelSwitchTimers();
               setSwitchStage('idle');
-              setSlotBySection((prev) => ({ ...prev, skin: 'self' }));
-              selectSection('skin');
-              setActiveSlot('self');
+              selectSection('skin', 'self');
               if (productId) setSkinFocusProductId(productId);
             }}
             onOpenDates={(sub, upcomingId) => {

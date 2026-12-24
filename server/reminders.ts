@@ -26,7 +26,7 @@ export const VITALS_MESSAGE = {
 export const CYCLE_REMINDER_MESSAGE = {
   title: 'DuoSync',
   body: 'Heads up: your next period is predicted in 2 days.',
-  url: '/?open=health',
+  url: '/?open=health&cycle=1',
   tag: 'cycle-reminder',
 };
 
@@ -279,7 +279,7 @@ export async function sendDueCycleReminders(now: Date = new Date()): Promise<{ d
             const pDel = await sendPush(partnerRow.partner_id, {
               title: 'DuoSync',
               body: `Heads up: ${herName}’s next period is expected in 2 days.`,
-              url: notifRow?.id ? `/?open=notifications&notif=${notifRow.id}` : '/?open=notifications',
+              url: notifRow?.id ? `/?open=notifications&notif=${notifRow.id}` : '/?open=health&who=partner&cycle=1',
               tag: `partner-cycle-pre:${summary.nextPeriodStart}`,
             });
             if (pDel.sent > 0) partnerDelivered = true;

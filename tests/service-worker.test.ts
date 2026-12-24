@@ -135,6 +135,8 @@ describe('service worker push', () => {
   it('opens the app when it is closed, and only ever its own screens', async () => {
     for (const [asked, opened] of [
       ['/?open=health', '/?open=health'],
+      ['/?open=health&cycle=1', '/?open=health&cycle=1'],
+      ['/?open=health&who=partner&cycle=1', '/?open=health&who=partner&cycle=1'],
       ['/?open=notifications&thread=11111111-1111-1111-1111-111111111111', '/?open=notifications&thread=11111111-1111-1111-1111-111111111111'],
       ['/?open=notifications&notif=11111111-1111-1111-1111-111111111111', '/?open=notifications&notif=11111111-1111-1111-1111-111111111111'],
       ['https://evil.example/', '/'],

@@ -112,13 +112,18 @@ export const PeriodTrackerCard: React.FC<PeriodTrackerCardProps> = ({
   const [careSent, setCareSent] = useState(false);
   const careFoldRef = useRef<FoldSendHandle>(null);
   const lastOpenCycleTokenRef = useRef<number>(0);
+  const prevReadOnlyRef = useRef<boolean>(readOnly);
 
-  // Close transient sheets cleanly if switching between His and Her dashboards
+  // Close transient sheets cleanly if switching between His and Her dashboards manually
   useEffect(() => {
-    setStudioTab(null);
+    if (prevReadOnlyRef.current === readOnly) return;
+    prevReadOnlyRef.current = readOnly;
     setSettingsOpen(false);
     setCareSheetOpen(false);
-  }, [readOnly]);
+    if (!openCycleToken || openCycleToken === lastOpenCycleTokenRef.current) {
+      setStudioTab(null);
+    }
+  }, [readOnly, openCycleToken]);
 
   // Open full-screen Cycle studio when requested externally (e.g. from Partner Cycle alert notification)
   useEffect(() => {

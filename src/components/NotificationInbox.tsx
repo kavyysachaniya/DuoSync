@@ -708,9 +708,15 @@ export const NotificationInbox: React.FC<Props> = ({
       return;
     }
 
+    if (n.type === 'partner_joined') {
+      onClose();
+      onOpenHealth?.('partner');
+      return;
+    }
+
     if (n.type === 'outfit_suggestion' || n.type === 'outfit_reminder' || n.type === 'outfit_response') {
       onClose();
-      onOpenFits('self');
+      onOpenFits(n.type === 'outfit_response' || n.payload?.intent === 'wearing' ? 'partner' : 'self');
       return;
     }
 
@@ -722,7 +728,8 @@ export const NotificationInbox: React.FC<Props> = ({
 
     if (n.type === 'date_request_reply') {
       onClose();
-      onOpenDates?.(n.payload?.action === 'accepted' ? 'upcoming' : 'ideas');
+      const uid = typeof n.payload?.upcomingId === 'string' ? n.payload.upcomingId : null;
+      onOpenDates?.(n.payload?.action === 'accepted' ? 'upcoming' : 'ideas', uid);
       return;
     }
 
