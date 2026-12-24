@@ -7,7 +7,7 @@ import { api } from '../../services/apiClient';
 import { useBackLayer } from '../../design/backStack';
 import { rubberBandOffset, spring } from '../../design/motion';
 import type { DateMemoryPhotoDoc, DatesBundle } from '../../types';
-import { AnimatedCheck, IconMorph, useToast } from '../ui';
+import { AnimatedCheck, HoldToConfirmButton, IconMorph, useToast } from '../ui';
 import { DrivePhotoImg } from './DrivePhotoImg';
 import { PhotoEditorSheet } from './PhotoEditorSheet';
 
@@ -249,11 +249,11 @@ export const MemoryLightbox: React.FC<MemoryLightboxProps> = ({
             </button>
 
             {confirmDelete ? (
-              <div className="flex flex-wrap items-center justify-center gap-1.5">
+              <div className="flex items-center justify-center gap-1.5">
                 <button
                   type="button"
                   onClick={() => setConfirmDelete(false)}
-                  className="h-10 px-3.5 rounded-full bg-white/[0.08] hover:bg-white/[0.15] border border-white/10 text-xs font-semibold text-zinc-200 cursor-pointer"
+                  className="h-10 px-3 rounded-full bg-white/[0.08] hover:bg-white/[0.15] border border-white/10 text-xs font-semibold text-zinc-200 cursor-pointer shrink-0"
                 >
                   Cancel
                 </button>
@@ -266,25 +266,26 @@ export const MemoryLightbox: React.FC<MemoryLightboxProps> = ({
                     if (photos.length <= 1) onClose();
                     else setIndex((i) => Math.max(0, i - 1));
                   }}
-                  className="h-10 px-3.5 rounded-full bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/40 text-xs font-semibold text-rose-200 flex items-center gap-1.5 cursor-pointer"
+                  className="h-10 px-3 rounded-full bg-white/[0.08] hover:bg-white/[0.15] border border-white/10 text-xs font-semibold text-zinc-200 whitespace-nowrap cursor-pointer"
                 >
-                  <Trash2 className="w-3.5 h-3.5" />
-                  <span>Move to Trash</span>
+                  Move to Trash
                 </button>
-                <button
-                  type="button"
-                  onClick={() => {
+                <HoldToConfirmButton
+                  size="sm"
+                  radius={999}
+                  tone="danger"
+                  className="!min-h-[40px] !h-10 !px-3.5 !text-xs"
+                  label="Delete Permanently"
+                  holdMessage="Hold to Delete Photo Permanently"
+                  holdingLabel="Deleting…"
+                  onConfirm={() => {
                     const id = current.id;
                     setConfirmDelete(false);
                     onDeletePhoto(id, true);
                     if (photos.length <= 1) onClose();
                     else setIndex((i) => Math.max(0, i - 1));
                   }}
-                  className="h-10 px-4 rounded-full bg-rose-600 hover:bg-rose-500 text-xs font-semibold text-white flex items-center gap-1.5 cursor-pointer"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                  <span>Delete Permanently</span>
-                </button>
+                />
               </div>
             ) : (
               <button

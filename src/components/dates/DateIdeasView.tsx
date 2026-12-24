@@ -6,7 +6,7 @@ import { api } from '../../services/apiClient';
 import { useDatesUploadQueue } from '../../state/datesUploadQueue';
 import { DATE_VIBE_TAGS } from '../../../shared/dates';
 import type { DateCustomField, DateIdeaDoc, DatesBundle, WorkspaceDriveInfo } from '../../types';
-import { Button, Field, TextArea, TextInput, useToast } from '../ui';
+import { Button, Field, HoldToConfirmButton, TextArea, TextInput, useToast } from '../ui';
 import { DrivePhotoImg } from './DrivePhotoImg';
 import { PhotoEditorSheet } from './PhotoEditorSheet';
 import { DateRequestModal } from './DateRequestModal';
@@ -620,19 +620,18 @@ export const DateIdeasView: React.FC<DateIdeasViewProps> = ({
             <div className="pt-3 border-t border-white/[0.06]">
               {confirmDelete ? (
                 <div className="rounded-2xl bg-rose-500/10 border border-rose-400/30 p-3.5 space-y-2.5">
-                  <div className="space-y-0.5">
-                    <p className="text-xs font-semibold text-rose-100">Delete this idea from your wishlist?</p>
-                    {active.refDriveFileId && (
-                      <p className="text-[11px] text-rose-200/80">
-                        Move its reference image to Drive Trash or delete permanently.
-                      </p>
-                    )}
-                  </div>
-                  <div className="flex flex-wrap items-center justify-end gap-2">
+                  <p className="text-xs font-semibold text-rose-100">Delete this idea from your wishlist?</p>
+                  <div
+                    className={`grid gap-2 items-center ${
+                      active.refDriveFileId
+                        ? 'grid-cols-[auto_minmax(0,1fr)_minmax(0,1.35fr)]'
+                        : 'grid-cols-[auto_minmax(0,1fr)]'
+                    }`}
+                  >
                     <Button
                       size="sm"
                       variant="secondary"
-                      className="!rounded-[10px]"
+                      className="!rounded-[10px] !px-3 !text-xs whitespace-nowrap"
                       disabled={saving}
                       onClick={() => setConfirmDelete(false)}
                     >
@@ -642,21 +641,27 @@ export const DateIdeasView: React.FC<DateIdeasViewProps> = ({
                       <Button
                         size="sm"
                         variant="secondary"
-                        className="!rounded-[10px]"
+                        block
+                        className="!rounded-[10px] !px-2.5 !text-xs whitespace-nowrap"
+                        disabled={saving}
                         loading={saving}
                         onClick={() => void handleDelete(active.id, false)}
                       >
                         Move to Trash
                       </Button>
                     )}
-                    <Button
+                    <HoldToConfirmButton
                       size="sm"
-                      className="!rounded-[10px] !bg-rose-600 hover:!bg-rose-500 !text-white !border-rose-500/50"
+                      radius={10}
+                      block
+                      tone="danger"
+                      className="!px-2.5 !text-xs"
+                      label="Delete Permanently"
+                      holdMessage="Hold to Delete Idea Permanently"
+                      holdingLabel="Deleting…"
                       loading={saving}
-                      onClick={() => void handleDelete(active.id, true)}
-                    >
-                      Delete Permanently
-                    </Button>
+                      onConfirm={() => handleDelete(active.id, true)}
+                    />
                   </div>
                 </div>
               ) : (

@@ -1384,17 +1384,12 @@ export const AccountModal: React.FC<AccountModalProps> = ({
 
                             {driveCleanupConfirm ? (
                               <div className="rounded-[8px] border border-white/[0.1] bg-black/45 p-3 space-y-2.5">
-                                <div className="space-y-0.5">
-                                  <p className="text-xs font-semibold text-white">Clean Up Drive Duplicates &amp; Orphans</p>
-                                  <p className="text-[11px] text-zinc-400">
-                                    Merges duplicate folders across Memories, Skincare &amp; Fits, deduplicates identical copies, and removes leftover unreferenced images.
-                                  </p>
-                                </div>
-                                <div className="flex flex-wrap items-center justify-end gap-2">
+                                <p className="text-xs font-semibold text-white">Clean Up Drive Duplicates &amp; Orphans</p>
+                                <div className="grid grid-cols-[auto_minmax(0,1fr)_minmax(0,1.35fr)] gap-2 items-center">
                                   <Button
                                     size="sm"
                                     variant="secondary"
-                                    className="!rounded-[6px]"
+                                    className="!rounded-[var(--r-sm,8px)] !px-3 !text-xs whitespace-nowrap"
                                     disabled={driveCleanupBusy}
                                     onClick={() => setDriveCleanupConfirm(false)}
                                   >
@@ -1403,20 +1398,26 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                                   <Button
                                     size="sm"
                                     variant="secondary"
-                                    className="!rounded-[6px]"
+                                    block
+                                    className="!rounded-[var(--r-sm,8px)] !px-2.5 !text-xs whitespace-nowrap"
+                                    disabled={driveCleanupBusy}
                                     loading={driveCleanupBusy}
                                     onClick={() => void handleCleanupDrive(false)}
                                   >
                                     Move to Trash
                                   </Button>
-                                  <Button
+                                  <HoldToConfirmButton
                                     size="sm"
-                                    className="!rounded-[6px] !bg-rose-600 hover:!bg-rose-500 !text-white !border-rose-500/50"
+                                    radius={8}
+                                    block
+                                    tone="danger"
+                                    className="!px-2.5 !text-xs"
+                                    label="Delete Permanently"
+                                    holdMessage="Hold to Delete Permanently"
+                                    holdingLabel="Deleting…"
                                     loading={driveCleanupBusy}
-                                    onClick={() => void handleCleanupDrive(true)}
-                                  >
-                                    Delete Permanently
-                                  </Button>
+                                    onConfirm={() => handleCleanupDrive(true)}
+                                  />
                                 </div>
                               </div>
                             ) : (

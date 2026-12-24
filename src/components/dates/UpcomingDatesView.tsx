@@ -36,7 +36,7 @@ import type {
   UpcomingDateStatus,
   WardrobeItemDoc,
 } from '../../types';
-import { AnimatedCheck, Button, Field, FoldSend, type FoldSendHandle, IconMorph, Sheet, TextArea, TextInput, useToast } from '../ui';
+import { AnimatedCheck, Button, Field, FoldSend, type FoldSendHandle, HoldToConfirmButton, IconMorph, Sheet, TextArea, TextInput, useToast } from '../ui';
 import { DuoDatePicker } from '../ui/DuoDatePicker';
 import { DuoTimeField } from '../ui/DuoTimeField';
 import { CustomFieldsEditor } from './CustomFieldsEditor';
@@ -1354,30 +1354,29 @@ export const UpcomingDatesView: React.FC<UpcomingDatesViewProps> = ({
 
                 {confirmDelete ? (
                   <div className="rounded-2xl bg-rose-500/10 border border-rose-400/30 p-3.5 space-y-2.5">
-                    <div className="space-y-0.5">
-                      <p className="text-xs font-semibold text-rose-100">Delete this planned date permanently?</p>
-                      <p className="text-[11px] text-rose-200/80">
-                        Removes the planned date, prep checklist, and scheduled reminders.
-                      </p>
-                    </div>
-                    <div className="flex items-center justify-end gap-2">
+                    <p className="text-xs font-semibold text-rose-100">Delete this planned date permanently?</p>
+                    <div className="grid grid-cols-[auto_minmax(0,1fr)] gap-2 items-center">
                       <Button
                         size="sm"
                         variant="secondary"
-                        className="!rounded-[10px]"
+                        className="!rounded-[10px] !px-4 !text-xs whitespace-nowrap"
                         disabled={saving}
                         onClick={() => setConfirmDelete(false)}
                       >
                         Keep
                       </Button>
-                      <Button
+                      <HoldToConfirmButton
                         size="sm"
-                        className="!rounded-[10px] !bg-rose-600 hover:!bg-rose-500 !text-white !border-rose-500/50"
+                        radius={10}
+                        block
+                        tone="danger"
+                        className="!px-3 !text-xs"
+                        label="Delete Permanently"
+                        holdMessage="Hold to Delete Planned Date"
+                        holdingLabel="Deleting…"
                         loading={saving}
-                        onClick={() => void handleDelete(active.id)}
-                      >
-                        Delete Permanently
-                      </Button>
+                        onConfirm={() => handleDelete(active.id)}
+                      />
                     </div>
                   </div>
                 ) : (

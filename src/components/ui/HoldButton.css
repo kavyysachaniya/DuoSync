@@ -143,6 +143,10 @@
   flex: none;
 }
 
+.hold-button__icon:empty {
+  display: none;
+}
+
 .hold-button__icon > svg {
   display: block;
 }

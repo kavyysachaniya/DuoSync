@@ -17,7 +17,7 @@ import type {
 } from '../../types';
 import { useGridReorder } from '../shared';
 import { InlineReorderButton, InlineSortButton, type SortOption } from '../shared/SortableControls';
-import { Button, Field, TextArea, TextInput, useToast } from '../ui';
+import { Button, Field, HoldToConfirmButton, TextArea, TextInput, useToast } from '../ui';
 import { DuoDatePicker } from '../ui/DuoDatePicker';
 import { DuoTimeField } from '../ui/DuoTimeField';
 import { DrivePhotoImg } from './DrivePhotoImg';
@@ -1228,17 +1228,12 @@ export const MemoryDetailSheet: React.FC<MemoryDetailSheetProps> = ({
           <div className="pt-3 border-t border-white/[0.06]">
             {confirmDelete ? (
               <div className="rounded-2xl bg-rose-500/10 border border-rose-400/30 p-3.5 space-y-2.5">
-                <div className="space-y-0.5">
-                  <p className="text-xs font-semibold text-rose-100">Delete this memory?</p>
-                  <p className="text-[11px] text-rose-200/80">
-                    Move its Google Drive folder to Trash, or delete it permanently (cannot be undone).
-                  </p>
-                </div>
-                <div className="flex flex-wrap items-center justify-end gap-2">
+                <p className="text-xs font-semibold text-rose-100">Delete this memory?</p>
+                <div className="grid grid-cols-[auto_minmax(0,1fr)_minmax(0,1.35fr)] gap-2 items-center">
                   <Button
                     size="sm"
                     variant="secondary"
-                    className="!rounded-[10px]"
+                    className="!rounded-[10px] !px-3 !text-xs whitespace-nowrap"
                     disabled={saving}
                     onClick={() => setConfirmDelete(false)}
                   >
@@ -1247,20 +1242,26 @@ export const MemoryDetailSheet: React.FC<MemoryDetailSheetProps> = ({
                   <Button
                     size="sm"
                     variant="secondary"
-                    className="!rounded-[10px]"
+                    block
+                    className="!rounded-[10px] !px-2.5 !text-xs whitespace-nowrap"
+                    disabled={saving}
                     loading={saving}
                     onClick={() => void handleDeleteMemory(false)}
                   >
                     Move to Trash
                   </Button>
-                  <Button
+                  <HoldToConfirmButton
                     size="sm"
-                    className="!rounded-[10px] !bg-rose-600 hover:!bg-rose-500 !text-white !border-rose-500/50"
+                    radius={10}
+                    block
+                    tone="danger"
+                    className="!px-2.5 !text-xs"
+                    label="Delete Permanently"
+                    holdMessage="Hold to Delete Memory Permanently"
+                    holdingLabel="Deleting…"
                     loading={saving}
-                    onClick={() => void handleDeleteMemory(true)}
-                  >
-                    Delete Permanently
-                  </Button>
+                    onConfirm={() => handleDeleteMemory(true)}
+                  />
                 </div>
               </div>
             ) : (
