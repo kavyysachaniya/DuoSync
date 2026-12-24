@@ -133,10 +133,8 @@ export const CareChecklistSheet: React.FC<CareChecklistSheetProps> = ({
   const edgeSwipeRef = useRef<{ x0: number; y0: number; active: boolean } | null>(null);
 
   useScrollLock(open);
-  useBackLayer(open && !saving, () => {
-    if (view === 'settings') setView('checklist');
-    else onClose();
-  });
+  useBackLayer(open, onClose, !saving);
+  useBackLayer(open && view === 'settings', () => setView('checklist'), !saving);
 
   useEffect(() => {
     swipeX.set(0);

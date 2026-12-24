@@ -57,7 +57,7 @@ export const PhotoEditorSheet: React.FC<PhotoEditorSheetProps> = ({
   const lastTapAtRef = useRef<number>(0);
   const edgeSwipeRef = useRef<{ x0: number; y0: number } | null>(null);
 
-  useBackLayer(open && !saving && !exporting, onCancel);
+  useBackLayer(open, onCancel, !saving && !exporting);
 
   useEffect(() => {
     if (!open) return;

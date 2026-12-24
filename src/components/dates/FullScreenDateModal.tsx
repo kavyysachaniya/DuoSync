@@ -44,7 +44,7 @@ export const FullScreenDateModal: React.FC<FullScreenDateModalProps> = ({
 }) => {
   const reduced = useReduced();
   useScrollLock(open);
-  useBackLayer(open && dismissible, onClose);
+  useBackLayer(open, onClose, dismissible);
 
   const panelRef = useRef<HTMLDivElement>(null);
   const swipeX = useMotionValue(0);

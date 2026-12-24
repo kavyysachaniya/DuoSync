@@ -198,7 +198,7 @@ export const CycleFullScreenModal: React.FC<CycleFullScreenModalProps> = ({
     onClose();
   };
 
-  useBackLayer(open && !showPastForm, handleClose, !savingTrack);
+  useBackLayer(open, handleClose, !savingTrack);
   useBackLayer(open && showPastForm, () => setShowPastForm(false));
 
   useEffect(() => {

@@ -45,7 +45,7 @@ export const MemoryLightbox: React.FC<MemoryLightboxProps> = ({
   const wasOpenRef = useRef(false);
   const dragX = useMotionValue(0);
 
-  useBackLayer(open && !editSource, onClose);
+  useBackLayer(open, onClose, !editSource);
 
   useEffect(() => {
     if (open && !wasOpenRef.current) {

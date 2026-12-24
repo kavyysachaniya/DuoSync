@@ -562,11 +562,12 @@ export const NotificationInbox: React.FC<Props> = ({
     setReplyDraft('');
   }, []);
 
-  // Back button closes lightbox first, then detail view, then archived view, then full-screen inbox.
+  // Keep parent layers stacked underneath child layers so hardware Back steps cleanly
+  // (Avatar -> Detail -> Archived -> All Inbox -> Dashboard) without dropping browser history depth.
+  useBackLayer(open, onClose);
+  useBackLayer(open && showArchivedInbox, () => setShowArchivedInbox(false));
+  useBackLayer(open && isInDetail, leaveDetail);
   useBackLayer(open && avatarExpanded, () => setAvatarExpanded(false));
-  useBackLayer(open && showArchivedInbox && !isInDetail && !avatarExpanded, () => setShowArchivedInbox(false));
-  useBackLayer(open && !isInDetail && !showArchivedInbox && !avatarExpanded, onClose);
-  useBackLayer(open && isInDetail && !avatarExpanded, leaveDetail);
 
   useEffect(() => {
     if (!open) return;
