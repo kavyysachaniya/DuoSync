@@ -119,4 +119,72 @@ describe('health sync queue (rapid clicks & poll safety)', () => {
 
     assert.deepEqual(sent, [{ waterMl: 750, sleepMinutes: 450, weight: 64.2 }]);
   });
+
+  it('persists offline updates to localStorage across restarts and replays them on online event', async () => {
+    const store = new Map<string, string>();
+    const listeners = new Map<string, Set<() => void>>();
+    const prevWindow = (globalThis as { window?: unknown }).window;
+    (globalThis as { window?: unknown }).window = {
+      localStorage: {
+        getItem: (k: string) => store.get(k) ?? null,
+        setItem: (k: string, v: string) => store.set(k, v),
+        removeItem: (k: string) => store.delete(k),
+      },
+      setTimeout,
+      addEventListener: (ev: string, fn: () => void) => {
+        if (!listeners.has(ev)) listeners.set(ev, new Set());
+        listeners.get(ev)!.add(fn);
+      },
+      removeEventListener: (ev: string, fn: () => void) => {
+        listeners.get(ev)?.delete(fn);
+      },
+    };
+
+    try {
+      let offline = true;
+      const persisted: HealthLogUpdates[] = [];
+      const patches: HealthLogUpdates[] = [];
+
+      const q1 = createHealthSyncQueue({
+        debounceMs: 10,
+        retryDelayMs: 10,
+        maxRetries: 0,
+        storageKey: 'test_health_q',
+        onPatchSelfLog: (_d, upd) => patches.push(upd),
+        persist: async (date, updates) => {
+          if (offline) throw new Error('network offline');
+          persisted.push(updates);
+          return { log: makeLog(date, updates) };
+        },
+      });
+
+      await q1.enqueue('2026-12-20', { waterMl: 1750, steps: 6400 });
+      assert.ok(store.get('test_health_q')?.includes('1750'));
+
+      // Simulate page close (clear old listeners) + reopen while back online
+      listeners.clear();
+      offline = false;
+      const rehydrated = createHealthSyncQueue({
+        debounceMs: 10,
+        retryDelayMs: 10,
+        storageKey: 'test_health_q',
+        onPatchSelfLog: (_d, upd) => patches.push(upd),
+        persist: async (date, updates) => {
+          persisted.push(updates);
+          return { log: makeLog(date, updates) };
+        },
+      });
+
+      // Trigger online flush immediately instead of waiting 400ms
+      for (const fn of listeners.get('online') ?? []) fn();
+      await new Promise((r) => setTimeout(r, 40));
+
+      assert.deepEqual(persisted, [{ waterMl: 1750, steps: 6400 }]);
+      assert.equal(store.get('test_health_q'), undefined);
+      rehydrated.dispose();
+    } finally {
+      if (prevWindow === undefined) delete (globalThis as { window?: unknown }).window;
+      else (globalThis as { window?: unknown }).window = prevWindow;
+    }
+  });
 });

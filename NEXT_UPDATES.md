@@ -1,49 +1,42 @@
 # DuoSync — Planned Future Updates & Enhancements
 
-Saved roadmap of approved future improvements and quality-of-life features to build next.
+Saved roadmap of approved future improvements and quality-of-life features — **all 6 items implemented (v4.3.7)** alongside the unified Notification Centre Preferences dropdown.
 
 ---
 
-## 1. Same-Day / 2-Hour-Before Upcoming Date Reminders
-**Status:** Schema & API flags (`remind_same_day`, `same_day_notified_at`) already exist in PostgreSQL and `server/dates.ts`.  
-**Remaining Work:**
-- Add `Same-Day / 2h Before` reminder logic inside [server/dateReminders.ts](server/dateReminders.ts) respecting each partner's `Asia/Kolkata` (or profile) timezone and planned time (`planned_time`, defaulting to morning summary when time is unset).
-- Expose a clean toggle in [UpcomingDatesView.tsx](src/components/dates/UpcomingDatesView.tsx) alongside the existing reminder settings.
-- Add end-to-end reminder delivery and deduplication tests in `tests/dates-api.test.ts`.
+## 1. Same-Day / 2-Hour-Before Upcoming Date Reminders — **Implemented**
+- Added `Same-Day / 2h Before` reminder delivery inside [server/dateReminders.ts](server/dateReminders.ts) respecting `Asia/Kolkata` (`planned_time` − 2h, or `09:00 AM` morning alert when time is unset), Surprise Mode masking, and `same_day_notified_at` deduplication.
+- Exposed clean toggles in [UpcomingDatesView.tsx](src/components/dates/UpcomingDatesView.tsx) and covered end-to-end in [tests/dates-api.test.ts](tests/dates-api.test.ts).
 
 ---
 
-## 2. Inline Accept / Counter-Date Actions in Activity Inbox
-**Status:** Currently tapping a Date Invite or Counter-Proposal notification in [NotificationInbox.tsx](src/components/NotificationInbox.tsx) closes the inbox and jumps to `Dates`.  
-**Planned Enhancement:**
-- Render inline **Accept**, **Suggest Another Date**, **Decline**, and **Chat** controls directly on `date_request` and `date_request_reply` notification cards inside the Activity inbox.
-- Keep `DatesDashboard` pending invite cards and Activity cards live-synced via `workspaces.data_version`.
+## 2. Inline Accept / Counter-Date Actions in Activity Inbox — **Implemented**
+- Added inline **Accept**, **Suggest Date**, **Decline**, and **Chat** controls directly on `date_request` and `date_request_reply` notification cards inside [NotificationInbox.tsx](src/components/NotificationInbox.tsx).
+- Kept `DatesDashboard` and Activity cards synced immediately via workspace sync triggers.
 
 ---
 
-## 3. Pre-Upload MD5 / Name Deduplication & Smarter 50-Photo Batching
-**Status:** Batch upload cap is now 50 photos with a soft info notice if more than 50 are picked.  
-**Planned Enhancement:**
-- Automatically split selections larger than 50 files into consecutive 50-photo waves instead of stopping after the first 50.
-- Compute lightweight file size/hash checks against existing `date_memory_photos` before uploading to Drive so re-picking the exact same photo warns or skips duplicates automatically.
+## 3. Pre-Upload MD5 / Name Deduplication & Smarter 50-Photo Batching — **Implemented**
+- Updated [datesUploadQueue.tsx](src/state/datesUploadQueue.tsx) and [MemoryDetailSheet.tsx](src/components/dates/MemoryDetailSheet.tsx) to split selections larger than 50 photos into consecutive 50-photo waves without dropping later items.
+- Added pre-upload file name + size deduplication against both `existingPhotos` and already-queued items before initializing Drive uploads.
 
 ---
 
-## 4. Persistent Offline Health Retry Queue
-**Status:** [healthSyncQueue.ts](src/state/healthSyncQueue.ts) now automatically retries transient network/5xx failures up to 2 times in memory.  
-**Planned Enhancement:**
-- Persist unsaved Health updates (Water, Steps, Sleep, Weight, Notes) to `localStorage` keyed by `userId` and replay them automatically when the PWA regains connectivity or launches after offline edits.
+## 4. Persistent Offline Health Retry Queue — **Implemented**
+- Updated [healthSyncQueue.ts](src/state/healthSyncQueue.ts) and [useWorkspace.ts](src/state/useWorkspace.ts) to persist unsaved Health updates (`Water`, `Steps`, `Sleep`, `Weight`, `Notes`) to `localStorage` keyed by `userId` and automatically replay them on app startup or when network connectivity returns (`online` event).
 
 ---
 
-## 5. Photo Attribution & Romantic Captions in Memories
-- Show who uploaded each memory photo (`Kavy` / `Sneha`) and capture timestamp inside [MemoryLightbox.tsx](src/components/dates/MemoryLightbox.tsx) and [MemoryDetailSheet.tsx](src/components/dates/MemoryDetailSheet.tsx).
-- Add an optional per-photo caption / memory snippet saved alongside each `date_memory_photos` record.
+## 5. Photo Attribution & Romantic Captions in Memories — **Implemented**
+- Added `caption` on `date_memory_photos` ([0024_next_updates.sql](neon/migrations/0024_next_updates.sql)) and `uploadedByName` joins in [server/dates.ts](server/dates.ts), with `PATCH /api/dates/photos/:photoId`.
+- Surfaced `Added by <Name> · <Date>` attribution and inline caption editing inside [MemoryLightbox.tsx](src/components/dates/MemoryLightbox.tsx) and subtle captions on masonry tiles in [MemoryDetailSheet.tsx](src/components/dates/MemoryDetailSheet.tsx).
 
 ---
 
-## 6. Surviving-Partner Cleanup on Account Deletion
-- Inside `DELETE /api/auth/account` ([server/auth.ts](server/auth.ts)):
-  - Revoke and remove `workspace_google_drive` tokens if the deleting user is the last remaining workspace member.
-  - Trash/remove the deleted user's personal `drive_file_id`s when removing their media.
-  - Reassign or unlock any `is_surprise` dates (`created_by` becoming `NULL`) so the surviving partner is never permanently locked out of editing or deleting them.
+## 6. Surviving-Partner Cleanup on Account Deletion — **Implemented**
+- Updated `DELETE /api/auth/account` in [server/auth.ts](server/auth.ts) to revoke `workspace_google_drive` tokens and clear caches when the last workspace member deletes their account, trash orphaned personal Drive files when a partner remains, and unlock any active `is_surprise` dates created by the departing user.
+
+---
+
+## Bonus: Unified Notification Preferences Dropdown — **Implemented**
+- Added [NotificationPersonalizationDropdown.tsx](src/components/NotificationPersonalizationDropdown.tsx) inside [NotificationInbox.tsx](src/components/NotificationInbox.tsx) so users can manage Device Push (`BellToggle` + Test Push), Dates Push & Emails, Daily Vitals Push & Time & Emails, Partner Cycle Alerts & 2-Day Cycle Reminder, Skin Routine Push & Day/Night Times, Fits Push, and Chat Push from one compact dropdown, enforced server-side via `date_push_alerts`, `fit_push_alerts`, and `skin_push_alerts`.

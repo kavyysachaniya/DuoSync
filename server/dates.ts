@@ -1032,6 +1032,7 @@ const uploadCompleteSchema = z.object({
   width: z.coerce.number().int().positive().max(20000).nullable().optional(),
   height: z.coerce.number().int().positive().max(20000).nullable().optional(),
   thumbnailData: z.string().max(1_000_000).nullable().optional(),
+  caption: z.string().trim().max(240).optional(),
 });
 
 async function saveOptionalThumb(userId: string, thumbnailData: string | null | undefined): Promise<string | null> {
@@ -1099,12 +1100,12 @@ datesRouter.post(
           const [photo] = await q`
             INSERT INTO date_memory_photos (
               workspace_id, memory_id, uploaded_by, drive_file_id, file_name, mime_type,
-              byte_size, width, height, thumb_media_id, sort_order
+              byte_size, width, height, thumb_media_id, sort_order, caption
             )
             VALUES (
               ${m.workspaceId}, ${b.targetId}, ${userId}, ${meta.id}, ${b.fileName || meta.name},
               ${normalizeSafeRasterMime(b.mimeType || meta.mimeType)}, ${b.byteSize || meta.size}, ${b.width ?? null}, ${b.height ?? null},
-              ${thumbId}, ${Number(ord.next_ord || 0)}
+              ${thumbId}, ${Number(ord.next_ord || 0)}, ${b.caption ?? ''}
             )
             RETURNING id`;
           uploadedPhotoId = photo.id as string;

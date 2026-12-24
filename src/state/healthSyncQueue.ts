@@ -116,6 +116,7 @@ export function createHealthSyncQueue(options: HealthSyncQueueOptions) {
 
     activeRequests += 1;
     let shouldRetry = false;
+    let hasNewerPending = false;
     try {
       const result = await options.persist(date, payload);
       if (disposed) return;
@@ -126,6 +127,7 @@ export function createHealthSyncQueue(options: HealthSyncQueueOptions) {
         const newer = q.pending.get(key);
         if (newer && newer.seq > sent.seq) {
           (stillPendingOverrides as Record<string, unknown>)[key] = newer.value;
+          hasNewerPending = true;
         }
       }
       q.inFlight.clear();
@@ -136,16 +138,18 @@ export function createHealthSyncQueue(options: HealthSyncQueueOptions) {
       }
     } catch (err) {
       if (disposed) return;
+      // Restore failed in-flight values back into pending unless superseded by newer taps
+      for (const [key, sent] of q.inFlight.entries()) {
+        const newer = q.pending.get(key);
+        if (!newer || newer.seq < sent.seq) {
+          q.pending.set(key, sent);
+        } else {
+          hasNewerPending = true;
+        }
+      }
       if (q.retries < maxRetries) {
         q.retries += 1;
         shouldRetry = true;
-        // Restore any failed in-flight values back into pending unless superseded by newer taps
-        for (const [key, sent] of q.inFlight.entries()) {
-          const newer = q.pending.get(key);
-          if (!newer || newer.seq < sent.seq) {
-            q.pending.set(key, sent);
-          }
-        }
       } else {
         q.retries = 0;
         options.onError?.(err);
@@ -157,14 +161,14 @@ export function createHealthSyncQueue(options: HealthSyncQueueOptions) {
 
       for (const resolve of batchWaiters) resolve();
 
-      if (!disposed && q.pending.size > 0 && !q.timer) {
+      if (!disposed && q.pending.size > 0 && !q.timer && (shouldRetry || hasNewerPending)) {
         // Another tap happened mid-flight or transient save is retrying.
         q.timer = setTimeout(() => {
           q.timer = null;
           void flushDate(date);
         }, shouldRetry ? retryDelayMs : debounceMs);
       } else {
-        cleanupIfEmpty(date, q);
+        if (!q.pending.size) cleanupIfEmpty(date, q);
         if (!disposed && isIdle()) {
           options.onSettled?.();
         }

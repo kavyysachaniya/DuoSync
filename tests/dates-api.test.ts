@@ -1328,4 +1328,174 @@ describe('Dates section API (v4.0.0)', () => {
     assert.ok(!driveFiles.has(ideaDriveFile));
     assert.ok(driveCalls.includes(`deletePermanent:${ideaDriveFile}`));
   });
+
+  it('dispatches same-day / 2-hour-before date reminders, supports photo captions & attribution, enforces category push prefs, and cleans up on account deletion', async () => {
+    const { a, b } = await pairedCouple(
+      srv.base,
+      { email: 'nu.her@example.com', name: 'Sneha', gender: 'female' },
+      { email: 'nu.him@example.com', name: 'Kavya', gender: 'male' }
+    );
+
+    const pushes: Array<{ endpoint: string; title: string }> = [];
+    const { default: webpush } = await import('web-push');
+    const vapid = webpush.generateVAPIDKeys();
+    process.env.VAPID_PUBLIC_KEY = vapid.publicKey;
+    process.env.VAPID_PRIVATE_KEY = vapid.privateKey;
+    process.env.VAPID_SUBJECT = 'mailto:test@duosync.test';
+    setTestPushTransport(async (target, payload) => {
+      const p = JSON.parse(payload);
+      pushes.push({ endpoint: target.endpoint, title: p.title });
+    });
+    const pushKeys = {
+      p256dh: 'BNcRdreALRFXTkOOUHK1EtK2wtaz5Ry4YfYCA_0QTpQtUbVlUls0VJXg7A8u-Ts1XbjhazAkj7I99e8QcYP7DkM',
+      auth: 'tBHItJI5svbpez7KI4CCXg',
+    };
+    await a.post('/api/push/subscriptions', {
+      endpoint: 'https://fcm.googleapis.com/fcm/send/nu-sneha',
+      keys: pushKeys,
+      device: 'test',
+    });
+    await b.post('/api/push/subscriptions', {
+      endpoint: 'https://fcm.googleapis.com/fcm/send/nu-kavya',
+      keys: pushKeys,
+      device: 'test',
+    });
+
+    // 1. Category notification personalization: disable Dates push for B, keep enabled for A
+    const prefUpdate = await b.put('/api/push/preferences', {
+      datePushAlerts: false,
+      fitPushAlerts: false,
+      skinPushAlerts: true,
+    });
+    assert.equal(prefUpdate.status, 200);
+    assert.equal(prefUpdate.body.preferences.datePushAlerts, false);
+    assert.equal(prefUpdate.body.preferences.fitPushAlerts, false);
+    assert.equal(prefUpdate.body.preferences.skinPushAlerts, true);
+
+    // 2. Same-day 2-hour-before reminder (2099-06-15 19:00 IST = 13:30 UTC -> 2h before = 11:30 UTC)
+    const upRes = await a.post('/api/dates/upcoming', {
+      title: 'Kankaria Lake Walk',
+      plannedDate: '2099-06-15',
+      plannedTime: '19:00',
+      venue: 'Kankaria Lakefront',
+      status: 'confirmed',
+      remindDayBefore: false,
+      remindSameDay: true,
+    });
+    assert.equal(upRes.status, 201);
+
+    const beforeWindow = await sendDueUpcomingDateReminders(new Date('2099-06-15T10:30:00Z'));
+    assert.equal(beforeWindow.sameDaySent, 0);
+
+    pushes.length = 0;
+    const atTwoHours = await sendDueUpcomingDateReminders(new Date('2099-06-15T11:35:00Z'));
+    assert.equal(atTwoHours.sameDaySent, 1);
+    // Only A gets Dates push since B opted out of datePushAlerts
+    assert.equal(pushes.filter((p) => p.endpoint.endsWith('nu-sneha')).length, 1);
+    assert.equal(pushes.filter((p) => p.endpoint.endsWith('nu-kavya')).length, 0);
+
+    // Re-running doesn't duplicate same-day alert
+    const atTwoHoursAgain = await sendDueUpcomingDateReminders(new Date('2099-06-15T12:00:00Z'));
+    assert.equal(atTwoHoursAgain.sameDaySent, 0);
+
+    // Re-enable datePushAlerts for B
+    await b.put('/api/push/preferences', { datePushAlerts: true });
+
+    // 3. Photo captions & attribution
+    const connRes = await a.get('/api/dates/drive/connect');
+    const state = new URL(connRes.body.authUrl).searchParams.get('state')!;
+    const nonceCookie = (connRes.cookies || []).find((c) => c.startsWith('duosync_drive_nonce='));
+    await fetch(`${srv.base}/api/dates/drive/callback?code=nu-code&state=${encodeURIComponent(state)}`, {
+      redirect: 'manual',
+      headers: nonceCookie ? { Cookie: nonceCookie } : undefined,
+    });
+
+    const memRes = await a.post('/api/dates/memories', {
+      title: 'Law Garden Kulfi',
+      memoryDate: '2026-12-22',
+    });
+    const memId = memRes.body.id as string;
+    const folderId = memRes.body.bundle.memories.find((m: { id: string }) => m.id === memId).driveFolderId as string;
+    const capFileId = 'drv-nu-caption-photo';
+    driveFiles.set(capFileId, {
+      id: capFileId,
+      account: 'old',
+      name: 'kulfi.png',
+      mimeType: 'image/png',
+      parents: [folderId],
+      trashed: false,
+      body: solidPng(10, 10, [255, 220, 190]),
+    });
+    const comp = await b.post('/api/dates/photos/upload-complete', {
+      targetType: 'memory',
+      targetId: memId,
+      driveFileId: capFileId,
+      fileName: 'kulfi.png',
+      mimeType: 'image/png',
+      byteSize: 90,
+      caption: 'First winter kulfi together',
+    });
+    assert.equal(comp.status, 201);
+    const photo = comp.body.bundle.memories.find((m: { id: string }) => m.id === memId).photos[0];
+    assert.equal(photo.uploadedByName, 'Kavya');
+    assert.equal(photo.caption, 'First winter kulfi together');
+
+    const capPatch = await a.patch(`/api/dates/photos/${photo.id}`, {
+      caption: 'Best pistachio kulfi in town',
+    });
+    assert.equal(capPatch.status, 200);
+    assert.equal(
+      capPatch.body.bundle.memories.find((m: { id: string }) => m.id === memId).photos[0].caption,
+      'Best pistachio kulfi in town'
+    );
+
+    // 4. Surviving-partner cleanup on account deletion:
+    // Create a surprise date by B + personal skincare image synced to Drive by B, then delete B's account
+    const surpByB = await b.post('/api/dates/upcoming', {
+      title: 'Secret Proposal Picnic',
+      plannedDate: '2099-07-10',
+      isSurprise: true,
+    });
+    assert.equal(surpByB.status, 201);
+    const surpId = surpByB.body.bundle.upcoming.find((u: { title: string }) => u.title === 'Secret Proposal Picnic')
+      .id as string;
+
+    const bSkinMedia = await b.post('/api/media', {
+      kind: 'skincare',
+      data: `data:image/png;base64,${solidPng(12, 12, [90, 200, 150]).toString('base64')}`,
+    });
+    await b.post('/api/data/care-products', {
+      segment: 'skincare',
+      name: 'B Sunscreen',
+      imageMediaId: bSkinMedia.body.media.id,
+      shared: false,
+    });
+    await b.post('/api/dates/drive/organize-sync', {});
+    const [bSkinRow] = (
+      await srv.pg.query('SELECT drive_file_id FROM media_objects WHERE id = $1', [bSkinMedia.body.media.id])
+    ).rows as Array<{ drive_file_id: string | null }>;
+    assert.ok(bSkinRow.drive_file_id);
+
+    await b.post('/api/auth/reauth', { password: 'Password123!' });
+    const delB = await b.del('/api/auth/account', { confirm: 'DELETE MY ACCOUNT', confirmName: 'Kavya' });
+    assert.equal(delB.status, 200);
+
+    // B's orphaned Drive file was trashed, while A's surprise is now unlocked for A
+    assert.equal(driveFiles.get(bSkinRow.drive_file_id!)?.trashed, true);
+    const aAfterBundle = await a.get('/api/dates/bundle');
+    const unlockedSurp = aAfterBundle.body.upcoming.find((u: { id: string }) => u.id === surpId);
+    assert.equal(unlockedSurp.isSurprise, false);
+    assert.equal(unlockedSurp.surpriseHiddenForViewer, false);
+    assert.equal(unlockedSurp.title, 'Secret Proposal Picnic');
+
+    // Now delete A (last workspace member) -> workspace & workspace_google_drive removed cleanly
+    const aWsId = (await a.get('/api/auth/me')).body.me.workspace.id as string;
+    await a.post('/api/auth/reauth', { password: 'Password123!' });
+    const delA = await a.del('/api/auth/account', { confirm: 'DELETE MY ACCOUNT', confirmName: 'Sneha' });
+    assert.equal(delA.status, 200);
+    const remDrive = await srv.pg.query('SELECT count(*)::int AS c FROM workspace_google_drive WHERE workspace_id = $1', [
+      aWsId,
+    ]);
+    assert.equal((remDrive.rows[0] as { c: number }).c, 0);
+  });
 });

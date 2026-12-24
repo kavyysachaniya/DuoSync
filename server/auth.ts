@@ -442,7 +442,7 @@ authRouter.delete(
               AND m.drive_file_id IS NOT NULL
               AND NOT EXISTS (
                 SELECT 1 FROM date_memory_photos p
-                WHERE p.drive_file_id = m.drive_file_id AND p.trashed_at IS NULL
+                WHERE p.drive_file_id = m.drive_file_id
               )
               AND NOT EXISTS (
                 SELECT 1 FROM date_ideas i WHERE i.ref_drive_file_id = m.drive_file_id
