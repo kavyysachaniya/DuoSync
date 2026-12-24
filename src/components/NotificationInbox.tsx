@@ -25,6 +25,7 @@ import {
   Plus,
   Search,
   Shirt,
+  SlidersHorizontal,
   Trash2,
   UserCheck,
   UserMinus,
@@ -42,6 +43,7 @@ import { list as listMotion, spring, tween } from '../design/motion';
 import { useReduced, useScrollLock } from '../design/hooks';
 import { useBackLayer } from '../design/backStack';
 import { UserAvatar } from './UserAvatar';
+import { NotificationPersonalizationDropdown } from './NotificationPersonalizationDropdown';
 import { Badge, Button, FoldSend, type FoldSendHandle, Skeleton, SwipeRow, useToast } from './ui';
 import { RESPONSE_CHOICES, RESPONSE_SENTENCE, SuggestionDetail } from './SuggestionDetail';
 
@@ -133,6 +135,9 @@ interface Props {
   initialThreadId?: string | null;
   initialNotifId?: string | null;
   onClearDeepLink?: () => void;
+  userEmail?: string;
+  isFemale?: boolean;
+  cycleReminderEnabled?: boolean;
 }
 
 type InboxTab = 'activity' | 'chats';
@@ -161,6 +166,9 @@ export const NotificationInbox: React.FC<Props> = ({
   initialThreadId = null,
   initialNotifId = null,
   onClearDeepLink,
+  userEmail,
+  isFemale = false,
+  cycleReminderEnabled,
 }) => {
   const reduced = useReduced();
   const toast = useToast();
@@ -189,6 +197,14 @@ export const NotificationInbox: React.FC<Props> = ({
   const [deletingThread, setDeletingThread] = useState(false);
 
   // Search within active chat, direct + New Chat bar, & individual message unsend
+  const [prefsOpen, setPrefsOpen] = useState(false);
+  const [dateCounterNotifId, setDateCounterNotifId] = useState<string | null>(null);
+  const [dateCounterDay, setDateCounterDay] = useState('');
+  const [dateCounterNote, setDateCounterNote] = useState('');
+  const [dateBusyNotifId, setDateBusyNotifId] = useState<string | null>(null);
+  const [handledDateNotifs, setHandledDateNotifs] = useState<
+    Record<string, 'accepted' | 'countered' | 'declined'>
+  >({});
   const [chatSearchOpen, setChatSearchOpen] = useState(false);
   const [chatSearchQuery, setChatSearchQuery] = useState('');
   const [chatMatchIdx, setChatMatchIdx] = useState(0);
@@ -372,6 +388,8 @@ export const NotificationInbox: React.FC<Props> = ({
       seenMsgIdsRef.current.clear();
       setShowScrollBottom(false);
       setShowArchivedInbox(false);
+      setPrefsOpen(false);
+      setDateCounterNotifId(null);
       stickyBottomRef.current = true;
     }
   }, [open]);
@@ -563,8 +581,9 @@ export const NotificationInbox: React.FC<Props> = ({
   }, []);
 
   // Keep parent layers stacked underneath child layers so hardware Back steps cleanly
-  // (Avatar -> Detail -> Archived -> All Inbox -> Dashboard) without dropping browser history depth.
+  // (Avatar -> Detail -> Archived -> Prefs -> All Inbox -> Dashboard) without dropping browser history depth.
   useBackLayer(open, onClose);
+  useBackLayer(open && prefsOpen, () => setPrefsOpen(false));
   useBackLayer(open && showArchivedInbox, () => setShowArchivedInbox(false));
   useBackLayer(open && isInDetail, leaveDetail);
   useBackLayer(open && avatarExpanded, () => setAvatarExpanded(false));
@@ -577,12 +596,13 @@ export const NotificationInbox: React.FC<Props> = ({
       else if (confirmDeleteOpen) setConfirmDeleteOpen(false);
       else if (themePickerOpen) setThemePickerOpen(false);
       else if (isInDetail) leaveDetail();
+      else if (prefsOpen) setPrefsOpen(false);
       else if (showArchivedInbox) setShowArchivedInbox(false);
       else onClose();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [open, avatarExpanded, confirmDeleteOpen, themePickerOpen, isInDetail, showArchivedInbox, leaveDetail, onClose]);
+  }, [open, avatarExpanded, confirmDeleteOpen, themePickerOpen, isInDetail, prefsOpen, showArchivedInbox, leaveDetail, onClose]);
 
   const markRead = async (n: ApiNotification) => {
     if (n.read) return;
@@ -728,6 +748,73 @@ export const NotificationInbox: React.FC<Props> = ({
     }
   };
   openRowRef.current = openRow;
+
+  const handleInlineDateRespond = async (
+    n: ApiNotification,
+    action: 'accept' | 'counter' | 'decline',
+    proposedDate?: string,
+    note?: string
+  ) => {
+    const requestId = typeof n.payload?.requestId === 'string' ? n.payload.requestId : null;
+    if (!requestId) {
+      openRow(n);
+      return;
+    }
+    setDateBusyNotifId(n.id);
+    try {
+      await api.dates.respondToRequest(requestId, {
+        action,
+        ...(proposedDate ? { proposedDate } : {}),
+        ...(note?.trim() ? { note: note.trim() } : {}),
+      });
+      await markRead(n);
+      const outcomeLabel = action === 'accept' ? 'accepted' : action === 'counter' ? 'countered' : 'declined';
+      setHandledDateNotifs((prev) => ({ ...prev, [n.id]: outcomeLabel }));
+      setDateCounterNotifId(null);
+      setDateCounterNote('');
+      toast(
+        action === 'accept'
+          ? 'Date confirmed ❤️ Added to Upcoming Dates!'
+          : action === 'counter'
+            ? 'Suggested another date'
+            : 'Date invite declined'
+      );
+      onSaved?.();
+    } catch (err) {
+      toast(err instanceof Error ? err.message : 'Could not update date invite.', 'error');
+    } finally {
+      setDateBusyNotifId(null);
+    }
+  };
+
+  const handleOpenDateRequestChat = async (n: ApiNotification) => {
+    const requestId = typeof n.payload?.requestId === 'string' ? n.payload.requestId : null;
+    if (!requestId) {
+      openRow(n);
+      return;
+    }
+    setDateBusyNotifId(n.id);
+    try {
+      const { threadId } = await api.dates.openRequestChat(requestId);
+      await markRead(n);
+      setTab('chats');
+      setSelectedId(null);
+      setCycleAlertNotif(null);
+      setCareNoteNotif(null);
+      setPrefsOpen(false);
+      setActiveThread({
+        id: threadId,
+        title: String(n.payload?.ideaTitle || 'Date Plan'),
+        partnerName: n.sender?.displayName || defaultPartnerName || 'Your partner',
+        partnerPhotoUrl: defaultPartnerPhotoUrl,
+      });
+      void loadThread(threadId);
+    } catch (err) {
+      toast(err instanceof Error ? err.message : 'Could not open chat.', 'error');
+    } finally {
+      setDateBusyNotifId(null);
+    }
+  };
 
   const markAll = async () => {
     setItems((prev) => prev?.map((x) => ({ ...x, read: true })) ?? prev);
@@ -1218,29 +1305,63 @@ export const NotificationInbox: React.FC<Props> = ({
               </div>
             )}
 
-            {!isInDetail && tab === 'chats' && Boolean(defaultPartnerName) && (
-              <button
-                type="button"
-                onClick={() => setNewChatOpen((v) => !v)}
-                aria-label="Start new chat"
-                className="hit-44 px-3 h-9 rounded-full bg-white text-zinc-950 hover:bg-zinc-200 text-xs font-semibold transition-colors cursor-pointer shrink-0 flex items-center justify-center gap-1"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span>New Chat</span>
-              </button>
-            )}
+            <div className="flex items-center gap-1.5 shrink-0">
+              {!isInDetail && (
+                <button
+                  type="button"
+                  onClick={() => setPrefsOpen((v) => !v)}
+                  aria-expanded={prefsOpen}
+                  aria-label="Notification preferences"
+                  title="Notification personalization"
+                  className={`hit-44 h-9 px-2.5 rounded-full border text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer shrink-0 ${
+                    prefsOpen
+                      ? 'bg-accent-500 text-zinc-950 border-accent-400'
+                      : 'bg-white/[0.05] hover:bg-white/[0.1] border-white/[0.1] text-zinc-200 hover:text-white'
+                  }`}
+                >
+                  <SlidersHorizontal className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">Preferences</span>
+                </button>
+              )}
 
-            {!isInDetail && tab === 'activity' && !showArchivedInbox && unread > 0 && (
-              <button
-                type="button"
-                onClick={() => void markAll()}
-                className="hit-44 px-3 h-9 rounded-full bg-white/[0.06] hover:bg-white/[0.12] text-xs font-semibold text-zinc-200 transition-colors cursor-pointer shrink-0 flex items-center justify-center"
-              >
-                <span className="hidden sm:inline">Mark all read</span>
-                <span className="sm:hidden">Read all</span>
-              </button>
-            )}
+              {!isInDetail && tab === 'chats' && Boolean(defaultPartnerName) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPrefsOpen(false);
+                    setNewChatOpen((v) => !v);
+                  }}
+                  aria-label="Start new chat"
+                  className="hit-44 px-3 h-9 rounded-full bg-white text-zinc-950 hover:bg-zinc-200 text-xs font-semibold transition-colors cursor-pointer shrink-0 flex items-center justify-center gap-1"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>New Chat</span>
+                </button>
+              )}
+
+              {!isInDetail && tab === 'activity' && !showArchivedInbox && unread > 0 && (
+                <button
+                  type="button"
+                  onClick={() => void markAll()}
+                  className="hit-44 px-3 h-9 rounded-full bg-white/[0.06] hover:bg-white/[0.12] text-xs font-semibold text-zinc-200 transition-colors cursor-pointer shrink-0 flex items-center justify-center"
+                >
+                  <span className="hidden sm:inline">Read all</span>
+                  <span className="sm:hidden">Read</span>
+                </button>
+              )}
+            </div>
           </header>
+
+          {/* All-in-one Notification Personalization Dropdown */}
+          <NotificationPersonalizationDropdown
+            open={!isInDetail && prefsOpen}
+            userId={currentUserId}
+            userEmail={userEmail}
+            isFemale={isFemale}
+            cycleReminderEnabled={cycleReminderEnabled}
+            onChatPrefSync={setChatNotifOn}
+            onChanged={onSaved}
+          />
 
           {/* Compact Chat Theme Switcher Dropdown Strip */}
           <AnimatePresence>
@@ -2032,6 +2153,26 @@ export const NotificationInbox: React.FC<Props> = ({
                                   <Row
                                     n={n}
                                     partnerPhotoUrl={defaultPartnerPhotoUrl}
+                                    currentUserId={currentUserId}
+                                    dateBusy={dateBusyNotifId === n.id}
+                                    handledState={handledDateNotifs[n.id]}
+                                    counterOpen={dateCounterNotifId === n.id}
+                                    counterDay={dateCounterDay}
+                                    counterNote={dateCounterNote}
+                                    onToggleCounter={() => {
+                                      setDateCounterNotifId((cur) => {
+                                        if (cur === n.id) return null;
+                                        setDateCounterDay(String(n.payload?.proposedDate || new Date().toISOString().slice(0, 10)));
+                                        setDateCounterNote('');
+                                        return n.id;
+                                      });
+                                    }}
+                                    onCounterDayChange={setDateCounterDay}
+                                    onCounterNoteChange={setDateCounterNote}
+                                    onDateAction={(action, proposedDate, note) =>
+                                      void handleInlineDateRespond(n, action, proposedDate, note)
+                                    }
+                                    onOpenDateChat={() => void handleOpenDateRequestChat(n)}
                                     onClick={() => openRow(n)}
                                   />
                                 </SwipeRow>
@@ -2567,53 +2708,189 @@ const ChatBubble: React.FC<ChatBubbleProps> = ({
   );
 };
 
-const Row: React.FC<{ n: ApiNotification; partnerPhotoUrl?: string | null; onClick: () => void }> = ({
+const Row: React.FC<{
+  n: ApiNotification;
+  partnerPhotoUrl?: string | null;
+  currentUserId?: string;
+  dateBusy?: boolean;
+  handledState?: 'accepted' | 'countered' | 'declined';
+  counterOpen?: boolean;
+  counterDay?: string;
+  counterNote?: string;
+  onToggleCounter?: () => void;
+  onCounterDayChange?: (day: string) => void;
+  onCounterNoteChange?: (note: string) => void;
+  onDateAction?: (action: 'accept' | 'counter' | 'decline', proposedDate?: string, note?: string) => void;
+  onOpenDateChat?: () => void;
+  onClick: () => void;
+}> = ({
   n,
   partnerPhotoUrl,
+  currentUserId,
+  dateBusy = false,
+  handledState,
+  counterOpen = false,
+  counterDay = '',
+  counterNote = '',
+  onToggleCounter,
+  onCounterDayChange,
+  onCounterNoteChange,
+  onDateAction,
+  onOpenDateChat,
   onClick,
 }) => {
   const { icon, title, body, tone } = describe(n);
   const thumbs = n.suggestion?.outfit?.items ?? [];
+  const hasDateRequestActions =
+    n.type === 'date_request' &&
+    Boolean(n.payload?.requestId) &&
+    Boolean(onDateAction) &&
+    !handledState &&
+    (!n.sender?.userId || n.sender.userId !== currentUserId);
+  const hasDateReplyChat =
+    n.type === 'date_request_reply' && Boolean(n.payload?.requestId) && Boolean(onOpenDateChat);
+
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      className="flex w-full min-h-[72px] items-center gap-3 rounded-2xl px-2 py-3 text-left transition-colors hover:bg-white/[0.04] active:bg-white/[0.07] cursor-pointer"
-    >
-      <span className="relative shrink-0">
-        {n.sender && (n.type.startsWith('outfit_') || n.type === 'cycle_care_checkin' || n.type === 'thread_message' || n.type === 'date_request' || n.type === 'date_request_reply' || n.type === 'date_fit_request') ? (
-          <UserAvatar name={n.sender.displayName} photoUrl={partnerPhotoUrl} size="lg" />
-        ) : (
-          <span className={`flex h-12 w-12 items-center justify-center rounded-full ${tone}`}>{icon}</span>
-        )}
-        {!n.read && <span className="absolute -right-0.5 -top-0.5 h-3 w-3 rounded-full border-2 border-black bg-sky-400" aria-label="Unread" />}
-      </span>
-      <span className="min-w-0 flex-1">
-        <span className="flex items-baseline justify-between gap-2">
-          <span className={`text-[15px] leading-snug text-pretty ${n.read ? 'font-medium text-zinc-300' : 'font-semibold text-white'}`}>{title}</span>
-          <span className="shrink-0 text-xs text-zinc-500">{timeAgo(n.createdAt)}</span>
+    <div className="w-full rounded-2xl transition-colors hover:bg-white/[0.03]">
+      <button
+        type="button"
+        onClick={onClick}
+        className="flex w-full min-h-[72px] items-center gap-3 px-2 py-3 text-left active:bg-white/[0.07] cursor-pointer"
+      >
+        <span className="relative shrink-0">
+          {n.sender && (n.type.startsWith('outfit_') || n.type === 'cycle_care_checkin' || n.type === 'thread_message' || n.type === 'date_request' || n.type === 'date_request_reply' || n.type === 'date_fit_request') ? (
+            <UserAvatar name={n.sender.displayName} photoUrl={partnerPhotoUrl} size="lg" />
+          ) : (
+            <span className={`flex h-12 w-12 items-center justify-center rounded-full ${tone}`}>{icon}</span>
+          )}
+          {!n.read && <span className="absolute -right-0.5 -top-0.5 h-3 w-3 rounded-full border-2 border-black bg-sky-400" aria-label="Unread" />}
         </span>
-        {body && <span className="mt-0.5 block text-sm leading-snug text-zinc-400 text-pretty line-clamp-2">{body}</span>}
-        {n.suggestion && n.type.startsWith('outfit_') && (
-          <span className="mt-2 flex flex-wrap items-center gap-2">
-            {n.type === 'outfit_response' && <Badge tone="info"><MessageCircleHeart className="h-3 w-3" /> Response</Badge>}
-            {n.type === 'outfit_reminder' && <Badge tone="warning"><AlarmClock className="h-3 w-3" /> Reminder</Badge>}
-            {n.suggestion.occasion && <Badge tone="neutral">{n.suggestion.occasion}</Badge>}
-            {n.type === 'outfit_suggestion' && n.suggestion.reaction && n.suggestion.reaction !== 'like' && (
-              <Badge tone="neutral">{RESPONSE_CHOICES.find((c) => c.id === n.suggestion!.reaction)?.label}</Badge>
-            )}
-            {n.suggestion.savedOutfitId && n.type === 'outfit_suggestion' && <Badge tone="success">Saved</Badge>}
-            <span className="ml-auto flex -space-x-2">
-              {thumbs.slice(0, 3).map((t) => (
-                <span key={t.id} className="h-9 w-9 overflow-hidden rounded-lg border-2 border-[#0A0A0F] bg-zinc-900">
-                  {t.thumbnailUrl ? <img src={t.thumbnailUrl} alt="" className="h-full w-full object-cover" loading="lazy" /> : null}
-                </span>
-              ))}
-            </span>
+        <span className="min-w-0 flex-1">
+          <span className="flex items-baseline justify-between gap-2">
+            <span className={`text-[15px] leading-snug text-pretty ${n.read ? 'font-medium text-zinc-300' : 'font-semibold text-white'}`}>{title}</span>
+            <span className="shrink-0 text-xs text-zinc-500">{timeAgo(n.createdAt)}</span>
           </span>
-        )}
-      </span>
-    </button>
+          {body && <span className="mt-0.5 block text-sm leading-snug text-zinc-400 text-pretty line-clamp-2">{body}</span>}
+          {handledState && (
+            <span className="mt-1.5 inline-flex items-center gap-1 rounded-full bg-white/[0.06] border border-white/10 px-2.5 py-0.5 text-[11px] font-semibold text-zinc-200 capitalize">
+              {handledState === 'accepted' ? 'Confirmed ❤️' : handledState}
+            </span>
+          )}
+          {n.suggestion && n.type.startsWith('outfit_') && (
+            <span className="mt-2 flex flex-wrap items-center gap-2">
+              {n.type === 'outfit_response' && <Badge tone="info"><MessageCircleHeart className="h-3 w-3" /> Response</Badge>}
+              {n.type === 'outfit_reminder' && <Badge tone="warning"><AlarmClock className="h-3 w-3" /> Reminder</Badge>}
+              {n.suggestion.occasion && <Badge tone="neutral">{n.suggestion.occasion}</Badge>}
+              {n.type === 'outfit_suggestion' && n.suggestion.reaction && n.suggestion.reaction !== 'like' && (
+                <Badge tone="neutral">{RESPONSE_CHOICES.find((c) => c.id === n.suggestion!.reaction)?.label}</Badge>
+              )}
+              {n.suggestion.savedOutfitId && n.type === 'outfit_suggestion' && <Badge tone="success">Saved</Badge>}
+              <span className="ml-auto flex -space-x-2">
+                {thumbs.slice(0, 3).map((t) => (
+                  <span key={t.id} className="h-9 w-9 overflow-hidden rounded-lg border-2 border-[#0A0A0F] bg-zinc-900">
+                    {t.thumbnailUrl ? <img src={t.thumbnailUrl} alt="" className="h-full w-full object-cover" loading="lazy" /> : null}
+                  </span>
+                ))}
+              </span>
+            </span>
+          )}
+        </span>
+      </button>
+
+      {hasDateRequestActions && (
+        <div className="px-2 pb-3 pl-[68px] space-y-2">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              disabled={dateBusy}
+              onClick={() => onDateAction?.('accept')}
+              className="h-8 px-3 rounded-full bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/35 text-[11px] font-semibold text-emerald-200 inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+            >
+              <Check className="w-3.5 h-3.5" />
+              <span>Accept</span>
+            </button>
+            <button
+              type="button"
+              disabled={dateBusy}
+              onClick={() => onToggleCounter?.()}
+              className="h-8 px-3 rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-[11px] font-semibold text-zinc-200 inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+            >
+              <Calendar className="w-3.5 h-3.5" />
+              <span>Suggest Date</span>
+            </button>
+            <button
+              type="button"
+              disabled={dateBusy}
+              onClick={() => onDateAction?.('decline')}
+              className="h-8 px-3 rounded-full bg-white/[0.04] hover:bg-rose-500/15 border border-white/10 hover:border-rose-400/30 text-[11px] font-medium text-zinc-300 hover:text-rose-200 inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+            >
+              <X className="w-3.5 h-3.5" />
+              <span>Decline</span>
+            </button>
+            {onOpenDateChat && (
+              <button
+                type="button"
+                disabled={dateBusy}
+                onClick={onOpenDateChat}
+                className="h-8 px-2.5 rounded-full bg-white/[0.04] hover:bg-white/[0.1] border border-white/10 text-[11px] font-medium text-zinc-300 inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+              >
+                <MessageCircle className="w-3.5 h-3.5" />
+                <span>Chat</span>
+              </button>
+            )}
+          </div>
+
+          {counterOpen && (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (counterDay) onDateAction?.('counter', counterDay, counterNote);
+              }}
+              className="rounded-xl bg-black/70 border border-white/10 p-2.5 space-y-2"
+            >
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  type="date"
+                  value={counterDay}
+                  onChange={(e) => onCounterDayChange?.(e.target.value)}
+                  required
+                  className="h-8 rounded-lg bg-zinc-900 border border-white/10 px-2.5 text-xs text-white focus:outline-none focus:border-white/25"
+                />
+                <input
+                  type="text"
+                  value={counterNote}
+                  onChange={(e) => onCounterNoteChange?.(e.target.value)}
+                  placeholder="Optional note..."
+                  maxLength={200}
+                  className="flex-1 min-w-[120px] h-8 rounded-lg bg-zinc-900 border border-white/10 px-2.5 text-xs text-white placeholder:text-zinc-500 focus:outline-none focus:border-white/25"
+                />
+                <button
+                  type="submit"
+                  disabled={dateBusy || !counterDay}
+                  className="h-8 px-3 rounded-lg bg-white text-zinc-950 text-xs font-semibold cursor-pointer disabled:opacity-50"
+                >
+                  Send
+                </button>
+              </div>
+            </form>
+          )}
+        </div>
+      )}
+
+      {hasDateReplyChat && (
+        <div className="px-2 pb-3 pl-[68px] flex items-center gap-1.5">
+          <button
+            type="button"
+            disabled={dateBusy}
+            onClick={onOpenDateChat}
+            className="h-8 px-3 rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-[11px] font-semibold text-zinc-200 inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+          >
+            <MessageCircle className="w-3.5 h-3.5" />
+            <span>Chat</span>
+          </button>
+        </div>
+      )}
+    </div>
   );
 };
 

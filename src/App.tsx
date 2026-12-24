@@ -1411,6 +1411,9 @@ function Shell({ me, setMe, onSignedOut, toastError, toastInfo }: ShellProps) {
           <NotificationInbox
             open={inboxOpen}
             currentUserId={me.user.id}
+            userEmail={me.user.email}
+            isFemale={me.profile.gender === 'female'}
+            cycleReminderEnabled={ws.cycleData.self?.settings.reminderEnabled}
             partnerName={partnerProfile?.name ?? me.partner?.displayName}
             partnerPhotoUrl={me.partner?.avatarUrl ?? null}
             onClose={() => setInboxOpen(false)}
