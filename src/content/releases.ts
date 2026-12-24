@@ -8,6 +8,14 @@ export interface ReleaseHighlight {
 
 export const RELEASE_HIGHLIGHTS: ReleaseHighlight[] = [
   {
+    version: '4.3.5',
+    title: '50-Photo Batch Uploads & Unified Hold-to-Delete Controls',
+    changes: [
+      'Increased the Dates memory photo upload batch limit from 10 to 50 full-resolution images.',
+      'Unified Delete Permanently with HoldToConfirmButton protection and clean side-by-side action rows across Drive cleanup and Dates.',
+    ],
+  },
+  {
     version: '4.3.4',
     title: 'Permanent Date Delete & Google Drive Duplicate Cleanup',
     changes: [
