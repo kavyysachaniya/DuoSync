@@ -8,6 +8,15 @@ export interface ReleaseHighlight {
 
 export const RELEASE_HIGHLIGHTS: ReleaseHighlight[] = [
   {
+    version: '4.3.8',
+    title: 'Unified Settings Notifications, Seamless App Resume & Dates UI Fixes',
+    changes: [
+      'Consolidated all push, email, cycle, dates, skincare, fits, and chat notification settings into one expandable Notifications dropdown inside Account & Settings.',
+      'Stopped automatic page reloads when switching between apps on mobile; replaced them with a gentle manual Update Available refresh pill and cleaned up Cycle log push debouncing.',
+      'Upgraded Upcoming Dates checkboxes to animated squircle checkmarks, prevented photo sort dropdowns from opening the photo underneath, made Memory Add Photos full width, and aligned button hierarchy.',
+    ],
+  },
+  {
     version: '4.3.7',
     title: 'Notification Preferences Dropdown, Date Reminders, Captions & Offline Sync',
     changes: [
