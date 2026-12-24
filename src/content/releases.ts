@@ -8,6 +8,15 @@ export interface ReleaseHighlight {
 
 export const RELEASE_HIGHLIGHTS: ReleaseHighlight[] = [
   {
+    version: '4.3.1',
+    title: 'KeyReveal Passwords, Full Back Navigation & Background Task Alerts',
+    changes: [
+      'Upgraded all password inputs (Login, Sign Up, Reset Password, Change Password, Delete Account) with KeyReveal character blur/rise animations and 5s countdown timers.',
+      'Enabled Escape, backdrop, and edge/header swipe-back navigation consistently across sheets, Cycle Studio, Routine Checklist, Notification Archive, Targets drawer, and Auth modal.',
+      'Added live Service Worker background progress notifications for Dates uploads, Drive sync, and Drive migration plus completion Web Push alerts.',
+    ],
+  },
+  {
     version: '4.3.0',
     title: 'Steady Bidirectional Cycle Scrubbing & Pure Calm Dissolve',
     changes: [
