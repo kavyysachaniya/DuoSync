@@ -1,5 +1,6 @@
-// Password input featuring React Bits KeyReveal staggered character blur/rise animation,
-// dot contraction on hide, tilt accent key/lock icon, and 5s countdown auto-hide timer.
+// Editable password field using React Bits KeyReveal character & dot physics:
+// sleek 4px secret dots when hidden, staggered blur+rise character reveal when visible,
+// tilted accent icon, and a 5s countdown ring before auto-hiding.
 import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { Eye, EyeOff } from 'lucide-react';
@@ -24,25 +25,27 @@ export const PasswordInput: React.FC<PasswordInputProps> = ({
   accent = 'var(--color-accent-400, #f7b3ce)',
   value = '',
   onChange,
+  onScroll,
   disabled,
   ...rest
 }) => {
   const reduce = useReducedMotion();
   const [visible, setVisible] = useState(false);
-  const [waveMode, setWaveMode] = useState<'reveal' | 'hide' | null>(null);
-  const [waveSerial, setWaveSerial] = useState(0);
+  const [animateReveal, setAnimateReveal] = useState(false);
+  const [revealSerial, setRevealSerial] = useState(0);
   const [timerKey, setTimerKey] = useState(0);
-  const waveTimerRef = useRef<number | null>(null);
+  const inputRef = useRef<HTMLInputElement | null>(null);
+  const stripRef = useRef<HTMLDivElement | null>(null);
   const autoHideRef = useRef<number | null>(null);
   const srId = useId();
 
   const strValue = typeof value === 'string' ? value : String(value ?? '');
   const locked = Boolean(disabled);
+  const chars = Array.from(strValue);
 
-  const clearWaveTimer = useCallback(() => {
-    if (waveTimerRef.current !== null) {
-      window.clearTimeout(waveTimerRef.current);
-      waveTimerRef.current = null;
+  const syncScroll = useCallback(() => {
+    if (stripRef.current && inputRef.current) {
+      stripRef.current.scrollLeft = inputRef.current.scrollLeft;
     }
   }, []);
 
@@ -54,40 +57,33 @@ export const PasswordInput: React.FC<PasswordInputProps> = ({
   }, []);
 
   const hideNow = useCallback(
-    (animateDots = true) => {
+    (withDotTransition = true) => {
       clearAutoHide();
-      clearWaveTimer();
-      setVisible((wasVisible) => {
-        if (wasVisible && animateDots && !reduce && strValue.length > 0 && strValue.length <= 48) {
-          setWaveSerial((k) => k + 1);
-          setWaveMode('hide');
-          const ms = Math.min(300, strValue.length * stagger * 0.45) + 180;
-          waveTimerRef.current = window.setTimeout(() => setWaveMode(null), ms);
-        } else {
-          setWaveMode(null);
-        }
-        return false;
-      });
+      setAnimateReveal(withDotTransition);
+      setVisible(false);
     },
-    [clearAutoHide, clearWaveTimer, reduce, stagger, strValue.length]
+    [clearAutoHide]
   );
 
   useEffect(() => {
-    const onHide = () => hideNow(false);
-    const onVis = () => {
+    const onBlurHide = () => hideNow(false);
+    const onVisHide = () => {
       if (document.visibilityState === 'hidden') hideNow(false);
     };
-    window.addEventListener('blur', onHide);
-    document.addEventListener('visibilitychange', onVis);
+    window.addEventListener('blur', onBlurHide);
+    document.addEventListener('visibilitychange', onVisHide);
     return () => {
       clearAutoHide();
-      clearWaveTimer();
-      window.removeEventListener('blur', onHide);
-      document.removeEventListener('visibilitychange', onVis);
+      window.removeEventListener('blur', onBlurHide);
+      document.removeEventListener('visibilitychange', onVisHide);
     };
-  }, [clearAutoHide, clearWaveTimer, hideNow]);
+  }, [clearAutoHide, hideNow]);
 
-  // Countdown auto-hide timer (restarts if user edits while revealed)
+  useEffect(() => {
+    syncScroll();
+  }, [strValue, visible, syncScroll]);
+
+  // Auto-hide countdown timer (resets if user edits while visible)
   useEffect(() => {
     if (!visible) return;
     clearAutoHide();
@@ -109,17 +105,10 @@ export const PasswordInput: React.FC<PasswordInputProps> = ({
   const handleToggle = () => {
     if (locked) return;
     if (!visible) {
-      setVisible(true);
+      setAnimateReveal(true);
+      setRevealSerial((k) => k + 1);
       setTimerKey((k) => k + 1);
-      clearWaveTimer();
-      if (!reduce && strValue.length > 0 && strValue.length <= 48) {
-        setWaveSerial((k) => k + 1);
-        setWaveMode('reveal');
-        const ms = Math.min(300, strValue.length * stagger) + 230;
-        waveTimerRef.current = window.setTimeout(() => setWaveMode(null), ms);
-      } else {
-        setWaveMode(null);
-      }
+      setVisible(true);
     } else {
       hideNow(true);
     }
@@ -127,9 +116,8 @@ export const PasswordInput: React.FC<PasswordInputProps> = ({
 
   const padLeft = leftIcon ? 'pl-9' : 'px-4';
   const padRight = 'pr-12';
-  const chars = Array.from(strValue);
-  const showOverlay = waveMode !== null && chars.length > 0;
   const countdownSec = Math.max(0.3, hideAfter / 1000);
+  const useKeyRevealCells = chars.length > 0 && chars.length <= 64;
 
   return (
     <div className={`relative ${containerClassName}`}>
@@ -138,11 +126,11 @@ export const PasswordInput: React.FC<PasswordInputProps> = ({
           aria-hidden="true"
           animate={
             reduce
-              ? { opacity: visible ? 1 : 0.72 }
+              ? { opacity: visible ? 1 : 0.65 }
               : {
                   rotate: visible ? -12 : 0,
                   color: visible ? accent : '#71717a',
-                  opacity: visible ? 1 : 0.78,
+                  opacity: visible ? 1 : 0.72,
                 }
           }
           transition={{ duration: reduce ? 0 : 0.18 }}
@@ -154,61 +142,87 @@ export const PasswordInput: React.FC<PasswordInputProps> = ({
 
       <input
         {...rest}
+        ref={inputRef}
         type={visible ? 'text' : 'password'}
         value={value}
         onChange={(e) => {
-          clearWaveTimer();
-          if (waveMode) setWaveMode(null);
           if (visible) setTimerKey((k) => k + 1);
+          setAnimateReveal(false);
           onChange?.(e);
+        }}
+        onScroll={(e) => {
+          syncScroll();
+          onScroll?.(e);
         }}
         disabled={disabled}
         aria-describedby={srId}
+        style={
+          useKeyRevealCells
+            ? {
+                fontFamily: 'ui-monospace, SFMono-Regular, Consolas, monospace',
+                letterSpacing: 0,
+              }
+            : undefined
+        }
         className={`${inputClass} ${padLeft} ${padRight} ${
-          strValue ? 'font-mono tracking-normal' : ''
-        } ${showOverlay ? '!text-transparent caret-white' : ''} transition-colors duration-200 ${className}`}
+          useKeyRevealCells ? '!text-transparent caret-white selection:bg-white/20 selection:text-transparent' : ''
+        } text-[16px] sm:text-[14px] transition-colors duration-200 ${className}`}
       />
 
-      {/* KeyReveal staggered character wave (reveal) & dot contraction (hide) */}
-      {showOverlay && (
+      {/* Persistent React Bits KeyReveal character / dot cell layer */}
+      {useKeyRevealCells && (
         <div
-          key={`${waveMode}-${waveSerial}`}
+          ref={stripRef}
           aria-hidden="true"
-          className={`pointer-events-none absolute inset-y-0 left-0 right-12 flex items-center overflow-hidden ${padLeft} text-[16px] sm:text-[14px] font-mono tracking-normal text-[#fafafa] whitespace-pre`}
+          className={`pointer-events-none absolute inset-y-0 left-0 right-12 flex items-center overflow-x-hidden ${padLeft} text-[16px] sm:text-[14px] text-[#fafafa] select-none`}
+          style={{
+            fontFamily: 'ui-monospace, SFMono-Regular, Consolas, monospace',
+            letterSpacing: 0,
+          }}
         >
           {chars.map((char, i) => {
-            const delay = reduce ? 0 : Math.min(0.3, (i * stagger) / 1000);
-            return waveMode === 'reveal' ? (
-              <motion.span
-                key={`r-${i}`}
-                initial={reduce ? false : { opacity: 0, y: 7, filter: 'blur(3px)', color: accent }}
-                animate={{ opacity: 1, y: 0, filter: 'blur(0px)', color: '#fafafa' }}
-                transition={{
-                  duration: reduce ? 0 : 0.21,
-                  delay,
-                  ease: [0.18, 0.85, 0.25, 1],
-                }}
-                className="inline-block"
+            const delay = reduce || !animateReveal ? 0 : Math.min(0.3, (i * stagger) / 1000);
+            return (
+              <span
+                key={i}
+                className="inline-flex items-center justify-center shrink-0 h-5"
+                style={{ width: '1ch' }}
               >
-                {char}
-              </motion.span>
-            ) : (
-              <motion.span
-                key={`h-${i}`}
-                className="inline-flex items-center justify-center w-[1ch] h-5"
-                initial={reduce ? false : { scale: 0.55 }}
-                animate={{ scale: 1 }}
-                transition={{ duration: reduce ? 0 : 0.15, delay: delay * 0.45 }}
-              >
-                <span className="block w-1 h-1 rounded-full bg-current opacity-65" />
-              </motion.span>
+                {visible ? (
+                  <motion.span
+                    key={`d-${revealSerial}`}
+                    className="block leading-5"
+                    initial={
+                      reduce || !animateReveal
+                        ? false
+                        : { opacity: 0, y: 7, filter: 'blur(3px)', color: accent }
+                    }
+                    animate={{ opacity: 1, y: 0, filter: 'blur(0px)', color: '#fafafa' }}
+                    transition={{
+                      duration: reduce || !animateReveal ? 0 : 0.21,
+                      delay,
+                      ease: [0.18, 0.85, 0.25, 1],
+                    }}
+                  >
+                    {char}
+                  </motion.span>
+                ) : (
+                  <motion.span
+                    key="dot"
+                    className="block w-1 h-1 rounded-full bg-current opacity-[0.63]"
+                    initial={reduce || !animateReveal ? false : { scale: 0.55 }}
+                    animate={{ scale: 1 }}
+                    transition={{ duration: reduce || !animateReveal ? 0 : 0.15, delay: delay * 0.45 }}
+                  />
+                )}
+              </span>
             );
           })}
         </div>
       )}
 
       <span id={srId} className="sr-only">
-        {visible ? 'Password visible briefly' : 'Password hidden'}
+        {visible ? 'Password revealed temporarily' : 'Password hidden'}
       </span>
 
       <button
@@ -217,7 +231,7 @@ export const PasswordInput: React.FC<PasswordInputProps> = ({
         onClick={handleToggle}
         aria-label={visible ? 'Hide password' : 'Reveal password'}
         aria-pressed={visible}
-        className="absolute right-1.5 top-1/2 -translate-y-1/2 w-9 h-9 rounded-[10px] bg-white/[0.06] hover:bg-white/[0.12] active:bg-white/[0.18] flex items-center justify-center text-zinc-300 hover:text-white transition-colors duration-150 cursor-pointer disabled:opacity-45 select-none"
+        className="absolute right-1.5 top-1/2 -translate-y-1/2 w-9 h-9 rounded-[9px] bg-white/[0.06] hover:bg-white/[0.12] active:bg-white/[0.18] flex items-center justify-center text-zinc-300 hover:text-white transition-colors duration-150 cursor-pointer disabled:opacity-45 touch-action-none select-none"
       >
         <AnimatePresence initial={false}>
           {visible && !reduce && (
