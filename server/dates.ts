@@ -27,9 +27,11 @@ import {
   revokeDriveRefreshToken,
   verifyDriveOAuthState,
   withDriveSessionRetry,
+  withWorkspaceDriveLock,
 } from './googleDrive.js';
 import {
   cancelDriveMigration,
+  cleanupWorkspaceDriveDuplicates,
   runDriveMigrationBatch,
   syncAllWorkspaceMediaToDrive,
   toPublicMigrationInfo,
@@ -682,6 +684,18 @@ datesRouter.post(
 );
 
 datesRouter.post(
+  '/drive/cleanup',
+  handler(async (req, res) => {
+    const userId = me(req);
+    const m = await requireMembership(userId);
+    const b = parse(z.object({ permanent: z.boolean().optional().default(true) }), req.body ?? {});
+    const result = await cleanupWorkspaceDriveDuplicates(m.workspaceId, { permanent: b.permanent });
+    const bundle = await loadDatesBundle(sql, m.workspaceId, userId);
+    res.json({ ...result, bundle });
+  })
+);
+
+datesRouter.post(
   '/drive/migrate/run',
   handler(async (req, res) => {
     const userId = me(req);
@@ -724,6 +738,11 @@ datesRouter.post(
       const [removed] = await q`
         DELETE FROM workspace_google_drive WHERE workspace_id = ${m.workspaceId}
         RETURNING encrypted_refresh_token`;
+      await q`
+        UPDATE media_objects mo
+        SET drive_file_id = NULL, drive_folder_id = NULL
+        FROM workspace_members wm
+        WHERE wm.user_id = mo.owner_user_id AND wm.workspace_id = ${m.workspaceId}`;
       await bumpWorkspace(q, m.workspaceId);
       return { workspaceId: m.workspaceId, encryptedToken: (removed?.encrypted_refresh_token as string | undefined) ?? null };
     });
@@ -766,15 +785,19 @@ async function ensureMemoryDriveFolder(
   memoryDate: string,
   existingFolderId: string | null
 ): Promise<string | null> {
-  const session = await getWorkspaceDriveSession(workspaceId, q).catch(() => null);
-  if (!session) return existingFolderId;
   if (existingFolderId) return existingFolderId;
-  const year = memoryDate.slice(0, 4);
-  const { accessToken, yearFolderId } = await ensureYearFolder(workspaceId, year, q);
-  const folderName = folderLabelWithId(title, 'Untitled Memory', memoryId);
-  const folderId = await driveDriver().ensureFolder(accessToken, folderName, yearFolderId);
-  await q`UPDATE date_memories SET drive_folder_id = ${folderId}, updated_at = now() WHERE id = ${memoryId}`;
-  return folderId;
+  return withWorkspaceDriveLock(`memory-folder:${memoryId}`, async () => {
+    const [cur] = await q`SELECT drive_folder_id FROM date_memories WHERE id = ${memoryId}`;
+    if (cur?.drive_folder_id) return cur.drive_folder_id as string;
+    const session = await getWorkspaceDriveSession(workspaceId, q).catch(() => null);
+    if (!session) return null;
+    const year = memoryDate.slice(0, 4);
+    const { accessToken, yearFolderId } = await ensureYearFolder(workspaceId, year, q);
+    const folderName = folderLabelWithId(title, 'Untitled Memory', memoryId);
+    const folderId = await driveDriver().ensureFolder(accessToken, folderName, yearFolderId);
+    await q`UPDATE date_memories SET drive_folder_id = ${folderId}, updated_at = now() WHERE id = ${memoryId}`;
+    return folderId;
+  });
 }
 
 datesRouter.post(
@@ -877,6 +900,7 @@ datesRouter.delete(
   handler(async (req, res) => {
     const userId = me(req);
     const id = parse(zUuid, req.params.id);
+    const permanent = req.query.permanent === 'true' || req.query.permanent === '1';
 
     const outcome = await tx(async (q) => {
       const m = await requireMembership(userId, null, q);
@@ -898,8 +922,13 @@ datesRouter.delete(
     if (outcome.driveFolderId) {
       const session = await getWorkspaceDriveSession(outcome.workspaceId).catch(() => null);
       if (session) {
-        await driveDriver().trashItem(session.accessToken, outcome.driveFolderId).catch((err) => {
-          console.error('[dates] Drive trash folder failed softly:', err);
+        const drv = driveDriver();
+        const op =
+          permanent && drv.deleteItemPermanently
+            ? drv.deleteItemPermanently(session.accessToken, outcome.driveFolderId)
+            : drv.trashItem(session.accessToken, outcome.driveFolderId);
+        await op.catch((err) => {
+          console.error('[dates] Drive remove memory folder failed softly:', err);
         });
       }
     }
@@ -1031,6 +1060,7 @@ datesRouter.post(
     const thumbId = await saveOptionalThumb(userId, b.thumbnailData);
     let uploadedPhotoId: string | null = null;
     let oldIdeaThumbId: string | null = null;
+    let oldIdeaDriveFileId: string | null = null;
 
     try {
       await tx(async (q) => {
@@ -1041,6 +1071,14 @@ datesRouter.post(
           if (!mem) throw new HttpError(404, 'Memory not found.', 'not_found');
           if (mem.drive_folder_id && meta.parents.length > 0 && !meta.parents.includes(mem.drive_folder_id as string)) {
             throw new HttpError(403, 'Drive file does not belong to this memory folder.', 'folder_mismatch');
+          }
+          const [existingPhoto] = await q`
+            SELECT id FROM date_memory_photos
+            WHERE memory_id = ${b.targetId} AND drive_file_id = ${meta.id} LIMIT 1`;
+          if (existingPhoto) {
+            uploadedPhotoId = existingPhoto.id as string;
+            if (thumbId) await purgeMedia([thumbId]).catch(() => undefined);
+            return;
           }
           const [ord] = await q`
             SELECT coalesce(max(sort_order), -1) + 1 AS next_ord FROM date_memory_photos WHERE memory_id = ${b.targetId}`;
@@ -1061,7 +1099,7 @@ datesRouter.post(
           }
         } else {
           const [idea] = await q`
-            SELECT id, ref_drive_folder_id, ref_thumb_media_id FROM date_ideas
+            SELECT id, ref_drive_folder_id, ref_drive_file_id, ref_thumb_media_id FROM date_ideas
             WHERE id = ${b.targetId} AND workspace_id = ${m.workspaceId} FOR UPDATE`;
           if (!idea) throw new HttpError(404, 'Date idea not found.', 'not_found');
       if (idea.status === 'scheduled') {
@@ -1071,6 +1109,10 @@ datesRouter.post(
             throw new HttpError(403, 'Drive file does not belong to this idea folder.', 'folder_mismatch');
           }
           oldIdeaThumbId = thumbId ? ((idea.ref_thumb_media_id as string | null) ?? null) : null;
+          oldIdeaDriveFileId =
+            idea.ref_drive_file_id && idea.ref_drive_file_id !== meta.id
+              ? (idea.ref_drive_file_id as string)
+              : null;
           await q`
             UPDATE date_ideas
             SET ref_drive_file_id = ${meta.id},
@@ -1087,6 +1129,9 @@ datesRouter.post(
     }
 
     if (oldIdeaThumbId) await purgeMedia([oldIdeaThumbId]).catch(() => undefined);
+    if (oldIdeaDriveFileId) {
+      await driveDriver().trashItem(session.accessToken, oldIdeaDriveFileId).catch(() => undefined);
+    }
     res.status(201).json({ uploadedPhotoId, bundle: await loadDatesBundle(sql, m.workspaceId, userId) });
   })
 );
@@ -1244,6 +1289,7 @@ datesRouter.delete(
   handler(async (req, res) => {
     const userId = me(req);
     const photoId = parse(zUuid, req.params.photoId);
+    const permanent = req.query.permanent === 'true' || req.query.permanent === '1';
 
     const outcome = await tx(async (q) => {
       const m = await requireMembership(userId, null, q);
@@ -1273,8 +1319,13 @@ datesRouter.delete(
     await purgeMedia([outcome.thumbId]);
     const session = await getWorkspaceDriveSession(outcome.workspaceId).catch(() => null);
     if (session) {
-      await driveDriver().trashItem(session.accessToken, outcome.driveFileId).catch((err) => {
-        console.error('[dates] Drive trash photo failed softly:', err);
+      const drv = driveDriver();
+      const op =
+        permanent && drv.deleteItemPermanently
+          ? drv.deleteItemPermanently(session.accessToken, outcome.driveFileId)
+          : drv.trashItem(session.accessToken, outcome.driveFileId);
+      await op.catch((err) => {
+        console.error('[dates] Drive remove photo failed softly:', err);
       });
     }
 
@@ -2043,24 +2094,36 @@ datesRouter.delete(
   handler(async (req, res) => {
     const userId = me(req);
     const id = parse(zUuid, req.params.id);
+    const permanent = req.query.permanent === 'true' || req.query.permanent === '1';
     const outcome = await tx(async (q) => {
       const m = await requireMembership(userId, null, q);
       const [prev] = await q`
-        SELECT id, ref_drive_folder_id, ref_thumb_media_id FROM date_ideas WHERE id = ${id} AND workspace_id = ${m.workspaceId}`;
+        SELECT id, ref_drive_folder_id, ref_drive_file_id, ref_thumb_media_id FROM date_ideas WHERE id = ${id} AND workspace_id = ${m.workspaceId}`;
       if (!prev) throw new HttpError(404, 'Date idea not found.', 'not_found');
       await q`DELETE FROM date_ideas WHERE id = ${id}`;
       await bumpWorkspace(q, m.workspaceId);
       return {
         workspaceId: m.workspaceId,
         refFolderId: (prev.ref_drive_folder_id as string | null) ?? null,
+        refFileId: (prev.ref_drive_file_id as string | null) ?? null,
         refThumbId: (prev.ref_thumb_media_id as string | null) ?? null,
       };
     });
     await purgeMedia([outcome.refThumbId]);
-    if (outcome.refFolderId) {
+    if (outcome.refFileId || outcome.refFolderId) {
       const session = await getWorkspaceDriveSession(outcome.workspaceId).catch(() => null);
       if (session) {
-        await driveDriver().trashItem(session.accessToken, outcome.refFolderId).catch(() => undefined);
+        const drv = driveDriver();
+        const targetId =
+          outcome.refFileId ??
+          (outcome.refFolderId && outcome.refFolderId !== session.ideasFolderId ? outcome.refFolderId : null);
+        if (targetId) {
+          const op =
+            permanent && drv.deleteItemPermanently
+              ? drv.deleteItemPermanently(session.accessToken, targetId)
+              : drv.trashItem(session.accessToken, targetId);
+          await op.catch(() => undefined);
+        }
       }
     }
     res.json({ bundle: await loadDatesBundle(sql, outcome.workspaceId, userId) });

@@ -7,12 +7,15 @@ import { bumpWorkspace } from './membership.js';
 import { HttpError } from './security.js';
 import { storage, storageConfigured } from './storage.js';
 import {
+  DRIVE_MIME_FOLDER,
   clearDriveTokenCache,
   decryptRefreshToken,
   driveDriver,
   ensureStructuredFolderPath,
   getWorkspaceDriveSession,
   revokeDriveRefreshToken,
+  withDriveSessionRetry,
+  withWorkspaceDriveLock,
 } from './googleDrive.js';
 
 export interface PendingMigrationState {
@@ -155,76 +158,407 @@ export async function syncMediaObjectToWorkspaceDrive(
   opts: { mediaKind: 'skincare' | 'wardrobe' | 'outfit'; ownerUserId: string; careSegment?: string | null; itemLabel?: string }
 ): Promise<{ synced: boolean; deduplicated?: boolean; driveFileId?: string | null }> {
   if (!storageConfigured()) return { synced: false };
-  const session = await getWorkspaceDriveSession(workspaceId).catch(() => null);
-  if (!session) return { synced: false };
+  return withWorkspaceDriveLock(`sync-media:${workspaceId}:${mediaId}`, async () => {
+    const session = await getWorkspaceDriveSession(workspaceId).catch(() => null);
+    if (!session) return { synced: false };
 
-  const [media] = await sql`
-    SELECT id, owner_user_id, object_key, content_type, content_sha256, drive_file_id, drive_folder_id
-    FROM media_objects WHERE id = ${mediaId}`;
-  if (!media) return { synced: false };
+    const [media] = await sql`
+      SELECT id, owner_user_id, object_key, content_type, content_sha256, drive_file_id, drive_folder_id
+      FROM media_objects WHERE id = ${mediaId}`;
+    if (!media) return { synced: false };
 
-  const partnerFolders = await resolvePartnerFolderNames(workspaceId);
-  const partnerFolder = partnerFolders.get(opts.ownerUserId) || 'Partner 1';
-  const { segments, cacheKey } = structuredPathForRecord({
-    mediaKind: opts.mediaKind,
-    ownerUserId: opts.ownerUserId,
-    partnerFolder,
-    careSegment: opts.careSegment,
-  });
+    const partnerFolders = await resolvePartnerFolderNames(workspaceId);
+    const partnerFolder = partnerFolders.get(opts.ownerUserId) || 'Partner 1';
+    const { segments, cacheKey } = structuredPathForRecord({
+      mediaKind: opts.mediaKind,
+      ownerUserId: opts.ownerUserId,
+      partnerFolder,
+      careSegment: opts.careSegment,
+    });
 
-  const { accessToken, folderId } = await ensureStructuredFolderPath(workspaceId, segments, cacheKey);
+    const { accessToken, folderId } = await ensureStructuredFolderPath(workspaceId, segments, cacheKey);
+    const drv = driveDriver();
+    const existingChildren = drv.listChildren ? await drv.listChildren(accessToken, folderId).catch(() => null) : null;
+    const activeIdsInFolder = existingChildren
+      ? new Set(existingChildren.filter((c) => !c.trashed && c.mimeType !== DRIVE_MIME_FOLDER).map((c) => c.id))
+      : null;
 
-  // Already uploaded cleanly into this exact target folder
-  if (media.drive_file_id && media.drive_folder_id === folderId) {
-    return { synced: true, deduplicated: true, driveFileId: media.drive_file_id as string };
-  }
+    // Already uploaded cleanly into this exact target folder (and verified present if listing supported)
+    if (
+      media.drive_file_id &&
+      media.drive_folder_id === folderId &&
+      (!activeIdsInFolder || activeIdsInFolder.has(media.drive_file_id as string))
+    ) {
+      return { synced: true, deduplicated: true, driveFileId: media.drive_file_id as string };
+    }
 
-  let body: Buffer | null = null;
-  let sha = (media.content_sha256 as string | null) ?? null;
-  if (!sha) {
-    const file = await storage().get?.(media.object_key as string);
-    if (!file) return { synced: false };
-    body = file.body;
-    sha = crypto.createHash('sha256').update(body).digest('hex');
-    await sql`UPDATE media_objects SET content_sha256 = ${sha} WHERE id = ${mediaId} AND content_sha256 IS NULL`;
-  }
+    let body: Buffer | null = null;
+    let sha = (media.content_sha256 as string | null) ?? null;
+    if (!sha) {
+      const file = await storage().get?.(media.object_key as string);
+      if (!file) return { synced: false };
+      body = file.body;
+      sha = crypto.createHash('sha256').update(body).digest('hex');
+      await sql`UPDATE media_objects SET content_sha256 = ${sha} WHERE id = ${mediaId} AND content_sha256 IS NULL`;
+    }
 
-  // Deduplicate identical file bytes already synced into the same structured folder
-  const [dup] = await sql`
-    SELECT drive_file_id FROM media_objects
-    WHERE owner_user_id = ${opts.ownerUserId}
-      AND content_sha256 = ${sha}
-      AND drive_folder_id = ${folderId}
-      AND drive_file_id IS NOT NULL
-      AND id <> ${mediaId}
-    LIMIT 1`;
-  if (dup?.drive_file_id) {
+    const mime = (media.content_type as string) || 'image/jpeg';
+    const cleanLabel =
+      (opts.itemLabel || opts.mediaKind)
+        .trim()
+        .replace(/[^a-zA-Z0-9._-]+/g, '-')
+        .replace(/^-+|-+$/g, '')
+        .slice(0, 48) || opts.mediaKind;
+    const fileName = `${cleanLabel}-${mediaId.slice(0, 8)}.${extForMime(mime)}`;
+
+    // Reuse existing Drive file matching mediaId suffix or identical filename in this folder
+    if (existingChildren) {
+      const matchInFolder = existingChildren.find(
+        (c) =>
+          !c.trashed &&
+          c.mimeType !== DRIVE_MIME_FOLDER &&
+          (c.name === fileName || c.name.includes(`-${mediaId.slice(0, 8)}.`))
+      );
+      if (matchInFolder) {
+        await sql`
+          UPDATE media_objects SET drive_file_id = ${matchInFolder.id}, drive_folder_id = ${folderId}, content_sha256 = ${sha}
+          WHERE id = ${mediaId}`;
+        return { synced: true, deduplicated: true, driveFileId: matchInFolder.id };
+      }
+    }
+
+    // Deduplicate identical file bytes already synced into the same structured folder
+    const [dup] = await sql`
+      SELECT drive_file_id FROM media_objects
+      WHERE owner_user_id = ${opts.ownerUserId}
+        AND content_sha256 = ${sha}
+        AND drive_folder_id = ${folderId}
+        AND drive_file_id IS NOT NULL
+        AND id <> ${mediaId}
+      LIMIT 1`;
+    if (dup?.drive_file_id && (!activeIdsInFolder || activeIdsInFolder.has(dup.drive_file_id as string))) {
+      await sql`
+        UPDATE media_objects SET drive_file_id = ${dup.drive_file_id}, drive_folder_id = ${folderId}
+        WHERE id = ${mediaId}`;
+      return { synced: true, deduplicated: true, driveFileId: dup.drive_file_id as string };
+    }
+
+    if (!body) {
+      const file = await storage().get?.(media.object_key as string);
+      if (!file) return { synced: false };
+      body = file.body;
+    }
+
+    const driveFileId = await uploadMediaViaDriver(accessToken, folderId, fileName, mime, body);
+
     await sql`
-      UPDATE media_objects SET drive_file_id = ${dup.drive_file_id}, drive_folder_id = ${folderId}
+      UPDATE media_objects
+      SET drive_file_id = ${driveFileId}, drive_folder_id = ${folderId}, content_sha256 = ${sha}
       WHERE id = ${mediaId}`;
-    return { synced: true, deduplicated: true, driveFileId: dup.drive_file_id as string };
-  }
+    return { synced: true, deduplicated: false, driveFileId };
+  });
+}
 
-  if (!body) {
-    const file = await storage().get?.(media.object_key as string);
-    if (!file) return { synced: false };
-    body = file.body;
-  }
+/**
+ * Scans the workspace Google Drive across `DuoSync Memories`, `Skincare`, and `Fits`,
+ * merges duplicate folders with identical names, removes duplicate copies (by md5Checksum /
+ * media hash) and orphaned unreferenced files, and keeps all live references intact.
+ */
+export async function cleanupWorkspaceDriveDuplicates(
+  workspaceId: string,
+  opts: { permanent?: boolean } = {}
+): Promise<{
+  scannedFiles: number;
+  mergedFolders: number;
+  removedDuplicates: number;
+  removedOrphans: number;
+  permanent: boolean;
+}> {
+  const permanent = opts.permanent !== false;
+  return withWorkspaceDriveLock(`cleanup:${workspaceId}`, async () => {
+    const [driveRow] = await sql`
+      SELECT root_folder_id, ideas_folder_id, year_folder_ids, structured_folder_ids, pending_migration
+      FROM workspace_google_drive
+      WHERE workspace_id = ${workspaceId}`;
+    if (!driveRow) {
+      throw new HttpError(409, 'Connect Google Drive in Settings first.', 'drive_not_connected');
+    }
+    const pendingMig = driveRow.pending_migration as Partial<PendingMigrationState> | null | undefined;
+    if (pendingMig && pendingMig.status && pendingMig.status !== 'completed') {
+      throw new HttpError(409, 'Finish or cancel the active Google Drive migration before cleaning up duplicates.', 'migration_active');
+    }
 
-  const mime = (media.content_type as string) || 'image/jpeg';
-  const cleanLabel = (opts.itemLabel || opts.mediaKind)
-    .trim()
-    .replace(/[^a-zA-Z0-9._-]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, 48) || opts.mediaKind;
-  const fileName = `${cleanLabel}-${mediaId.slice(0, 8)}.${extForMime(mime)}`;
-  const driveFileId = await uploadMediaViaDriver(accessToken, folderId, fileName, mime, body);
+    const drv = driveDriver();
+    const removeDriveNode = async (token: string, nodeId: string) => {
+      if (permanent && drv.deleteItemPermanently) {
+        await drv.deleteItemPermanently(token, nodeId).catch(() => drv.trashItem(token, nodeId));
+      } else {
+        await drv.trashItem(token, nodeId);
+      }
+    };
 
-  await sql`
-    UPDATE media_objects
-    SET drive_file_id = ${driveFileId}, drive_folder_id = ${folderId}, content_sha256 = ${sha}
-    WHERE id = ${mediaId}`;
-  return { synced: true, deduplicated: false, driveFileId };
+    // 1. Collect all currently active/referenced Drive file & folder IDs from Neon DB
+    const [memRows, memPhotoRows, ideaRows, liveMediaRows, allMediaRows] = await Promise.all([
+      sql`SELECT id, drive_folder_id FROM date_memories WHERE workspace_id = ${workspaceId}`,
+      sql`SELECT id, memory_id, drive_file_id, thumb_media_id, sort_order, created_at
+          FROM date_memory_photos WHERE workspace_id = ${workspaceId}
+          ORDER BY created_at ASC, sort_order ASC`,
+      sql`SELECT id, ref_drive_folder_id, ref_drive_file_id FROM date_ideas WHERE workspace_id = ${workspaceId}`,
+      sql`
+        SELECT DISTINCT m.id, m.drive_file_id, m.drive_folder_id
+        FROM media_objects m
+        JOIN workspace_members wm ON wm.user_id = m.owner_user_id
+        WHERE wm.workspace_id = ${workspaceId}
+          AND (
+            m.id IN (SELECT image_media_id FROM care_products WHERE image_media_id IS NOT NULL)
+            OR m.id IN (SELECT image_media_id FROM wardrobe_items WHERE image_media_id IS NOT NULL)
+            OR EXISTS (
+              SELECT 1 FROM wardrobe_items wi
+              WHERE wi.owner_user_id = m.owner_user_id AND m.id::text = ANY(wi.image_media_ids)
+            )
+            OR m.id IN (SELECT cover_media_id FROM outfits WHERE cover_media_id IS NOT NULL)
+            OR m.id IN (SELECT avatar_media_id FROM users WHERE avatar_media_id IS NOT NULL)
+            OR m.id IN (SELECT thumb_media_id FROM date_memory_photos WHERE thumb_media_id IS NOT NULL)
+            OR m.id IN (SELECT ref_thumb_media_id FROM date_ideas WHERE ref_thumb_media_id IS NOT NULL)
+          )`,
+      sql`
+        SELECT m.id, m.drive_file_id, m.drive_folder_id
+        FROM media_objects m
+        JOIN workspace_members wm ON wm.user_id = m.owner_user_id
+        WHERE wm.workspace_id = ${workspaceId} AND m.drive_file_id IS NOT NULL`,
+    ]);
+
+    const liveDateFileIds = new Set<string>();
+    const liveMediaFileIds = new Set<string>();
+    const canonicalFolderSet = new Set<string>();
+    if (driveRow.root_folder_id) canonicalFolderSet.add(String(driveRow.root_folder_id));
+    if (driveRow.ideas_folder_id) canonicalFolderSet.add(String(driveRow.ideas_folder_id));
+    for (const fid of Object.values((driveRow.year_folder_ids as Record<string, string>) || {})) {
+      if (fid) canonicalFolderSet.add(String(fid));
+    }
+    for (const fid of Object.values((driveRow.structured_folder_ids as Record<string, string>) || {})) {
+      if (fid) canonicalFolderSet.add(String(fid));
+    }
+    for (const mr of memRows) {
+      if (mr.drive_folder_id) canonicalFolderSet.add(String(mr.drive_folder_id));
+    }
+    for (const ir of ideaRows) {
+      if (ir.ref_drive_folder_id) canonicalFolderSet.add(String(ir.ref_drive_folder_id));
+      if (ir.ref_drive_file_id) liveDateFileIds.add(String(ir.ref_drive_file_id));
+    }
+    for (const pr of memPhotoRows) {
+      if (pr.drive_file_id) liveDateFileIds.add(String(pr.drive_file_id));
+    }
+    for (const lm of liveMediaRows) {
+      if (lm.drive_file_id) liveMediaFileIds.add(String(lm.drive_file_id));
+    }
+
+    let scannedFiles = 0;
+    let mergedFolders = 0;
+    let removedDuplicates = 0;
+    let removedOrphans = 0;
+    const fileRemap = new Map<string, string>();
+    const folderRemap = new Map<string, string>();
+    const presentFileIds = new Set<string>();
+
+    if (drv.listChildren) {
+      await withDriveSessionRetry(workspaceId, async (token) => {
+        const rootChildren = await drv.listChildren!(token, null, { mimeType: DRIVE_MIME_FOLDER });
+        const rootGroups = new Map<string, typeof rootChildren>();
+        const targetRootNames = new Set(['DuoSync Memories', 'Skincare', 'Fits']);
+
+        for (const folder of rootChildren) {
+          const nm = folder.name.trim();
+          if (targetRootNames.has(nm) || folder.id === driveRow.root_folder_id) {
+            const groupKey = nm || folder.id;
+            const list = rootGroups.get(groupKey) ?? [];
+            list.push(folder);
+            rootGroups.set(groupKey, list);
+          }
+        }
+
+        const mergeFolderList = async (folders: typeof rootChildren, parentId: string | null) => {
+          const sorted = [...folders].sort((a, b) => {
+            const ac = canonicalFolderSet.has(a.id) ? 0 : 1;
+            const bc = canonicalFolderSet.has(b.id) ? 0 : 1;
+            return ac - bc;
+          });
+          const canonical = sorted[0];
+          for (let i = 1; i < sorted.length; i++) {
+            const dupFolder = sorted[i];
+            const dupChildren = await drv.listChildren!(token, dupFolder.id).catch(() => []);
+            for (const ch of dupChildren) {
+              await drv.renameOrMoveFolder(token, ch.id, {
+                addParentId: canonical.id,
+                removeParentId: dupFolder.id,
+              });
+            }
+            folderRemap.set(dupFolder.id, canonical.id);
+            mergedFolders++;
+            await removeDriveNode(token, dupFolder.id).catch(() => undefined);
+          }
+          // Avoid unused parentId lint notice while keeping signature clear
+          void parentId;
+          return canonical.id;
+        };
+
+        const topCanonicalFolders: Array<{ id: string; scope: 'dates' | 'media' }> = [];
+        for (const [name, list] of rootGroups.entries()) {
+          const canonicalId = await mergeFolderList(list, null);
+          topCanonicalFolders.push({
+            id: canonicalId,
+            scope: name === 'Skincare' || name === 'Fits' ? 'media' : 'dates',
+          });
+        }
+
+        // Also cover structured roots if Drive root scan didn't return them (e.g. non-root parent)
+        const seenTop = new Set(topCanonicalFolders.map((t) => t.id));
+        if (driveRow.root_folder_id && !seenTop.has(String(driveRow.root_folder_id))) {
+          topCanonicalFolders.push({ id: String(driveRow.root_folder_id), scope: 'dates' });
+        }
+
+        const visitFolder = async (folderId: string, scope: 'dates' | 'media') => {
+          const children = await drv.listChildren!(token, folderId).catch(() => []);
+          const subFoldersByName = new Map<string, typeof children>();
+          const files: typeof children = [];
+
+          for (const ch of children) {
+            if (ch.trashed) continue;
+            if (ch.mimeType === DRIVE_MIME_FOLDER) {
+              const key = ch.name.trim() || ch.id;
+              const arr = subFoldersByName.get(key) ?? [];
+              arr.push(ch);
+              subFoldersByName.set(key, arr);
+            } else {
+              files.push(ch);
+            }
+          }
+
+          // Deduplicate files inside this folder
+          const groupsBySig = new Map<string, typeof files>();
+          for (const file of files) {
+            scannedFiles++;
+            presentFileIds.add(file.id);
+            const sig = file.md5Checksum
+              ? `md5:${file.md5Checksum}`
+              : scope === 'media'
+                ? `media:${file.name.trim()}::${file.size}`
+                : `name:${file.name.trim()}::${file.size}`;
+            const arr = groupsBySig.get(sig) ?? [];
+            arr.push(file);
+            groupsBySig.set(sig, arr);
+          }
+
+          const liveSet = scope === 'dates' ? liveDateFileIds : liveMediaFileIds;
+          for (const group of groupsBySig.values()) {
+            const liveOnes = group.filter((g) => liveSet.has(g.id));
+            if (liveOnes.length > 0) {
+              const keeper = liveOnes[0];
+              for (const item of group) {
+                if (item.id === keeper.id) continue;
+                fileRemap.set(item.id, keeper.id);
+                presentFileIds.delete(item.id);
+                removedDuplicates++;
+                await removeDriveNode(token, item.id).catch(() => undefined);
+              }
+            } else {
+              // Unreferenced orphan files (either deleted/edited items or interrupted uploads)
+              for (const orphan of group) {
+                presentFileIds.delete(orphan.id);
+                removedOrphans++;
+                await removeDriveNode(token, orphan.id).catch(() => undefined);
+              }
+            }
+          }
+
+          // Merge duplicate subfolders with same name, then recurse
+          for (const siblingList of subFoldersByName.values()) {
+            const canonicalSubId = await mergeFolderList(siblingList, folderId);
+            await visitFolder(canonicalSubId, scope);
+          }
+        };
+
+        for (const top of topCanonicalFolders) {
+          await visitFolder(top.id, top.scope);
+        }
+      });
+    }
+
+    // Reconcile DB references cleanly inside a transaction:
+    // - Remap merged folder IDs & kept file IDs
+    // - Remove duplicate date_memory_photos pointing at identical Drive file in the same memory
+    // - Clear stale media_objects.drive_file_id if file no longer exists in Drive
+    await tx(async (q) => {
+      if (folderRemap.size > 0) {
+        for (const [oldFid, newFid] of folderRemap.entries()) {
+          await q`UPDATE date_memories SET drive_folder_id = ${newFid}, updated_at = now() WHERE workspace_id = ${workspaceId} AND drive_folder_id = ${oldFid}`;
+          await q`UPDATE date_ideas SET ref_drive_folder_id = ${newFid}, updated_at = now() WHERE workspace_id = ${workspaceId} AND ref_drive_folder_id = ${oldFid}`;
+          await q`UPDATE media_objects SET drive_folder_id = ${newFid} WHERE drive_folder_id = ${oldFid}`;
+        }
+        const updatedStruct: Record<string, string> = {};
+        for (const [k, v] of Object.entries((driveRow.structured_folder_ids as Record<string, string>) || {})) {
+          updatedStruct[k] = folderRemap.get(v) ?? v;
+        }
+        const updatedYears: Record<string, string> = {};
+        for (const [k, v] of Object.entries((driveRow.year_folder_ids as Record<string, string>) || {})) {
+          updatedYears[k] = folderRemap.get(v) ?? v;
+        }
+        const newRoot = driveRow.root_folder_id ? folderRemap.get(String(driveRow.root_folder_id)) ?? String(driveRow.root_folder_id) : null;
+        const newIdeas = driveRow.ideas_folder_id ? folderRemap.get(String(driveRow.ideas_folder_id)) ?? String(driveRow.ideas_folder_id) : null;
+        await q`
+          UPDATE workspace_google_drive
+          SET root_folder_id = coalesce(${newRoot}, root_folder_id),
+              ideas_folder_id = ${newIdeas},
+              year_folder_ids = ${JSON.stringify(updatedYears)}::jsonb,
+              structured_folder_ids = ${JSON.stringify(updatedStruct)}::jsonb,
+              updated_at = now()
+          WHERE workspace_id = ${workspaceId}`;
+      }
+
+      for (const [oldFileId, keptFileId] of fileRemap.entries()) {
+        await q`UPDATE date_memory_photos SET drive_file_id = ${keptFileId}, updated_at = now() WHERE workspace_id = ${workspaceId} AND drive_file_id = ${oldFileId}`;
+        await q`UPDATE date_ideas SET ref_drive_file_id = ${keptFileId}, updated_at = now() WHERE workspace_id = ${workspaceId} AND ref_drive_file_id = ${oldFileId}`;
+        await q`UPDATE media_objects SET drive_file_id = ${keptFileId} WHERE drive_file_id = ${oldFileId}`;
+      }
+
+      // Deduplicate any date_memory_photos rows sharing the same (memory_id, drive_file_id)
+      const finalPhotos = await q`
+        SELECT id, memory_id, drive_file_id, thumb_media_id
+        FROM date_memory_photos WHERE workspace_id = ${workspaceId}
+        ORDER BY sort_order ASC, created_at ASC`;
+      const seenMemFile = new Map<string, string>();
+      const dupPhotoIds: string[] = [];
+      for (const pr of finalPhotos) {
+        const key = `${pr.memory_id}:${pr.drive_file_id}`;
+        const keeperId = seenMemFile.get(key);
+        if (keeperId) {
+          dupPhotoIds.push(pr.id as string);
+          await q`UPDATE date_memories SET cover_photo_id = ${keeperId} WHERE id = ${pr.memory_id} AND cover_photo_id = ${pr.id}`;
+        } else {
+          seenMemFile.set(key, pr.id as string);
+        }
+      }
+      if (dupPhotoIds.length > 0) {
+        await q`DELETE FROM date_memory_photos WHERE id = ANY(${dupPhotoIds}::uuid[])`;
+      }
+
+      // Clear stale media_objects pointers whose Drive files were orphaned or deleted externally
+      if (drv.listChildren) {
+        for (const mo of allMediaRows) {
+          const fid = mo.drive_file_id as string;
+          const mapped = fileRemap.get(fid) ?? fid;
+          if (!presentFileIds.has(mapped)) {
+            await q`UPDATE media_objects SET drive_file_id = NULL, drive_folder_id = NULL WHERE id = ${mo.id}`;
+          }
+        }
+      }
+
+      await bumpWorkspace(q, workspaceId);
+    });
+
+    clearDriveTokenCache(workspaceId);
+    return { scannedFiles, mergedFolders, removedDuplicates, removedOrphans, permanent };
+  });
 }
 
 /** Synchronizes all existing Skincare, Haircare, and Fits images in a workspace into their Drive folders. */

@@ -2,7 +2,7 @@ import crypto from 'crypto';
 import { Router } from 'express';
 import { z } from 'zod';
 import { getJwtSecret } from './config.js';
-import { driveDriver, getWorkspaceDriveSession } from './googleDrive.js';
+import { driveDriver, getWorkspaceDriveSession, withDriveSessionRetry } from './googleDrive.js';
 import { Sql, sql, tx } from './db.js';
 import { AuthenticatedRequest, auth, requireAuth } from './authn.js';
 import { bumpUser, canReadOwner, resolveWorkspaceMember } from './membership.js';
@@ -123,12 +123,51 @@ export async function signMedia(ids: (string | null | undefined)[]): Promise<Map
   return out;
 }
 
-/** Deletes stored objects and their rows. Storage failures are logged, never surfaced as data loss elsewhere. */
+/** Deletes stored objects, their rows, and any unreferenced mirrored Drive files. */
 export async function purgeMedia(ids: (string | null | undefined)[]): Promise<void> {
   const unique = [...new Set(ids.filter((x): x is string => Boolean(x)))];
   if (!unique.length) return;
-  const rows = await sql`DELETE FROM media_objects WHERE id = ANY(${unique}::uuid[]) RETURNING object_key`;
+  const rows = await sql`
+    DELETE FROM media_objects
+    WHERE id = ANY(${unique}::uuid[])
+    RETURNING object_key, owner_user_id, drive_file_id`;
   await removeObjects(rows.map((r) => r.object_key as string));
+
+  const candidateDriveIds = [
+    ...new Set(
+      rows
+        .map((r) => r.drive_file_id as string | null)
+        .filter((fid): fid is string => Boolean(fid))
+    ),
+  ];
+  if (!candidateDriveIds.length) return;
+
+  // Never delete a Drive file that is still referenced by another active record
+  const stillReferenced = await sql`
+    SELECT drive_file_id AS fid FROM media_objects WHERE drive_file_id = ANY(${candidateDriveIds}::text[])
+    UNION
+    SELECT drive_file_id AS fid FROM date_memory_photos WHERE drive_file_id = ANY(${candidateDriveIds}::text[])
+    UNION
+    SELECT ref_drive_file_id AS fid FROM date_ideas WHERE ref_drive_file_id = ANY(${candidateDriveIds}::text[])`;
+  const activeSet = new Set(stillReferenced.map((r) => r.fid as string));
+
+  const workspaceCache = new Map<string, string | null>();
+  for (const row of rows) {
+    const fid = row.drive_file_id as string | null;
+    if (!fid || activeSet.has(fid)) continue;
+    activeSet.add(fid);
+    const ownerId = row.owner_user_id as string;
+    let wsId = workspaceCache.get(ownerId);
+    if (wsId === undefined) {
+      const m = await resolveWorkspaceMember(ownerId).catch(() => null);
+      wsId = m?.workspaceId ?? null;
+      workspaceCache.set(ownerId, wsId);
+    }
+    if (!wsId) continue;
+    await withDriveSessionRetry(wsId, (token) => driveDriver().trashItem(token, fid)).catch((err) => {
+      console.error('[media] Drive cleanup for deleted media failed softly:', err);
+    });
+  }
 }
 
 export async function removeObjects(keys: string[]): Promise<void> {
