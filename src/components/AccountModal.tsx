@@ -43,6 +43,11 @@ import { ReminderSetting } from './Reminders';
 import { disablePush } from '../services/push';
 import { POLICIES, POLICIES_UPDATED } from '../content/policies';
 import { RELEASE_HIGHLIGHTS } from '../content/releases';
+import {
+  clearBgTaskNotification,
+  finishBgTaskNotification,
+  updateBgTaskNotification,
+} from '../utils/bgTaskNotification';
 
 interface AccountModalProps {
   isOpen: boolean;
@@ -310,17 +315,47 @@ export const AccountModal: React.FC<AccountModalProps> = ({
     setDriveSyncBusy(true);
     setDriveError(null);
     setDriveNotice(null);
+    const tag = 'duosync-bg-drive-sync';
+    const onVis = () => {
+      if (document.visibilityState === 'hidden') {
+        void updateBgTaskNotification({
+          tag,
+          title: 'Syncing Google Drive folders',
+          body: 'Organizing Skincare & Fits media in background...',
+          url: '/?open=dates',
+          force: true,
+        });
+      } else {
+        void clearBgTaskNotification(tag);
+      }
+    };
+    document.addEventListener('visibilitychange', onVis);
+    onVis();
     try {
       const res = await api.dates.organizeDriveSync();
       setDriveInfo(res.bundle.drive);
-      setDriveNotice(
+      const summaryText =
         res.total === 0
           ? 'No Skincare or Fits photos needed syncing.'
-          : `Folders organized: ${res.synced} uploaded, ${res.deduplicated} already synced (${res.total} total).`
-      );
+          : `Folders organized: ${res.synced} uploaded, ${res.deduplicated} already synced (${res.total} total).`;
+      setDriveNotice(summaryText);
+      void finishBgTaskNotification({
+        tag,
+        title: 'Google Drive sync complete',
+        body: summaryText,
+        url: '/?open=dates',
+      });
     } catch (err) {
-      setDriveError(err instanceof Error ? err.message : 'Could not sync Skincare & Fits folders.');
+      const msg = err instanceof Error ? err.message : 'Could not sync Skincare & Fits folders.';
+      setDriveError(msg);
+      void finishBgTaskNotification({
+        tag,
+        title: 'Google Drive sync paused',
+        body: msg,
+        url: '/?open=dates',
+      });
     } finally {
+      document.removeEventListener('visibilitychange', onVis);
       setDriveSyncBusy(false);
     }
   };
@@ -329,6 +364,23 @@ export const AccountModal: React.FC<AccountModalProps> = ({
     setMigrationBusy(true);
     setDriveError(null);
     setDriveNotice(null);
+    const tag = 'duosync-bg-drive-migrate';
+    let lastProgressBody = 'Preparing Drive account migration...';
+    const onVis = () => {
+      if (document.visibilityState === 'hidden') {
+        void updateBgTaskNotification({
+          tag,
+          title: 'Migrating Google Drive',
+          body: lastProgressBody,
+          url: '/?open=dates',
+          force: true,
+        });
+      } else {
+        void clearBgTaskNotification(tag);
+      }
+    };
+    document.addEventListener('visibilitychange', onVis);
+    onVis();
     try {
       let guard = 0;
       let done = false;
@@ -336,16 +388,42 @@ export const AccountModal: React.FC<AccountModalProps> = ({
         guard += 1;
         const res = await api.dates.runDriveMigration(12);
         setDriveInfo(res.bundle.drive);
+        const mig = res.migration;
+        if (mig && mig.totalCount > 0) {
+          const pct = Math.min(100, Math.round((mig.migratedCount / mig.totalCount) * 100));
+          lastProgressBody = `${mig.migratedCount}/${mig.totalCount} files verified (${pct}%)`;
+          void updateBgTaskNotification({
+            tag,
+            title: 'Migrating Google Drive',
+            body: lastProgressBody,
+            url: '/?open=dates',
+          });
+        }
         done = res.completed;
         if (done) {
-          setDriveNotice(`Migrated & verified all files to ${res.bundle.drive.googleEmail}.`);
+          const msg = `Migrated & verified all files to ${res.bundle.drive.googleEmail}.`;
+          setDriveNotice(msg);
+          void finishBgTaskNotification({
+            tag,
+            title: 'Google Drive migration complete',
+            body: msg,
+            url: '/?open=dates',
+          });
           break;
         }
       }
     } catch (err) {
-      setDriveError(err instanceof Error ? err.message : 'Migration paused due to an error. Tap Resume to continue.');
+      const msg = err instanceof Error ? err.message : 'Migration paused due to an error. Tap Resume to continue.';
+      setDriveError(msg);
+      void finishBgTaskNotification({
+        tag,
+        title: 'Drive migration paused',
+        body: msg,
+        url: '/?open=dates',
+      });
       api.dates.bundle().then((b) => setDriveInfo(b.drive)).catch(() => undefined);
     } finally {
+      document.removeEventListener('visibilitychange', onVis);
       setMigrationBusy(false);
     }
   };

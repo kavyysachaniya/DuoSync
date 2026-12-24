@@ -4,6 +4,13 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../services/apiClient';
 import type { DatesBundle } from '../types';
+import {
+  clearBgTaskNotification,
+  finishBgTaskNotification,
+  updateBgTaskNotification,
+} from '../utils/bgTaskNotification';
+
+const UPLOAD_BG_TAG = 'duosync-bg-upload';
 
 export const MAX_DATES_UPLOAD_BATCH = 10;
 
@@ -65,25 +72,74 @@ export const DatesUploadProvider: React.FC<{
   onNotifyRef.current = onNotify;
   const hideTimerRef = useRef<number | null>(null);
   const abortControllersRef = useRef<Map<string, AbortController>>(new Map());
+  const sessionStatsRef = useRef<{ total: number; done: number; failed: number; targetLabel: string }>({
+    total: 0,
+    done: 0,
+    failed: 0,
+    targetLabel: 'Dates',
+  });
+
+  const emitBgUploadProgress = useCallback((force = false) => {
+    const active = itemsRef.current.filter((it) => it.status === 'pending' || it.status === 'uploading');
+    if (active.length === 0) return;
+    const { total, done, targetLabel } = sessionStatsRef.current;
+    const safeTotal = Math.max(total, done + active.length);
+    const current = active.find((it) => it.status === 'uploading') ?? active[0];
+    const currentIdx = Math.min(safeTotal, done + 1);
+    void updateBgTaskNotification({
+      tag: UPLOAD_BG_TAG,
+      title: `Uploading to ${targetLabel}`,
+      body: `Photo ${currentIdx} of ${safeTotal} · ${Math.round(current?.pct ?? 0)}%`,
+      url: '/?open=dates',
+      force,
+    });
+  }, []);
 
   useEffect(() => {
+    const onVis = () => {
+      if (document.visibilityState === 'hidden') {
+        emitBgUploadProgress(true);
+      } else {
+        void clearBgTaskNotification(UPLOAD_BG_TAG);
+      }
+    };
+    document.addEventListener('visibilitychange', onVis);
     return () => {
+      document.removeEventListener('visibilitychange', onVis);
       if (hideTimerRef.current != null) window.clearTimeout(hideTimerRef.current);
       abortControllersRef.current.forEach((ctrl) => ctrl.abort());
       abortControllersRef.current.clear();
       itemsRef.current.forEach((it) => URL.revokeObjectURL(it.previewUrl));
     };
-  }, []);
+  }, [emitBgUploadProgress]);
 
   const flashSavedIfIdle = useCallback(() => {
     const remaining = itemsRef.current;
     if (remaining.length === 0) {
+      const { done, total } = sessionStatsRef.current;
+      sessionStatsRef.current = { total: 0, done: 0, failed: 0, targetLabel: 'Dates' };
+      void finishBgTaskNotification({
+        tag: UPLOAD_BG_TAG,
+        title: 'Photos uploaded to Google Drive',
+        body: `Saved ${Math.max(1, done || total)} photo${(done || total) === 1 ? '' : 's'} safely.`,
+        url: '/?open=dates',
+      });
       setJustFinished(true);
       if (hideTimerRef.current != null) window.clearTimeout(hideTimerRef.current);
       hideTimerRef.current = window.setTimeout(() => {
         setJustFinished(false);
         hideTimerRef.current = null;
       }, 2200);
+    } else if (!remaining.some((it) => it.status === 'pending' || it.status === 'uploading')) {
+      const failedCount = remaining.filter((it) => it.status === 'failed').length;
+      if (failedCount > 0) {
+        void finishBgTaskNotification({
+          tag: UPLOAD_BG_TAG,
+          title: 'Some photo uploads paused',
+          body: `${failedCount} failed to upload — reopen DuoSync to retry.`,
+          url: '/?open=dates',
+        });
+      }
     }
   }, []);
 
@@ -116,6 +172,7 @@ export const DatesUploadProvider: React.FC<{
                 itemsRef.current = nextItems;
                 return nextItems;
               });
+              emitBgUploadProgress(false);
             },
             controller.signal
           );
@@ -133,16 +190,19 @@ export const DatesUploadProvider: React.FC<{
 
           // Atomically update bundle FIRST and remove the queued tile so it never renders twice at 100%.
           onBundleChangeRef.current(finalBundle);
+          sessionStatsRef.current.done += 1;
           const removedTarget = itemsRef.current.find((p) => p.localId === next.localId);
           const remaining = itemsRef.current.filter((p) => p.localId !== next.localId);
           itemsRef.current = remaining;
           setItems(remaining);
           if (removedTarget) URL.revokeObjectURL(removedTarget.previewUrl);
+          emitBgUploadProgress(true);
         } catch (err) {
           if (controller.signal.aborted || !itemsRef.current.some((it) => it.localId === next.localId)) {
             continue;
           }
           const message = err instanceof Error ? err.message : `Could not upload ${next.file.name}`;
+          sessionStatsRef.current.failed += 1;
           setItems((prev) => {
             const nextItems = prev.map((p) =>
               p.localId === next.localId ? { ...p, status: 'failed' as const, error: message } : p
@@ -159,7 +219,7 @@ export const DatesUploadProvider: React.FC<{
     } finally {
       processingRef.current = false;
     }
-  }, [flashSavedIfIdle]);
+  }, [flashSavedIfIdle, emitBgUploadProgress]);
 
   const enqueueUploads = useCallback(
     ({ targetType, targetId, targetLabel, files, coverIdx = null }: EnqueueInput) => {
@@ -189,9 +249,12 @@ export const DatesUploadProvider: React.FC<{
 
       setItems((prev) => [...prev, ...batch]);
       itemsRef.current = [...itemsRef.current, ...batch];
+      sessionStatsRef.current.total += batch.length;
+      sessionStatsRef.current.targetLabel = targetLabel || 'Dates';
+      emitBgUploadProgress(true);
       void pump();
     },
-    [pump]
+    [pump, emitBgUploadProgress]
   );
 
   const retryItem = useCallback(

@@ -692,6 +692,14 @@ datesRouter.post(
     );
     const result = await runDriveMigrationBatch(m.workspaceId, b.batchSize);
     const bundle = await loadDatesBundle(sql, m.workspaceId, userId);
+    if (result.completed) {
+      await sendPush(userId, {
+        title: 'Google Drive migration complete',
+        body: `Verified & switched cleanly to ${bundle.drive.googleEmail || 'your new Drive account'}.`,
+        url: '/?open=dates',
+        tag: `drive-migration:${m.workspaceId}`,
+      }).catch(() => undefined);
+    }
     res.json({ ...result, bundle });
   })
 );

@@ -1,0 +1,87 @@
+// Live Service Worker notification tracker for backgrounded PWA tasks
+// (photo uploads, Drive folder sync, and Drive account migration).
+// Replaces a single in-place notification tag while backgrounded without interrupting active foreground use.
+
+const lastSentAt = new Map<string, number>();
+const activeBackgroundedTags = new Set<string>();
+
+function canUseSwNotifications(): boolean {
+  return (
+    typeof window !== 'undefined' &&
+    typeof document !== 'undefined' &&
+    'Notification' in window &&
+    Notification.permission === 'granted' &&
+    'serviceWorker' in navigator
+  );
+}
+
+export async function clearBgTaskNotification(tag: string): Promise<void> {
+  activeBackgroundedTags.delete(tag);
+  if (!canUseSwNotifications()) return;
+  try {
+    const reg = await navigator.serviceWorker.ready;
+    const list = await reg.getNotifications({ tag });
+    for (const n of list) n.close();
+  } catch {
+    // Notification tray cleanup unavailable
+  }
+}
+
+export async function updateBgTaskNotification(opts: {
+  tag: string;
+  title: string;
+  body: string;
+  url?: string;
+  force?: boolean;
+}): Promise<void> {
+  if (!canUseSwNotifications()) return;
+  if (document.visibilityState !== 'hidden') return;
+
+  const now = Date.now();
+  const prev = lastSentAt.get(opts.tag) ?? 0;
+  if (!opts.force && now - prev < 1100) return;
+  lastSentAt.set(opts.tag, now);
+  activeBackgroundedTags.add(opts.tag);
+
+  try {
+    const reg = await navigator.serviceWorker.ready;
+    await reg.showNotification(opts.title, {
+      body: opts.body,
+      tag: opts.tag,
+      icon: '/icon-192.png',
+      badge: '/icon-192.png',
+      silent: true,
+      data: { url: opts.url ?? '/' },
+    } as NotificationOptions);
+  } catch {
+    // SW notification permission or platform restriction
+  }
+}
+
+export async function finishBgTaskNotification(opts: {
+  tag: string;
+  title: string;
+  body: string;
+  url?: string;
+}): Promise<void> {
+  if (!canUseSwNotifications()) return;
+  const wasBackgrounded = document.visibilityState === 'hidden' || activeBackgroundedTags.has(opts.tag);
+  activeBackgroundedTags.delete(opts.tag);
+  lastSentAt.delete(opts.tag);
+  if (!wasBackgrounded) return;
+
+  try {
+    const reg = await navigator.serviceWorker.ready;
+    await reg.showNotification(opts.title, {
+      body: opts.body,
+      tag: opts.tag,
+      icon: '/icon-192.png',
+      badge: '/icon-192.png',
+      renotify: true,
+      silent: false,
+      data: { url: opts.url ?? '/' },
+    } as NotificationOptions);
+  } catch {
+    // Silent fallback
+  }
+}
