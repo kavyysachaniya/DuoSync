@@ -8,6 +8,14 @@ export interface ReleaseHighlight {
 
 export const RELEASE_HIGHLIGHTS: ReleaseHighlight[] = [
   {
+    version: '4.3.9',
+    title: 'Exact Notification Deep-Link & Partner Cycle Redirect Fixes',
+    changes: [
+      'Fixed Open Partner Cycle and push notification redirects so Health, Skin, Fits, and Cycle alerts always switch to the exact intended profile slot (self or partner) and open the Cycle tracker modal cleanly.',
+      'Enabled /?open=health&cycle=1 and ?who=partner deep links in both app routing and Service Worker push click handling.',
+    ],
+  },
+  {
     version: '4.3.8',
     title: 'Unified Settings Notifications, Seamless App Resume & Dates UI Fixes',
     changes: [
