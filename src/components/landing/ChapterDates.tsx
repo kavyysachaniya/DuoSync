@@ -1,20 +1,73 @@
 import React from 'react';
 import { motion, useReducedMotion, useTransform, type MotionValue } from 'motion/react';
-import { Calendar, Check, Cloud, EyeOff, Heart, MapPin } from 'lucide-react';
+import { Calendar, Cloud, EyeOff, Heart, MapPin } from 'lucide-react';
 import { THEME } from './theme';
 
 interface ChapterDatesProps {
   progress: MotionValue<number>;
 }
 
+const ScrollCheckRow: React.FC<{
+  label: string;
+  color: string;
+  progress: MotionValue<number>;
+  start: number;
+  end: number;
+  still: boolean;
+}> = ({ label, color, progress, start, end, still }) => {
+  const mid = start + (end - start) * 0.45;
+  const fillOpacity = useTransform(progress, [start, mid], [0, 1]);
+  const checkLength = useTransform(progress, [mid - 0.03, end], [0, 1]);
+  const boxScale = useTransform(progress, [start, mid, end], [1, 1.12, 1]);
+  const strikeScale = useTransform(progress, [mid, end], [0, 1]);
+  const labelOpacity = useTransform(progress, [mid, end], [0.95, 0.5]);
+
+  return (
+    <div className="flex items-center gap-2 text-[11px] text-zinc-200">
+      <motion.span
+        style={{ scale: still ? 1 : boxScale }}
+        className="relative w-4 h-4 rounded-[5px] border border-white/20 bg-white/[0.04] flex items-center justify-center shrink-0 overflow-hidden"
+      >
+        <motion.span
+          style={{
+            backgroundColor: color,
+            opacity: still ? 1 : fillOpacity,
+          }}
+          className="absolute inset-0 rounded-[4px]"
+        />
+        <svg viewBox="0 0 16 16" fill="none" className="relative z-10 w-2.5 h-2.5 text-zinc-950" aria-hidden="true">
+          <motion.path
+            d="M3.2 8.4L6.5 11.7L12.8 4.6"
+            stroke="currentColor"
+            strokeWidth={3}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            style={{ pathLength: still ? 1 : checkLength }}
+          />
+        </svg>
+      </motion.span>
+      <motion.span
+        style={{ opacity: still ? 0.55 : labelOpacity }}
+        className="relative inline-block"
+      >
+        <span>{label}</span>
+        <motion.span
+          aria-hidden="true"
+          style={{ scaleX: still ? 1 : strikeScale }}
+          className="absolute left-0 right-0 top-1/2 h-[1px] origin-left bg-zinc-400"
+        />
+      </motion.span>
+    </div>
+  );
+};
+
 export const ChapterDates: React.FC<ChapterDatesProps> = ({ progress }) => {
-  const shouldReduceMotion = useReducedMotion();
+  const shouldReduceMotion = Boolean(useReducedMotion());
 
   const cardY = useTransform(progress, [0, 0.35], [14, 0]);
   const cardOpacity = useTransform(progress, [0, 0.25], [0.4, 1]);
-  const check2Opacity = useTransform(progress, [0.3, 0.52], [0.4, 1]);
-  const footerScale = useTransform(progress, [0.45, 0.72], [0.95, 1]);
-  const footerOpacity = useTransform(progress, [0.45, 0.72], [0, 1]);
+  const footerScale = useTransform(progress, [0.58, 0.82], [0.95, 1]);
+  const footerOpacity = useTransform(progress, [0.58, 0.82], [0, 1]);
 
   return (
     <div className="w-full space-y-6 text-center">
@@ -62,27 +115,22 @@ export const ChapterDates: React.FC<ChapterDatesProps> = ({ progress }) => {
             </div>
 
             <div className="space-y-1.5 pt-1 border-t border-white/[0.06]">
-              <div className="flex items-center gap-2 text-[11px] text-zinc-200">
-                <span
-                  className="w-4 h-4 rounded-[5px] flex items-center justify-center text-zinc-950"
-                  style={{ backgroundColor: THEME.partnerA }}
-                >
-                  <Check className="w-2.5 h-2.5" strokeWidth={3} />
-                </span>
-                <span className="line-through text-zinc-500">Reserve corner table</span>
-              </div>
-              <motion.div
-                style={{ opacity: shouldReduceMotion ? 1 : check2Opacity }}
-                className="flex items-center gap-2 text-[11px] text-zinc-200"
-              >
-                <span
-                  className="w-4 h-4 rounded-[5px] flex items-center justify-center text-zinc-950"
-                  style={{ backgroundColor: THEME.partnerB }}
-                >
-                  <Check className="w-2.5 h-2.5" strokeWidth={3} />
-                </span>
-                <span>Outfit paired from Fits</span>
-              </motion.div>
+              <ScrollCheckRow
+                label="Reserve corner table"
+                color={THEME.partnerA}
+                progress={progress}
+                start={0.2}
+                end={0.44}
+                still={shouldReduceMotion}
+              />
+              <ScrollCheckRow
+                label="Outfit paired from Fits"
+                color={THEME.partnerB}
+                progress={progress}
+                start={0.44}
+                end={0.68}
+                still={shouldReduceMotion}
+              />
             </div>
           </div>
 
