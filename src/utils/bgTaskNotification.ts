@@ -85,3 +85,29 @@ export async function finishBgTaskNotification(opts: {
     // Silent fallback
   }
 }
+
+/**
+ * Acquires a Web Lock while background work runs so Chromium Android/Desktop
+ * avoids freezing the backgrounded PWA mid-upload or mid-migration.
+ */
+export async function withBackgroundWorkLock<T>(lockName: string, work: () => Promise<T>): Promise<T> {
+  if (typeof navigator !== 'undefined' && navigator.locks && typeof navigator.locks.request === 'function') {
+    try {
+      return await navigator.locks.request(lockName, work);
+    } catch {
+      return work();
+    }
+  }
+  return work();
+}
+
+export function nudgeNotificationPermissionOnce(): void {
+  if (
+    typeof window !== 'undefined' &&
+    'Notification' in window &&
+    Notification.permission === 'default' &&
+    typeof Notification.requestPermission === 'function'
+  ) {
+    void Notification.requestPermission().catch(() => undefined);
+  }
+}

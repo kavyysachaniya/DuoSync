@@ -7,7 +7,9 @@ import type { DatesBundle } from '../types';
 import {
   clearBgTaskNotification,
   finishBgTaskNotification,
+  nudgeNotificationPermissionOnce,
   updateBgTaskNotification,
+  withBackgroundWorkLock,
 } from '../utils/bgTaskNotification';
 
 const UPLOAD_BG_TAG = 'duosync-bg-upload';
@@ -147,79 +149,109 @@ export const DatesUploadProvider: React.FC<{
     if (processingRef.current) return;
     processingRef.current = true;
     try {
-      while (true) {
-        const next = itemsRef.current.find((it) => it.status === 'pending');
-        if (!next) break;
+      await withBackgroundWorkLock(UPLOAD_BG_TAG, async () => {
+        while (true) {
+          const next = itemsRef.current.find((it) => it.status === 'pending');
+          if (!next) break;
 
-        setItems((prev) => {
-          const nextItems = prev.map((p) =>
-            p.localId === next.localId ? { ...p, status: 'uploading' as const, pct: 5, error: null } : p
-          );
-          itemsRef.current = nextItems;
-          return nextItems;
-        });
-
-        const controller = new AbortController();
-        abortControllersRef.current.set(next.localId, controller);
-
-        try {
-          const result = await api.dates.uploadPhotoToDriveDetailed(
-            next.file,
-            { targetType: next.targetType, targetId: next.targetId },
-            (pct) => {
-              setItems((prev) => {
-                const nextItems = prev.map((p) => (p.localId === next.localId ? { ...p, pct } : p));
-                itemsRef.current = nextItems;
-                return nextItems;
-              });
-              emitBgUploadProgress(false);
-            },
-            controller.signal
-          );
-
-          if (!itemsRef.current.some((it) => it.localId === next.localId)) continue;
-
-          let finalBundle = result.bundle;
-          if (next.makeCover && next.targetType === 'memory' && result.uploadedPhotoId) {
-            try {
-              finalBundle = await api.dates.setMemoryCover(next.targetId, result.uploadedPhotoId);
-            } catch {
-              // Non-fatal: uploaded photo is still safely attached to memory
-            }
-          }
-
-          // Atomically update bundle FIRST and remove the queued tile so it never renders twice at 100%.
-          onBundleChangeRef.current(finalBundle);
-          sessionStatsRef.current.done += 1;
-          const removedTarget = itemsRef.current.find((p) => p.localId === next.localId);
-          const remaining = itemsRef.current.filter((p) => p.localId !== next.localId);
-          itemsRef.current = remaining;
-          setItems(remaining);
-          if (removedTarget) URL.revokeObjectURL(removedTarget.previewUrl);
-          emitBgUploadProgress(true);
-        } catch (err) {
-          if (controller.signal.aborted || !itemsRef.current.some((it) => it.localId === next.localId)) {
-            continue;
-          }
-          const message = err instanceof Error ? err.message : `Could not upload ${next.file.name}`;
-          sessionStatsRef.current.failed += 1;
           setItems((prev) => {
             const nextItems = prev.map((p) =>
-              p.localId === next.localId ? { ...p, status: 'failed' as const, error: message } : p
+              p.localId === next.localId ? { ...p, status: 'uploading' as const, pct: 5, error: null } : p
             );
             itemsRef.current = nextItems;
             return nextItems;
           });
-          onNotifyRef.current?.(message, 'error');
-        } finally {
-          abortControllersRef.current.delete(next.localId);
+
+          const controller = new AbortController();
+          abortControllersRef.current.set(next.localId, controller);
+
+          try {
+            const result = await api.dates.uploadPhotoToDriveDetailed(
+              next.file,
+              { targetType: next.targetType, targetId: next.targetId },
+              (pct) => {
+                setItems((prev) => {
+                  const nextItems = prev.map((p) => (p.localId === next.localId ? { ...p, pct } : p));
+                  itemsRef.current = nextItems;
+                  return nextItems;
+                });
+                emitBgUploadProgress(false);
+              },
+              controller.signal
+            );
+
+            if (!itemsRef.current.some((it) => it.localId === next.localId)) continue;
+
+            let finalBundle = result.bundle;
+            if (next.makeCover && next.targetType === 'memory' && result.uploadedPhotoId) {
+              try {
+                finalBundle = await api.dates.setMemoryCover(next.targetId, result.uploadedPhotoId);
+              } catch {
+                // Non-fatal: uploaded photo is still safely attached to memory
+              }
+            }
+
+            // Atomically update bundle FIRST and remove the queued tile so it never renders twice at 100%.
+            onBundleChangeRef.current(finalBundle);
+            sessionStatsRef.current.done += 1;
+            const removedTarget = itemsRef.current.find((p) => p.localId === next.localId);
+            const remaining = itemsRef.current.filter((p) => p.localId !== next.localId);
+            itemsRef.current = remaining;
+            setItems(remaining);
+            if (removedTarget) URL.revokeObjectURL(removedTarget.previewUrl);
+            emitBgUploadProgress(true);
+          } catch (err) {
+            if (controller.signal.aborted || !itemsRef.current.some((it) => it.localId === next.localId)) {
+              continue;
+            }
+            const message = err instanceof Error ? err.message : `Could not upload ${next.file.name}`;
+            sessionStatsRef.current.failed += 1;
+            setItems((prev) => {
+              const nextItems = prev.map((p) =>
+                p.localId === next.localId ? { ...p, status: 'failed' as const, error: message } : p
+              );
+              itemsRef.current = nextItems;
+              return nextItems;
+            });
+            onNotifyRef.current?.(message, 'error');
+          } finally {
+            abortControllersRef.current.delete(next.localId);
+          }
         }
-      }
-      flashSavedIfIdle();
+        flashSavedIfIdle();
+      });
     } finally {
       processingRef.current = false;
     }
   }, [flashSavedIfIdle, emitBgUploadProgress]);
+
+  // Auto-resume queued/network-interrupted uploads when connection returns after switching apps
+  useEffect(() => {
+    const onOnline = () => {
+      const hasFailedNetwork = itemsRef.current.some(
+        (it) =>
+          it.status === 'failed' &&
+          typeof it.error === 'string' &&
+          /network|timeout|offline|fetch|connection/i.test(it.error)
+      );
+      if (hasFailedNetwork) {
+        const next = itemsRef.current.map((it) =>
+          it.status === 'failed' &&
+          typeof it.error === 'string' &&
+          /network|timeout|offline|fetch|connection/i.test(it.error)
+            ? { ...it, status: 'pending' as const, pct: 0, error: null }
+            : it
+        );
+        itemsRef.current = next;
+        setItems(next);
+      }
+      if (itemsRef.current.some((it) => it.status === 'pending')) {
+        void pump();
+      }
+    };
+    window.addEventListener('online', onOnline);
+    return () => window.removeEventListener('online', onOnline);
+  }, [pump]);
 
   const enqueueUploads = useCallback(
     ({ targetType, targetId, targetLabel, files, coverIdx = null }: EnqueueInput) => {
@@ -251,6 +283,7 @@ export const DatesUploadProvider: React.FC<{
       itemsRef.current = [...itemsRef.current, ...batch];
       sessionStatsRef.current.total += batch.length;
       sessionStatsRef.current.targetLabel = targetLabel || 'Dates';
+      nudgeNotificationPermissionOnce();
       emitBgUploadProgress(true);
       void pump();
     },

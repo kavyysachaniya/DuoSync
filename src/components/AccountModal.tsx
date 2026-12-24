@@ -46,7 +46,9 @@ import { RELEASE_HIGHLIGHTS } from '../content/releases';
 import {
   clearBgTaskNotification,
   finishBgTaskNotification,
+  nudgeNotificationPermissionOnce,
   updateBgTaskNotification,
+  withBackgroundWorkLock,
 } from '../utils/bgTaskNotification';
 
 interface AccountModalProps {
@@ -315,6 +317,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
     setDriveSyncBusy(true);
     setDriveError(null);
     setDriveNotice(null);
+    nudgeNotificationPermissionOnce();
     const tag = 'duosync-bg-drive-sync';
     const onVis = () => {
       if (document.visibilityState === 'hidden') {
@@ -332,7 +335,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
     document.addEventListener('visibilitychange', onVis);
     onVis();
     try {
-      const res = await api.dates.organizeDriveSync();
+      const res = await withBackgroundWorkLock(tag, () => api.dates.organizeDriveSync());
       setDriveInfo(res.bundle.drive);
       const summaryText =
         res.total === 0
@@ -364,6 +367,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
     setMigrationBusy(true);
     setDriveError(null);
     setDriveNotice(null);
+    nudgeNotificationPermissionOnce();
     const tag = 'duosync-bg-drive-migrate';
     let lastProgressBody = 'Preparing Drive account migration...';
     const onVis = () => {
@@ -382,36 +386,49 @@ export const AccountModal: React.FC<AccountModalProps> = ({
     document.addEventListener('visibilitychange', onVis);
     onVis();
     try {
-      let guard = 0;
-      let done = false;
-      while (!done && guard < 100) {
-        guard += 1;
-        const res = await api.dates.runDriveMigration(12);
-        setDriveInfo(res.bundle.drive);
-        const mig = res.migration;
-        if (mig && mig.totalCount > 0) {
-          const pct = Math.min(100, Math.round((mig.migratedCount / mig.totalCount) * 100));
-          lastProgressBody = `${mig.migratedCount}/${mig.totalCount} files verified (${pct}%)`;
-          void updateBgTaskNotification({
-            tag,
-            title: 'Migrating Google Drive',
-            body: lastProgressBody,
-            url: '/?open=dates',
-          });
+      await withBackgroundWorkLock(tag, async () => {
+        let guard = 0;
+        let done = false;
+        let transientRetries = 0;
+        while (!done && guard < 100) {
+          guard += 1;
+          try {
+            const res = await api.dates.runDriveMigration(12);
+            transientRetries = 0;
+            setDriveInfo(res.bundle.drive);
+            const mig = res.migration;
+            if (mig && mig.totalCount > 0) {
+              const pct = Math.min(100, Math.round((mig.migratedCount / mig.totalCount) * 100));
+              lastProgressBody = `${mig.migratedCount}/${mig.totalCount} files verified (${pct}%)`;
+              void updateBgTaskNotification({
+                tag,
+                title: 'Migrating Google Drive',
+                body: lastProgressBody,
+                url: '/?open=dates',
+              });
+            }
+            done = res.completed;
+            if (done) {
+              const msg = `Migrated & verified all files to ${res.bundle.drive.googleEmail}.`;
+              setDriveNotice(msg);
+              void finishBgTaskNotification({
+                tag,
+                title: 'Google Drive migration complete',
+                body: msg,
+                url: '/?open=dates',
+              });
+              break;
+            }
+          } catch (batchErr) {
+            // Transient mobile background/network blip: retry twice before surfacing pause
+            const errMsg = batchErr instanceof Error ? batchErr.message : '';
+            const isTransient = /network|timeout|fetch|offline|429|502|503|504/i.test(errMsg);
+            if (!isTransient || transientRetries >= 2) throw batchErr;
+            transientRetries += 1;
+            await new Promise((r) => window.setTimeout(r, 1500 * transientRetries));
+          }
         }
-        done = res.completed;
-        if (done) {
-          const msg = `Migrated & verified all files to ${res.bundle.drive.googleEmail}.`;
-          setDriveNotice(msg);
-          void finishBgTaskNotification({
-            tag,
-            title: 'Google Drive migration complete',
-            body: msg,
-            url: '/?open=dates',
-          });
-          break;
-        }
-      }
+      });
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Migration paused due to an error. Tap Resume to continue.';
       setDriveError(msg);
