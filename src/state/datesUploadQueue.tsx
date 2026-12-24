@@ -37,6 +37,7 @@ interface EnqueueInput {
   targetLabel: string;
   files: File[];
   coverIdx?: number | null;
+  existingPhotos?: ReadonlyArray<{ fileName: string; byteSize: number }>;
 }
 
 interface DatesUploadContextValue {
@@ -260,13 +261,37 @@ export const DatesUploadProvider: React.FC<{
   }, [applyItems, pump]);
 
   const enqueueUploads = useCallback(
-    ({ targetType, targetId, targetLabel, files, coverIdx = null }: EnqueueInput) => {
+    ({ targetType, targetId, targetLabel, files, coverIdx = null, existingPhotos = [] }: EnqueueInput) => {
       const imagesOnly = files.filter((f) => f.type.startsWith('image/') || !f.type);
-      const clean = imagesOnly.slice(0, MAX_DATES_UPLOAD_BATCH);
-      if (clean.length === 0) return;
-      if (imagesOnly.length > MAX_DATES_UPLOAD_BATCH) {
+      const seenKeys = new Set<string>([
+        ...existingPhotos.map((p) => `${p.fileName.toLowerCase()}::${p.byteSize}`),
+        ...itemsRef.current
+          .filter((it) => it.targetType === targetType && it.targetId === targetId)
+          .map((it) => `${it.file.name.toLowerCase()}::${it.file.size}`),
+      ]);
+      const clean: File[] = [];
+      let skippedDuplicates = 0;
+      imagesOnly.forEach((file) => {
+        const key = `${file.name.toLowerCase()}::${file.size}`;
+        if (file.size > 0 && seenKeys.has(key)) {
+          skippedDuplicates++;
+          return;
+        }
+        if (file.size > 0) seenKeys.add(key);
+        clean.push(file);
+      });
+
+      if (skippedDuplicates > 0) {
         onNotifyRef.current?.(
-          `Queued first ${MAX_DATES_UPLOAD_BATCH} photos — add remaining photos after this batch.`,
+          `Skipped ${skippedDuplicates} duplicate photo${skippedDuplicates === 1 ? '' : 's'} already in ${targetLabel || 'this memory'}.`,
+          'info'
+        );
+      }
+      if (clean.length === 0) return;
+
+      if (clean.length > MAX_DATES_UPLOAD_BATCH) {
+        onNotifyRef.current?.(
+          `Uploading ${clean.length} photos in waves of ${MAX_DATES_UPLOAD_BATCH}.`,
           'info'
         );
       }

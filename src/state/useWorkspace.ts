@@ -160,6 +160,7 @@ export function useWorkspace(me: Me | null, onMeChange: (me: Me) => void, onErro
   useEffect(() => {
     if (!userId) return;
     const queue = createHealthSyncQueue({
+      storageKey: `duosync_health_pending_${userId}`,
       persist: async (date, updates) => {
         try {
           return await api.data.saveHealthLog({ date, ...updates });

@@ -300,9 +300,7 @@ export const MemoryDetailSheet: React.FC<MemoryDetailSheetProps> = ({
   }, [open, memory, editing]);
 
   const enqueueFiles = (fileList: FileList | File[]) => {
-    const incoming = Array.from(fileList)
-      .filter((f) => f.type.startsWith('image/') || !f.type)
-      .slice(0, MAX_DATES_UPLOAD_BATCH);
+    const incoming = Array.from(fileList).filter((f) => f.type.startsWith('image/') || !f.type);
     if (incoming.length === 0) return;
 
     if (memory) {
@@ -315,15 +313,27 @@ export const MemoryDetailSheet: React.FC<MemoryDetailSheetProps> = ({
         targetId: memory.id,
         targetLabel: memory.title || 'Memory',
         files: incoming,
+        existingPhotos: memory.photos,
       });
-      toast(`Uploading ${incoming.length} photo${incoming.length === 1 ? '' : 's'} in background`);
+      toast(`Uploading photos to ${memory.title || 'Memory'} in background`);
     } else {
-      const remaining = Math.max(0, MAX_DATES_UPLOAD_BATCH - draftPhotos.length);
-      if (remaining === 0) {
-        toast(`Up to ${MAX_DATES_UPLOAD_BATCH} photos can be uploaded per batch.`, 'error');
-        return;
+      const seen = new Set(draftPhotos.map((d) => `${d.file.name.toLowerCase()}::${d.file.size}`));
+      const uniqueIncoming: File[] = [];
+      let skipped = 0;
+      for (const file of incoming) {
+        const key = `${file.name.toLowerCase()}::${file.size}`;
+        if (file.size > 0 && seen.has(key)) {
+          skipped++;
+          continue;
+        }
+        if (file.size > 0) seen.add(key);
+        uniqueIncoming.push(file);
       }
-      const batch: DraftPhoto[] = incoming.slice(0, remaining).map((file) => ({
+      if (skipped > 0) {
+        toast(`Skipped ${skipped} duplicate photo${skipped === 1 ? '' : 's'}`);
+      }
+      if (uniqueIncoming.length === 0) return;
+      const batch: DraftPhoto[] = uniqueIncoming.map((file) => ({
         localId: `${Date.now()}-${Math.random().toString(36).slice(2)}`,
         file,
         previewUrl: URL.createObjectURL(file),
@@ -540,7 +550,7 @@ export const MemoryDetailSheet: React.FC<MemoryDetailSheetProps> = ({
                   <p className="text-xs font-semibold text-zinc-200">
                     {drive.status === 'connected' ? 'Tap or drop photos to attach' : 'Connect Google Drive to attach photos'}
                   </p>
-                  <p className="text-[11px] text-zinc-500">Up to {MAX_DATES_UPLOAD_BATCH} photos · Tap to edit</p>
+                  <p className="text-[11px] text-zinc-500">Multi-wave {MAX_DATES_UPLOAD_BATCH}-photo batches · Tap to edit</p>
                 </button>
               ) : (
                 <div className="grid grid-cols-3 gap-2">
@@ -589,7 +599,7 @@ export const MemoryDetailSheet: React.FC<MemoryDetailSheetProps> = ({
                       </div>
                     );
                   })}
-                  {draftPhotos.length < MAX_DATES_UPLOAD_BATCH && (
+                  {draftPhotos.length < MAX_DATES_UPLOAD_BATCH * 4 && (
                     <button
                       type="button"
                       onClick={() => fileInputRef.current?.click()}
@@ -979,6 +989,11 @@ export const MemoryDetailSheet: React.FC<MemoryDetailSheetProps> = ({
                         {isCover && (
                           <span className="pointer-events-none absolute top-2 left-2 px-2 py-0.5 rounded-full bg-black/80 border border-accent-400/50 text-[10px] font-semibold text-accent-300">
                             Cover
+                          </span>
+                        )}
+                        {!reorderingPhotos && photo.caption && (
+                          <span className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/45 to-transparent px-2.5 pb-2 pt-5 text-[11px] leading-snug text-zinc-100 line-clamp-2">
+                            {photo.caption}
                           </span>
                         )}
                         {reorderingPhotos && drag.handleProps && (

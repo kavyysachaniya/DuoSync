@@ -40,17 +40,21 @@ export const MemoryLightbox: React.FC<MemoryLightboxProps> = ({
   const [editSource, setEditSource] = useState<Blob | null>(null);
   const [loadingEdit, setLoadingEdit] = useState(false);
   const [savingEdit, setSavingEdit] = useState(false);
+  const [captionEditing, setCaptionEditing] = useState(false);
+  const [captionDraft, setCaptionDraft] = useState('');
+  const [savingCaption, setSavingCaption] = useState(false);
   const touchStartX = useRef<number | null>(null);
   const touchStartY = useRef<number | null>(null);
   const wasOpenRef = useRef(false);
   const dragX = useMotionValue(0);
 
-  useBackLayer(open, onClose, !editSource);
+  useBackLayer(open, onClose, !editSource && !captionEditing);
 
   useEffect(() => {
     if (open && !wasOpenRef.current) {
       setIndex(Math.min(Math.max(0, initialIndex), Math.max(0, photos.length - 1)));
       setConfirmDelete(false);
+      setCaptionEditing(false);
     } else if (open) {
       setIndex((prev) => Math.min(prev, Math.max(0, photos.length - 1)));
     }
@@ -60,6 +64,10 @@ export const MemoryLightbox: React.FC<MemoryLightboxProps> = ({
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
+      if (captionEditing) {
+        if (e.key === 'Escape') setCaptionEditing(false);
+        return;
+      }
       if (e.key === 'Escape') onClose();
       if (e.key === 'ArrowRight') {
         setConfirmDelete(false);
@@ -72,9 +80,13 @@ export const MemoryLightbox: React.FC<MemoryLightboxProps> = ({
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [open, photos.length, onClose]);
+  }, [open, captionEditing, photos.length, onClose]);
 
   const current = photos[index];
+  useEffect(() => {
+    setCaptionDraft(current?.caption || '');
+    setCaptionEditing(false);
+  }, [current?.id, current?.caption]);
   if (typeof document === 'undefined') return null;
 
   return createPortal(
@@ -143,9 +155,19 @@ export const MemoryLightbox: React.FC<MemoryLightboxProps> = ({
             >
               <ArrowLeft className="w-4 h-4" />
             </button>
-            <span className="text-xs font-mono text-zinc-400">
-              {index + 1} / {photos.length}
-            </span>
+            <div className="text-center min-w-0">
+              <span className="text-xs font-mono text-zinc-300 block">
+                {index + 1} / {photos.length}
+              </span>
+              {current.uploadedByName && (
+                <span className="text-[11px] text-zinc-400 truncate block">
+                  Added by {current.uploadedByName}
+                  {current.createdAt
+                    ? ` · ${new Date(current.createdAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}`
+                    : ''}
+                </span>
+              )}
+            </div>
             <div className="flex items-center gap-1.5">
               {driveFolderUrl && (
                 <a
@@ -208,6 +230,65 @@ export const MemoryLightbox: React.FC<MemoryLightboxProps> = ({
               </button>
             )}
           </div>
+
+          {onBundleChange && (
+            <div className="shrink-0 px-4 pt-2 flex justify-center">
+              {captionEditing ? (
+                <form
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    setSavingCaption(true);
+                    try {
+                      const next = await api.dates.updatePhotoCaption(current.id, captionDraft.trim());
+                      onBundleChange(next);
+                      setCaptionEditing(false);
+                      toast(captionDraft.trim() ? 'Caption saved' : 'Caption cleared');
+                    } catch (err) {
+                      toast(err instanceof Error ? err.message : 'Could not save caption.', 'error');
+                    } finally {
+                      setSavingCaption(false);
+                    }
+                  }}
+                  className="w-full max-w-md flex items-center gap-1.5"
+                >
+                  <input
+                    type="text"
+                    value={captionDraft}
+                    onChange={(e) => setCaptionDraft(e.target.value)}
+                    placeholder="Write a note about this moment..."
+                    maxLength={500}
+                    autoFocus
+                    className="flex-1 h-9 rounded-full bg-white/[0.08] border border-white/15 px-3.5 text-xs text-white placeholder:text-zinc-400 focus:outline-none focus:border-white/35"
+                  />
+                  <button
+                    type="submit"
+                    disabled={savingCaption}
+                    className="h-9 px-3.5 rounded-full bg-white text-zinc-950 text-xs font-semibold cursor-pointer disabled:opacity-50"
+                  >
+                    {savingCaption ? '…' : 'Save'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCaptionDraft(current.caption || '');
+                      setCaptionEditing(false);
+                    }}
+                    className="h-9 px-3 rounded-full bg-white/[0.08] text-xs font-medium text-zinc-300 cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                </form>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setCaptionEditing(true)}
+                  className="max-w-lg text-center px-3 py-1 rounded-full bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.08] text-xs text-zinc-200 transition-colors cursor-pointer"
+                >
+                  {current.caption ? current.caption : '+ Add photo caption'}
+                </button>
+              )}
+            </div>
+          )}
 
           <footer className="shrink-0 px-4 py-3 flex flex-wrap items-center justify-center gap-2">
             {onBundleChange && (

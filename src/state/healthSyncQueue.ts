@@ -23,6 +23,7 @@ export interface HealthSyncQueueOptions {
   debounceMs?: number;
   retryDelayMs?: number;
   maxRetries?: number;
+  storageKey?: string;
   persist: (
     date: string,
     updates: HealthLogUpdates
@@ -44,10 +45,30 @@ export function createHealthSyncQueue(options: HealthSyncQueueOptions) {
   const debounceMs = options.debounceMs ?? DEFAULT_DEBOUNCE_MS;
   const retryDelayMs = options.retryDelayMs ?? DEFAULT_RETRY_DELAY_MS;
   const maxRetries = options.maxRetries ?? DEFAULT_MAX_RETRIES;
+  const storageKey = options.storageKey;
   const byDate = new Map<string, DateQueue>();
   let globalSeq = 0;
   let activeRequests = 0;
   let disposed = false;
+
+  const persistOfflineSnapshot = () => {
+    if (!storageKey || typeof window === 'undefined' || !window.localStorage) return;
+    try {
+      const serialized: Record<string, Record<string, PendingField>> = {};
+      for (const [date, q] of byDate.entries()) {
+        const merged: Record<string, PendingField> = {};
+        for (const [k, entry] of q.inFlight.entries()) merged[k] = entry;
+        for (const [k, entry] of q.pending.entries()) {
+          if (!merged[k] || entry.seq >= merged[k].seq) merged[k] = entry;
+        }
+        if (Object.keys(merged).length > 0) serialized[date] = merged;
+      }
+      if (Object.keys(serialized).length === 0) window.localStorage.removeItem(storageKey);
+      else window.localStorage.setItem(storageKey, JSON.stringify(serialized));
+    } catch {
+      /* ignore quota / SSR restrictions */
+    }
+  };
 
   const getQueue = (date: string): DateQueue => {
     let q = byDate.get(date);
@@ -132,6 +153,7 @@ export function createHealthSyncQueue(options: HealthSyncQueueOptions) {
     } finally {
       activeRequests = Math.max(0, activeRequests - 1);
       q.inFlight.clear();
+      persistOfflineSnapshot();
 
       for (const resolve of batchWaiters) resolve();
 
@@ -164,8 +186,9 @@ export function createHealthSyncQueue(options: HealthSyncQueueOptions) {
     }
     if (!hasUpdates) return Promise.resolve();
 
-    // Immediately reflect optimistic value on screen.
+    // Immediately reflect optimistic value on screen and store for offline durability.
     options.onPatchSelfLog(date, updates);
+    persistOfflineSnapshot();
 
     return new Promise<void>((resolve) => {
       q.waiters.push(resolve);
@@ -223,10 +246,55 @@ export function createHealthSyncQueue(options: HealthSyncQueueOptions) {
     }
     byDate.clear();
     activeRequests = 0;
+    persistOfflineSnapshot();
   };
+
+  // Hydrate persisted offline edits & replay them automatically on startup or reconnect
+  const flushOfflineBacklog = () => {
+    if (disposed) return;
+    for (const [date, q] of byDate.entries()) {
+      if (q.pending.size > 0 && q.inFlight.size === 0 && !q.timer) {
+        q.retries = 0;
+        void flushDate(date);
+      }
+    }
+  };
+
+  if (storageKey && typeof window !== 'undefined' && window.localStorage) {
+    try {
+      const raw = window.localStorage.getItem(storageKey);
+      if (raw) {
+        const parsed = JSON.parse(raw) as Record<string, Record<string, PendingField>>;
+        for (const [date, fields] of Object.entries(parsed || {})) {
+          if (!fields || typeof fields !== 'object') continue;
+          const q = getQueue(date);
+          const patch: HealthLogUpdates = {};
+          for (const [k, entry] of Object.entries(fields)) {
+            if (!entry || entry.value === undefined) continue;
+            globalSeq += 1;
+            q.pending.set(k as HealthFieldKey, { value: entry.value, seq: globalSeq });
+            (patch as Record<string, unknown>)[k] = entry.value;
+          }
+          if (Object.keys(patch).length > 0) {
+            options.onPatchSelfLog(date, patch);
+          }
+        }
+        window.setTimeout(flushOfflineBacklog, 400);
+      }
+    } catch {
+      /* ignore corrupted local backup */
+    }
+  }
+
+  if (typeof window !== 'undefined') {
+    window.addEventListener('online', flushOfflineBacklog);
+  }
 
   const dispose = () => {
     disposed = true;
+    if (typeof window !== 'undefined') {
+      window.removeEventListener('online', flushOfflineBacklog);
+    }
     reset();
   };
 
