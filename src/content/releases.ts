@@ -8,6 +8,13 @@ export interface ReleaseHighlight {
 
 export const RELEASE_HIGHLIGHTS: ReleaseHighlight[] = [
   {
+    version: '4.4.0',
+    title: 'Startup Hook Hotfix & Clean App Resume',
+    changes: [
+      'Fixed a React hook order crash (#310) when transitioning from the boot loader into the dashboard after an app update check.',
+    ],
+  },
+  {
     version: '4.3.9',
     title: 'Exact Notification Deep-Link & Partner Cycle Redirect Fixes',
     changes: [
