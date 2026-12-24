@@ -1,5 +1,5 @@
 // DuoSync Progressive Web App Service Worker
-const CACHE_NAME = 'duosync-pwa-v5';
+const CACHE_NAME = 'duosync-pwa-v4';
 
 self.addEventListener('install', (event) => {
   self.skipWaiting();
