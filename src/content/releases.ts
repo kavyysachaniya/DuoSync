@@ -8,6 +8,15 @@ export interface ReleaseHighlight {
 
 export const RELEASE_HIGHLIGHTS: ReleaseHighlight[] = [
   {
+    version: '4.3.2',
+    title: 'Exact KeyReveal Passwords, Stacked Chat Back & Background Work Locks',
+    changes: [
+      'Switched PasswordInput to persistent React Bits KeyReveal 4px dots and blur-up staggered characters across all password screens.',
+      'Strictly stacked back layers so pressing Back inside a Chat or sub-view steps to All Chats and Dashboard without exiting the PWA.',
+      'Added Web Locks and transient auto-resume so minimized Dates uploads and Drive migration keep running cleanly in the background.',
+    ],
+  },
+  {
     version: '4.3.1',
     title: 'KeyReveal Passwords, Full Back Navigation & Background Task Alerts',
     changes: [
