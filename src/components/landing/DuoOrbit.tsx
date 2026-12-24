@@ -1,11 +1,16 @@
 import React from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
-import { Droplet, HeartPulse, LucideIcon, Shirt } from 'lucide-react';
+import { Droplet, Heart, HeartPulse, LucideIcon, Shirt } from 'lucide-react';
 import { THEME } from './theme';
 
-export type Pillar = 'health' | 'fit' | 'skin';
+export type Pillar = 'health' | 'fit' | 'skin' | 'dates';
 
-const ICONS: Record<Pillar, LucideIcon> = { health: HeartPulse, fit: Shirt, skin: Droplet };
+const ICONS: Record<Pillar, LucideIcon> = {
+  health: HeartPulse,
+  fit: Shirt,
+  skin: Droplet,
+  dates: Heart,
+};
 const EASE = [0.22, 1, 0.36, 1] as const;
 const C = 160; // centre of the 320 × 320 drawing
 const HER = THEME.partnerA;

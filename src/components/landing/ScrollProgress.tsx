@@ -3,7 +3,7 @@ import { motion, useReducedMotion } from 'motion/react';
 import { THEME } from './theme';
 
 interface ScrollProgressProps {
-  activeChapter: number; // 0: Rings, 1: Routine, 2: Fits
+  activeChapter: number; // 0: Rings, 1: Routine, 2: Fits, 3: Dates
   isVisible?: boolean;
   onSelectChapter?: (index: number) => void;
 }
@@ -19,6 +19,7 @@ export const ScrollProgress: React.FC<ScrollProgressProps> = ({
     { label: 'Rings', color: '#FFFFFF' },
     { label: 'Routine', color: '#FFFFFF' },
     { label: 'Closet', color: '#FFFFFF' },
+    { label: 'Dates', color: '#FFFFFF' },
   ];
 
   return (

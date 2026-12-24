@@ -12,6 +12,7 @@ const SLIDES: { pillar: Pillar; label: string; line: string }[] = [
   { pillar: 'health', label: 'Health', line: 'Health in sync.' },
   { pillar: 'fit', label: 'Fit', line: 'Fit in sync.' },
   { pillar: 'skin', label: 'Skin', line: 'Skin in sync.' },
+  { pillar: 'dates', label: 'Dates', line: 'Dates in sync.' },
 ];
 const SLIDE_MS = 3000;
 
@@ -115,7 +116,7 @@ export const Hero: React.FC<HeroProps> = ({
             variants={itemVariants}
             className="text-[15px] leading-relaxed text-white/60 max-w-[290px] mx-auto font-normal"
           >
-            Vitals, care routines, and shared wardrobe for two.
+            Vitals, routines, wardrobe, and shared dates for two.
           </motion.p>
         </div>
 
