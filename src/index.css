@@ -84,6 +84,27 @@
     font-family: inherit;
   }
 
+  /* Keep browser autofill dark instead of painting bright white/ice-blue boxes */
+  input:-webkit-autofill,
+  input:-webkit-autofill:hover,
+  input:-webkit-autofill:focus,
+  textarea:-webkit-autofill,
+  textarea:-webkit-autofill:hover,
+  textarea:-webkit-autofill:focus {
+    -webkit-box-shadow: 0 0 0 1000px #0a0a0f inset !important;
+    -webkit-text-fill-color: #f4f4f5 !important;
+    caret-color: #ffffff !important;
+    transition: background-color 99999s ease-out 0s;
+  }
+
+  input.duo-pw-cell-input:-webkit-autofill,
+  input.duo-pw-cell-input:-webkit-autofill:hover,
+  input.duo-pw-cell-input:-webkit-autofill:focus {
+    -webkit-box-shadow: 0 0 0 1000px #0a0a0f inset !important;
+    -webkit-text-fill-color: transparent !important;
+    caret-color: #ffffff !important;
+  }
+
   body {
     background-color: #000000;
     min-height: 100vh;

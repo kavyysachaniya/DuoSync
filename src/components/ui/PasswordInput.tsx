@@ -6,6 +6,16 @@ import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { Eye, EyeOff } from 'lucide-react';
 import { inputClass } from './Field';
 
+function resolveDuoAccentHex(override?: string): string {
+  if (override && !override.startsWith('var(')) return override;
+  if (typeof document !== 'undefined') {
+    const mode = document.documentElement.dataset.accent;
+    if (mode === 'male') return '#8ab4f8';
+    if (mode === 'female') return '#f4a0c1';
+  }
+  return '#d4d4d8';
+}
+
 interface PasswordInputProps extends Omit<React.InputHTMLAttributes<HTMLInputElement>, 'type'> {
   leftIcon?: React.ReactNode;
   containerClassName?: string;
@@ -22,7 +32,7 @@ export const PasswordInput: React.FC<PasswordInputProps> = ({
   containerClassName = '',
   hideAfter = 5000,
   stagger = 16,
-  accent = 'var(--color-accent-400, #f7b3ce)',
+  accent,
   value = '',
   onChange,
   onScroll,
@@ -30,6 +40,7 @@ export const PasswordInput: React.FC<PasswordInputProps> = ({
   ...rest
 }) => {
   const reduce = useReducedMotion();
+  const resolvedAccent = resolveDuoAccentHex(accent);
   const [visible, setVisible] = useState(false);
   const [animateReveal, setAnimateReveal] = useState(false);
   const [revealSerial, setRevealSerial] = useState(0);
@@ -129,7 +140,7 @@ export const PasswordInput: React.FC<PasswordInputProps> = ({
               ? { opacity: visible ? 1 : 0.65 }
               : {
                   rotate: visible ? -12 : 0,
-                  color: visible ? accent : '#71717a',
+                  color: visible ? resolvedAccent : '#71717a',
                   opacity: visible ? 1 : 0.72,
                 }
           }
@@ -164,8 +175,10 @@ export const PasswordInput: React.FC<PasswordInputProps> = ({
               }
             : undefined
         }
-        className={`${inputClass} ${padLeft} ${padRight} ${
-          useKeyRevealCells ? '!text-transparent caret-white selection:bg-white/20 selection:text-transparent' : ''
+        className={`${inputClass} !bg-[#0a0a0f] focus:!bg-[#0e0e15] ${padLeft} ${padRight} ${
+          useKeyRevealCells
+            ? 'duo-pw-cell-input !text-transparent caret-white selection:bg-white/20 selection:text-transparent'
+            : ''
         } text-[16px] sm:text-[14px] transition-colors duration-200 ${className}`}
       />
 
@@ -195,7 +208,7 @@ export const PasswordInput: React.FC<PasswordInputProps> = ({
                     initial={
                       reduce || !animateReveal
                         ? false
-                        : { opacity: 0, y: 7, filter: 'blur(3px)', color: accent }
+                        : { opacity: 0, y: 7, filter: 'blur(3px)', color: resolvedAccent }
                     }
                     animate={{ opacity: 1, y: 0, filter: 'blur(0px)', color: '#fafafa' }}
                     transition={{
@@ -251,7 +264,7 @@ export const PasswordInput: React.FC<PasswordInputProps> = ({
                 height="34"
                 rx="9"
                 fill="none"
-                stroke={accent}
+                stroke={resolvedAccent}
                 strokeWidth="1.5"
                 initial={{ pathLength: 1 }}
                 animate={{ pathLength: 0 }}
