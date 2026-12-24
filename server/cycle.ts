@@ -533,7 +533,7 @@ cycleRouter.post(
       const todayYmd = new Date().toISOString().slice(0, 10);
 
       const dedupeKey = `care_checkin:${userId}:${Date.now()}`;
-      await q`
+      const [inserted] = await q`
         INSERT INTO notifications (recipient_id, sender_id, type, payload, dedupe_key)
         VALUES (
           ${recipientId},
@@ -547,18 +547,19 @@ cycleRouter.post(
             date: todayYmd,
           })}::jsonb,
           ${dedupeKey}
-        )`;
+        )
+        RETURNING id`;
       await bumpUser(q, recipientId);
       await bumpUser(q, userId);
 
-      return { recipientId, senderName, message };
+      return { recipientId, senderName, message, notifId: inserted?.id as string | undefined };
     });
 
     if (vapidConfig()) {
       await sendPush(outcome.recipientId, {
         title: outcome.message,
         body: '',
-        url: '/?open=notifications',
+        url: outcome.notifId ? `/?open=notifications&notif=${outcome.notifId}` : '/?open=notifications',
         tag: `care:${userId}`,
       }).catch(() => undefined);
     }

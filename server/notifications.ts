@@ -557,15 +557,21 @@ async function respond(userId: string, id: string, response: Response, remindAt:
     // One notice per suggestion for the sender: a changed answer updates it and makes it new again.
     const [responder] = await q`SELECT display_name FROM user_profiles WHERE user_id = ${userId}`;
     const payload = JSON.stringify({ suggestionId: id, outfitId: s.outfit_id, response, message: s.message, senderName: responder?.display_name ?? '' });
-    await q`
+    const [notif] = await q`
       INSERT INTO notifications (recipient_id, sender_id, type, payload, dedupe_key)
       VALUES (${s.sender_id}, ${userId}, 'outfit_response', ${payload}::jsonb, ${`outfit_response:${id}`})
       ON CONFLICT (recipient_id, dedupe_key) DO UPDATE SET
         payload = excluded.payload, sender_id = excluded.sender_id, read_at = NULL, deleted_at = NULL,
-        created_at = now(), expires_at = now() + interval '90 days'`;
+        created_at = now(), expires_at = now() + interval '90 days'
+      RETURNING id`;
     await bumpUser(q, userId);
     await bumpUser(q, s.sender_id);
-    return { duplicate: false, senderId: s.sender_id as string, responder: (responder?.display_name as string) || 'Your partner' };
+    return {
+      duplicate: false,
+      senderId: s.sender_id as string,
+      responder: (responder?.display_name as string) || 'Your partner',
+      notifId: notif?.id as string | undefined,
+    };
   });
 }
 
@@ -582,7 +588,12 @@ async function respondAndNotify(userId: string, id: string, response: Response, 
   if (!result.duplicate) {
     await sendPush(
       result.senderId,
-      { title: 'DuoSync', body: `${result.responder} ${RESPONSE_PUSH[response]}`, url: '/?open=notifications', tag: `response:${id}` },
+      {
+        title: 'DuoSync',
+        body: `${result.responder} ${RESPONSE_PUSH[response]}`,
+        url: result.notifId ? `/?open=notifications&notif=${result.notifId}` : '/?open=notifications',
+        tag: `response:${id}`,
+      },
       { category: 'fits' }
     );
   }
@@ -835,7 +846,7 @@ notificationsRouter.post(
         date: typeof srcPayload.date === 'string' ? srcPayload.date : new Date().toISOString().slice(0, 10),
       };
 
-      await q`
+      const [inserted] = await q`
         INSERT INTO notifications (recipient_id, sender_id, type, payload, dedupe_key)
         VALUES (
           ${m.partnerId},
@@ -843,17 +854,18 @@ notificationsRouter.post(
           'cycle_care_checkin',
           ${JSON.stringify(nextPayload)}::jsonb,
           ${dedupeKey}
-        )`;
+        )
+        RETURNING id`;
       await bumpUser(q, m.partnerId);
       await bumpUser(q, userId);
 
-      return { partnerId: m.partnerId, senderName };
+      return { partnerId: m.partnerId, senderName, notifId: inserted?.id as string | undefined };
     });
 
     await sendPush(outcome.partnerId, {
       title: b.message,
       body: '',
-      url: '/?open=notifications',
+      url: outcome.notifId ? `/?open=notifications&notif=${outcome.notifId}` : '/?open=notifications',
       tag: `care-reply:${userId}`,
     }).catch(() => undefined);
 

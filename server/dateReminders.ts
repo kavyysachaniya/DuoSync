@@ -206,7 +206,8 @@ export async function sendDueUpcomingDateReminders(now: Date = new Date()): Prom
     }
   }
 
-  // Same-day / 2-hour-before upcoming date alerts (IST)
+  // Same-day / 2-hour-before upcoming date alerts (IST), including early-morning dates (00:00–01:59) the evening before
+  const tomorrow = addDaysYmd(clock.date, 1);
   const sameDayRows = await sql`
     SELECT u.id, u.workspace_id, u.created_by, u.title, u.planned_date, u.planned_time, u.venue, u.status,
            u.is_surprise, u.remind_same_day, u.same_day_notified_at
@@ -214,14 +215,25 @@ export async function sendDueUpcomingDateReminders(now: Date = new Date()): Prom
     WHERE u.status IN ('planned', 'confirmed')
       AND u.remind_same_day = true
       AND u.same_day_notified_at IS NULL
-      AND u.planned_date = ${clock.date}::date`;
+      AND (
+        u.planned_date = ${clock.date}::date
+        OR (
+          u.planned_date = ${tomorrow}::date
+          AND u.planned_time IS NOT NULL
+          AND u.planned_time < '02:00'
+        )
+      )`;
 
   for (const row of sameDayRows) {
     const pt = row.planned_time as string | null;
+    const rowPlannedDate = ymd(row.planned_date)!;
     let targetMinutes = SAME_DAY_DEFAULT_MINUTES;
     if (pt && /^\d{2}:\d{2}$/.test(pt)) {
       const [h, m] = pt.split(':').map(Number);
-      targetMinutes = Math.max(0, h * 60 + m - SAME_DAY_LEAD_MINUTES);
+      const leadDiff = h * 60 + m - SAME_DAY_LEAD_MINUTES;
+      targetMinutes = rowPlannedDate === tomorrow ? 24 * 60 + leadDiff : Math.max(0, leadDiff);
+    } else if (rowPlannedDate === tomorrow) {
+      continue;
     }
     if (!isWithinReminderWindow(clock.minutes, targetMinutes)) continue;
 
