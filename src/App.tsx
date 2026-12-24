@@ -177,6 +177,22 @@ function Root() {
     if (q.get('reset')) return { kind: 'reset', token: q.get('reset')! };
     return null;
   });
+  const [updateVersion, setUpdateVersion] = useState<string | null>(null);
+
+  useEffect(() => {
+    const onUpdateAvailable = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ version?: string } | undefined>).detail;
+      const ver = detail?.version || 'new';
+      try {
+        if (sessionStorage.getItem('duosync_dismissed_ver') === ver) return;
+      } catch {
+        /* ignore */
+      }
+      setUpdateVersion(ver);
+    };
+    window.addEventListener('duosync:update-available', onUpdateAvailable);
+    return () => window.removeEventListener('duosync:update-available', onUpdateAvailable);
+  }, []);
 
   const adopt = useCallback((next: Me) => {
     try {
@@ -352,23 +368,6 @@ function Root() {
     ) : (
       <Shell key={me.user.id} me={me} setMe={update} onSignedOut={signedOut} toastError={toastError} toastInfo={toastInfo} />
     );
-
-  const [updateVersion, setUpdateVersion] = useState<string | null>(null);
-
-  useEffect(() => {
-    const onUpdateAvailable = (ev: Event) => {
-      const detail = (ev as CustomEvent<{ version?: string } | undefined>).detail;
-      const ver = detail?.version || 'new';
-      try {
-        if (sessionStorage.getItem('duosync_dismissed_ver') === ver) return;
-      } catch {
-        /* ignore */
-      }
-      setUpdateVersion(ver);
-    };
-    window.addEventListener('duosync:update-available', onUpdateAvailable);
-    return () => window.removeEventListener('duosync:update-available', onUpdateAvailable);
-  }, []);
 
   return (
     <>
