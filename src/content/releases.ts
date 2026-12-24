@@ -8,6 +8,15 @@ export interface ReleaseHighlight {
 
 export const RELEASE_HIGHLIGHTS: ReleaseHighlight[] = [
   {
+    version: '4.3.4',
+    title: 'Permanent Date Delete & Google Drive Duplicate Cleanup',
+    changes: [
+      'Added explicit Move to Trash vs Delete Permanently actions across Dates memories, memory photos, date ideas, and planned dates.',
+      'Fixed Google Drive duplicate uploads and orphans across Dates, Skincare, and Fits by locking concurrent folder/sync creation, checking existing folder files before upload, and cleaning Drive files when items or photos are replaced or deleted.',
+      'Added Clean Up Drive Duplicates in Settings to merge duplicate folders, deduplicate identical copies across sections, and remove leftover unreferenced files.',
+    ],
+  },
+  {
     version: '4.3.3',
     title: 'Dark Autofill Lock, Smooth KeyReveal Accent & Auto-Refresh Updates',
     changes: [
