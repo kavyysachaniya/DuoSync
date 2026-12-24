@@ -9,7 +9,6 @@ import {
   ArrowDown,
   ArrowLeft,
   Bell,
-  BellOff,
   Calendar,
   Check,
   ChevronRight,
@@ -25,7 +24,6 @@ import {
   Plus,
   Search,
   Shirt,
-  SlidersHorizontal,
   Trash2,
   UserCheck,
   UserMinus,
@@ -43,7 +41,6 @@ import { list as listMotion, spring, tween } from '../design/motion';
 import { useReduced, useScrollLock } from '../design/hooks';
 import { useBackLayer } from '../design/backStack';
 import { UserAvatar } from './UserAvatar';
-import { NotificationPersonalizationDropdown } from './NotificationPersonalizationDropdown';
 import { Badge, Button, FoldSend, type FoldSendHandle, Skeleton, SwipeRow, useToast } from './ui';
 import { RESPONSE_CHOICES, RESPONSE_SENTENCE, SuggestionDetail } from './SuggestionDetail';
 
@@ -135,9 +132,6 @@ interface Props {
   initialThreadId?: string | null;
   initialNotifId?: string | null;
   onClearDeepLink?: () => void;
-  userEmail?: string;
-  isFemale?: boolean;
-  cycleReminderEnabled?: boolean;
 }
 
 type InboxTab = 'activity' | 'chats';
@@ -166,9 +160,6 @@ export const NotificationInbox: React.FC<Props> = ({
   initialThreadId = null,
   initialNotifId = null,
   onClearDeepLink,
-  userEmail,
-  isFemale = false,
-  cycleReminderEnabled,
 }) => {
   const reduced = useReduced();
   const toast = useToast();
@@ -189,15 +180,13 @@ export const NotificationInbox: React.FC<Props> = ({
   const [threadMessages, setThreadMessages] = useState<ChatMessageDoc[]>([]);
   const [threadLoading, setThreadLoading] = useState(false);
 
-  // Persistent Chat Theme & Notifications Preference
+  // Persistent Chat Theme Preference
   const [chatTheme, setChatTheme] = useState<ChatThemeId>('default');
-  const [chatNotifOn, setChatNotifOn] = useState(true);
   const [themePickerOpen, setThemePickerOpen] = useState(false);
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [deletingThread, setDeletingThread] = useState(false);
 
   // Search within active chat, direct + New Chat bar, & individual message unsend
-  const [prefsOpen, setPrefsOpen] = useState(false);
   const [dateCounterNotifId, setDateCounterNotifId] = useState<string | null>(null);
   const [dateCounterDay, setDateCounterDay] = useState('');
   const [dateCounterNote, setDateCounterNote] = useState('');
@@ -302,7 +291,6 @@ export const NotificationInbox: React.FC<Props> = ({
       setThreads(threadRes.threads);
       if (prefsRes) {
         setChatTheme(prefsRes.chatTheme);
-        setChatNotifOn(prefsRes.chatNotificationsEnabled);
       }
       onUnreadChange(inboxRes.unreadCount);
       setLoadError(null);
@@ -388,7 +376,6 @@ export const NotificationInbox: React.FC<Props> = ({
       seenMsgIdsRef.current.clear();
       setShowScrollBottom(false);
       setShowArchivedInbox(false);
-      setPrefsOpen(false);
       setDateCounterNotifId(null);
       stickyBottomRef.current = true;
     }
@@ -581,9 +568,8 @@ export const NotificationInbox: React.FC<Props> = ({
   }, []);
 
   // Keep parent layers stacked underneath child layers so hardware Back steps cleanly
-  // (Avatar -> Detail -> Archived -> Prefs -> All Inbox -> Dashboard) without dropping browser history depth.
+  // (Avatar -> Detail -> Archived -> All Inbox -> Dashboard) without dropping browser history depth.
   useBackLayer(open, onClose);
-  useBackLayer(open && prefsOpen, () => setPrefsOpen(false));
   useBackLayer(open && showArchivedInbox, () => setShowArchivedInbox(false));
   useBackLayer(open && isInDetail, leaveDetail);
   useBackLayer(open && avatarExpanded, () => setAvatarExpanded(false));
@@ -596,13 +582,12 @@ export const NotificationInbox: React.FC<Props> = ({
       else if (confirmDeleteOpen) setConfirmDeleteOpen(false);
       else if (themePickerOpen) setThemePickerOpen(false);
       else if (isInDetail) leaveDetail();
-      else if (prefsOpen) setPrefsOpen(false);
       else if (showArchivedInbox) setShowArchivedInbox(false);
       else onClose();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [open, avatarExpanded, confirmDeleteOpen, themePickerOpen, isInDetail, prefsOpen, showArchivedInbox, leaveDetail, onClose]);
+  }, [open, avatarExpanded, confirmDeleteOpen, themePickerOpen, isInDetail, showArchivedInbox, leaveDetail, onClose]);
 
   const markRead = async (n: ApiNotification) => {
     if (n.read) return;
@@ -801,7 +786,6 @@ export const NotificationInbox: React.FC<Props> = ({
       setSelectedId(null);
       setCycleAlertNotif(null);
       setCareNoteNotif(null);
-      setPrefsOpen(false);
       setActiveThread({
         id: threadId,
         title: String(n.payload?.ideaTitle || 'Date Plan'),
@@ -987,17 +971,6 @@ export const NotificationInbox: React.FC<Props> = ({
       await api.notifications.saveChatPreferences({ chatTheme: next });
     } catch {
       /* keep optimistic */
-    }
-  };
-
-  const handleToggleChatNotifs = async () => {
-    const next = !chatNotifOn;
-    setChatNotifOn(next);
-    toast(next ? 'Chat notifications enabled' : 'Chat notifications muted');
-    try {
-      await api.notifications.saveChatPreferences({ chatNotificationsEnabled: next });
-    } catch {
-      setChatNotifOn(!next);
     }
   };
 
@@ -1263,20 +1236,6 @@ export const NotificationInbox: React.FC<Props> = ({
 
                 <button
                   type="button"
-                  onClick={() => void handleToggleChatNotifs()}
-                  aria-label={chatNotifOn ? 'Mute chat notifications' : 'Unmute chat notifications'}
-                  title={chatNotifOn ? 'Chat notifications on' : 'Chat notifications muted'}
-                  className={`w-9 h-9 rounded-full border flex items-center justify-center transition-colors cursor-pointer ${
-                    chatNotifOn
-                      ? 'bg-white/[0.05] border-white/10 text-zinc-200 hover:text-white'
-                      : 'bg-zinc-900 border-white/10 text-zinc-500 hover:text-zinc-300'
-                  }`}
-                >
-                  {chatNotifOn ? <Bell className="w-4 h-4" /> : <BellOff className="w-4 h-4" />}
-                </button>
-
-                <button
-                  type="button"
                   onClick={() => {
                     setConfirmDeleteOpen(false);
                     setChatSearchOpen(false);
@@ -1306,31 +1265,10 @@ export const NotificationInbox: React.FC<Props> = ({
             )}
 
             <div className="flex items-center gap-1.5 shrink-0">
-              {!isInDetail && (
-                <button
-                  type="button"
-                  onClick={() => setPrefsOpen((v) => !v)}
-                  aria-expanded={prefsOpen}
-                  aria-label="Notification preferences"
-                  title="Notification personalization"
-                  className={`hit-44 h-9 px-2.5 rounded-full border text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer shrink-0 ${
-                    prefsOpen
-                      ? 'bg-accent-500 text-zinc-950 border-accent-400'
-                      : 'bg-white/[0.05] hover:bg-white/[0.1] border-white/[0.1] text-zinc-200 hover:text-white'
-                  }`}
-                >
-                  <SlidersHorizontal className="w-3.5 h-3.5" />
-                  <span className="hidden sm:inline">Preferences</span>
-                </button>
-              )}
-
               {!isInDetail && tab === 'chats' && Boolean(defaultPartnerName) && (
                 <button
                   type="button"
-                  onClick={() => {
-                    setPrefsOpen(false);
-                    setNewChatOpen((v) => !v);
-                  }}
+                  onClick={() => setNewChatOpen((v) => !v)}
                   aria-label="Start new chat"
                   className="hit-44 px-3 h-9 rounded-full bg-white text-zinc-950 hover:bg-zinc-200 text-xs font-semibold transition-colors cursor-pointer shrink-0 flex items-center justify-center gap-1"
                 >
@@ -1351,17 +1289,6 @@ export const NotificationInbox: React.FC<Props> = ({
               )}
             </div>
           </header>
-
-          {/* All-in-one Notification Personalization Dropdown */}
-          <NotificationPersonalizationDropdown
-            open={!isInDetail && prefsOpen}
-            userId={currentUserId}
-            userEmail={userEmail}
-            isFemale={isFemale}
-            cycleReminderEnabled={cycleReminderEnabled}
-            onChatPrefSync={setChatNotifOn}
-            onChanged={onSaved}
-          />
 
           {/* Compact Chat Theme Switcher Dropdown Strip */}
           <AnimatePresence>

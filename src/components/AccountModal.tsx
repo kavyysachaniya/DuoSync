@@ -39,7 +39,7 @@ import { TextInput } from './ui/Field';
 import { PasswordInput } from './ui/PasswordInput';
 import { Badge, InlineError } from './ui/Feedback';
 import { PhotoAdjustSheet } from './forms/PhotoAdjustSheet';
-import { ReminderSetting } from './Reminders';
+import { NotificationPersonalizationDropdown } from './NotificationPersonalizationDropdown';
 import { disablePush } from '../services/push';
 import { POLICIES, POLICIES_UPDATED } from '../content/policies';
 import { RELEASE_HIGHLIGHTS } from '../content/releases';
@@ -57,6 +57,9 @@ interface AccountModalProps {
   me: Me;
   onMeChange: (me: Me) => void;
   onOpenEditOnboarding: () => void;
+  cycleReminderEnabled?: boolean;
+  cycleNotifyPartnerOnLog?: boolean;
+  onNotificationsChanged?: () => void;
   /** Called after the server session has been ended. */
   onSignOut: () => void;
 }
@@ -158,8 +161,12 @@ export const AccountModal: React.FC<AccountModalProps> = ({
   me,
   onMeChange,
   onOpenEditOnboarding,
+  cycleReminderEnabled,
+  cycleNotifyPartnerOnLog,
+  onNotificationsChanged,
   onSignOut,
 }) => {
+  const [notifsOpen, setNotifsOpen] = useState(false);
   const isPairedWithSecondAccount = Boolean(me.partner);
   const savedName = me.profile?.displayName || '';
   const savedGender = me.profile?.gender ?? null;
@@ -1250,12 +1257,34 @@ export const AccountModal: React.FC<AccountModalProps> = ({
               </div>
 
               <div className={`${surface} divide-y divide-white/[0.06] overflow-hidden`}>
-                <ReminderSetting userId={me.user.id} email={me.user.email} active={isOpen} rowClass={rowClass}>
-                  <RowIcon>
-                    <Bell className="h-4 w-4" />
-                  </RowIcon>
-                  <RowText title="Daily Reminders" note="Check-ins, routines & alerts" />
-                </ReminderSetting>
+                <div>
+                  <button
+                    type="button"
+                    aria-expanded={notifsOpen}
+                    onClick={() => setNotifsOpen((v) => !v)}
+                    className={tappableRow}
+                  >
+                    <RowIcon>
+                      <Bell className="h-4 w-4" />
+                    </RowIcon>
+                    <RowText title="Notifications" note="Push, email, cycle, dates, skin &amp; chat alerts" />
+                    <ChevronDown
+                      className={`h-4 w-4 shrink-0 text-zinc-400 transition-transform duration-200 ${
+                        notifsOpen ? 'rotate-180 text-white' : ''
+                      }`}
+                    />
+                  </button>
+                  <NotificationPersonalizationDropdown
+                    open={isOpen && notifsOpen}
+                    variant="settings"
+                    userId={me.user.id}
+                    userEmail={me.user.email}
+                    isFemale={me.profile?.gender === 'female'}
+                    cycleReminderEnabled={cycleReminderEnabled}
+                    cycleNotifyPartnerOnLog={cycleNotifyPartnerOnLog}
+                    onChanged={onNotificationsChanged}
+                  />
+                </div>
 
                 {me.workspace && (
                   <>

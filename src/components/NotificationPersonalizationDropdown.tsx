@@ -25,6 +25,8 @@ interface Props {
   userEmail?: string;
   isFemale?: boolean;
   cycleReminderEnabled?: boolean;
+  cycleNotifyPartnerOnLog?: boolean;
+  variant?: 'settings' | 'inbox';
   onChatPrefSync?: (chatNotificationsEnabled: boolean) => void;
   onChanged?: () => void;
 }
@@ -35,6 +37,8 @@ export const NotificationPersonalizationDropdown: React.FC<Props> = ({
   userEmail,
   isFemale = false,
   cycleReminderEnabled,
+  cycleNotifyPartnerOnLog,
+  variant = 'settings',
   onChatPrefSync,
   onChanged,
 }) => {
@@ -52,6 +56,9 @@ export const NotificationPersonalizationDropdown: React.FC<Props> = ({
   const [cycleSelfEnabled, setCycleSelfEnabled] = useState<boolean | null>(
     cycleReminderEnabled ?? null
   );
+  const [cyclePartnerLogEnabled, setCyclePartnerLogEnabled] = useState<boolean | null>(
+    cycleNotifyPartnerOnLog ?? null
+  );
   const [deviceNote, setDeviceNote] = useState<string | null>(null);
 
   useEffect(() => {
@@ -59,6 +66,12 @@ export const NotificationPersonalizationDropdown: React.FC<Props> = ({
       setCycleSelfEnabled(Boolean(cycleReminderEnabled));
     }
   }, [cycleReminderEnabled]);
+
+  useEffect(() => {
+    if (cycleNotifyPartnerOnLog !== undefined) {
+      setCyclePartnerLogEnabled(Boolean(cycleNotifyPartnerOnLog));
+    }
+  }, [cycleNotifyPartnerOnLog]);
 
   const loadAll = useCallback(async () => {
     setLoading(true);
@@ -173,8 +186,22 @@ export const NotificationPersonalizationDropdown: React.FC<Props> = ({
     }
   };
 
+  const togglePartnerLogAlerts = async (next: boolean) => {
+    setSavingKey('partnerLogAlerts');
+    try {
+      const saved = await api.data.updateCycleSettings({ notifyPartnerOnLog: next });
+      setCyclePartnerLogEnabled(Boolean(saved.notifyPartnerOnLog));
+      onChanged?.();
+    } catch (err) {
+      toast(err instanceof Error ? err.message : 'Could not update cycle log alerts.', 'error');
+    } finally {
+      setSavingKey(null);
+    }
+  };
+
   const daySchedule = careSchedules.find((s) => s.slot === 'day');
   const nightSchedule = careSchedules.find((s) => s.slot === 'night');
+  const isSettings = variant === 'settings';
 
   return (
     <AnimatePresence initial={false}>
@@ -184,18 +211,36 @@ export const NotificationPersonalizationDropdown: React.FC<Props> = ({
           animate={{ opacity: 1, height: 'auto' }}
           exit={{ opacity: 0, height: 0 }}
           transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
-          className="shrink-0 overflow-hidden border-b border-white/[0.08] bg-[#08080D]"
+          className={
+            isSettings
+              ? 'overflow-hidden border-t border-white/[0.06] bg-black/40'
+              : 'shrink-0 overflow-hidden border-b border-white/[0.08] bg-[#08080D]'
+          }
         >
-          <div className="mx-auto max-w-xl max-h-[62dvh] overflow-y-auto px-4 py-3.5 space-y-3">
-            <div className="flex items-center justify-between gap-2">
-              <div>
-                <p className="text-xs font-semibold text-white">Notification Personalization</p>
-                <p className="text-[11px] text-zinc-400">
-                  Manage alerts for every section from here
-                </p>
+          <div
+            className={
+              isSettings
+                ? 'px-3.5 py-3.5 space-y-2.5'
+                : 'mx-auto max-w-xl max-h-[62dvh] overflow-y-auto px-4 py-3.5 space-y-3'
+            }
+          >
+            {loading && !prefs && (
+              <div className="flex items-center justify-center py-4 text-xs text-zinc-400 gap-2">
+                <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                <span>Loading notification settings…</span>
               </div>
-              {loading && <Loader2 className="w-4 h-4 text-zinc-400 animate-spin shrink-0" />}
-            </div>
+            )}
+            {!isSettings && (
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <p className="text-xs font-semibold text-white">Notification Personalization</p>
+                  <p className="text-[11px] text-zinc-400">
+                    Manage alerts for every section from here
+                  </p>
+                </div>
+                {loading && <Loader2 className="w-4 h-4 text-zinc-400 animate-spin shrink-0" />}
+              </div>
+            )}
 
             {prefs && (
               <div className="space-y-2.5">
@@ -348,6 +393,26 @@ export const NotificationPersonalizationDropdown: React.FC<Props> = ({
                         height={26}
                         radius={13}
                         onChange={(next) => void toggleSelfCycle(next)}
+                      />
+                    </div>
+                  )}
+                  {isFemale && cyclePartnerLogEnabled !== null && (
+                    <div className="flex items-center justify-between gap-3 px-3.5 py-2.5">
+                      <span className="flex items-center gap-2.5 min-w-0">
+                        <Droplet className="w-4 h-4 text-rose-300 shrink-0" />
+                        <span className="min-w-0">
+                          <span className="block text-xs font-medium text-white">Notify Partner on My Cycle Logs</span>
+                          <span className="block text-[11px] text-zinc-400">Alerts on flow, symptoms &amp; notes (any phase)</span>
+                        </span>
+                      </span>
+                      <SquishSwitch
+                        ariaLabel="Notify partner on cycle logs"
+                        checked={cyclePartnerLogEnabled}
+                        disabled={savingKey === 'partnerLogAlerts'}
+                        width={46}
+                        height={26}
+                        radius={13}
+                        onChange={(next) => void togglePartnerLogAlerts(next)}
                       />
                     </div>
                   )}
