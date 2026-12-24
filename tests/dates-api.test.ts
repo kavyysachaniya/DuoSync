@@ -1187,9 +1187,10 @@ describe('Dates section API (v4.0.0)', () => {
     const prodDriveFileId = syncedMo.drive_file_id!;
     const prodDriveFolderId = syncedMo.drive_folder_id!;
 
-    // Simulate duplicate copies & an orphan + duplicate sibling folder in Google Drive
+    // Simulate duplicate copies & an app-created orphan + manual non-app file + duplicate sibling folder in Google Drive
     const dupCopyId = 'drv-cleanup-dup-copy';
     const orphanFileId = 'drv-cleanup-orphan-copy';
+    const manualFileId = 'drv-cleanup-manual-note';
     const dupFolderId = 'fld-dup-skincare';
     driveFolders.set(dupFolderId, {
       id: dupFolderId,
@@ -1210,11 +1211,20 @@ describe('Dates section API (v4.0.0)', () => {
     driveFiles.set(orphanFileId, {
       id: orphanFileId,
       account: 'cleanup',
-      name: 'old-deleted-serum.png',
+      name: 'old-deleted-serum-deadbeef.png',
       mimeType: 'image/png',
       parents: [prodDriveFolderId],
       trashed: false,
       body: solidPng(12, 12, [10, 20, 30]),
+    });
+    driveFiles.set(manualFileId, {
+      id: manualFileId,
+      account: 'cleanup',
+      name: 'manual-personal-note.png',
+      mimeType: 'image/png',
+      parents: [prodDriveFolderId],
+      trashed: false,
+      body: solidPng(15, 15, [200, 120, 60]),
     });
 
     const cleanupRes = await a.post('/api/dates/drive/cleanup', { permanent: true });
@@ -1223,8 +1233,9 @@ describe('Dates section API (v4.0.0)', () => {
     assert.equal(cleanupRes.body.removedDuplicates, 1);
     assert.equal(cleanupRes.body.removedOrphans, 1);
     assert.ok(driveFiles.has(prodDriveFileId), 'live product file should remain intact');
+    assert.ok(driveFiles.has(manualFileId), 'non-app manual file should stay untouched');
     assert.ok(!driveFiles.has(dupCopyId), 'duplicate MD5 file should be removed permanently');
-    assert.ok(!driveFiles.has(orphanFileId), 'unreferenced orphan file should be removed permanently');
+    assert.ok(!driveFiles.has(orphanFileId), 'unreferenced app-created orphan file should be removed permanently');
     assert.ok(!driveFolders.has(dupFolderId), 'duplicate folder should be removed permanently');
 
     // Deleting the skincare product should trigger purgeMedia -> trashes its Drive file too
