@@ -8,6 +8,15 @@ export interface ReleaseHighlight {
 
 export const RELEASE_HIGHLIGHTS: ReleaseHighlight[] = [
   {
+    version: '4.4.1',
+    title: 'Sleep Clock Calculator, Landing Dates Chapter & Notification Polish',
+    changes: [
+      'Added a Bedtime & Wake-up clock mode toggle to the top right of the Health Sleep card using the 12h AM/PM wheel picker to compute and log sleep duration across midnight.',
+      'Added Dates to the Hero orbit and a 4th Shared Dates showcase chapter on the Landing page with real-time scroll-scrubbed checklist ticks.',
+      'Moved the Archive button to the top-right header in Activity, added pre-midnight (00:00–01:59) 2-hour date reminders, and included direct notification IDs on Care & Outfit push alerts.',
+    ],
+  },
+  {
     version: '4.4.0',
     title: 'Startup Hook Hotfix & Clean App Resume',
     changes: [
