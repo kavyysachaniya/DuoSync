@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
+  Bed,
   Calendar,
   Check,
   Clock,
@@ -13,6 +14,7 @@ import {
   Scale,
   SlidersHorizontal,
   Sparkles,
+  Sun,
   TrendingDown,
   TrendingUp,
   X,
@@ -1181,34 +1183,16 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
           id="card-sleep"
           className={`flex-1 min-h-0 scroll-mt-[68px] sm:scroll-mt-[76px] rounded-3xl bg-[#0A0A0F] border border-white/[0.08] p-4 [@media(max-height:740px)]:p-3 [@media(max-height:600px)]:!p-2.5 flex flex-col overflow-y-auto no-scrollbar ${outline('card-sleep', 'ring-purple-300')}`}
         >
-          {/* Header Row: Clean metric title, goal info & clock mode toggle */}
+          {/* Header Row: Clean metric title & goal info */}
           <div className="shrink-0 flex items-center justify-between gap-2 pb-1.5">
             <div className="flex items-center gap-1.5 text-xs text-purple-300 font-semibold min-w-0 truncate">
               <Moon className="w-3.5 h-3.5 shrink-0" />
               <span className="truncate">Sleep Duration</span>
             </div>
-            <div className="flex items-center gap-2 shrink-0">
-              <div className="text-[11px] font-mono tabular-nums text-zinc-400 flex items-center gap-1.5">
-                <span>Goal: {formatSleepDuration(profile.sleepGoalMinutes)}</span>
-                <span className="text-zinc-600">·</span>
-                <span className="text-purple-300 font-semibold">{sleepPct}% to goal</span>
-              </div>
-              {!effectiveReadOnly && (
-                <button
-                  type="button"
-                  onClick={toggleSleepInputMode}
-                  aria-pressed={sleepInputMode === 'bedtime'}
-                  aria-label={sleepInputMode === 'bedtime' ? 'Switch to duration inputs' : 'Switch to bedtime & wake-up clock'}
-                  title={sleepInputMode === 'bedtime' ? 'Switch to hours & minutes' : 'Log by bedtime & wake-up time'}
-                  className={`hit-44 w-7 h-7 rounded-lg border flex items-center justify-center transition-colors cursor-pointer ${
-                    sleepInputMode === 'bedtime'
-                      ? 'bg-purple-300/20 border-purple-300/45 text-purple-200'
-                      : 'bg-white/[0.04] hover:bg-white/[0.08] border-white/[0.08] text-zinc-400 hover:text-white'
-                  }`}
-                >
-                  <Clock className="w-3.5 h-3.5" />
-                </button>
-              )}
+            <div className="text-[11px] font-mono tabular-nums text-zinc-400 flex items-center gap-1.5 shrink-0">
+              <span>Goal: {formatSleepDuration(profile.sleepGoalMinutes)}</span>
+              <span className="text-zinc-600">·</span>
+              <span className="text-purple-300 font-semibold">{sleepPct}% to goal</span>
             </div>
           </div>
 
@@ -1241,6 +1225,7 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
                     compact
                     hideLabel
                     prefix="Bed"
+                    icon={<Bed className="w-3.5 h-3.5 text-purple-300 shrink-0" />}
                     eyebrow="Sleep Window"
                     label="Bedtime"
                     value={sleepBedTime}
@@ -1251,14 +1236,25 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
                     compact
                     hideLabel
                     prefix="Wake"
+                    icon={<Sun className="w-3.5 h-3.5 text-purple-300 shrink-0" />}
                     eyebrow="Sleep Window"
                     label="Wake up"
                     value={sleepWakeTime}
                     onChange={(nextWake) => nextWake && applyBedWakeTimes(sleepBedTime, nextWake)}
                     clearable={false}
                   />
-                  <div className="grid grid-cols-[1fr_auto] gap-1.5 w-full">
-                    <div className="h-9 min-h-[36px] rounded-xl bg-white/[0.04] border border-white/[0.08] px-2.5 flex items-center justify-center text-[11px] font-mono tabular-nums text-purple-200">
+                  <div className="grid grid-cols-[36px_1fr_auto] gap-1.5 w-full">
+                    <button
+                      type="button"
+                      onClick={toggleSleepInputMode}
+                      aria-pressed={true}
+                      aria-label="Switch to duration inputs"
+                      title="Switch to hours & minutes"
+                      className="h-9 min-h-[36px] rounded-xl bg-purple-300/20 hover:bg-purple-300/30 border border-purple-300/45 text-purple-300 flex items-center justify-center transition-colors active:scale-95 cursor-pointer"
+                    >
+                      <Clock className="w-3.5 h-3.5" />
+                    </button>
+                    <div className="h-9 min-h-[36px] rounded-xl bg-white/[0.04] border border-white/[0.08] px-2 flex items-center justify-center text-[11px] font-mono tabular-nums text-purple-200 truncate">
                       {formatSleepDuration(sleepWindowMinutes)}
                     </div>
                     <button
@@ -1273,8 +1269,8 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
                 </>
               ) : (
                 <>
-                  {/* Side-by-side 48px inputs for Hours and Minutes */}
-                  <div className="grid grid-cols-2 gap-1.5 w-full">
+                  {/* Side-by-side 48px inputs for Hours, Minutes, and Clock mode toggle */}
+                  <div className="grid grid-cols-[1fr_1fr_44px] gap-1.5 w-full">
                     <div className="relative">
                       <input
                         type="number"
@@ -1283,9 +1279,9 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
                         value={sleepHoursInput}
                         onChange={(e) => setSleepHoursInput(e.target.value)}
                         placeholder="8"
-                        className="w-full h-12 min-h-[48px] bg-black border border-white/10 rounded-xl pl-2.5 pr-6 text-base sm:text-sm font-mono tabular-nums text-white placeholder:text-zinc-600 focus:outline-none focus:border-purple-300/60"
+                        className="w-full h-12 min-h-[48px] bg-black border border-white/10 rounded-xl pl-2 pr-6 text-base sm:text-sm font-mono tabular-nums text-white placeholder:text-zinc-600 focus:outline-none focus:border-purple-300/60"
                       />
-                      <span className="absolute right-2 top-1/2 -translate-y-1/2 text-xs font-mono text-zinc-400 pointer-events-none">
+                      <span className="absolute right-1.5 top-1/2 -translate-y-1/2 text-[11px] font-mono text-zinc-400 pointer-events-none">
                         hr
                       </span>
                     </div>
@@ -1297,12 +1293,22 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
                         value={sleepMinsInput}
                         onChange={(e) => setSleepMinsInput(e.target.value)}
                         placeholder="00"
-                        className="w-full h-12 min-h-[48px] bg-black border border-white/10 rounded-xl pl-2.5 pr-7 text-base sm:text-sm font-mono tabular-nums text-white placeholder:text-zinc-600 focus:outline-none focus:border-purple-300/60"
+                        className="w-full h-12 min-h-[48px] bg-black border border-white/10 rounded-xl pl-2 pr-7 text-base sm:text-sm font-mono tabular-nums text-white placeholder:text-zinc-600 focus:outline-none focus:border-purple-300/60"
                       />
-                      <span className="absolute right-2 top-1/2 -translate-y-1/2 text-xs font-mono text-zinc-400 pointer-events-none">
+                      <span className="absolute right-1.5 top-1/2 -translate-y-1/2 text-[11px] font-mono text-zinc-400 pointer-events-none">
                         min
                       </span>
                     </div>
+                    <button
+                      type="button"
+                      onClick={toggleSleepInputMode}
+                      aria-pressed={false}
+                      aria-label="Switch to bedtime & wake-up clock"
+                      title="Log by bedtime & wake-up time"
+                      className="h-12 min-h-[48px] rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-white/10 text-purple-300 hover:text-purple-200 flex items-center justify-center transition-colors active:scale-95 cursor-pointer"
+                    >
+                      <Clock className="w-4 h-4" />
+                    </button>
                   </div>
 
                   {/* Row of 3 equal buttons (-30m, +30m, Save) at 44-48px height */}

@@ -11,6 +11,7 @@ export interface DuoTimeFieldProps {
   hideLabel?: boolean;
   prefix?: string;
   compact?: boolean;
+  icon?: React.ReactNode;
   eyebrow?: string;
   placeholder?: string;
   optional?: boolean;
@@ -26,6 +27,7 @@ export const DuoTimeField: React.FC<DuoTimeFieldProps> = ({
   hideLabel = false,
   prefix,
   compact = false,
+  icon,
   eyebrow = 'Schedule',
   placeholder = 'Any time',
   optional = false,
@@ -75,11 +77,13 @@ export const DuoTimeField: React.FC<DuoTimeFieldProps> = ({
             disabled ? 'cursor-not-allowed' : 'cursor-pointer'
           }`}
         >
-          <Clock
-            className={`${compact ? 'w-3.5 h-3.5' : 'w-4 h-4'} shrink-0 transition-colors ${
-              value ? 'text-accent-400' : 'text-zinc-500'
-            }`}
-          />
+          {icon ?? (
+            <Clock
+              className={`${compact ? 'w-3.5 h-3.5' : 'w-4 h-4'} shrink-0 transition-colors ${
+                value ? 'text-accent-400' : 'text-zinc-500'
+              }`}
+            />
+          )}
           {prefix && (
             <span className="text-[10px] font-mono uppercase tracking-wider text-zinc-500 shrink-0">
               {prefix}
