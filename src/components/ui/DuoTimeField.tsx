@@ -8,6 +8,10 @@ export interface DuoTimeFieldProps {
   value: string; // 'HH:MM' or ''
   onChange: (value: string) => void;
   label?: string;
+  hideLabel?: boolean;
+  prefix?: string;
+  compact?: boolean;
+  eyebrow?: string;
   placeholder?: string;
   optional?: boolean;
   clearable?: boolean;
@@ -19,6 +23,10 @@ export const DuoTimeField: React.FC<DuoTimeFieldProps> = ({
   value,
   onChange,
   label = 'Time',
+  hideLabel = false,
+  prefix,
+  compact = false,
+  eyebrow = 'Schedule',
   placeholder = 'Any time',
   optional = false,
   clearable = true,
@@ -36,7 +44,7 @@ export const DuoTimeField: React.FC<DuoTimeFieldProps> = ({
 
   return (
     <div className={`relative w-full ${className}`}>
-      {label && (
+      {label && !hideLabel && (
         <label
           htmlFor={id}
           className="block text-xs font-medium text-zinc-300 mb-1.5 flex items-center justify-between"
@@ -47,7 +55,7 @@ export const DuoTimeField: React.FC<DuoTimeFieldProps> = ({
       )}
 
       <div
-        className={`w-full min-h-[44px] rounded-2xl bg-black border text-left text-sm flex items-center transition-all ${
+        className={`w-full ${compact ? 'min-h-[40px] rounded-xl' : 'min-h-[44px] rounded-2xl'} bg-black border text-left text-sm flex items-center transition-all ${
           disabled
             ? 'opacity-50 border-white/5 bg-zinc-950 text-zinc-600'
             : open
@@ -59,20 +67,26 @@ export const DuoTimeField: React.FC<DuoTimeFieldProps> = ({
           id={id}
           type="button"
           disabled={disabled}
+          aria-label={label || placeholder}
           aria-haspopup="dialog"
           aria-expanded={open}
           onClick={() => setOpen(true)}
-          className={`flex-1 min-w-0 min-h-[44px] px-3 py-2 text-left flex items-center gap-2 outline-none ${
+          className={`flex-1 min-w-0 ${compact ? 'min-h-[40px] px-2.5 py-1.5' : 'min-h-[44px] px-3 py-2'} text-left flex items-center gap-1.5 outline-none ${
             disabled ? 'cursor-not-allowed' : 'cursor-pointer'
           }`}
         >
           <Clock
-            className={`w-4 h-4 shrink-0 transition-colors ${
+            className={`${compact ? 'w-3.5 h-3.5' : 'w-4 h-4'} shrink-0 transition-colors ${
               value ? 'text-accent-400' : 'text-zinc-500'
             }`}
           />
+          {prefix && (
+            <span className="text-[10px] font-mono uppercase tracking-wider text-zinc-500 shrink-0">
+              {prefix}
+            </span>
+          )}
           {formatted ? (
-            <span className="text-zinc-100 font-medium text-[13px] whitespace-nowrap">
+            <span className={`text-zinc-100 font-medium ${compact ? 'text-xs' : 'text-[13px]'} whitespace-nowrap ml-auto`}>
               {formatted}
             </span>
           ) : (
@@ -96,7 +110,7 @@ export const DuoTimeField: React.FC<DuoTimeFieldProps> = ({
       <TimeWheelSheet
         open={open}
         onClose={() => setOpen(false)}
-        eyebrow="Schedule"
+        eyebrow={eyebrow}
         label={label || 'Time'}
         value={value || '19:30'}
         onSave={onChange}

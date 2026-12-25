@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import {
   Calendar,
   Check,
+  Clock,
   Droplets,
   Eye,
   EyeOff,
@@ -31,11 +32,13 @@ import {
 } from '../types';
 import {
   buildHealthTimelineDates,
+  computeSleepWindowMinutes,
   formatCompactSleep,
   formatCompactSteps,
 } from '../../shared/healthTimeline';
 import { CircularProgressRing } from './CircularProgressRing';
 import { DuoDatePicker } from './ui/DuoDatePicker';
+import { DuoTimeField } from './ui/DuoTimeField';
 import { Sheet } from './ui';
 import { ScreenHeader } from './shared';
 import { ScrollableTrendBars } from './health/ScrollableTrendBars';
@@ -150,6 +153,29 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
   const [stepsInput, setStepsInput] = useState<string>('');
   const [sleepHoursInput, setSleepHoursInput] = useState<string>('');
   const [sleepMinsInput, setSleepMinsInput] = useState<string>('');
+  const [sleepInputMode, setSleepInputMode] = useState<'duration' | 'bedtime'>(() => {
+    try {
+      return localStorage.getItem('duosync_sleep_input_mode') === 'bedtime' ? 'bedtime' : 'duration';
+    } catch {
+      return 'duration';
+    }
+  });
+  const [sleepBedTime, setSleepBedTime] = useState<string>(() => {
+    try {
+      const saved = localStorage.getItem('duosync_sleep_bedtime');
+      return saved && /^([01]\d|2[0-3]):[0-5]\d$/.test(saved) ? saved : '23:00';
+    } catch {
+      return '23:00';
+    }
+  });
+  const [sleepWakeTime, setSleepWakeTime] = useState<string>(() => {
+    try {
+      const saved = localStorage.getItem('duosync_sleep_waketime');
+      return saved && /^([01]\d|2[0-3]):[0-5]\d$/.test(saved) ? saved : '07:00';
+    } catch {
+      return '07:00';
+    }
+  });
   const [waterInput, setWaterInput] = useState<string>('');
   const [noteInput, setNoteInput] = useState<string>('');
 
@@ -480,6 +506,34 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
   const stepSleep = (delta: number) => {
     const next = Math.max(0, Math.min(1440, liveValuesRef.current.sleepMinutes + delta));
     void handleSaveSleep(next);
+  };
+  const sleepWindowMinutes = useMemo(
+    () => computeSleepWindowMinutes(sleepBedTime, sleepWakeTime),
+    [sleepBedTime, sleepWakeTime]
+  );
+  const toggleSleepInputMode = () => {
+    const next = sleepInputMode === 'duration' ? 'bedtime' : 'duration';
+    setSleepInputMode(next);
+    try {
+      localStorage.setItem('duosync_sleep_input_mode', next);
+    } catch {
+      /* ignore */
+    }
+  };
+  const applyBedWakeTimes = (nextBed: string, nextWake: string) => {
+    setSleepBedTime(nextBed);
+    setSleepWakeTime(nextWake);
+    try {
+      localStorage.setItem('duosync_sleep_bedtime', nextBed);
+      localStorage.setItem('duosync_sleep_waketime', nextWake);
+    } catch {
+      /* ignore */
+    }
+    const total = computeSleepWindowMinutes(nextBed, nextWake);
+    liveValuesRef.current.sleepMinutes = total;
+    setSleepHoursInput(total > 0 ? String(Math.floor(total / 60)) : '');
+    setSleepMinsInput(total > 0 ? String(total % 60) : '');
+    void handleSaveSleep(total);
   };
   const stepWater = (delta: number) => {
     const next = Math.max(0, Math.min(20000, liveValuesRef.current.waterMl + delta));
@@ -1127,16 +1181,34 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
           id="card-sleep"
           className={`flex-1 min-h-0 scroll-mt-[68px] sm:scroll-mt-[76px] rounded-3xl bg-[#0A0A0F] border border-white/[0.08] p-4 [@media(max-height:740px)]:p-3 [@media(max-height:600px)]:!p-2.5 flex flex-col overflow-y-auto no-scrollbar ${outline('card-sleep', 'ring-purple-300')}`}
         >
-          {/* Header Row: Clean metric title & goal info */}
+          {/* Header Row: Clean metric title, goal info & clock mode toggle */}
           <div className="shrink-0 flex items-center justify-between gap-2 pb-1.5">
             <div className="flex items-center gap-1.5 text-xs text-purple-300 font-semibold min-w-0 truncate">
               <Moon className="w-3.5 h-3.5 shrink-0" />
               <span className="truncate">Sleep Duration</span>
             </div>
-            <div className="text-[11px] font-mono tabular-nums text-zinc-400 flex items-center gap-1.5 shrink-0">
-              <span>Goal: {formatSleepDuration(profile.sleepGoalMinutes)}</span>
-              <span className="text-zinc-600">·</span>
-              <span className="text-purple-300 font-semibold">{sleepPct}% to goal</span>
+            <div className="flex items-center gap-2 shrink-0">
+              <div className="text-[11px] font-mono tabular-nums text-zinc-400 flex items-center gap-1.5">
+                <span>Goal: {formatSleepDuration(profile.sleepGoalMinutes)}</span>
+                <span className="text-zinc-600">·</span>
+                <span className="text-purple-300 font-semibold">{sleepPct}% to goal</span>
+              </div>
+              {!effectiveReadOnly && (
+                <button
+                  type="button"
+                  onClick={toggleSleepInputMode}
+                  aria-pressed={sleepInputMode === 'bedtime'}
+                  aria-label={sleepInputMode === 'bedtime' ? 'Switch to duration inputs' : 'Switch to bedtime & wake-up clock'}
+                  title={sleepInputMode === 'bedtime' ? 'Switch to hours & minutes' : 'Log by bedtime & wake-up time'}
+                  className={`hit-44 w-7 h-7 rounded-lg border flex items-center justify-center transition-colors cursor-pointer ${
+                    sleepInputMode === 'bedtime'
+                      ? 'bg-purple-300/20 border-purple-300/45 text-purple-200'
+                      : 'bg-white/[0.04] hover:bg-white/[0.08] border-white/[0.08] text-zinc-400 hover:text-white'
+                  }`}
+                >
+                  <Clock className="w-3.5 h-3.5" />
+                </button>
+              )}
             </div>
           </div>
 
@@ -1161,67 +1233,107 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
               </CircularProgressRing>
             </div>
 
-            {/* RIGHT 50%: Vertical Stack (Inputs + 3 Equal Action Buttons) */}
+            {/* RIGHT 50%: Vertical Stack (Duration Inputs or Bedtime/Wake-up Clocks) */}
             <div className={`w-1/2 flex-1 min-w-0 flex flex-col gap-2 [@media(max-height:600px)]:gap-1 ${effectiveReadOnly ? 'hidden' : ''}`} {...(effectiveReadOnly ? { inert: true } : {})}>
-              {/* Side-by-side 48px inputs for Hours and Minutes */}
-              <div className="grid grid-cols-2 gap-1.5 w-full">
-                <div className="relative">
-                  <input
-                    type="number"
-                    min="0"
-                    max="24"
-                    value={sleepHoursInput}
-                    onChange={(e) => setSleepHoursInput(e.target.value)}
-                    placeholder="8"
-                    className="w-full h-12 min-h-[48px] bg-black border border-white/10 rounded-xl pl-2.5 pr-6 text-base sm:text-sm font-mono tabular-nums text-white placeholder:text-zinc-600 focus:outline-none focus:border-purple-300/60"
+              {sleepInputMode === 'bedtime' ? (
+                <>
+                  <DuoTimeField
+                    compact
+                    hideLabel
+                    prefix="Bed"
+                    eyebrow="Sleep Window"
+                    label="Bedtime"
+                    value={sleepBedTime}
+                    onChange={(nextBed) => nextBed && applyBedWakeTimes(nextBed, sleepWakeTime)}
+                    clearable={false}
                   />
-                  <span className="absolute right-2 top-1/2 -translate-y-1/2 text-xs font-mono text-zinc-400 pointer-events-none">
-                    hr
-                  </span>
-                </div>
-                <div className="relative">
-                  <input
-                    type="number"
-                    min="0"
-                    max="59"
-                    value={sleepMinsInput}
-                    onChange={(e) => setSleepMinsInput(e.target.value)}
-                    placeholder="00"
-                    className="w-full h-12 min-h-[48px] bg-black border border-white/10 rounded-xl pl-2.5 pr-7 text-base sm:text-sm font-mono tabular-nums text-white placeholder:text-zinc-600 focus:outline-none focus:border-purple-300/60"
+                  <DuoTimeField
+                    compact
+                    hideLabel
+                    prefix="Wake"
+                    eyebrow="Sleep Window"
+                    label="Wake up"
+                    value={sleepWakeTime}
+                    onChange={(nextWake) => nextWake && applyBedWakeTimes(sleepBedTime, nextWake)}
+                    clearable={false}
                   />
-                  <span className="absolute right-2 top-1/2 -translate-y-1/2 text-xs font-mono text-zinc-400 pointer-events-none">
-                    min
-                  </span>
-                </div>
-              </div>
+                  <div className="grid grid-cols-[1fr_auto] gap-1.5 w-full">
+                    <div className="h-9 min-h-[36px] rounded-xl bg-white/[0.04] border border-white/[0.08] px-2.5 flex items-center justify-center text-[11px] font-mono tabular-nums text-purple-200">
+                      {formatSleepDuration(sleepWindowMinutes)}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => void handleSaveSleep(sleepWindowMinutes)}
+                      disabled={savingField === 'sleep'}
+                      className="h-9 min-h-[36px] px-3 rounded-xl bg-purple-300 hover:bg-purple-200 text-xs font-bold text-zinc-950 flex items-center justify-center transition-all whitespace-nowrap active:scale-95 shadow-md shadow-purple-300/20 cursor-pointer disabled:opacity-40"
+                    >
+                      {savingField === 'sleep' ? '...' : 'Save'}
+                    </button>
+                  </div>
+                </>
+              ) : (
+                <>
+                  {/* Side-by-side 48px inputs for Hours and Minutes */}
+                  <div className="grid grid-cols-2 gap-1.5 w-full">
+                    <div className="relative">
+                      <input
+                        type="number"
+                        min="0"
+                        max="24"
+                        value={sleepHoursInput}
+                        onChange={(e) => setSleepHoursInput(e.target.value)}
+                        placeholder="8"
+                        className="w-full h-12 min-h-[48px] bg-black border border-white/10 rounded-xl pl-2.5 pr-6 text-base sm:text-sm font-mono tabular-nums text-white placeholder:text-zinc-600 focus:outline-none focus:border-purple-300/60"
+                      />
+                      <span className="absolute right-2 top-1/2 -translate-y-1/2 text-xs font-mono text-zinc-400 pointer-events-none">
+                        hr
+                      </span>
+                    </div>
+                    <div className="relative">
+                      <input
+                        type="number"
+                        min="0"
+                        max="59"
+                        value={sleepMinsInput}
+                        onChange={(e) => setSleepMinsInput(e.target.value)}
+                        placeholder="00"
+                        className="w-full h-12 min-h-[48px] bg-black border border-white/10 rounded-xl pl-2.5 pr-7 text-base sm:text-sm font-mono tabular-nums text-white placeholder:text-zinc-600 focus:outline-none focus:border-purple-300/60"
+                      />
+                      <span className="absolute right-2 top-1/2 -translate-y-1/2 text-xs font-mono text-zinc-400 pointer-events-none">
+                        min
+                      </span>
+                    </div>
+                  </div>
 
-              {/* Row of 3 equal buttons (-30m, +30m, Save) at 44-48px height */}
-              <div className="grid grid-cols-3 gap-1.5 w-full">
-                <button
-                  type="button"
-                  onClick={() => stepSleep(-30)}
-                  className="h-11 sm:h-12 min-h-[44px] rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-white/10 text-xs font-mono font-bold text-zinc-200 flex items-center justify-center transition-colors active:scale-95 cursor-pointer"
-                  title="Decrease 30 minutes"
-                >
-                  -30m
-                </button>
-                <button
-                  type="button"
-                  onClick={() => stepSleep(30)}
-                  className="h-11 sm:h-12 min-h-[44px] rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-white/10 text-xs font-mono font-bold text-zinc-200 flex items-center justify-center transition-colors active:scale-95 cursor-pointer"
-                  title="Increase 30 minutes"
-                >
-                  +30m
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleSaveSleep()}
-                  disabled={savingField === 'sleep'}
-                  className="h-11 sm:h-12 min-h-[44px] rounded-xl bg-purple-300 hover:bg-purple-200 text-xs font-bold text-zinc-950 flex items-center justify-center transition-all whitespace-nowrap active:scale-95 shadow-md shadow-purple-300/20 cursor-pointer disabled:opacity-40"
-                >
-                  {savingField === 'sleep' ? '...' : 'Save'}
-                </button>
-              </div>
+                  {/* Row of 3 equal buttons (-30m, +30m, Save) at 44-48px height */}
+                  <div className="grid grid-cols-3 gap-1.5 w-full">
+                    <button
+                      type="button"
+                      onClick={() => stepSleep(-30)}
+                      className="h-11 sm:h-12 min-h-[44px] rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-white/10 text-xs font-mono font-bold text-zinc-200 flex items-center justify-center transition-colors active:scale-95 cursor-pointer"
+                      title="Decrease 30 minutes"
+                    >
+                      -30m
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => stepSleep(30)}
+                      className="h-11 sm:h-12 min-h-[44px] rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-white/10 text-xs font-mono font-bold text-zinc-200 flex items-center justify-center transition-colors active:scale-95 cursor-pointer"
+                      title="Increase 30 minutes"
+                    >
+                      +30m
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleSaveSleep()}
+                      disabled={savingField === 'sleep'}
+                      className="h-11 sm:h-12 min-h-[44px] rounded-xl bg-purple-300 hover:bg-purple-200 text-xs font-bold text-zinc-950 flex items-center justify-center transition-all whitespace-nowrap active:scale-95 shadow-md shadow-purple-300/20 cursor-pointer disabled:opacity-40"
+                    >
+                      {savingField === 'sleep' ? '...' : 'Save'}
+                    </button>
+                  </div>
+                </>
+              )}
             </div>
             {effectiveReadOnly && <WeekSummary rows={weekOf('sleepMinutes', profile.sleepGoalMinutes, formatSleepDuration)} />}
           </div>

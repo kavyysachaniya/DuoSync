@@ -73,3 +73,16 @@ export function formatCompactSleep(totalMinutes: number): string {
   const mins = Math.round(totalMinutes % 60);
   return mins > 0 ? `${hrs}h${String(mins).padStart(2, '0')}` : `${hrs}h`;
 }
+
+/** Computes total sleep duration (0..1440m) between 24h HH:MM bedtime and wake-up time across midnight. */
+export function computeSleepWindowMinutes(bedHhmm: string, wakeHhmm: string): number {
+  const m1 = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(bedHhmm);
+  const m2 = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(wakeHhmm);
+  if (!m1 || !m2) return 0;
+  const bed = Number(m1[1]) * 60 + Number(m1[2]);
+  const wake = Number(m2[1]) * 60 + Number(m2[2]);
+  if (bed === wake) return 0;
+  let diff = wake - bed;
+  if (diff < 0) diff += 1440;
+  return Math.max(0, Math.min(1440, diff));
+}
