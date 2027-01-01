@@ -827,12 +827,12 @@ export const AccountModal: React.FC<AccountModalProps> = ({
     e.preventDefault();
     setSafePwError(null);
     setSafePwDone(false);
-    if (safeNewPw.length < 4) {
-      setSafePwError('Safe password must be at least 4 characters.');
+    if (!/^\d{4}$/.test(safeNewPw)) {
+      setSafePwError('Safe passcode must be a 4-digit number.');
       return;
     }
     if (safeNewPw !== safeConfirmPw) {
-      setSafePwError('Safe passwords do not match.');
+      setSafePwError('Safe passcodes do not match.');
       return;
     }
     setSafePwBusy(true);
@@ -844,7 +844,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
       setSafeConfirmPw('');
       setSafePwDone(true);
     } catch (err) {
-      setSafePwError(message(err, 'Could not update Safe password.'));
+      setSafePwError(message(err, 'Could not update Safe passcode.'));
     } finally {
       setSafePwBusy(false);
     }
@@ -1732,12 +1732,12 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                     <Lock className="h-4 w-4" />
                   </RowIcon>
                   <RowText
-                    title="Safe Album Password"
+                    title="Safe Album Passcode"
                     note={
                       safeConfigured === null
-                        ? 'Reset or update shared photo Safe password'
+                        ? 'Reset or update shared 4-digit Safe passcode'
                         : safeConfigured
-                          ? 'Configured · shared between you both'
+                          ? '4-digit PIN set · shared between you both'
                           : 'Not set yet'
                     }
                   />
@@ -1753,23 +1753,29 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                       aria-label="Your DuoSync login password"
                     />
                     <PasswordInput
-                      autoComplete="new-password"
+                      autoComplete="off"
+                      inputMode="numeric"
+                      pattern="[0-9]*"
+                      maxLength={4}
                       value={safeNewPw}
-                      onChange={(e) => setSafeNewPw(e.target.value)}
-                      placeholder="New shared Safe password (min 4 chars)"
-                      aria-label="New shared Safe password"
+                      onChange={(e) => setSafeNewPw(e.target.value.replace(/\D/g, '').slice(0, 4))}
+                      placeholder="New 4-digit passcode"
+                      aria-label="New 4-digit Safe passcode"
                     />
                     <PasswordInput
-                      autoComplete="new-password"
+                      autoComplete="off"
+                      inputMode="numeric"
+                      pattern="[0-9]*"
+                      maxLength={4}
                       value={safeConfirmPw}
-                      onChange={(e) => setSafeConfirmPw(e.target.value)}
-                      placeholder="Confirm shared Safe password"
-                      aria-label="Confirm shared Safe password"
+                      onChange={(e) => setSafeConfirmPw(e.target.value.replace(/\D/g, '').slice(0, 4))}
+                      placeholder="Confirm 4-digit passcode"
+                      aria-label="Confirm 4-digit Safe passcode"
                     />
                     <InlineError message={safePwError} />
-                    {safePwDone && <p className="text-xs text-emerald-400">Shared Safe password updated.</p>}
-                    <Button type="submit" size="sm" block loading={safePwBusy} disabled={!safeLoginPw || safeNewPw.length < 4 || !safeConfirmPw}>
-                      Save Safe Password
+                    {safePwDone && <p className="text-xs text-emerald-400">Shared 4-digit Safe passcode updated.</p>}
+                    <Button type="submit" size="sm" block loading={safePwBusy} disabled={!safeLoginPw || safeNewPw.length !== 4 || safeConfirmPw.length !== 4}>
+                      Save Safe Passcode
                     </Button>
                   </form>
                 )}

@@ -353,7 +353,7 @@ async function loadSafePhotos(q: Sql, workspaceId: string): Promise<SafePhotoDoc
     JOIN date_memories m ON m.id = p.memory_id
     LEFT JOIN user_profiles up ON up.user_id = p.uploaded_by
     WHERE p.workspace_id = ${workspaceId} AND COALESCE(p.is_safe, false) = true
-    ORDER BY COALESCE(p.safe_moved_at, p.created_at) DESC, p.created_at DESC`;
+    ORDER BY m.memory_date DESC, COALESCE(p.safe_moved_at, p.created_at) DESC, p.created_at DESC`;
   const signed = await signMedia(rows.map((r) => r.thumb_media_id as string | null));
   return rows.map((r) => {
     const thumbId = (r.thumb_media_id as string | null) ?? null;
@@ -1526,11 +1526,10 @@ datesRouter.get(
   })
 );
 
-// ── Secret Safe Album (Couple Shared Password + Drive `Safe/` Subfolder) ─────
+// ── Secret Safe Album (Couple Shared 4-Digit Passcode + Drive `Safe/` Subfolder) ──
 const zSafePassword = z
   .string()
-  .min(4, 'Safe password must be at least 4 characters.')
-  .max(128, 'Safe password must be at most 128 characters.');
+  .regex(/^\d{4}$/, 'Safe passcode must be a 4-digit number.');
 
 datesRouter.get(
   '/safe/status',
@@ -1571,7 +1570,7 @@ datesRouter.post(
   handler(async (req, res) => {
     const userId = me(req);
     await rateLimit(`safe-unlock:${userId}`, 8, 300);
-    const b = parse(z.object({ password: z.string().min(1).max(128) }), req.body);
+    const b = parse(z.object({ password: zSafePassword }), req.body);
     const m = await requireMembership(userId);
     const [ws] = await sql`SELECT safe_password_hash FROM workspaces WHERE id = ${m.workspaceId}`;
     if (!ws?.safe_password_hash) {

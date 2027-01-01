@@ -8,6 +8,15 @@ export interface ReleaseHighlight {
 
 export const RELEASE_HIGHLIGHTS: ReleaseHighlight[] = [
   {
+    version: '4.4.4',
+    title: '4-Digit Safe Passcode Keypad & Date-Wise Grouping',
+    changes: [
+      'Upgraded the Secret Safe passcode screen with a custom 4-digit number keypad and animated PIN dots.',
+      'Enforced strict 4-digit numeric passcodes across Safe setup, unlock, and Settings passcode reset.',
+      'Grouped unlocked Safe photos cleanly by date (newest first) while keeping continuous lightbox navigation.',
+    ],
+  },
+  {
     version: '4.4.3',
     title: 'Stealth Secret Safe Album & Google Drive Vault Sync',
     changes: [

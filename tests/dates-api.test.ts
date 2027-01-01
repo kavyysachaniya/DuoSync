@@ -1568,11 +1568,16 @@ describe('Dates section API (v4.0.0)', () => {
     const p1Id = up1.body.uploadedPhotoId as string;
     const p2Id = up2.body.uploadedPhotoId as string;
 
-    // Set shared password on first long-press; duplicate setup rejected
-    const setupRes = await a.post('/api/dates/safe/setup', { password: 'our-secret-pin' });
+    // Reject non-4-digit or non-numeric passcodes; set 4-digit PIN on first long-press; duplicate setup rejected
+    const badShort = await a.post('/api/dates/safe/setup', { password: '123' });
+    assert.equal(badShort.status, 400);
+    const badAlpha = await a.post('/api/dates/safe/setup', { password: 'ab12' });
+    assert.equal(badAlpha.status, 400);
+
+    const setupRes = await a.post('/api/dates/safe/setup', { password: '4829' });
     assert.equal(setupRes.status, 201);
     assert.ok(setupRes.body.safeToken);
-    const dupSetup = await b.post('/api/dates/safe/setup', { password: 'another-pin' });
+    const dupSetup = await b.post('/api/dates/safe/setup', { password: '9012' });
     assert.equal(dupSetup.status, 409);
 
     // Move photo 1 (cover) into Safe
@@ -1594,13 +1599,13 @@ describe('Dates section API (v4.0.0)', () => {
     assert.equal((await b.get(`/api/dates/photos/${p1Id}/original`)).status, 403);
     assert.equal((await b.post(`/api/dates/photos/${p1Id}/safe`, { inSafe: false })).status, 403);
 
-    // Wrong password rejected with invalid_credentials
-    const wrongUnlock = await b.post('/api/dates/safe/unlock', { password: 'wrong-password' });
+    // Wrong 4-digit passcode rejected with invalid_credentials
+    const wrongUnlock = await b.post('/api/dates/safe/unlock', { password: '0000' });
     assert.equal(wrongUnlock.status, 401);
     assert.equal(wrongUnlock.body.code, 'invalid_credentials');
 
-    // Partner unlocks with shared password and sees photo 1 + can stream original with Safe token
-    const unlock = await b.post('/api/dates/safe/unlock', { password: 'our-secret-pin' });
+    // Partner unlocks with shared 4-digit passcode and sees photo 1 + can stream original with Safe token
+    const unlock = await b.post('/api/dates/safe/unlock', { password: '4829' });
     assert.equal(unlock.status, 200);
     assert.equal(unlock.body.photos.length, 1);
     assert.equal(unlock.body.photos[0].id, p1Id);
@@ -1620,20 +1625,26 @@ describe('Dates section API (v4.0.0)', () => {
     assert.equal(mvOut.body.safePhotos.length, 0);
     assert.deepEqual(driveFiles.get(f1)?.parents, [folderId]);
 
-    // Change shared Safe password in Settings using account login password
+    // Change shared Safe passcode in Settings using account login password (4-digit number only)
     const badReset = await a.post('/api/dates/safe/change-password', {
       loginPassword: 'not-my-login-password',
-      newSafePassword: 'new-shared-secret',
+      newSafePassword: '9012',
     });
     assert.equal(badReset.status, 401);
 
+    const badResetNonNum = await a.post('/api/dates/safe/change-password', {
+      loginPassword: PASSWORD,
+      newSafePassword: 'abcd',
+    });
+    assert.equal(badResetNonNum.status, 400);
+
     const okReset = await a.post('/api/dates/safe/change-password', {
       loginPassword: PASSWORD,
-      newSafePassword: 'new-shared-secret',
+      newSafePassword: '9012',
     });
     assert.equal(okReset.status, 200);
 
-    assert.equal((await b.post('/api/dates/safe/unlock', { password: 'our-secret-pin' })).status, 401);
-    assert.equal((await b.post('/api/dates/safe/unlock', { password: 'new-shared-secret' })).status, 200);
+    assert.equal((await b.post('/api/dates/safe/unlock', { password: '4829' })).status, 401);
+    assert.equal((await b.post('/api/dates/safe/unlock', { password: '9012' })).status, 200);
   });
 });
