@@ -48,6 +48,8 @@ interface DateFitPickerSheetProps {
   onBundleChange: (bundle: DatesBundle) => void;
   onCreateNewInStudio?: (date: UpcomingDateDoc, forPartner: boolean) => void;
   isForPartner: boolean;
+  safeToken?: string;
+  onSafeMemoriesChange?: (memories: DateMemoryDoc[]) => void;
 }
 
 export const DateFitPickerSheet: React.FC<DateFitPickerSheetProps> = ({
@@ -66,6 +68,8 @@ export const DateFitPickerSheet: React.FC<DateFitPickerSheetProps> = ({
   onBundleChange,
   onCreateNewInStudio,
   isForPartner,
+  safeToken,
+  onSafeMemoriesChange,
 }) => {
   const toast = useToast();
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -93,12 +97,17 @@ export const DateFitPickerSheet: React.FC<DateFitPickerSheetProps> = ({
 
   const linkCreatedOutfit = async (outfitId: string) => {
     if (memory) {
-      const next = await api.dates.linkMemoryOutfit(memory.id, {
-        outfitId,
-        forUserId: targetUserId,
-        mode,
-        replaceOutfitId: mode === 'replace' ? replaceOutfitId : undefined,
-      });
+      const next = await api.dates.linkMemoryOutfit(
+        memory.id,
+        {
+          outfitId,
+          forUserId: targetUserId,
+          mode,
+          replaceOutfitId: mode === 'replace' ? replaceOutfitId : undefined,
+        },
+        safeToken,
+        onSafeMemoriesChange
+      );
       onBundleChange(next);
     } else if (upcomingDate) {
       const next = await api.dates.linkDateOutfit(upcomingDate.id, outfitId, targetUserId);
@@ -111,12 +120,17 @@ export const DateFitPickerSheet: React.FC<DateFitPickerSheetProps> = ({
     setBusyId(outfitId || 'clear');
     try {
       const next = memory
-        ? await api.dates.linkMemoryOutfit(memory.id, {
-            outfitId,
-            forUserId: targetUserId,
-            mode: outfitId ? mode : 'remove',
-            replaceOutfitId: outfitId ? (mode === 'replace' ? replaceOutfitId : undefined) : replaceOutfitId,
-          })
+        ? await api.dates.linkMemoryOutfit(
+            memory.id,
+            {
+              outfitId,
+              forUserId: targetUserId,
+              mode: outfitId ? mode : 'remove',
+              replaceOutfitId: outfitId ? (mode === 'replace' ? replaceOutfitId : undefined) : replaceOutfitId,
+            },
+            safeToken,
+            onSafeMemoriesChange
+          )
         : await api.dates.linkDateOutfit(upcomingDate!.id, outfitId, targetUserId);
       onBundleChange(next);
       toast(

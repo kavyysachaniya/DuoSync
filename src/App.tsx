@@ -1632,8 +1632,45 @@ function Shell({ me, setMe, onSignedOut, toastError, toastInfo }: ShellProps) {
         <Suspense fallback={null}>
           <DatesSafeModal
             open={datesSafeOpen}
+            currentUserId={me.user.id}
+            partnerId={me.partner?.userId ?? null}
+            partnerName={partnerProfile?.name ?? me.partner?.displayName ?? null}
+            todayDate={todayDate}
+            drive={
+              datesState.bundle?.drive ?? {
+                oauthConfigured: false,
+                status: 'disconnected',
+                googleEmail: '',
+                rootFolderId: null,
+                rootFolderUrl: null,
+                lastError: '',
+              }
+            }
+            outfits={ws.outfits}
+            wardrobeItems={ws.wardrobeItems}
+            fitBuilder={{
+              selfName: selfProfile.name,
+              canShare: Boolean(me.partner),
+              wardrobeCategories: workspace.wardrobeCategories || DEFAULT_WARDROBE_CATEGORIES,
+              wardrobeColors: workspace.wardrobeColors ?? [],
+              onSaveOutfit: handleSaveOutfit,
+              onSaveWardrobeItem: handleSaveWardrobeItem,
+              onAddWardrobeCategory: handleAddWardrobeCategory,
+              onSaveWardrobeColor: handleAddWardrobeColor,
+              onDeleteWardrobeColor: handleDeleteWardrobeColor,
+              onRefreshWorkspace: () => ws.refresh(),
+            }}
             onClose={() => setDatesSafeOpen(false)}
             onBundleChange={datesState.applyBundle}
+            onOpenSettings={() => {
+              setAccountMounted(true);
+              setIsAccountModalOpen(true);
+            }}
+            onOpenChatThread={(threadId) => {
+              setInboxDeepLinkThreadId(threadId);
+              setInboxMounted(true);
+              setInboxOpen(true);
+            }}
           />
         </Suspense>
       )}

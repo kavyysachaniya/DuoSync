@@ -8,6 +8,14 @@ export interface ReleaseHighlight {
 
 export const RELEASE_HIGHLIGHTS: ReleaseHighlight[] = [
   {
+    version: '4.4.6',
+    title: 'Full Memories Feature Parity Inside Secret Safe',
+    changes: [
+      'Secret Safe Memories now support every feature of main Memories: Edit Memory details, Sort (Custom / New to Old / Old to New / Randomize), drag Reorder, Photo Crop/Rotate/Flip, Captions, Safe Cover selection, Outfit linking, Chat, Search, and Year filtering.',
+      'Added + Add directly inside Safe to create Memories and upload photos straight into your Google Drive Safe folder, while keeping long-press Move to Safe / Move back to Album seamless.',
+    ],
+  },
+  {
     version: '4.4.5',
     title: 'Safe Memories Bento Grid & Full Memory Detail View',
     changes: [

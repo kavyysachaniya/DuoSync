@@ -1650,6 +1650,67 @@ describe('Dates section API (v4.0.0)', () => {
     assert.equal(okReset.status, 200);
 
     assert.equal((await b.post('/api/dates/safe/unlock', { password: '4829' })).status, 401);
-    assert.equal((await b.post('/api/dates/safe/unlock', { password: '9012' })).status, 200);
+    const unlock2 = await b.post('/api/dates/safe/unlock', { password: '9012' });
+    assert.equal(unlock2.status, 200);
+    const safeTok2 = unlock2.body.safeToken as string;
+
+    // Direct upload straight into Safe goes into Drive Safe/ subfolder & updates safeMemories without leaking to main bundle
+    const safeInit = await b.call(
+      'POST',
+      '/api/dates/photos/upload-init',
+      { targetType: 'memory', targetId: memId, fileName: 'secret-direct.png', mimeType: 'image/png', inSafe: true },
+      { headers: { 'X-Safe-Token': safeTok2 } }
+    );
+    assert.equal(safeInit.status, 200);
+    const safeFolderId = safeInit.body.folderId as string;
+    const fDirect = 'drv-safe-direct';
+    driveFiles.set(fDirect, {
+      id: fDirect,
+      account: 'old',
+      name: 'secret-direct.png',
+      mimeType: 'image/png',
+      parents: [safeFolderId],
+      trashed: false,
+      body: solidPng(10, 10, [99, 10, 200]),
+    });
+    const safeComp = await b.call(
+      'POST',
+      '/api/dates/photos/upload-complete',
+      {
+        targetType: 'memory',
+        targetId: memId,
+        driveFileId: fDirect,
+        fileName: 'secret-direct.png',
+        mimeType: 'image/png',
+        byteSize: 100,
+        inSafe: true,
+      },
+      { headers: { 'X-Safe-Token': safeTok2 } }
+    );
+    assert.equal(safeComp.status, 201);
+    const safeDirectId = safeComp.body.uploadedPhotoId as string;
+    assert.equal(safeComp.body.bundle.memories.find((m: { id: string }) => m.id === memId).photos.length, 2);
+    assert.equal(safeComp.body.safeMemories[0].photos.some((p: { id: string }) => p.id === safeDirectId), true);
+
+    // Edit Safe photo caption & Safe cover & Memory title cleanly with X-Safe-Token
+    const capRes = await b.call(
+      'PATCH',
+      `/api/dates/photos/${safeDirectId}`,
+      { caption: 'Just between us' },
+      { headers: { 'X-Safe-Token': safeTok2 } }
+    );
+    assert.equal(capRes.status, 200);
+    assert.equal(capRes.body.safeMemories[0].photos[0].caption, 'Just between us');
+
+    const covRes = await b.call(
+      'PATCH',
+      `/api/dates/memories/${memId}/cover`,
+      { photoId: safeDirectId },
+      { headers: { 'X-Safe-Token': safeTok2 } }
+    );
+    assert.equal(covRes.status, 200);
+    assert.equal(covRes.body.safeMemories[0].coverPhotoId, safeDirectId);
+    // Public coverPhotoId remains public photo p1Id
+    assert.notEqual(covRes.body.bundle.memories.find((m: { id: string }) => m.id === memId).coverPhotoId, safeDirectId);
   });
 });

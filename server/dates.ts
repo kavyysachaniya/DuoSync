@@ -325,6 +325,21 @@ function signSafeToken(workspaceId: string, userId: string): string {
   });
 }
 
+function hasValidSafeToken(req: Request, workspaceId: string, userId: string): boolean {
+  const raw = req.headers['x-safe-token'];
+  const token = typeof raw === 'string' ? raw.trim() : '';
+  if (!token) return false;
+  try {
+    const payload = jwt.verify(token, getJwtSecret(), {
+      algorithms: ['HS256'],
+      issuer: SAFE_TOKEN_ISSUER,
+    }) as jwt.JwtPayload;
+    return payload.purpose === 'dates_safe' && payload.wid === workspaceId && payload.sub === userId;
+  } catch {
+    return false;
+  }
+}
+
 function requireSafeToken(req: Request, workspaceId: string, userId: string): void {
   const raw = req.headers['x-safe-token'];
   const token = typeof raw === 'string' ? raw.trim() : '';
@@ -345,6 +360,94 @@ function requireSafeToken(req: Request, workspaceId: string, userId: string): vo
   }
 }
 
+async function maybeSafeMemories(req: Request, workspaceId: string, userId: string): Promise<{ safeMemories?: DateMemoryDoc[] }> {
+  if (!hasValidSafeToken(req, workspaceId, userId)) return {};
+  const { memories } = await loadSafeData(sql, workspaceId);
+  return { safeMemories: memories };
+}
+
+function parseMemoryOutfitMap(raw: unknown): Record<string, string[]> {
+  const out: Record<string, string[]> = {};
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+  for (const [uid, val] of Object.entries(raw as Record<string, unknown>)) {
+    const ids = Array.isArray(val)
+      ? val.filter((x): x is string => typeof x === 'string' && x.length > 0)
+      : typeof val === 'string' && val.length > 0
+      ? [val]
+      : [];
+    if (ids.length > 0) out[uid] = [...new Set(ids)];
+  }
+  return out;
+}
+
+async function resolveOutfitDocs(
+  q: Sql,
+  outfitIds: string[],
+  existingSigned?: Map<string, string>
+): Promise<Map<string, Omit<DatePlannedOutfitDoc, 'userId'>>> {
+  const uniqueIds = [...new Set(outfitIds)];
+  const outfitById = new Map<string, Omit<DatePlannedOutfitDoc, 'userId'>>();
+  if (uniqueIds.length === 0) return outfitById;
+
+  const outfitRows = await q`
+    SELECT id, name, occasion, is_temporary, item_ids, cover_media_id
+    FROM outfits WHERE id = ANY(${uniqueIds}::uuid[])`;
+  const allItemIds = [
+    ...new Set(
+      outfitRows.flatMap((o) =>
+        Array.isArray(o.item_ids)
+          ? (o.item_ids as unknown[]).filter((x): x is string => typeof x === 'string' && x.length > 0)
+          : []
+      )
+    ),
+  ];
+  const pieceRows = allItemIds.length
+    ? await q`SELECT id, name, category, image_media_id FROM wardrobe_items WHERE id = ANY(${allItemIds}::uuid[])`
+    : [];
+  const mediaToSign = [
+    ...outfitRows.map((o) => o.cover_media_id as string | null),
+    ...pieceRows.map((i) => i.image_media_id as string | null),
+  ];
+  const signedUrls = existingSigned ?? (await signMedia(mediaToSign));
+  const pieceMetaById = new Map(
+    pieceRows.map((i) => [
+      i.id as string,
+      {
+        id: i.id as string,
+        name: (i.name as string) || 'Piece',
+        category: (i.category as string) || 'Other',
+        mediaId: (i.image_media_id as string | null) ?? null,
+      },
+    ])
+  );
+
+  for (const o of outfitRows) {
+    const itemIds = Array.isArray(o.item_ids)
+      ? (o.item_ids as unknown[]).filter((x): x is string => typeof x === 'string')
+      : [];
+    const pieces = itemIds
+      .map((pid) => pieceMetaById.get(pid))
+      .filter((p): p is NonNullable<typeof p> => Boolean(p))
+      .map((p) => ({
+        id: p.id,
+        name: p.name,
+        category: p.category,
+        imageUrl: p.mediaId ? signedUrls.get(p.mediaId) ?? null : null,
+      }));
+    const coverMediaId = (o.cover_media_id as string | null) ?? null;
+    outfitById.set(o.id as string, {
+      outfitId: o.id as string,
+      outfitName: (o.name as string) || 'Outfit',
+      occasion: (o.occasion as string) || 'Casual',
+      coverUrl: coverMediaId ? signedUrls.get(coverMediaId) ?? null : null,
+      pieceCount: itemIds.length,
+      isTemporary: Boolean(o.is_temporary),
+      pieces,
+    });
+  }
+  return outfitById;
+}
+
 async function loadSafeData(
   q: Sql,
   workspaceId: string
@@ -361,6 +464,8 @@ async function loadSafeData(
            m.moments AS moments,
            m.drive_folder_id AS drive_folder_id,
            m.safe_drive_folder_id AS safe_drive_folder_id,
+           m.safe_cover_photo_id AS safe_cover_photo_id,
+           m.planned_outfits AS planned_outfits,
            m.source_upcoming_id AS source_upcoming_id,
            m.chat_thread_id AS chat_thread_id,
            m.custom_fields AS custom_fields,
@@ -370,11 +475,21 @@ async function loadSafeData(
     JOIN date_memories m ON m.id = p.memory_id
     LEFT JOIN user_profiles up ON up.user_id = p.uploaded_by
     WHERE p.workspace_id = ${workspaceId} AND COALESCE(p.is_safe, false) = true
-    ORDER BY m.memory_date DESC, COALESCE(p.safe_moved_at, p.created_at) DESC, p.created_at DESC`;
-  const signed = await signMedia(rows.map((r) => r.thumb_media_id as string | null));
+    ORDER BY m.memory_date DESC, p.sort_order ASC, COALESCE(p.safe_moved_at, p.created_at) DESC, p.created_at ASC`;
+
+  const linkedOutfitIds: string[] = [];
+  for (const r of rows) {
+    const parsed = parseMemoryOutfitMap(r.planned_outfits);
+    for (const ids of Object.values(parsed)) linkedOutfitIds.push(...ids);
+  }
+  const [signed, outfitById] = await Promise.all([
+    signMedia(rows.map((r) => r.thumb_media_id as string | null)),
+    resolveOutfitDocs(q, linkedOutfitIds),
+  ]);
 
   const photos: SafePhotoDoc[] = [];
   const memoriesById = new Map<string, DateMemoryDoc>();
+  const rawCoverByMem = new Map<string, string | null>();
 
   for (const r of rows) {
     const thumbId = (r.thumb_media_id as string | null) ?? null;
@@ -407,6 +522,20 @@ async function loadSafeData(
     let mem = memoriesById.get(memoryId);
     if (!mem) {
       const folderId = (r.safe_drive_folder_id as string | null) ?? (r.drive_folder_id as string | null) ?? null;
+      const rawOutfits = parseMemoryOutfitMap(r.planned_outfits);
+      const memoryOutfits: Record<string, DatePlannedOutfitDoc[]> = {};
+      const plannedOutfits: Record<string, DatePlannedOutfitDoc> = {};
+      for (const [uid, oids] of Object.entries(rawOutfits)) {
+        const docs = oids
+          .map((oid) => outfitById.get(oid))
+          .filter((o): o is Omit<DatePlannedOutfitDoc, 'userId'> => Boolean(o))
+          .map((o) => ({ userId: uid, ...o }));
+        if (docs.length > 0) {
+          memoryOutfits[uid] = docs;
+          plannedOutfits[uid] = docs[0];
+        }
+      }
+      rawCoverByMem.set(memoryId, (r.safe_cover_photo_id as string | null) ?? null);
       mem = {
         id: memoryId,
         workspaceId,
@@ -422,8 +551,8 @@ async function loadSafeData(
         driveFolderUrl: driveFolderWebUrl(folderId),
         coverPhotoId: safePhoto.id,
         sourceUpcomingId: (r.source_upcoming_id as string | null) ?? null,
-        plannedOutfits: {},
-        memoryOutfits: {},
+        plannedOutfits,
+        memoryOutfits,
         chatThreadId: (r.chat_thread_id as string | null) ?? null,
         customFields: normalizeCustomFields(r.custom_fields),
         photos: [],
@@ -433,6 +562,14 @@ async function loadSafeData(
       memoriesById.set(memoryId, mem);
     }
     mem.photos.push(safePhoto);
+  }
+
+  for (const mem of memoriesById.values()) {
+    const rawSafeCover = rawCoverByMem.get(mem.id) ?? null;
+    mem.coverPhotoId =
+      rawSafeCover && mem.photos.some((p) => p.id === rawSafeCover)
+        ? rawSafeCover
+        : mem.photos[0]?.id ?? null;
   }
 
   return { photos, memories: Array.from(memoriesById.values()) };
@@ -943,6 +1080,49 @@ async function ensureMemoryDriveFolder(
   });
 }
 
+async function ensureMemorySafeDriveFolder(
+  q: Sql,
+  workspaceId: string,
+  memoryId: string,
+  title: string,
+  memoryDate: string,
+  existingMemoryFolderId: string | null,
+  existingSafeFolderId: string | null
+): Promise<{ memoryFolderId: string; safeFolderId: string }> {
+  const memoryFolderId = await ensureMemoryDriveFolder(
+    q,
+    workspaceId,
+    memoryId,
+    title,
+    memoryDate,
+    existingMemoryFolderId
+  );
+  if (!memoryFolderId) {
+    throw new HttpError(409, 'Connect your shared Google Drive in Settings first.', 'drive_not_connected');
+  }
+  let safeFolderId = existingSafeFolderId;
+  if (safeFolderId) {
+    const safeMeta = await withDriveSessionRetry(workspaceId, (token) =>
+      driveDriver().getFileMeta(token, safeFolderId!)
+    ).catch(() => null);
+    if (!safeMeta || safeMeta.trashed || !safeMeta.parents.includes(memoryFolderId)) {
+      safeFolderId = null;
+    }
+  }
+  if (!safeFolderId) {
+    safeFolderId = await withWorkspaceDriveLock(`memory-safe-folder:${memoryId}`, async () => {
+      const [cur] = await q`SELECT safe_drive_folder_id FROM date_memories WHERE id = ${memoryId}`;
+      if (cur?.safe_drive_folder_id) return cur.safe_drive_folder_id as string;
+      const folderId = await withDriveSessionRetry(workspaceId, (token) =>
+        driveDriver().ensureFolder(token, 'Safe', memoryFolderId)
+      );
+      await q`UPDATE date_memories SET safe_drive_folder_id = ${folderId}, updated_at = now() WHERE id = ${memoryId}`;
+      return folderId;
+    });
+  }
+  return { memoryFolderId, safeFolderId };
+}
+
 datesRouter.post(
   '/memories',
   handler(async (req, res) => {
@@ -1034,7 +1214,10 @@ datesRouter.patch(
       }
     }
 
-    res.json({ bundle: await loadDatesBundle(sql, updated.workspaceId, userId) });
+    res.json({
+      bundle: await loadDatesBundle(sql, updated.workspaceId, userId),
+      ...(await maybeSafeMemories(req, updated.workspaceId, userId)),
+    });
   })
 );
 
@@ -1076,7 +1259,10 @@ datesRouter.delete(
       }
     }
 
-    res.json({ bundle: await loadDatesBundle(sql, outcome.workspaceId, userId) });
+    res.json({
+      bundle: await loadDatesBundle(sql, outcome.workspaceId, userId),
+      ...(await maybeSafeMemories(req, outcome.workspaceId, userId)),
+    });
   })
 );
 
@@ -1086,6 +1272,7 @@ const uploadInitSchema = z.object({
   targetId: zUuid,
   fileName: z.string().trim().min(1).max(200),
   mimeType: zSafeImageMime.default('image/jpeg'),
+  inSafe: z.boolean().optional().default(false),
 });
 
 datesRouter.post(
@@ -1095,6 +1282,12 @@ datesRouter.post(
     await rateLimit(`date_photo_init:${userId}`, 120, 3600);
     const b = parse(uploadInitSchema, req.body);
     const m = await requireMembership(userId);
+    if (b.inSafe) {
+      if (b.targetType !== 'memory') {
+        throw new HttpError(400, 'Safe uploads only support memories.', 'validation_error');
+      }
+      requireSafeToken(req, m.workspaceId, userId);
+    }
 
     const session = await getWorkspaceDriveSession(m.workspaceId);
     if (!session) {
@@ -1104,18 +1297,31 @@ datesRouter.post(
     let folderId: string;
     if (b.targetType === 'memory') {
       const [mem] = await sql`
-        SELECT id, title, memory_date, drive_folder_id FROM date_memories
+        SELECT id, title, memory_date, drive_folder_id, safe_drive_folder_id FROM date_memories
         WHERE id = ${b.targetId} AND workspace_id = ${m.workspaceId}`;
       if (!mem) throw new HttpError(404, 'Memory not found.', 'not_found');
-      folderId =
-        (await ensureMemoryDriveFolder(
+      if (b.inSafe) {
+        const folders = await ensureMemorySafeDriveFolder(
           sql,
           m.workspaceId,
           mem.id as string,
           mem.title as string,
           ymd(mem.memory_date)!,
-          (mem.drive_folder_id as string | null) ?? null
-        )) || '';
+          (mem.drive_folder_id as string | null) ?? null,
+          (mem.safe_drive_folder_id as string | null) ?? null
+        );
+        folderId = folders.safeFolderId;
+      } else {
+        folderId =
+          (await ensureMemoryDriveFolder(
+            sql,
+            m.workspaceId,
+            mem.id as string,
+            mem.title as string,
+            ymd(mem.memory_date)!,
+            (mem.drive_folder_id as string | null) ?? null
+          )) || '';
+      }
     } else {
       folderId = await withWorkspaceDriveLock(`idea-folder:${b.targetId}`, async () => {
         const [idea] = await sql`
@@ -1163,6 +1369,7 @@ const uploadCompleteSchema = z.object({
   height: z.coerce.number().int().positive().max(20000).nullable().optional(),
   thumbnailData: z.string().max(1_000_000).nullable().optional(),
   caption: z.string().trim().max(240).optional(),
+  inSafe: z.boolean().optional().default(false),
 });
 
 async function saveOptionalThumb(userId: string, thumbnailData: string | null | undefined): Promise<string | null> {
@@ -1193,6 +1400,12 @@ datesRouter.post(
     const userId = me(req);
     const b = parse(uploadCompleteSchema, req.body);
     const m = await requireMembership(userId);
+    if (b.inSafe) {
+      if (b.targetType !== 'memory') {
+        throw new HttpError(400, 'Safe uploads only support memories.', 'validation_error');
+      }
+      requireSafeToken(req, m.workspaceId, userId);
+    }
     const session = await getWorkspaceDriveSession(m.workspaceId);
     if (!session) throw new HttpError(409, 'Google Drive is not connected.', 'drive_not_connected');
 
@@ -1211,10 +1424,13 @@ datesRouter.post(
       await tx(async (q) => {
         if (b.targetType === 'memory') {
           const [mem] = await q`
-            SELECT id, drive_folder_id, cover_photo_id FROM date_memories
+            SELECT id, drive_folder_id, safe_drive_folder_id, cover_photo_id, safe_cover_photo_id FROM date_memories
             WHERE id = ${b.targetId} AND workspace_id = ${m.workspaceId} FOR UPDATE`;
           if (!mem) throw new HttpError(404, 'Memory not found.', 'not_found');
-          if (mem.drive_folder_id && !meta.parents.includes(mem.drive_folder_id as string)) {
+          const expectedFolderId = b.inSafe
+            ? (mem.safe_drive_folder_id as string | null)
+            : (mem.drive_folder_id as string | null);
+          if (expectedFolderId && !meta.parents.includes(expectedFolderId)) {
             throw new HttpError(403, 'Drive file does not belong to this memory folder.', 'folder_mismatch');
           }
           const [existingPhoto] = await q`
@@ -1230,16 +1446,20 @@ datesRouter.post(
           const [photo] = await q`
             INSERT INTO date_memory_photos (
               workspace_id, memory_id, uploaded_by, drive_file_id, file_name, mime_type,
-              byte_size, width, height, thumb_media_id, sort_order, caption
+              byte_size, width, height, thumb_media_id, sort_order, caption, is_safe, safe_moved_at
             )
             VALUES (
               ${m.workspaceId}, ${b.targetId}, ${userId}, ${meta.id}, ${b.fileName || meta.name},
               ${normalizeSafeRasterMime(b.mimeType || meta.mimeType)}, ${b.byteSize || meta.size}, ${b.width ?? null}, ${b.height ?? null},
-              ${thumbId}, ${Number(ord.next_ord || 0)}, ${b.caption ?? ''}
+              ${thumbId}, ${Number(ord.next_ord || 0)}, ${b.caption ?? ''}, ${b.inSafe}, ${b.inSafe ? new Date() : null}
             )
             RETURNING id`;
           uploadedPhotoId = photo.id as string;
-          if (!mem.cover_photo_id) {
+          if (b.inSafe) {
+            if (!mem.safe_cover_photo_id) {
+              await q`UPDATE date_memories SET safe_cover_photo_id = ${photo.id}, updated_at = now() WHERE id = ${b.targetId}`;
+            }
+          } else if (!mem.cover_photo_id) {
             await q`UPDATE date_memories SET cover_photo_id = ${photo.id}, updated_at = now() WHERE id = ${b.targetId}`;
           }
         } else {
@@ -1278,7 +1498,11 @@ datesRouter.post(
     if (oldIdeaDriveFileId) {
       await driveDriver().trashItem(session.accessToken, oldIdeaDriveFileId).catch(() => undefined);
     }
-    res.status(201).json({ uploadedPhotoId, bundle: await loadDatesBundle(sql, m.workspaceId, userId) });
+    res.status(201).json({
+      uploadedPhotoId,
+      bundle: await loadDatesBundle(sql, m.workspaceId, userId),
+      ...(await maybeSafeMemories(req, m.workspaceId, userId)),
+    });
   })
 );
 
@@ -1409,7 +1633,10 @@ datesRouter.post(
     }
 
     if (oldThumbId) await purgeMedia([oldThumbId]).catch(() => undefined);
-    res.json({ bundle: await loadDatesBundle(sql, m.workspaceId, userId) });
+    res.json({
+      bundle: await loadDatesBundle(sql, m.workspaceId, userId),
+      ...(await maybeSafeMemories(req, m.workspaceId, userId)),
+    });
   })
 );
 
@@ -1423,16 +1650,23 @@ datesRouter.patch(
     const workspaceId = await tx(async (q) => {
       const m = await requireMembership(userId, null, q);
       const [photo] = await q`
-        SELECT id FROM date_memory_photos
-        WHERE id = ${photoId} AND memory_id = ${id} AND workspace_id = ${m.workspaceId}
-          AND COALESCE(is_safe, false) = false`;
+        SELECT id, COALESCE(is_safe, false) AS is_safe FROM date_memory_photos
+        WHERE id = ${photoId} AND memory_id = ${id} AND workspace_id = ${m.workspaceId}`;
       if (!photo) throw new HttpError(404, 'Photo not found.', 'not_found');
-      await q`UPDATE date_memories SET cover_photo_id = ${photoId}, updated_at = now() WHERE id = ${id}`;
+      if (photo.is_safe) {
+        requireSafeToken(req, m.workspaceId, userId);
+        await q`UPDATE date_memories SET safe_cover_photo_id = ${photoId}, updated_at = now() WHERE id = ${id}`;
+      } else {
+        await q`UPDATE date_memories SET cover_photo_id = ${photoId}, updated_at = now() WHERE id = ${id}`;
+      }
       await bumpWorkspace(q, m.workspaceId);
       return m.workspaceId;
     });
 
-    res.json({ bundle: await loadDatesBundle(sql, workspaceId, userId) });
+    res.json({
+      bundle: await loadDatesBundle(sql, workspaceId, userId),
+      ...(await maybeSafeMemories(req, workspaceId, userId)),
+    });
   })
 );
 
@@ -1453,14 +1687,23 @@ datesRouter.delete(
 
       const memoryId = photo.memory_id as string;
       await q`DELETE FROM date_memory_photos WHERE id = ${photoId}`;
-      const [mem] = await q`SELECT cover_photo_id FROM date_memories WHERE id = ${memoryId}`;
-      if (mem && mem.cover_photo_id === null) {
+      const [mem] = await q`SELECT cover_photo_id, safe_cover_photo_id FROM date_memories WHERE id = ${memoryId}`;
+      if (mem && !photo.is_safe && mem.cover_photo_id === null) {
         const [nextPhoto] = await q`
           SELECT id FROM date_memory_photos
           WHERE memory_id = ${memoryId} AND COALESCE(is_safe, false) = false
           ORDER BY sort_order ASC, created_at ASC LIMIT 1`;
         if (nextPhoto) {
           await q`UPDATE date_memories SET cover_photo_id = ${nextPhoto.id}, updated_at = now() WHERE id = ${memoryId}`;
+        }
+      }
+      if (mem && photo.is_safe && mem.safe_cover_photo_id === null) {
+        const [nextSafe] = await q`
+          SELECT id FROM date_memory_photos
+          WHERE memory_id = ${memoryId} AND COALESCE(is_safe, false) = true
+          ORDER BY sort_order ASC, created_at ASC LIMIT 1`;
+        if (nextSafe) {
+          await q`UPDATE date_memories SET safe_cover_photo_id = ${nextSafe.id}, updated_at = now() WHERE id = ${memoryId}`;
         }
       }
       await bumpWorkspace(q, m.workspaceId);
@@ -1484,7 +1727,10 @@ datesRouter.delete(
       });
     }
 
-    res.json({ bundle: await loadDatesBundle(sql, outcome.workspaceId, userId) });
+    res.json({
+      bundle: await loadDatesBundle(sql, outcome.workspaceId, userId),
+      ...(await maybeSafeMemories(req, outcome.workspaceId, userId)),
+    });
   })
 );
 
@@ -1497,17 +1743,24 @@ datesRouter.patch(
 
     const workspaceId = await tx(async (q) => {
       const m = await requireMembership(userId, null, q);
-      const [updated] = await q`
+      const [photo] = await q`
+        SELECT id, COALESCE(is_safe, false) AS is_safe FROM date_memory_photos
+        WHERE id = ${photoId} AND workspace_id = ${m.workspaceId}`;
+      if (!photo) throw new HttpError(404, 'Photo not found.', 'not_found');
+      if (photo.is_safe) requireSafeToken(req, m.workspaceId, userId);
+
+      await q`
         UPDATE date_memory_photos
         SET caption = ${b.caption}, updated_at = now()
-        WHERE id = ${photoId} AND workspace_id = ${m.workspaceId}
-        RETURNING id`;
-      if (!updated) throw new HttpError(404, 'Photo not found.', 'not_found');
+        WHERE id = ${photoId} AND workspace_id = ${m.workspaceId}`;
       await bumpWorkspace(q, m.workspaceId);
       return m.workspaceId;
     });
 
-    res.json({ bundle: await loadDatesBundle(sql, workspaceId, userId) });
+    res.json({
+      bundle: await loadDatesBundle(sql, workspaceId, userId),
+      ...(await maybeSafeMemories(req, workspaceId, userId)),
+    });
   })
 );
 
@@ -1535,7 +1788,10 @@ datesRouter.patch(
       return m.workspaceId;
     });
 
-    res.json({ bundle: await loadDatesBundle(sql, workspaceId, userId) });
+    res.json({
+      bundle: await loadDatesBundle(sql, workspaceId, userId),
+      ...(await maybeSafeMemories(req, workspaceId, userId)),
+    });
   })
 );
 
@@ -1695,7 +1951,7 @@ datesRouter.post(
 
     const [photo] = await sql`
       SELECT p.id, p.memory_id, p.drive_file_id, COALESCE(p.is_safe, false) AS is_safe,
-             m.title AS memory_title, m.memory_date, m.drive_folder_id, m.safe_drive_folder_id, m.cover_photo_id
+             m.title AS memory_title, m.memory_date, m.drive_folder_id, m.safe_drive_folder_id, m.cover_photo_id, m.safe_cover_photo_id
       FROM date_memory_photos p
       JOIN date_memories m ON m.id = p.memory_id
       WHERE p.id = ${photoId} AND p.workspace_id = ${m.workspaceId}`;
@@ -1716,17 +1972,15 @@ datesRouter.post(
     }
 
     const memoryId = photo.memory_id as string;
-    const memoryFolderId = await ensureMemoryDriveFolder(
+    const { memoryFolderId, safeFolderId } = await ensureMemorySafeDriveFolder(
       sql,
       m.workspaceId,
       memoryId,
       (photo.memory_title as string) || 'Untitled Memory',
       ymd(photo.memory_date)!,
-      (photo.drive_folder_id as string | null) ?? null
+      (photo.drive_folder_id as string | null) ?? null,
+      (photo.safe_drive_folder_id as string | null) ?? null
     );
-    if (!memoryFolderId) {
-      throw new HttpError(409, 'Connect your shared Google Drive in Settings first.', 'drive_not_connected');
-    }
 
     const fileMeta = await withDriveSessionRetry(m.workspaceId, (token) =>
       driveDriver().getFileMeta(token, photo.drive_file_id as string)
@@ -1736,31 +1990,11 @@ datesRouter.post(
     }
 
     if (b.inSafe) {
-      let safeFolderId = (photo.safe_drive_folder_id as string | null) ?? null;
-      if (safeFolderId) {
-        const safeMeta = await withDriveSessionRetry(m.workspaceId, (token) =>
-          driveDriver().getFileMeta(token, safeFolderId!)
-        ).catch(() => null);
-        if (!safeMeta || safeMeta.trashed || !safeMeta.parents.includes(memoryFolderId)) {
-          safeFolderId = null;
-        }
-      }
-      if (!safeFolderId) {
-        safeFolderId = await withWorkspaceDriveLock(`memory-safe-folder:${memoryId}`, async () => {
-          const [cur] = await sql`SELECT safe_drive_folder_id FROM date_memories WHERE id = ${memoryId}`;
-          if (cur?.safe_drive_folder_id) return cur.safe_drive_folder_id as string;
-          const folderId = await withDriveSessionRetry(m.workspaceId, (token) =>
-            driveDriver().ensureFolder(token, 'Safe', memoryFolderId)
-          );
-          await sql`UPDATE date_memories SET safe_drive_folder_id = ${folderId}, updated_at = now() WHERE id = ${memoryId}`;
-          return folderId;
-        });
-      }
       if (!fileMeta.parents.includes(safeFolderId)) {
         const removeParents = fileMeta.parents.filter((p) => p !== safeFolderId).join(',') || undefined;
         await withDriveSessionRetry(m.workspaceId, (token) =>
           driveDriver().renameOrMoveFolder(token, photo.drive_file_id as string, {
-            addParentId: safeFolderId!,
+            addParentId: safeFolderId,
             removeParentId: removeParents,
           })
         );
@@ -1782,18 +2016,36 @@ datesRouter.post(
             safe_moved_at = ${b.inSafe ? new Date() : null},
             updated_at = now()
         WHERE id = ${photoId} AND workspace_id = ${m.workspaceId}`;
-      if (b.inSafe && photo.cover_photo_id === photoId) {
-        const [nextPublic] = await q`
-          SELECT id FROM date_memory_photos
-          WHERE memory_id = ${memoryId} AND id <> ${photoId} AND COALESCE(is_safe, false) = false
-          ORDER BY sort_order ASC, created_at ASC LIMIT 1`;
-        await q`
-          UPDATE date_memories SET cover_photo_id = ${nextPublic?.id ?? null}, updated_at = now()
-          WHERE id = ${memoryId}`;
-      } else if (!b.inSafe && !photo.cover_photo_id) {
-        await q`
-          UPDATE date_memories SET cover_photo_id = ${photoId}, updated_at = now()
-          WHERE id = ${memoryId}`;
+      if (b.inSafe) {
+        if (photo.cover_photo_id === photoId) {
+          const [nextPublic] = await q`
+            SELECT id FROM date_memory_photos
+            WHERE memory_id = ${memoryId} AND id <> ${photoId} AND COALESCE(is_safe, false) = false
+            ORDER BY sort_order ASC, created_at ASC LIMIT 1`;
+          await q`
+            UPDATE date_memories SET cover_photo_id = ${nextPublic?.id ?? null}, updated_at = now()
+            WHERE id = ${memoryId}`;
+        }
+        if (!photo.safe_cover_photo_id) {
+          await q`
+            UPDATE date_memories SET safe_cover_photo_id = ${photoId}, updated_at = now()
+            WHERE id = ${memoryId}`;
+        }
+      } else {
+        if (!photo.cover_photo_id) {
+          await q`
+            UPDATE date_memories SET cover_photo_id = ${photoId}, updated_at = now()
+            WHERE id = ${memoryId}`;
+        }
+        if (photo.safe_cover_photo_id === photoId) {
+          const [nextSafe] = await q`
+            SELECT id FROM date_memory_photos
+            WHERE memory_id = ${memoryId} AND id <> ${photoId} AND COALESCE(is_safe, false) = true
+            ORDER BY sort_order ASC, created_at ASC LIMIT 1`;
+          await q`
+            UPDATE date_memories SET safe_cover_photo_id = ${nextSafe?.id ?? null}, updated_at = now()
+            WHERE id = ${memoryId}`;
+        }
       }
       await bumpWorkspace(q, m.workspaceId);
     });
@@ -2323,7 +2575,10 @@ datesRouter.patch(
       return m.workspaceId;
     });
 
-    res.json({ bundle: await loadDatesBundle(sql, workspaceId, userId) });
+    res.json({
+      bundle: await loadDatesBundle(sql, workspaceId, userId),
+      ...(await maybeSafeMemories(req, workspaceId, userId)),
+    });
   })
 );
 

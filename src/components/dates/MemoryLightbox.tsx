@@ -2,11 +2,11 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, animate, motion, useMotionValue } from 'motion/react';
-import { ArrowLeft, ChevronLeft, ChevronRight, ExternalLink, Pencil, Trash2 } from 'lucide-react';
+import { ArrowLeft, ChevronLeft, ChevronRight, ExternalLink, FolderOutput, Pencil, Trash2 } from 'lucide-react';
 import { api } from '../../services/apiClient';
 import { useBackLayer } from '../../design/backStack';
 import { rubberBandOffset, spring } from '../../design/motion';
-import type { DateMemoryPhotoDoc, DatesBundle } from '../../types';
+import type { DateMemoryDoc, DateMemoryPhotoDoc, DatesBundle } from '../../types';
 import { AnimatedCheck, HoldToConfirmButton, IconMorph, useToast } from '../ui';
 import { DrivePhotoImg } from './DrivePhotoImg';
 import { PhotoEditorSheet } from './PhotoEditorSheet';
@@ -17,10 +17,13 @@ interface MemoryLightboxProps {
   open: boolean;
   coverPhotoId: string | null;
   driveFolderUrl: string | null;
+  safeToken?: string;
   onClose: () => void;
   onSetCover: (photoId: string) => void;
   onDeletePhoto: (photoId: string, permanent?: boolean) => void;
   onBundleChange?: (bundle: DatesBundle) => void;
+  onSafeMemoriesChange?: (memories: DateMemoryDoc[]) => void;
+  onMoveOutOfSafe?: (photoId: string) => Promise<void> | void;
 }
 
 export const MemoryLightbox: React.FC<MemoryLightboxProps> = ({
@@ -29,10 +32,13 @@ export const MemoryLightbox: React.FC<MemoryLightboxProps> = ({
   open,
   coverPhotoId,
   driveFolderUrl,
+  safeToken,
   onClose,
   onSetCover,
   onDeletePhoto,
   onBundleChange,
+  onSafeMemoriesChange,
+  onMoveOutOfSafe,
 }) => {
   const toast = useToast();
   const [index, setIndex] = useState(initialIndex);
@@ -211,6 +217,7 @@ export const MemoryLightbox: React.FC<MemoryLightboxProps> = ({
                 photoId={current.id}
                 thumbnailUrl={current.thumbnailUrl}
                 preferOriginal
+                safeToken={safeToken}
                 version={current.version}
                 alt={current.fileName}
                 className="max-h-full max-w-full object-contain rounded-xl"
@@ -240,7 +247,12 @@ export const MemoryLightbox: React.FC<MemoryLightboxProps> = ({
                     e.preventDefault();
                     setSavingCaption(true);
                     try {
-                      const next = await api.dates.updatePhotoCaption(current.id, captionDraft.trim());
+                      const next = await api.dates.updatePhotoCaption(
+                        current.id,
+                        captionDraft.trim(),
+                        safeToken,
+                        onSafeMemoriesChange
+                      );
                       onBundleChange(next);
                       setCaptionEditing(false);
                       toast(captionDraft.trim() ? 'Caption saved' : 'Caption cleared');
@@ -299,7 +311,7 @@ export const MemoryLightbox: React.FC<MemoryLightboxProps> = ({
                 onClick={async () => {
                   setLoadingEdit(true);
                   try {
-                    const blob = await api.dates.fetchOriginalBlob(current.id, current.version);
+                    const blob = await api.dates.fetchOriginalBlob(current.id, current.version, safeToken);
                     setEditSource(blob);
                   } catch (err) {
                     toast(err instanceof Error ? err.message : 'Could not load original photo.', 'error');
@@ -311,6 +323,22 @@ export const MemoryLightbox: React.FC<MemoryLightboxProps> = ({
               >
                 <Pencil className="w-3.5 h-3.5" />
                 <span>{loadingEdit ? 'Loading…' : 'Edit'}</span>
+              </button>
+            )}
+
+            {onMoveOutOfSafe && (
+              <button
+                type="button"
+                onClick={async () => {
+                  const pid = current.id;
+                  await onMoveOutOfSafe(pid);
+                  if (photos.length <= 1) onClose();
+                  else setIndex((i) => Math.max(0, i - 1));
+                }}
+                className="h-10 px-4 rounded-full text-xs font-semibold flex items-center gap-1.5 border bg-white text-zinc-950 hover:bg-zinc-200 border-white cursor-pointer"
+              >
+                <FolderOutput className="w-3.5 h-3.5" />
+                <span>Move to Album</span>
               </button>
             )}
 
@@ -400,7 +428,11 @@ export const MemoryLightbox: React.FC<MemoryLightboxProps> = ({
                     width: result.width,
                     height: result.height,
                     thumbnailData: result.thumbnailData,
-                  }
+                  },
+                  undefined,
+                  undefined,
+                  safeToken,
+                  onSafeMemoriesChange
                 );
                 onBundleChange(next);
                 setEditSource(null);

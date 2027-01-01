@@ -1,7 +1,7 @@
 // Memory scrapbook sheet with integrated drag/drop photo uploader, queued preview grid,
 // per-tile progress bars, custom detail fields ("add anything"), and Google Drive sync.
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, ExternalLink, GripVertical, Lock, MapPin, MessageCircle, Pencil, Plus, RotateCcw, Shirt, Trash2, Upload, X } from 'lucide-react';
+import { Check, ExternalLink, FolderOutput, GripVertical, Lock, MapPin, MessageCircle, Pencil, Plus, RotateCcw, Shirt, Trash2, Upload, X } from 'lucide-react';
 import { api } from '../../services/apiClient';
 import { MAX_DATES_UPLOAD_BATCH, useDatesUploadQueue } from '../../state/datesUploadQueue';
 import { formatShortDateLabel, formatTime12h, googleMapsSearchUrl } from '../../../shared/dates';
@@ -71,6 +71,8 @@ interface MemoryDetailSheetProps {
   outfits?: OutfitDoc[];
   wardrobeItems?: WardrobeItemDoc[];
   fitBuilder?: DateFitBuilderConfig;
+  safeToken?: string;
+  onSafeMemoriesChange?: (memories: DateMemoryDoc[]) => void;
   onClose: () => void;
   onBundleChange: (bundle: DatesBundle) => void;
   onOpenSettings: () => void;
@@ -89,6 +91,8 @@ export const MemoryDetailSheet: React.FC<MemoryDetailSheetProps> = ({
   outfits = [],
   wardrobeItems = [],
   fitBuilder,
+  safeToken,
+  onSafeMemoriesChange,
   onClose,
   onBundleChange,
   onOpenSettings,
@@ -210,7 +214,7 @@ export const MemoryDetailSheet: React.FC<MemoryDetailSheetProps> = ({
   const handleCommitPhotoOrder = async (orderedIds: string[]) => {
     if (!memory) return;
     try {
-      const next = await api.dates.reorderPhotos(memory.id, orderedIds);
+      const next = await api.dates.reorderPhotos(memory.id, orderedIds, safeToken, onSafeMemoriesChange);
       onBundleChange(next);
       toast('Photo order updated');
     } catch (err) {
@@ -334,6 +338,9 @@ export const MemoryDetailSheet: React.FC<MemoryDetailSheetProps> = ({
         targetLabel: memory.title || 'Memory',
         files: incoming,
         existingPhotos: memory.photos,
+        inSafe: Boolean(safeToken),
+        safeToken,
+        onSafeMemoriesChange,
       });
       toast(`Uploading photos to ${memory.title || 'Memory'} in background`);
     } else {
@@ -392,7 +399,7 @@ export const MemoryDetailSheet: React.FC<MemoryDetailSheetProps> = ({
         customFields: cleanCustom,
       };
       if (memory) {
-        const next = await api.dates.updateMemory(memory.id, payload);
+        const next = await api.dates.updateMemory(memory.id, payload, safeToken, onSafeMemoriesChange);
         onBundleChange(next);
         setEditing(false);
         toast('Memory updated');
@@ -407,6 +414,9 @@ export const MemoryDetailSheet: React.FC<MemoryDetailSheetProps> = ({
               targetLabel: payload.title,
               files: draftPhotos.map((d) => d.file),
               coverIdx: queuedCoverIdx,
+              inSafe: Boolean(safeToken),
+              safeToken,
+              onSafeMemoriesChange,
             });
             toast(`Memory saved — uploading ${draftPhotos.length} photo${draftPhotos.length === 1 ? '' : 's'} in background`);
           } else {
@@ -427,7 +437,7 @@ export const MemoryDetailSheet: React.FC<MemoryDetailSheetProps> = ({
   const handleSetCover = async (photoId: string) => {
     if (!memory) return;
     try {
-      const next = await api.dates.setMemoryCover(memory.id, photoId);
+      const next = await api.dates.setMemoryCover(memory.id, photoId, safeToken, onSafeMemoriesChange);
       onBundleChange(next);
       toast('Cover photo updated');
     } catch (err) {
@@ -437,7 +447,7 @@ export const MemoryDetailSheet: React.FC<MemoryDetailSheetProps> = ({
 
   const handleDeletePhoto = async (photoId: string, permanent = false) => {
     try {
-      const next = await api.dates.deletePhoto(photoId, permanent);
+      const next = await api.dates.deletePhoto(photoId, permanent, safeToken, onSafeMemoriesChange);
       onBundleChange(next);
       toast(permanent ? 'Photo deleted permanently' : 'Photo moved to Drive Trash');
     } catch (err) {
@@ -449,7 +459,7 @@ export const MemoryDetailSheet: React.FC<MemoryDetailSheetProps> = ({
     if (!memory) return;
     setSaving(true);
     try {
-      const next = await api.dates.deleteMemory(memory.id, permanent);
+      const next = await api.dates.deleteMemory(memory.id, permanent, safeToken, onSafeMemoriesChange);
       onBundleChange(next);
       toast(permanent ? 'Memory deleted permanently' : 'Memory moved to Drive Trash');
       onClose();
@@ -1018,6 +1028,7 @@ export const MemoryDetailSheet: React.FC<MemoryDetailSheetProps> = ({
                           <DrivePhotoImg
                             photoId={photo.id}
                             thumbnailUrl={photo.thumbnailUrl}
+                            safeToken={safeToken}
                             version={photo.version}
                             alt={photo.fileName}
                             onDimensions={(w, h) => {
@@ -1251,12 +1262,17 @@ export const MemoryDetailSheet: React.FC<MemoryDetailSheetProps> = ({
                               onClick={async () => {
                                 setRemovingFitKey(fitKey);
                                 try {
-                                  const next = await api.dates.linkMemoryOutfit(memory.id, {
-                                    outfitId: null,
-                                    forUserId: doc.userId,
-                                    mode: 'remove',
-                                    replaceOutfitId: doc.outfitId,
-                                  });
+                                  const next = await api.dates.linkMemoryOutfit(
+                                    memory.id,
+                                    {
+                                      outfitId: null,
+                                      forUserId: doc.userId,
+                                      mode: 'remove',
+                                      replaceOutfitId: doc.outfitId,
+                                    },
+                                    safeToken,
+                                    onSafeMemoriesChange
+                                  );
                                   onBundleChange(next);
                                   toast('Removed outfit from memory');
                                 } catch (err) {
@@ -1340,10 +1356,32 @@ export const MemoryDetailSheet: React.FC<MemoryDetailSheetProps> = ({
         open={lightboxIdx !== null && Boolean(memory)}
         coverPhotoId={memory?.coverPhotoId ?? null}
         driveFolderUrl={memory?.driveFolderUrl ?? null}
+        safeToken={safeToken}
         onClose={() => setLightboxIdx(null)}
         onSetCover={(pid) => void handleSetCover(pid)}
         onDeletePhoto={(pid, permanent) => void handleDeletePhoto(pid, permanent)}
         onBundleChange={onBundleChange}
+        onSafeMemoriesChange={onSafeMemoriesChange}
+        onMoveOutOfSafe={
+          safeToken
+            ? async (pid) => {
+                try {
+                  const res = await api.dates.movePhotoSafe(pid, false, safeToken);
+                  onBundleChange(res.bundle);
+                  if (res.safeMemories) {
+                    onSafeMemoriesChange?.(res.safeMemories);
+                    if (memory && !res.safeMemories.some((m) => m.id === memory.id)) {
+                      setLightboxIdx(null);
+                      onClose();
+                    }
+                  }
+                  toast('Moved back to album');
+                } catch (err) {
+                  toast(err instanceof Error ? err.message : 'Could not move photo back.', 'error');
+                }
+              }
+            : undefined
+        }
       />
 
       <PhotoEditorSheet
@@ -1391,6 +1429,8 @@ export const MemoryDetailSheet: React.FC<MemoryDetailSheetProps> = ({
         outfits={outfits}
         items={wardrobeItems}
         fitBuilder={fitBuilder}
+        safeToken={safeToken}
+        onSafeMemoriesChange={onSafeMemoriesChange}
         onClose={() => setFitPicker(null)}
         onBundleChange={onBundleChange}
       />
@@ -1401,8 +1441,12 @@ export const MemoryDetailSheet: React.FC<MemoryDetailSheetProps> = ({
           if (!movingToSafe) setSafeCandidate(null);
         }}
         dismissible={!movingToSafe}
-        title="Move photo to Safe?"
-        description="Hides this photo from your album and moves it into a Safe subfolder in Google Drive."
+        title={safeToken ? 'Move back to Album?' : 'Move photo to Safe?'}
+        description={
+          safeToken
+            ? 'Returns this photo to its regular Memory album and moves it out of Drive Safe.'
+            : 'Hides this photo from your album and moves it into a Safe subfolder in Google Drive.'
+        }
         footer={
           <div className="grid grid-cols-2 gap-2">
             <Button
@@ -1418,19 +1462,41 @@ export const MemoryDetailSheet: React.FC<MemoryDetailSheetProps> = ({
                 if (!safeCandidate) return;
                 setMovingToSafe(true);
                 try {
-                  const res = await api.dates.movePhotoSafe(safeCandidate.id, true);
-                  onBundleChange(res.bundle);
-                  setSafeCandidate(null);
-                  toast('Moved to Safe');
+                  if (safeToken) {
+                    const res = await api.dates.movePhotoSafe(safeCandidate.id, false, safeToken);
+                    onBundleChange(res.bundle);
+                    if (res.safeMemories) {
+                      onSafeMemoriesChange?.(res.safeMemories);
+                      if (memory && !res.safeMemories.some((m) => m.id === memory.id)) {
+                        onClose();
+                      }
+                    }
+                    setSafeCandidate(null);
+                    toast('Moved back to album');
+                  } else {
+                    const res = await api.dates.movePhotoSafe(safeCandidate.id, true);
+                    onBundleChange(res.bundle);
+                    setSafeCandidate(null);
+                    toast('Moved to Safe');
+                  }
                 } catch (err) {
-                  toast(err instanceof Error ? err.message : 'Could not move photo to Safe.', 'error');
+                  toast(err instanceof Error ? err.message : 'Could not update Safe status.', 'error');
                 } finally {
                   setMovingToSafe(false);
                 }
               }}
             >
-              <Lock className="w-3.5 h-3.5 mr-1.5" />
-              Move to Safe
+              {safeToken ? (
+                <>
+                  <FolderOutput className="w-3.5 h-3.5 mr-1.5" />
+                  Move back
+                </>
+              ) : (
+                <>
+                  <Lock className="w-3.5 h-3.5 mr-1.5" />
+                  Move to Safe
+                </>
+              )}
             </Button>
           </div>
         }
@@ -1441,6 +1507,7 @@ export const MemoryDetailSheet: React.FC<MemoryDetailSheetProps> = ({
               <DrivePhotoImg
                 photoId={safeCandidate.id}
                 thumbnailUrl={safeCandidate.thumbnailUrl}
+                safeToken={safeToken}
                 version={safeCandidate.version}
                 alt={safeCandidate.fileName}
                 className="w-full h-full object-cover"
@@ -1449,7 +1516,7 @@ export const MemoryDetailSheet: React.FC<MemoryDetailSheetProps> = ({
             <div className="min-w-0">
               <p className="text-xs font-semibold text-white truncate">{safeCandidate.fileName}</p>
               <p className="text-[11px] text-zinc-400 truncate">
-                Hidden from Memories &amp; moved to Drive / Safe
+                {safeToken ? 'Moves back to main Memory album' : 'Hidden from Memories & moved to Drive / Safe'}
               </p>
             </div>
           </div>

@@ -3,7 +3,7 @@
 // the updated DatesBundle lands so completed photos never appear twice at 100%.
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../services/apiClient';
-import type { DatesBundle } from '../types';
+import type { DateMemoryDoc, DatesBundle } from '../types';
 import {
   clearBgTaskNotification,
   finishBgTaskNotification,
@@ -29,6 +29,9 @@ export interface DatesUploadItem {
   pct: number;
   error: string | null;
   makeCover: boolean;
+  inSafe?: boolean;
+  safeToken?: string;
+  onSafeMemoriesChange?: (memories: DateMemoryDoc[]) => void;
 }
 
 interface EnqueueInput {
@@ -38,6 +41,9 @@ interface EnqueueInput {
   files: File[];
   coverIdx?: number | null;
   existingPhotos?: ReadonlyArray<{ fileName: string; byteSize: number }>;
+  inSafe?: boolean;
+  safeToken?: string;
+  onSafeMemoriesChange?: (memories: DateMemoryDoc[]) => void;
 }
 
 interface DatesUploadContextValue {
@@ -202,20 +208,27 @@ export const DatesUploadProvider: React.FC<{
           try {
             const result = await api.dates.uploadPhotoToDriveDetailed(
               next.file,
-              { targetType: next.targetType, targetId: next.targetId },
+              { targetType: next.targetType, targetId: next.targetId, inSafe: next.inSafe },
               (pct) => {
                 applyItems((prev) => prev.map((p) => (p.localId === next.localId ? { ...p, pct } : p)));
                 emitBgUploadProgress(false);
               },
-              controller.signal
+              controller.signal,
+              next.safeToken
             );
 
             if (!itemsRef.current.some((it) => it.localId === next.localId)) continue;
 
             let finalBundle = result.bundle;
+            if (result.safeMemories) next.onSafeMemoriesChange?.(result.safeMemories);
             if (next.makeCover && next.targetType === 'memory' && result.uploadedPhotoId) {
               try {
-                finalBundle = await api.dates.setMemoryCover(next.targetId, result.uploadedPhotoId);
+                finalBundle = await api.dates.setMemoryCover(
+                  next.targetId,
+                  result.uploadedPhotoId,
+                  next.safeToken,
+                  next.onSafeMemoriesChange
+                );
               } catch {
                 // Non-fatal: uploaded photo is still safely attached to memory
               }
@@ -285,7 +298,17 @@ export const DatesUploadProvider: React.FC<{
   }, [applyItems, pump]);
 
   const enqueueUploads = useCallback(
-    ({ targetType, targetId, targetLabel, files, coverIdx = null, existingPhotos = [] }: EnqueueInput) => {
+    ({
+      targetType,
+      targetId,
+      targetLabel,
+      files,
+      coverIdx = null,
+      existingPhotos = [],
+      inSafe = false,
+      safeToken,
+      onSafeMemoriesChange,
+    }: EnqueueInput) => {
       const imagesOnly = files.filter((f) => f.type.startsWith('image/') || !f.type);
       const seenKeys = new Set<string>([
         ...existingPhotos.map((p) => `${p.fileName.toLowerCase()}::${p.byteSize}`),
@@ -344,6 +367,9 @@ export const DatesUploadProvider: React.FC<{
         pct: 0,
         error: null,
         makeCover: coverIdx === idx,
+        inSafe,
+        safeToken,
+        onSafeMemoriesChange,
       });
 
       const entries = clean.map(makeEntry);

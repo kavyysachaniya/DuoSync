@@ -611,53 +611,158 @@ export const api = {
     ) => request<{ id: string; bundle: DatesBundle }>('POST', '/api/dates/memories', d),
     updateMemory: (
       id: string,
-      d: Partial<Pick<DateMemoryDoc, 'title' | 'memoryDate' | 'memoryTime' | 'venue' | 'whereWent' | 'description' | 'moments' | 'customFields'>>
-    ) => request<{ bundle: DatesBundle }>('PATCH', `/api/dates/memories/${id}`, d).then((r) => r.bundle),
-    deleteMemory: (id: string, permanent = false) =>
-      request<{ bundle: DatesBundle }>(
+      d: Partial<Pick<DateMemoryDoc, 'title' | 'memoryDate' | 'memoryTime' | 'venue' | 'whereWent' | 'description' | 'moments' | 'customFields'>>,
+      safeToken?: string,
+      onSafeMemories?: (memories: DateMemoryDoc[]) => void
+    ) =>
+      request<{ bundle: DatesBundle; safeMemories?: DateMemoryDoc[] }>(
+        'PATCH',
+        `/api/dates/memories/${id}`,
+        d,
+        safeToken ? { 'X-Safe-Token': safeToken } : undefined
+      ).then((r) => {
+        if (r.safeMemories) onSafeMemories?.(r.safeMemories);
+        return r.bundle;
+      }),
+    deleteMemory: (
+      id: string,
+      permanent = false,
+      safeToken?: string,
+      onSafeMemories?: (memories: DateMemoryDoc[]) => void
+    ) =>
+      request<{ bundle: DatesBundle; safeMemories?: DateMemoryDoc[] }>(
         'DELETE',
-        `/api/dates/memories/${id}${permanent ? '?permanent=true' : ''}`
-      ).then((r) => r.bundle),
-    initPhotoUpload: (d: { targetType: 'memory' | 'idea'; targetId: string; fileName: string; mimeType: string }) =>
-      request<{ uploadUrl: string; folderId: string }>('POST', '/api/dates/photos/upload-init', d),
-    completePhotoUpload: (d: {
-      targetType: 'memory' | 'idea';
-      targetId: string;
-      driveFileId: string;
-      fileName: string;
-      mimeType: string;
-      byteSize: number;
-      width?: number | null;
-      height?: number | null;
-      thumbnailData?: string | null;
-    }) => request<{ uploadedPhotoId: string | null; bundle: DatesBundle }>('POST', '/api/dates/photos/upload-complete', d),
-    initPhotoReplace: (d: { targetType: 'memory' | 'idea'; targetId: string; mimeType: string }) =>
-      request<{ uploadUrl: string; driveFileId: string }>('POST', '/api/dates/photos/replace-init', d),
-    completePhotoReplace: (d: {
-      targetType: 'memory' | 'idea';
-      targetId: string;
-      driveFileId: string;
-      mimeType: string;
-      byteSize: number;
-      width?: number | null;
-      height?: number | null;
-      thumbnailData?: string | null;
-    }) => request<{ bundle: DatesBundle }>('POST', '/api/dates/photos/replace-complete', d).then((r) => r.bundle),
-    setMemoryCover: (memoryId: string, photoId: string) =>
-      request<{ bundle: DatesBundle }>('PATCH', `/api/dates/memories/${memoryId}/cover`, { photoId }).then((r) => r.bundle),
-    updatePhotoCaption: (photoId: string, caption: string) =>
-      request<{ bundle: DatesBundle }>('PATCH', `/api/dates/photos/${photoId}`, { caption }).then((r) => r.bundle),
-    reorderPhotos: (memoryId: string, orderedIds: string[]) =>
-      request<{ bundle: DatesBundle }>('PATCH', `/api/dates/memories/${memoryId}/photos/reorder`, { orderedIds }).then(
-        (r) => r.bundle
+        `/api/dates/memories/${id}${permanent ? '?permanent=true' : ''}`,
+        undefined,
+        safeToken ? { 'X-Safe-Token': safeToken } : undefined
+      ).then((r) => {
+        if (r.safeMemories) onSafeMemories?.(r.safeMemories);
+        return r.bundle;
+      }),
+    initPhotoUpload: (
+      d: { targetType: 'memory' | 'idea'; targetId: string; fileName: string; mimeType: string; inSafe?: boolean },
+      safeToken?: string
+    ) =>
+      request<{ uploadUrl: string; folderId: string }>(
+        'POST',
+        '/api/dates/photos/upload-init',
+        d,
+        safeToken ? { 'X-Safe-Token': safeToken } : undefined
       ),
-    deletePhoto: (photoId: string, permanent = false, safeToken?: string) =>
-      request<{ bundle: DatesBundle }>(
+    completePhotoUpload: (
+      d: {
+        targetType: 'memory' | 'idea';
+        targetId: string;
+        driveFileId: string;
+        fileName: string;
+        mimeType: string;
+        byteSize: number;
+        width?: number | null;
+        height?: number | null;
+        thumbnailData?: string | null;
+        inSafe?: boolean;
+      },
+      safeToken?: string
+    ) =>
+      request<{ uploadedPhotoId: string | null; bundle: DatesBundle; safeMemories?: DateMemoryDoc[] }>(
+        'POST',
+        '/api/dates/photos/upload-complete',
+        d,
+        safeToken ? { 'X-Safe-Token': safeToken } : undefined
+      ),
+    initPhotoReplace: (
+      d: { targetType: 'memory' | 'idea'; targetId: string; mimeType: string },
+      safeToken?: string
+    ) =>
+      request<{ uploadUrl: string; driveFileId: string }>(
+        'POST',
+        '/api/dates/photos/replace-init',
+        d,
+        safeToken ? { 'X-Safe-Token': safeToken } : undefined
+      ),
+    completePhotoReplace: (
+      d: {
+        targetType: 'memory' | 'idea';
+        targetId: string;
+        driveFileId: string;
+        mimeType: string;
+        byteSize: number;
+        width?: number | null;
+        height?: number | null;
+        thumbnailData?: string | null;
+      },
+      safeToken?: string,
+      onSafeMemories?: (memories: DateMemoryDoc[]) => void
+    ) =>
+      request<{ bundle: DatesBundle; safeMemories?: DateMemoryDoc[] }>(
+        'POST',
+        '/api/dates/photos/replace-complete',
+        d,
+        safeToken ? { 'X-Safe-Token': safeToken } : undefined
+      ).then((r) => {
+        if (r.safeMemories) onSafeMemories?.(r.safeMemories);
+        return r.bundle;
+      }),
+    setMemoryCover: (
+      memoryId: string,
+      photoId: string,
+      safeToken?: string,
+      onSafeMemories?: (memories: DateMemoryDoc[]) => void
+    ) =>
+      request<{ bundle: DatesBundle; safeMemories?: DateMemoryDoc[] }>(
+        'PATCH',
+        `/api/dates/memories/${memoryId}/cover`,
+        { photoId },
+        safeToken ? { 'X-Safe-Token': safeToken } : undefined
+      ).then((r) => {
+        if (r.safeMemories) onSafeMemories?.(r.safeMemories);
+        return r.bundle;
+      }),
+    updatePhotoCaption: (
+      photoId: string,
+      caption: string,
+      safeToken?: string,
+      onSafeMemories?: (memories: DateMemoryDoc[]) => void
+    ) =>
+      request<{ bundle: DatesBundle; safeMemories?: DateMemoryDoc[] }>(
+        'PATCH',
+        `/api/dates/photos/${photoId}`,
+        { caption },
+        safeToken ? { 'X-Safe-Token': safeToken } : undefined
+      ).then((r) => {
+        if (r.safeMemories) onSafeMemories?.(r.safeMemories);
+        return r.bundle;
+      }),
+    reorderPhotos: (
+      memoryId: string,
+      orderedIds: string[],
+      safeToken?: string,
+      onSafeMemories?: (memories: DateMemoryDoc[]) => void
+    ) =>
+      request<{ bundle: DatesBundle; safeMemories?: DateMemoryDoc[] }>(
+        'PATCH',
+        `/api/dates/memories/${memoryId}/photos/reorder`,
+        { orderedIds },
+        safeToken ? { 'X-Safe-Token': safeToken } : undefined
+      ).then((r) => {
+        if (r.safeMemories) onSafeMemories?.(r.safeMemories);
+        return r.bundle;
+      }),
+    deletePhoto: (
+      photoId: string,
+      permanent = false,
+      safeToken?: string,
+      onSafeMemories?: (memories: DateMemoryDoc[]) => void
+    ) =>
+      request<{ bundle: DatesBundle; safeMemories?: DateMemoryDoc[] }>(
         'DELETE',
         `/api/dates/photos/${photoId}${permanent ? '?permanent=true' : ''}`,
         undefined,
         safeToken ? { 'X-Safe-Token': safeToken } : undefined
-      ).then((r) => r.bundle),
+      ).then((r) => {
+        if (r.safeMemories) onSafeMemories?.(r.safeMemories);
+        return r.bundle;
+      }),
     fetchOriginalBlob: async (photoId: string, version?: number, safeToken?: string) => {
       const qs = version != null ? `?v=${encodeURIComponent(String(version))}` : '';
       const res = await authorizedRaw(
@@ -694,10 +799,11 @@ export const api = {
       ),
     uploadPhotoToDriveDetailed: async (
       file: File,
-      target: { targetType: 'memory' | 'idea'; targetId: string },
+      target: { targetType: 'memory' | 'idea'; targetId: string; inSafe?: boolean },
       onProgress?: (pct: number) => void,
-      signal?: AbortSignal
-    ): Promise<{ uploadedPhotoId: string | null; bundle: DatesBundle }> => {
+      signal?: AbortSignal,
+      safeToken?: string
+    ): Promise<{ uploadedPhotoId: string | null; bundle: DatesBundle; safeMemories?: DateMemoryDoc[] }> => {
       if (signal?.aborted) throw new Error('Upload cancelled.');
       onProgress?.(5);
       const safeRaster = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif', 'image/gif']);
@@ -707,12 +813,16 @@ export const api = {
       const mimeType = file.type && file.type.startsWith('image/') ? file.type : 'image/jpeg';
       const { thumbnailData, width, height } = await buildClientThumbnail(file);
       if (signal?.aborted) throw new Error('Upload cancelled.');
-      const { uploadUrl } = await api.dates.initPhotoUpload({
-        targetType: target.targetType,
-        targetId: target.targetId,
-        fileName: file.name || `photo-${Date.now()}.jpg`,
-        mimeType,
-      });
+      const { uploadUrl } = await api.dates.initPhotoUpload(
+        {
+          targetType: target.targetType,
+          targetId: target.targetId,
+          fileName: file.name || `photo-${Date.now()}.jpg`,
+          mimeType,
+          inSafe: target.inSafe,
+        },
+        safeToken
+      );
       if (signal?.aborted) throw new Error('Upload cancelled.');
       onProgress?.(15);
       const uploaded = await new Promise<{ id: string; size?: string; mimeType?: string }>((resolve, reject) => {
@@ -766,17 +876,21 @@ export const api = {
       });
       if (signal?.aborted) throw new Error('Upload cancelled.');
       onProgress?.(95);
-      const result = await api.dates.completePhotoUpload({
-        targetType: target.targetType,
-        targetId: target.targetId,
-        driveFileId: uploaded.id,
-        fileName: file.name || `photo-${Date.now()}.jpg`,
-        mimeType: mimeType || uploaded.mimeType || 'image/jpeg',
-        byteSize: file.size || Number(uploaded.size || 0),
-        width,
-        height,
-        thumbnailData,
-      });
+      const result = await api.dates.completePhotoUpload(
+        {
+          targetType: target.targetType,
+          targetId: target.targetId,
+          driveFileId: uploaded.id,
+          fileName: file.name || `photo-${Date.now()}.jpg`,
+          mimeType: mimeType || uploaded.mimeType || 'image/jpeg',
+          byteSize: file.size || Number(uploaded.size || 0),
+          width,
+          height,
+          thumbnailData,
+          inSafe: target.inSafe,
+        },
+        safeToken
+      );
       onProgress?.(100);
       return result;
     },
@@ -785,15 +899,20 @@ export const api = {
       target: { targetType: 'memory' | 'idea'; targetId: string },
       meta: { mimeType: string; width: number; height: number; thumbnailData: string | null },
       onProgress?: (pct: number) => void,
-      signal?: AbortSignal
+      signal?: AbortSignal,
+      safeToken?: string,
+      onSafeMemories?: (memories: DateMemoryDoc[]) => void
     ): Promise<DatesBundle> => {
       if (signal?.aborted) throw new Error('Photo update cancelled.');
       onProgress?.(10);
-      const { uploadUrl, driveFileId } = await api.dates.initPhotoReplace({
-        targetType: target.targetType,
-        targetId: target.targetId,
-        mimeType: meta.mimeType,
-      });
+      const { uploadUrl, driveFileId } = await api.dates.initPhotoReplace(
+        {
+          targetType: target.targetType,
+          targetId: target.targetId,
+          mimeType: meta.mimeType,
+        },
+        safeToken
+      );
       if (signal?.aborted) throw new Error('Photo update cancelled.');
       onProgress?.(20);
       const updated = await new Promise<{ id?: string; size?: string; mimeType?: string }>((resolve, reject) => {
@@ -842,16 +961,20 @@ export const api = {
       });
       if (signal?.aborted) throw new Error('Photo update cancelled.');
       onProgress?.(95);
-      const bundle = await api.dates.completePhotoReplace({
-        targetType: target.targetType,
-        targetId: target.targetId,
-        driveFileId: updated.id || driveFileId,
-        mimeType: meta.mimeType || updated.mimeType || 'image/jpeg',
-        byteSize: blob.size || Number(updated.size || 0),
-        width: meta.width,
-        height: meta.height,
-        thumbnailData: meta.thumbnailData,
-      });
+      const bundle = await api.dates.completePhotoReplace(
+        {
+          targetType: target.targetType,
+          targetId: target.targetId,
+          driveFileId: updated.id || driveFileId,
+          mimeType: meta.mimeType || updated.mimeType || 'image/jpeg',
+          byteSize: blob.size || Number(updated.size || 0),
+          width: meta.width,
+          height: meta.height,
+          thumbnailData: meta.thumbnailData,
+        },
+        safeToken,
+        onSafeMemories
+      );
       onProgress?.(100);
       return bundle;
     },
@@ -898,8 +1021,19 @@ export const api = {
       }).then((r) => r.bundle),
     linkMemoryOutfit: (
       memoryId: string,
-      d: { outfitId: string | null; forUserId?: string; mode?: 'replace' | 'add' | 'remove'; replaceOutfitId?: string }
-    ) => request<{ bundle: DatesBundle }>('PATCH', `/api/dates/memories/${memoryId}/outfit`, d).then((r) => r.bundle),
+      d: { outfitId: string | null; forUserId?: string; mode?: 'replace' | 'add' | 'remove'; replaceOutfitId?: string },
+      safeToken?: string,
+      onSafeMemories?: (memories: DateMemoryDoc[]) => void
+    ) =>
+      request<{ bundle: DatesBundle; safeMemories?: DateMemoryDoc[] }>(
+        'PATCH',
+        `/api/dates/memories/${memoryId}/outfit`,
+        d,
+        safeToken ? { 'X-Safe-Token': safeToken } : undefined
+      ).then((r) => {
+        if (r.safeMemories) onSafeMemories?.(r.safeMemories);
+        return r.bundle;
+      }),
     openEntryChat: (entryType: 'upcoming' | 'memory' | 'idea', id: string) =>
       request<{ threadId: string }>('POST', `/api/dates/chat/${entryType}/${id}`, {}),
     deleteUpcoming: (id: string) =>
