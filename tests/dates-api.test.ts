@@ -1604,12 +1604,16 @@ describe('Dates section API (v4.0.0)', () => {
     assert.equal(wrongUnlock.status, 401);
     assert.equal(wrongUnlock.body.code, 'invalid_credentials');
 
-    // Partner unlocks with shared 4-digit passcode and sees photo 1 + can stream original with Safe token
+    // Partner unlocks with shared 4-digit passcode and sees photo 1 grouped under its Date Memory + can stream original with Safe token
     const unlock = await b.post('/api/dates/safe/unlock', { password: '4829' });
     assert.equal(unlock.status, 200);
     assert.equal(unlock.body.photos.length, 1);
     assert.equal(unlock.body.photos[0].id, p1Id);
     assert.equal(unlock.body.photos[0].memoryTitle, 'Private Trip');
+    assert.equal(unlock.body.memories.length, 1);
+    assert.equal(unlock.body.memories[0].id, memId);
+    assert.equal(unlock.body.memories[0].photos.length, 1);
+    assert.equal(unlock.body.memories[0].photos[0].id, p1Id);
     const safeTok = unlock.body.safeToken as string;
 
     const origWithTok = await fetch(`${srv.base}/api/dates/photos/${p1Id}/original`, {
@@ -1623,6 +1627,7 @@ describe('Dates section API (v4.0.0)', () => {
     assert.equal(mvOut.status, 200);
     assert.equal(mvOut.body.bundle.memories.find((m: { id: string }) => m.id === memId).photos.length, 2);
     assert.equal(mvOut.body.safePhotos.length, 0);
+    assert.equal(mvOut.body.safeMemories.length, 0);
     assert.deepEqual(driveFiles.get(f1)?.parents, [folderId]);
 
     // Change shared Safe passcode in Settings using account login password (4-digit number only)

@@ -673,9 +673,11 @@ export const api = {
     safeSetup: (password: string) =>
       request<{ ok: boolean; safeToken: string }>('POST', '/api/dates/safe/setup', { password }),
     safeUnlock: (password: string) =>
-      request<{ safeToken: string; photos: SafePhotoDoc[] }>('POST', '/api/dates/safe/unlock', { password }),
+      request<{ safeToken: string; photos: SafePhotoDoc[]; memories: DateMemoryDoc[] }>('POST', '/api/dates/safe/unlock', {
+        password,
+      }),
     safePhotos: (safeToken: string) =>
-      request<{ photos: SafePhotoDoc[] }>('GET', '/api/dates/safe/photos', undefined, {
+      request<{ photos: SafePhotoDoc[]; memories: DateMemoryDoc[] }>('GET', '/api/dates/safe/photos', undefined, {
         'X-Safe-Token': safeToken,
       }),
     safeChangePassword: (loginPassword: string, newSafePassword: string) =>
@@ -684,7 +686,7 @@ export const api = {
         newSafePassword,
       }),
     movePhotoSafe: (photoId: string, inSafe: boolean, safeToken?: string) =>
-      request<{ bundle: DatesBundle; safePhotos?: SafePhotoDoc[] }>(
+      request<{ bundle: DatesBundle; safePhotos?: SafePhotoDoc[]; safeMemories?: DateMemoryDoc[] }>(
         'POST',
         `/api/dates/photos/${photoId}/safe`,
         { inSafe },

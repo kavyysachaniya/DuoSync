@@ -11,6 +11,10 @@ interface MemoriesGridProps {
   memories: DateMemoryDoc[];
   searchQuery: string;
   yearFilter: string;
+  safeToken?: string;
+  emptyTitle?: string;
+  emptyDescription?: string;
+  hideEmptyAction?: boolean;
   onAddMemory: () => void;
   onOpenMemory: (memory: DateMemoryDoc) => void;
 }
@@ -19,6 +23,10 @@ export const MemoriesGrid: React.FC<MemoriesGridProps> = ({
   memories,
   searchQuery,
   yearFilter,
+  safeToken,
+  emptyTitle = 'No memories saved yet',
+  emptyDescription = 'Add photos, where you went, and any notes you want to keep private together.',
+  hideEmptyAction = false,
   onAddMemory,
   onOpenMemory,
 }) => {
@@ -71,19 +79,19 @@ export const MemoriesGrid: React.FC<MemoriesGridProps> = ({
           />
         </svg>
         <div className="space-y-1">
-          <h3 className="text-base font-bold font-display text-white">No memories saved yet</h3>
-          <p className="text-xs text-zinc-400 max-w-sm mx-auto">
-            Add photos, where you went, and any notes you want to keep private together.
-          </p>
+          <h3 className="text-base font-bold font-display text-white">{emptyTitle}</h3>
+          <p className="text-xs text-zinc-400 max-w-sm mx-auto">{emptyDescription}</p>
         </div>
-        <button
-          type="button"
-          onClick={onAddMemory}
-          className="h-10 px-5 rounded-full bg-white text-zinc-950 hover:bg-zinc-200 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer active:scale-95 transition-transform"
-        >
-          <Plus className="w-3.5 h-3.5" />
-          Add Memory
-        </button>
+        {!hideEmptyAction && (
+          <button
+            type="button"
+            onClick={onAddMemory}
+            className="h-10 px-5 rounded-full bg-white text-zinc-950 hover:bg-zinc-200 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer active:scale-95 transition-transform"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            Add Memory
+          </button>
+        )}
       </div>
     );
   }
@@ -140,6 +148,8 @@ export const MemoriesGrid: React.FC<MemoriesGridProps> = ({
                         <DrivePhotoImg
                           photoId={cover.id}
                           thumbnailUrl={cover.thumbnailUrl}
+                          safeToken={safeToken}
+                          version={cover.version}
                           alt={mem.title}
                           className="absolute inset-0 w-full h-full object-cover transition-transform duration-500 group-hover:scale-[1.03]"
                         />
@@ -151,6 +161,8 @@ export const MemoriesGrid: React.FC<MemoriesGridProps> = ({
                             <DrivePhotoImg
                               photoId={extras[0].id}
                               thumbnailUrl={extras[0].thumbnailUrl}
+                              safeToken={safeToken}
+                              version={extras[0].version}
                               alt=""
                               className="absolute inset-0 w-full h-full object-cover"
                             />
@@ -159,6 +171,8 @@ export const MemoriesGrid: React.FC<MemoriesGridProps> = ({
                             <DrivePhotoImg
                               photoId={extras[1].id}
                               thumbnailUrl={extras[1].thumbnailUrl}
+                              safeToken={safeToken}
+                              version={extras[1].version}
                               alt=""
                               className="absolute inset-0 w-full h-full object-cover"
                             />
@@ -174,6 +188,8 @@ export const MemoriesGrid: React.FC<MemoriesGridProps> = ({
                           <DrivePhotoImg
                             photoId={extras[0].id}
                             thumbnailUrl={extras[0].thumbnailUrl}
+                            safeToken={safeToken}
+                            version={extras[0].version}
                             alt=""
                             className="absolute inset-0 w-full h-full object-cover"
                           />
@@ -241,6 +257,8 @@ export const MemoriesGrid: React.FC<MemoriesGridProps> = ({
                       <DrivePhotoImg
                         photoId={cover.id}
                         thumbnailUrl={cover.thumbnailUrl}
+                        safeToken={safeToken}
+                        version={cover.version}
                         alt={mem.title}
                         className="absolute inset-0 w-full h-full object-cover transition-transform duration-500 group-hover:scale-[1.04]"
                       />

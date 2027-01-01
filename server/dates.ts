@@ -345,21 +345,44 @@ function requireSafeToken(req: Request, workspaceId: string, userId: string): vo
   }
 }
 
-async function loadSafePhotos(q: Sql, workspaceId: string): Promise<SafePhotoDoc[]> {
+async function loadSafeData(
+  q: Sql,
+  workspaceId: string
+): Promise<{ photos: SafePhotoDoc[]; memories: DateMemoryDoc[] }> {
   const rows = await q`
     SELECT p.*, up.display_name AS uploaded_by_name,
-           m.title AS memory_title, m.memory_date AS memory_date
+           m.created_by AS mem_created_by,
+           m.title AS memory_title,
+           m.memory_date AS memory_date,
+           m.memory_time AS memory_time,
+           m.venue AS venue,
+           m.where_went AS where_went,
+           m.description AS description,
+           m.moments AS moments,
+           m.drive_folder_id AS drive_folder_id,
+           m.safe_drive_folder_id AS safe_drive_folder_id,
+           m.source_upcoming_id AS source_upcoming_id,
+           m.chat_thread_id AS chat_thread_id,
+           m.custom_fields AS custom_fields,
+           m.created_at AS mem_created_at,
+           m.updated_at AS mem_updated_at
     FROM date_memory_photos p
     JOIN date_memories m ON m.id = p.memory_id
     LEFT JOIN user_profiles up ON up.user_id = p.uploaded_by
     WHERE p.workspace_id = ${workspaceId} AND COALESCE(p.is_safe, false) = true
     ORDER BY m.memory_date DESC, COALESCE(p.safe_moved_at, p.created_at) DESC, p.created_at DESC`;
   const signed = await signMedia(rows.map((r) => r.thumb_media_id as string | null));
-  return rows.map((r) => {
+
+  const photos: SafePhotoDoc[] = [];
+  const memoriesById = new Map<string, DateMemoryDoc>();
+
+  for (const r of rows) {
     const thumbId = (r.thumb_media_id as string | null) ?? null;
-    return {
+    const thumbnailUrl = thumbId ? signed.get(thumbId) ?? null : null;
+    const memoryId = r.memory_id as string;
+    const safePhoto: SafePhotoDoc = {
       id: r.id as string,
-      memoryId: r.memory_id as string,
+      memoryId,
       memoryTitle: (r.memory_title as string) || 'Untitled Memory',
       memoryDate: ymd(r.memory_date)!,
       uploadedBy: (r.uploaded_by as string | null) ?? null,
@@ -372,14 +395,47 @@ async function loadSafePhotos(q: Sql, workspaceId: string): Promise<SafePhotoDoc
       width: r.width != null ? Number(r.width) : null,
       height: r.height != null ? Number(r.height) : null,
       thumbMediaId: thumbId,
-      thumbnailUrl: thumbId ? signed.get(thumbId) ?? null : null,
+      thumbnailUrl,
       sortOrder: Number(r.sort_order || 0),
       version: Number(r.photo_version || 1),
       safeMovedAt: r.safe_moved_at ? iso(r.safe_moved_at)! : null,
       createdAt: iso(r.created_at)!,
       updatedAt: r.updated_at ? iso(r.updated_at)! : iso(r.created_at)!,
     };
-  });
+    photos.push(safePhoto);
+
+    let mem = memoriesById.get(memoryId);
+    if (!mem) {
+      const folderId = (r.safe_drive_folder_id as string | null) ?? (r.drive_folder_id as string | null) ?? null;
+      mem = {
+        id: memoryId,
+        workspaceId,
+        createdBy: (r.mem_created_by as string | null) ?? null,
+        title: (r.memory_title as string) || 'Untitled Memory',
+        memoryDate: ymd(r.memory_date)!,
+        memoryTime: (r.memory_time as string | null) ?? null,
+        venue: (r.venue as string) || '',
+        whereWent: (r.where_went as string) || '',
+        description: (r.description as string) || '',
+        moments: (r.moments as string) || '',
+        driveFolderId: folderId,
+        driveFolderUrl: driveFolderWebUrl(folderId),
+        coverPhotoId: safePhoto.id,
+        sourceUpcomingId: (r.source_upcoming_id as string | null) ?? null,
+        plannedOutfits: {},
+        memoryOutfits: {},
+        chatThreadId: (r.chat_thread_id as string | null) ?? null,
+        customFields: normalizeCustomFields(r.custom_fields),
+        photos: [],
+        createdAt: iso(r.mem_created_at)!,
+        updatedAt: iso(r.mem_updated_at)!,
+      };
+      memoriesById.set(memoryId, mem);
+    }
+    mem.photos.push(safePhoto);
+  }
+
+  return { photos, memories: Array.from(memoriesById.values()) };
 }
 
 // ── Serializers & Bundle Builder ────────────────────────────────────────────
@@ -1581,8 +1637,8 @@ datesRouter.post(
       throw new HttpError(401, 'Incorrect Safe password.', 'invalid_credentials');
     }
     const safeToken = signSafeToken(m.workspaceId, userId);
-    const photos = await loadSafePhotos(sql, m.workspaceId);
-    res.json({ safeToken, photos });
+    const { photos, memories } = await loadSafeData(sql, m.workspaceId);
+    res.json({ safeToken, photos, memories });
   })
 );
 
@@ -1592,8 +1648,8 @@ datesRouter.get(
     const userId = me(req);
     const m = await requireMembership(userId);
     requireSafeToken(req, m.workspaceId, userId);
-    const photos = await loadSafePhotos(sql, m.workspaceId);
-    res.json({ photos });
+    const { photos, memories } = await loadSafeData(sql, m.workspaceId);
+    res.json({ photos, memories });
   })
 );
 
@@ -1646,9 +1702,10 @@ datesRouter.post(
     if (!photo) throw new HttpError(404, 'Photo not found.', 'not_found');
 
     if (Boolean(photo.is_safe) === b.inSafe) {
+      const extra = b.inSafe ? {} : await loadSafeData(sql, m.workspaceId);
       res.json({
         bundle: await loadDatesBundle(sql, m.workspaceId, userId),
-        ...(b.inSafe ? {} : { safePhotos: await loadSafePhotos(sql, m.workspaceId) }),
+        ...(b.inSafe ? {} : { safePhotos: (extra as { photos: SafePhotoDoc[] }).photos, safeMemories: (extra as { memories: DateMemoryDoc[] }).memories }),
       });
       return;
     }
@@ -1741,9 +1798,10 @@ datesRouter.post(
       await bumpWorkspace(q, m.workspaceId);
     });
 
+    const safeData = b.inSafe ? null : await loadSafeData(sql, m.workspaceId);
     res.json({
       bundle: await loadDatesBundle(sql, m.workspaceId, userId),
-      ...(b.inSafe ? {} : { safePhotos: await loadSafePhotos(sql, m.workspaceId) }),
+      ...(safeData ? { safePhotos: safeData.photos, safeMemories: safeData.memories } : {}),
     });
   })
 );

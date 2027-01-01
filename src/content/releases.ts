@@ -8,6 +8,14 @@ export interface ReleaseHighlight {
 
 export const RELEASE_HIGHLIGHTS: ReleaseHighlight[] = [
   {
+    version: '4.4.5',
+    title: 'Safe Memories Bento Grid & Full Memory Detail View',
+    changes: [
+      'Unlocked Secret Safe now mirrors the exact Date Memories Bento layout grouped by year, showing hidden photos inside their matching Memory cards.',
+      'Tapping any Safe Memory opens the full Memory detail sheet with date/venue notes, sort controls, 2-column original-aspect masonry, and long-press Move back to Album.',
+    ],
+  },
+  {
     version: '4.4.4',
     title: '4-Digit Safe Passcode Keypad & Date-Wise Grouping',
     changes: [

@@ -1,6 +1,7 @@
 // Stealth Couple Secret Safe Album (accessed exclusively via long-press on the Dates tab).
 // Features a custom 4-digit number-only passcode screen (Snapchat My Eyes Only style),
-// date-wise grouped Safe gallery, and instant re-lock on close or app backgrounding.
+// exact Date Memories Bento UI + Memory Detail 2-col masonry gallery for hidden photos,
+// and instant re-lock on close or app backgrounding.
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'motion/react';
@@ -14,18 +15,21 @@ import {
   KeyRound,
   Loader2,
   Lock,
+  MapPin,
   RotateCcw,
-  ShieldCheck,
+  Search,
   Trash2,
   X,
 } from 'lucide-react';
 import { api } from '../../services/apiClient';
-import { formatShortDateLabel } from '../../../shared/dates';
-import type { DatesBundle, SafePhotoDoc } from '../../types';
+import { formatShortDateLabel, formatTime12h, googleMapsSearchUrl } from '../../../shared/dates';
+import type { DateMemoryDoc, DateMemoryPhotoDoc, DatesBundle } from '../../types';
 import { useBackLayer } from '../../design/backStack';
 import { useScrollLock } from '../../design/hooks';
-import { useToast } from '../ui';
+import { Button, Sheet, useToast } from '../ui';
+import { InlineSortButton, type SortOption } from '../shared/SortableControls';
 import { DrivePhotoImg } from './DrivePhotoImg';
+import { MemoriesGrid } from './MemoriesGrid';
 
 interface DatesSafeModalProps {
   open: boolean;
@@ -39,6 +43,28 @@ const KEYPAD_ROWS: ReadonlyArray<ReadonlyArray<string>> = [
   ['7', '8', '9'],
 ];
 
+type SafePhotoSortKey = 'custom' | 'newest' | 'oldest' | 'random';
+
+const SAFE_PHOTO_SORT_OPTIONS: ReadonlyArray<SortOption<SafePhotoSortKey>> = [
+  { id: 'custom', label: 'Custom Order' },
+  { id: 'newest', label: 'New to Old' },
+  { id: 'oldest', label: 'Old to New' },
+  { id: 'random', label: 'Randomize' },
+];
+
+function seededShuffle<T>(items: readonly T[], seed: number): T[] {
+  const arr = [...items];
+  let s = (seed || 1) >>> 0;
+  for (let i = arr.length - 1; i > 0; i--) {
+    s = (Math.imul(1664525, s) + 1013904223) >>> 0;
+    const j = s % (i + 1);
+    const tmp = arr[i];
+    arr[i] = arr[j];
+    arr[j] = tmp;
+  }
+  return arr;
+}
+
 export const DatesSafeModal: React.FC<DatesSafeModalProps> = ({ open, onClose, onBundleChange }) => {
   const toast = useToast();
   useScrollLock(open);
@@ -46,7 +72,7 @@ export const DatesSafeModal: React.FC<DatesSafeModalProps> = ({ open, onClose, o
   const [checking, setChecking] = useState(true);
   const [configured, setConfigured] = useState<boolean | null>(null);
   const [safeToken, setSafeToken] = useState<string | null>(null);
-  const [photos, setPhotos] = useState<SafePhotoDoc[]>([]);
+  const [memories, setMemories] = useState<DateMemoryDoc[]>([]);
 
   const [pin, setPin] = useState('');
   const [setupFirstPin, setSetupFirstPin] = useState<string | null>(null);
@@ -54,21 +80,45 @@ export const DatesSafeModal: React.FC<DatesSafeModalProps> = ({ open, onClose, o
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [selectedMemoryId, setSelectedMemoryId] = useState<string | null>(null);
+
+  // Detail gallery state (mirrors MemoryDetailSheet 2-col Pinterest masonry)
+  const [photoSort, setPhotoSort] = useState<SafePhotoSortKey>('custom');
+  const [shuffleSeed, setShuffleSeed] = useState(1);
+  const [galleryWidth, setGalleryWidth] = useState<number>(360);
+  const [measuredDims, setMeasuredDims] = useState<Record<string, { w: number; h: number }>>({});
+  const galleryRef = useRef<HTMLDivElement | null>(null);
+
   const [lightboxIdx, setLightboxIdx] = useState<number | null>(null);
   const [movingId, setMovingId] = useState<string | null>(null);
+  const [restoreCandidate, setRestoreCandidate] = useState<DateMemoryPhotoDoc | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
   const mountedRef = useRef(true);
   const submitTimerRef = useRef<number | null>(null);
+  const pressTimerRef = useRef<number | null>(null);
+  const pressOriginRef = useRef<{ x: number; y: number } | null>(null);
+  const longPressedRef = useRef(false);
+
+  const clearPressTimer = useCallback(() => {
+    if (pressTimerRef.current != null) {
+      window.clearTimeout(pressTimerRef.current);
+      pressTimerRef.current = null;
+    }
+    pressOriginRef.current = null;
+  }, []);
 
   useEffect(() => {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
       if (submitTimerRef.current != null) window.clearTimeout(submitTimerRef.current);
+      clearPressTimer();
     };
-  }, []);
+  }, [clearPressTimer]);
 
   const clearSubmitTimer = useCallback(() => {
     if (submitTimerRef.current != null) {
@@ -79,28 +129,46 @@ export const DatesSafeModal: React.FC<DatesSafeModalProps> = ({ open, onClose, o
 
   const lockAndReset = useCallback(() => {
     clearSubmitTimer();
+    clearPressTimer();
     setSafeToken(null);
-    setPhotos([]);
+    setMemories([]);
     setPin('');
     setSetupFirstPin(null);
     setError(null);
     setBusy(false);
+    setSearchOpen(false);
+    setSearchQuery('');
+    setSelectedMemoryId(null);
     setLightboxIdx(null);
     setMovingId(null);
+    setRestoreCandidate(null);
     setConfirmDelete(false);
     setDeleting(false);
-  }, [clearSubmitTimer]);
+  }, [clearSubmitTimer, clearPressTimer]);
 
   const handleCloseAndLock = useCallback(() => {
     lockAndReset();
     onClose();
   }, [lockAndReset, onClose]);
 
+  const selectedMemory = useMemo(
+    () => (selectedMemoryId ? memories.find((m) => m.id === selectedMemoryId) ?? null : null),
+    [memories, selectedMemoryId]
+  );
+
+  // Clean stacked Back button layers: Lightbox -> Memory Detail -> Safe Grid -> Close & Lock
   useBackLayer(open && lightboxIdx !== null, () => {
     setLightboxIdx(null);
     setConfirmDelete(false);
   });
-  useBackLayer(open && lightboxIdx === null, handleCloseAndLock, !busy && !deleting && !movingId);
+  useBackLayer(open && Boolean(restoreCandidate), () => {
+    if (!movingId) setRestoreCandidate(null);
+  });
+  useBackLayer(open && Boolean(selectedMemory) && lightboxIdx === null && !restoreCandidate, () => {
+    setSelectedMemoryId(null);
+    setPhotoSort('custom');
+  });
+  useBackLayer(open && !selectedMemory && lightboxIdx === null && !restoreCandidate, handleCloseAndLock, !busy && !deleting && !movingId);
 
   // Immediately lock and close when backgrounding / switching apps
   useEffect(() => {
@@ -142,6 +210,21 @@ export const DatesSafeModal: React.FC<DatesSafeModalProps> = ({ open, onClose, o
     };
   }, [open, lockAndReset]);
 
+  // Measure Safe Memory Detail gallery container width cleanly for 2-col masonry
+  useEffect(() => {
+    const el = galleryRef.current;
+    if (!open || !selectedMemory || !el) return;
+    const measure = () => {
+      const w = el.getBoundingClientRect().width;
+      if (w > 0) setGalleryWidth(w);
+    };
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [open, selectedMemory?.id, selectedMemory?.photos.length]);
+
   const triggerShake = useCallback((msg: string) => {
     setError(msg);
     setPin('');
@@ -176,7 +259,7 @@ export const DatesSafeModal: React.FC<DatesSafeModalProps> = ({ open, onClose, o
           setConfigured(true);
           setSetupFirstPin(null);
           setPin('');
-          setPhotos([]);
+          setMemories([]);
           toast('4-digit Safe passcode saved');
         } catch (err) {
           if (mountedRef.current) {
@@ -195,7 +278,7 @@ export const DatesSafeModal: React.FC<DatesSafeModalProps> = ({ open, onClose, o
           const res = await api.dates.safeUnlock(entered);
           if (!mountedRef.current) return;
           setSafeToken(res.safeToken);
-          setPhotos(res.photos);
+          setMemories(res.memories ?? []);
           setPin('');
         } catch (err) {
           if (mountedRef.current) {
@@ -242,7 +325,6 @@ export const DatesSafeModal: React.FC<DatesSafeModalProps> = ({ open, onClose, o
     setPin((prev) => prev.slice(0, -1));
   }, [busy, checking, safeToken, clearSubmitTimer]);
 
-  // Support physical/hardware keyboard numbers & Backspace while passcode screen is visible
   useEffect(() => {
     if (!open || safeToken || checking || configured === null) return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -259,49 +341,60 @@ export const DatesSafeModal: React.FC<DatesSafeModalProps> = ({ open, onClose, o
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [open, safeToken, checking, configured, pressDigit, pressBackspace]);
 
-  // Sort & group Safe photos date-wise (newest date first, preserving order for lightbox navigation)
-  const { orderedPhotos, dateGroups } = useMemo(() => {
-    const sorted = [...photos].sort((a, b) => {
-      const dateCmp = (b.memoryDate || '').localeCompare(a.memoryDate || '');
-      if (dateCmp !== 0) return dateCmp;
-      return (b.safeMovedAt || b.createdAt || '').localeCompare(a.safeMovedAt || a.createdAt || '');
-    });
-    const groups: Array<{
-      date: string;
-      label: string;
-      items: Array<{ photo: SafePhotoDoc; globalIdx: number }>;
-    }> = [];
-    const byDate = new Map<string, (typeof groups)[number]>();
-    sorted.forEach((photo, idx) => {
-      const key = photo.memoryDate || 'Unknown';
-      let g = byDate.get(key);
-      if (!g) {
-        g = {
-          date: key,
-          label: photo.memoryDate ? formatShortDateLabel(photo.memoryDate) : 'Unknown Date',
-          items: [],
-        };
-        byDate.set(key, g);
-        groups.push(g);
-      }
-      g.items.push({ photo, globalIdx: idx });
-    });
-    return { orderedPhotos: sorted, dateGroups: groups };
-  }, [photos]);
+  const displayedPhotos = useMemo(() => {
+    const raw = selectedMemory?.photos ?? [];
+    if (photoSort === 'custom') return raw;
+    if (photoSort === 'newest') {
+      return [...raw].sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+    }
+    if (photoSort === 'oldest') {
+      return [...raw].sort((a, b) => (a.createdAt || '').localeCompare(b.createdAt || ''));
+    }
+    return seededShuffle(raw, shuffleSeed + (selectedMemory?.id ? selectedMemory.id.charCodeAt(0) : 0));
+  }, [selectedMemory?.photos, selectedMemory?.id, photoSort, shuffleSeed]);
 
-  const handleMoveBackToAlbum = async (photo: SafePhotoDoc) => {
+  const totalSafePhotos = useMemo(
+    () => memories.reduce((sum, m) => sum + m.photos.length, 0),
+    [memories]
+  );
+
+  const removePhotoFromSafeLocal = useCallback((photoId: string) => {
+    setMemories((prev) =>
+      prev
+        .map((m) => {
+          const nextPhotos = m.photos.filter((p) => p.id !== photoId);
+          if (nextPhotos.length === m.photos.length) return m;
+          return {
+            ...m,
+            photos: nextPhotos,
+            coverPhotoId: m.coverPhotoId === photoId ? nextPhotos[0]?.id ?? null : m.coverPhotoId,
+          };
+        })
+        .filter((m) => m.photos.length > 0)
+    );
+  }, []);
+
+  const handleMoveBackToAlbum = async (photo: DateMemoryPhotoDoc) => {
     if (!safeToken || movingId) return;
     setMovingId(photo.id);
     try {
       const res = await api.dates.movePhotoSafe(photo.id, false, safeToken);
       onBundleChange(res.bundle);
-      const nextList = res.safePhotos ?? orderedPhotos.filter((p) => p.id !== photo.id);
-      setPhotos(nextList);
-      setLightboxIdx((idx) => {
-        if (idx === null || nextList.length <= 0) return null;
-        return Math.min(idx, nextList.length - 1);
-      });
-      toast(`Moved back to ${photo.memoryTitle}`);
+      if (res.safeMemories) {
+        setMemories(res.safeMemories);
+        const stillMem = res.safeMemories.find((m) => m.id === photo.memoryId);
+        if (!stillMem) {
+          setSelectedMemoryId(null);
+          setLightboxIdx(null);
+        } else {
+          setLightboxIdx((idx) => (idx === null ? null : Math.min(idx, Math.max(0, stillMem.photos.length - 1))));
+        }
+      } else {
+        removePhotoFromSafeLocal(photo.id);
+        setLightboxIdx(null);
+      }
+      setRestoreCandidate(null);
+      toast('Moved back to album');
     } catch (err) {
       toast(err instanceof Error ? err.message : 'Could not move photo back.', 'error');
     } finally {
@@ -309,19 +402,21 @@ export const DatesSafeModal: React.FC<DatesSafeModalProps> = ({ open, onClose, o
     }
   };
 
-  const handleDeletePhoto = async (photo: SafePhotoDoc) => {
+  const handleDeletePhoto = async (photo: DateMemoryPhotoDoc) => {
     if (!safeToken || deleting) return;
     setDeleting(true);
     try {
       const bundle = await api.dates.deletePhoto(photo.id, false, safeToken);
       onBundleChange(bundle);
-      const nextPhotos = orderedPhotos.filter((p) => p.id !== photo.id);
-      setPhotos(nextPhotos);
+      const curPhotos = displayedPhotos.filter((p) => p.id !== photo.id);
+      removePhotoFromSafeLocal(photo.id);
       setConfirmDelete(false);
-      setLightboxIdx((idx) => {
-        if (idx === null || nextPhotos.length === 0) return null;
-        return Math.min(idx, nextPhotos.length - 1);
-      });
+      if (curPhotos.length === 0) {
+        setLightboxIdx(null);
+        setSelectedMemoryId(null);
+      } else {
+        setLightboxIdx((idx) => (idx === null ? null : Math.min(idx, curPhotos.length - 1)));
+      }
       toast('Photo removed');
     } catch (err) {
       toast(err instanceof Error ? err.message : 'Could not remove photo.', 'error');
@@ -330,7 +425,7 @@ export const DatesSafeModal: React.FC<DatesSafeModalProps> = ({ open, onClose, o
     }
   };
 
-  const handleDownload = async (photo: SafePhotoDoc) => {
+  const handleDownload = async (photo: DateMemoryPhotoDoc) => {
     if (!safeToken) return;
     try {
       const blob = await api.dates.fetchOriginalBlob(photo.id, photo.version, safeToken);
@@ -349,7 +444,7 @@ export const DatesSafeModal: React.FC<DatesSafeModalProps> = ({ open, onClose, o
 
   if (typeof document === 'undefined') return null;
 
-  const currentLightbox = lightboxIdx !== null ? orderedPhotos[lightboxIdx] ?? null : null;
+  const currentLightbox = lightboxIdx !== null ? displayedPhotos[lightboxIdx] ?? null : null;
   const isConfirmStep = configured === false && setupFirstPin !== null;
 
   return createPortal(
@@ -361,28 +456,68 @@ export const DatesSafeModal: React.FC<DatesSafeModalProps> = ({ open, onClose, o
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           transition={{ duration: 0.18 }}
-          className="fixed inset-0 z-[130] bg-black/98 backdrop-blur-2xl flex flex-col"
+          className="fixed inset-0 z-[130] bg-black flex flex-col"
           role="dialog"
           aria-modal="true"
           aria-label="Private Safe"
         >
-          {/* Header */}
-          <header className="shrink-0 h-14 px-4 border-b border-white/[0.08] flex items-center justify-between gap-3 pt-[env(safe-area-inset-top,0px)]">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <span className="w-8 h-8 rounded-full bg-white/[0.07] border border-white/10 flex items-center justify-center text-accent-300 shrink-0">
-                <Lock className="w-4 h-4" />
-              </span>
-              <div className="min-w-0">
-                <h2 className="text-sm font-bold font-display text-white truncate">Safe</h2>
-                {safeToken && (
-                  <p className="text-[11px] text-zinc-400">
-                    {orderedPhotos.length} {orderedPhotos.length === 1 ? 'photo' : 'photos'}
+          {/* Header: Matches Dates / FullScreenDateModal navigation */}
+          <header className="shrink-0 h-14 px-4 border-b border-white/[0.08] bg-black/90 backdrop-blur-xl flex items-center justify-between gap-2 pt-[env(safe-area-inset-top,0px)]">
+            {selectedMemory && safeToken ? (
+              <div className="flex items-center gap-2.5 min-w-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedMemoryId(null);
+                    setPhotoSort('custom');
+                  }}
+                  aria-label="Back to Safe memories"
+                  className="w-10 h-10 rounded-full bg-white/[0.07] hover:bg-white/[0.14] text-zinc-200 flex items-center justify-center shrink-0 cursor-pointer"
+                >
+                  <ArrowLeft className="w-4 h-4" />
+                </button>
+                <div className="min-w-0">
+                  <h2 className="text-sm font-bold font-display text-white truncate">{selectedMemory.title}</h2>
+                  <p className="text-[11px] font-mono text-zinc-400 truncate">
+                    {formatShortDateLabel(selectedMemory.memoryDate)}
                   </p>
-                )}
+                </div>
               </div>
-            </div>
+            ) : (
+              <div className="flex items-center gap-2.5 min-w-0">
+                <span className="w-8 h-8 rounded-full bg-white/[0.07] border border-white/10 flex items-center justify-center text-accent-300 shrink-0">
+                  <Lock className="w-4 h-4" />
+                </span>
+                <div className="min-w-0">
+                  <h2 className="text-sm font-bold font-display text-white truncate">Memories Safe</h2>
+                  {safeToken && (
+                    <p className="text-[11px] text-zinc-400">
+                      {memories.length} {memories.length === 1 ? 'memory' : 'memories'} · {totalSafePhotos}{' '}
+                      {totalSafePhotos === 1 ? 'photo' : 'photos'}
+                    </p>
+                  )}
+                </div>
+              </div>
+            )}
 
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-1.5 shrink-0">
+              {safeToken && !selectedMemory && memories.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (searchOpen) setSearchQuery('');
+                    setSearchOpen((v) => !v);
+                  }}
+                  aria-label="Search hidden memories"
+                  className={`w-10 h-10 rounded-full border flex items-center justify-center cursor-pointer ${
+                    searchOpen
+                      ? 'bg-white text-zinc-950 border-white'
+                      : 'bg-white/[0.07] hover:bg-white/[0.14] border-white/10 text-zinc-200'
+                  }`}
+                >
+                  <Search className="w-4 h-4" />
+                </button>
+              )}
               {safeToken && (
                 <button
                   type="button"
@@ -405,7 +540,7 @@ export const DatesSafeModal: React.FC<DatesSafeModalProps> = ({ open, onClose, o
           </header>
 
           {/* Body */}
-          <div className="flex-1 min-h-0 overflow-y-auto px-4 py-5 pb-[max(1.5rem,env(safe-area-inset-bottom,0px))]">
+          <div className="flex-1 min-h-0 overflow-y-auto px-3.5 sm:px-6 py-5 pb-[max(2rem,env(safe-area-inset-bottom,0px))]">
             {checking ? (
               <div className="h-full flex items-center justify-center">
                 <Loader2 className="w-6 h-6 animate-spin text-zinc-400" />
@@ -429,7 +564,6 @@ export const DatesSafeModal: React.FC<DatesSafeModalProps> = ({ open, onClose, o
                         : 'Choose a 4-digit number passcode for your Safe'}
                   </p>
 
-                  {/* 4-dot passcode indicator */}
                   <motion.div
                     key={shakeKey}
                     animate={shakeKey > 0 ? { x: [0, -10, 10, -8, 8, -4, 4, 0] } : { x: 0 }}
@@ -461,7 +595,6 @@ export const DatesSafeModal: React.FC<DatesSafeModalProps> = ({ open, onClose, o
                     })}
                   </motion.div>
 
-                  {/* Fixed-height error / status feedback slot */}
                   <div className="min-h-[22px] mb-4 flex items-center justify-center text-center">
                     {busy ? (
                       <span className="text-[11px] font-medium text-zinc-400">Verifying…</span>
@@ -470,7 +603,6 @@ export const DatesSafeModal: React.FC<DatesSafeModalProps> = ({ open, onClose, o
                     ) : null}
                   </div>
 
-                  {/* Custom Number-Only Keypad */}
                   <div
                     className="grid grid-cols-3 gap-x-5 gap-y-3.5 w-full max-w-[264px]"
                     role="group"
@@ -488,7 +620,6 @@ export const DatesSafeModal: React.FC<DatesSafeModalProps> = ({ open, onClose, o
                       </button>
                     ))}
 
-                    {/* Bottom Left: Start Over during confirm step, otherwise balanced blank */}
                     {isConfirmStep ? (
                       <button
                         type="button"
@@ -530,67 +661,282 @@ export const DatesSafeModal: React.FC<DatesSafeModalProps> = ({ open, onClose, o
                   </div>
                 </div>
               </div>
-            ) : orderedPhotos.length === 0 ? (
-              <div className="min-h-full flex items-center justify-center">
-                <div className="w-full max-w-sm rounded-3xl bg-[#0A0A0F] border border-white/[0.08] p-7 text-center space-y-3">
-                  <div className="w-11 h-11 rounded-2xl bg-white/[0.06] border border-white/10 text-accent-300 flex items-center justify-center mx-auto">
-                    <ShieldCheck className="w-5 h-5" />
+            ) : selectedMemory ? (
+              /* Unlocked Memory Detail UI — identical 2-col Pinterest masonry + Meta Pills to MemoryDetailSheet */
+              <div className="max-w-3xl mx-auto space-y-5 pb-4">
+                <div className="flex flex-wrap gap-2 text-xs text-zinc-300">
+                  <span className="px-3 py-1 rounded-full bg-white/[0.05] border border-white/[0.08] font-mono text-[11px] text-accent-300">
+                    {formatShortDateLabel(selectedMemory.memoryDate)}
+                  </span>
+                  {selectedMemory.memoryTime && (
+                    <span className="px-3 py-1 rounded-full bg-white/[0.05] border border-white/[0.08] font-mono text-[11px] text-zinc-300">
+                      {formatTime12h(selectedMemory.memoryTime)}
+                    </span>
+                  )}
+                  {selectedMemory.venue && (
+                    <a
+                      href={googleMapsSearchUrl(selectedMemory.venue)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="px-3 py-1 rounded-full bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.08] text-xs text-zinc-200 inline-flex items-center gap-1.5 transition-colors"
+                    >
+                      <MapPin className="w-3 h-3 text-accent-400" />
+                      <span>{selectedMemory.venue}</span>
+                    </a>
+                  )}
+                </div>
+
+                {(selectedMemory.whereWent ||
+                  selectedMemory.description ||
+                  selectedMemory.moments ||
+                  selectedMemory.customFields.length > 0) && (
+                  <div className="rounded-3xl bg-[#0A0A0F] border border-white/[0.08] p-4 space-y-3">
+                    {selectedMemory.whereWent && (
+                      <div>
+                        <p className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">Where we went</p>
+                        <p className="text-sm text-zinc-200 mt-0.5 leading-relaxed">{selectedMemory.whereWent}</p>
+                      </div>
+                    )}
+                    {selectedMemory.description && (
+                      <div>
+                        <p className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">Notes</p>
+                        <p className="text-sm text-zinc-200 mt-0.5 leading-relaxed whitespace-pre-wrap">
+                          {selectedMemory.description}
+                        </p>
+                      </div>
+                    )}
+                    {selectedMemory.moments && (
+                      <div className="rounded-2xl bg-white/[0.03] border border-white/[0.08] p-3">
+                        <p className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500 mb-1">Moments</p>
+                        <p className="text-xs text-zinc-200 leading-relaxed whitespace-pre-wrap">
+                          {selectedMemory.moments}
+                        </p>
+                      </div>
+                    )}
+                    {selectedMemory.customFields.length > 0 && (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1 border-t border-white/[0.06]">
+                        {selectedMemory.customFields.map((cf, idx) => (
+                          <div key={idx} className="rounded-xl bg-white/[0.03] px-3 py-2">
+                            <p className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">{cf.label}</p>
+                            <p className="text-xs text-zinc-200 mt-0.5">{cf.value}</p>
+                          </div>
+                        ))}
+                      </div>
+                    )}
                   </div>
-                  <h3 className="text-base font-bold font-display text-white">Your Safe is empty</h3>
-                  <p className="text-xs text-zinc-400 leading-relaxed">
-                    Long-press any photo inside a Memory to move it into your private Safe folder.
-                  </p>
+                )}
+
+                <div className="space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h4 className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
+                      Hidden Photos ({selectedMemory.photos.length})
+                    </h4>
+                    <InlineSortButton
+                      options={SAFE_PHOTO_SORT_OPTIONS}
+                      sortKey={photoSort}
+                      onChangeSort={(k) => {
+                        setPhotoSort(k);
+                        if (k === 'random') setShuffleSeed(Math.floor(Date.now() % 100000) || 1);
+                      }}
+                      itemCount={selectedMemory.photos.length}
+                    />
+                  </div>
+
+                  {(() => {
+                    const colGap = galleryWidth >= 640 ? 12 : 10;
+                    const colWidth = Math.max(110, (galleryWidth - colGap) / 2);
+                    const colHeights: [number, number] = [0, 0];
+                    const positions: Array<{
+                      photo: DateMemoryPhotoDoc;
+                      left: number;
+                      top: number;
+                      height: number;
+                      idx: number;
+                    }> = [];
+
+                    displayedPhotos.forEach((photo, idx) => {
+                      const dim =
+                        photo.width && photo.height ? { w: photo.width, h: photo.height } : measuredDims[photo.id];
+                      const ratio = dim && dim.w > 0 ? Math.max(0.2, Math.min(5, dim.h / dim.w)) : 1;
+                      const estHeight = Math.round(colWidth * ratio);
+                      const col = colHeights[0] <= colHeights[1] ? 0 : 1;
+                      positions.push({
+                        photo,
+                        left: col === 0 ? 0 : colWidth + colGap,
+                        top: colHeights[col],
+                        height: estHeight,
+                        idx,
+                      });
+                      colHeights[col] += estHeight + colGap;
+                    });
+                    const totalHeight = Math.max(120, colHeights[0], colHeights[1]);
+
+                    return (
+                      <div ref={galleryRef} className="relative w-full" style={{ height: `${totalHeight}px` }}>
+                        {positions.map(({ photo, left, top, height, idx }) => (
+                          <div
+                            key={photo.id}
+                            style={{
+                              position: 'absolute',
+                              left: `${left}px`,
+                              top: `${top}px`,
+                              width: `${colWidth}px`,
+                              height: `${height}px`,
+                            }}
+                            className="group rounded-2xl overflow-hidden border border-white/10 hover:border-white/25 bg-zinc-900 select-none"
+                          >
+                            <button
+                              type="button"
+                              onPointerDown={(e) => {
+                                if (e.button === 2) return;
+                                clearPressTimer();
+                                longPressedRef.current = false;
+                                pressOriginRef.current = { x: e.clientX, y: e.clientY };
+                                pressTimerRef.current = window.setTimeout(() => {
+                                  pressTimerRef.current = null;
+                                  pressOriginRef.current = null;
+                                  longPressedRef.current = true;
+                                  try {
+                                    navigator.vibrate?.(12);
+                                  } catch {
+                                    /* ignore */
+                                  }
+                                  setRestoreCandidate(photo);
+                                }, 520);
+                              }}
+                              onPointerMove={(e) => {
+                                const origin = pressOriginRef.current;
+                                if (!origin) return;
+                                if (Math.hypot(e.clientX - origin.x, e.clientY - origin.y) > 10) {
+                                  clearPressTimer();
+                                }
+                              }}
+                              onPointerUp={clearPressTimer}
+                              onPointerCancel={clearPressTimer}
+                              onPointerLeave={clearPressTimer}
+                              onContextMenu={(e) => e.preventDefault()}
+                              onClick={(e) => {
+                                if (longPressedRef.current) {
+                                  longPressedRef.current = false;
+                                  e.preventDefault();
+                                  return;
+                                }
+                                setConfirmDelete(false);
+                                setLightboxIdx(idx);
+                              }}
+                              className="block w-full h-full text-left cursor-pointer"
+                            >
+                              <DrivePhotoImg
+                                photoId={photo.id}
+                                thumbnailUrl={photo.thumbnailUrl}
+                                safeToken={safeToken}
+                                version={photo.version}
+                                alt={photo.fileName}
+                                onDimensions={(w, h) => {
+                                  setMeasuredDims((prev) => {
+                                    const ex = prev[photo.id];
+                                    if (ex && ex.w === w && ex.h === h) return prev;
+                                    return { ...prev, [photo.id]: { w, h } };
+                                  });
+                                }}
+                                className="w-full h-full object-cover block transition-transform duration-300 group-hover:scale-[1.02]"
+                              />
+                              {photo.caption && (
+                                <span className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/45 to-transparent px-2.5 pb-2 pt-5 text-[11px] leading-snug text-zinc-100 line-clamp-2">
+                                  {photo.caption}
+                                </span>
+                              )}
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    );
+                  })()}
                 </div>
               </div>
             ) : (
-              /* Date-Wise Grouped Safe Photos */
-              <div className="max-w-3xl mx-auto space-y-6">
-                {dateGroups.map((group) => (
-                  <section key={group.date} className="space-y-2.5">
-                    <div className="flex items-baseline justify-between gap-2 px-1 border-b border-white/[0.06] pb-1.5">
-                      <h3 className="text-xs font-bold font-display tracking-wide text-zinc-200 uppercase">
-                        {group.label}
-                      </h3>
-                      <span className="text-[11px] font-mono text-zinc-500">
-                        {group.items.length} {group.items.length === 1 ? 'photo' : 'photos'}
-                      </span>
-                    </div>
+              /* Unlocked Memories Bento Grid — exact same UI as Dates -> Memories */
+              <div className="max-w-4xl mx-auto space-y-4">
+                {searchOpen && (
+                  <div className="relative">
+                    <Search className="w-3.5 h-3.5 text-zinc-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      type="search"
+                      autoFocus
+                      value={searchQuery}
+                      onChange={(e) => setSearchQuery(e.target.value)}
+                      placeholder="Search safe memories, venues, notes..."
+                      className="w-full h-10 rounded-full bg-[#0A0A0F] border border-white/12 pl-9 pr-4 text-xs text-white placeholder:text-zinc-500 focus:outline-none focus:border-white/30"
+                    />
+                  </div>
+                )}
 
-                    <div className="columns-2 sm:columns-3 gap-2.5 space-y-2.5">
-                      {group.items.map(({ photo, globalIdx }) => (
-                        <button
-                          key={photo.id}
-                          type="button"
-                          onClick={() => {
-                            setConfirmDelete(false);
-                            setLightboxIdx(globalIdx);
-                          }}
-                          className="group relative w-full break-inside-avoid rounded-2xl overflow-hidden border border-white/10 hover:border-white/25 bg-zinc-900 text-left block cursor-pointer"
-                        >
-                          <DrivePhotoImg
-                            photoId={photo.id}
-                            thumbnailUrl={photo.thumbnailUrl}
-                            safeToken={safeToken}
-                            version={photo.version}
-                            alt={photo.fileName}
-                            className="w-full h-auto object-cover block transition-transform duration-300 group-hover:scale-[1.02]"
-                          />
-                          <span className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/40 to-transparent px-2.5 pb-2 pt-5">
-                            <span className="block text-[11px] font-semibold text-white truncate">
-                              {photo.memoryTitle}
-                            </span>
-                          </span>
-                        </button>
-                      ))}
-                    </div>
-                  </section>
-                ))}
+                <MemoriesGrid
+                  memories={memories}
+                  searchQuery={searchQuery}
+                  yearFilter="all"
+                  safeToken={safeToken}
+                  hideEmptyAction
+                  emptyTitle="Your Safe is empty"
+                  emptyDescription="Long-press any photo inside a Memory to move it into your private Safe folder."
+                  onAddMemory={() => {}}
+                  onOpenMemory={(mem) => {
+                    setSelectedMemoryId(mem.id);
+                    setPhotoSort('custom');
+                  }}
+                />
               </div>
             )}
           </div>
 
+          {/* Long-press confirmation to move photo back to public Memory album */}
+          <Sheet
+            open={Boolean(restoreCandidate)}
+            onClose={() => {
+              if (!movingId) setRestoreCandidate(null);
+            }}
+            dismissible={!movingId}
+            title="Move back to Album?"
+            description="Returns this photo to its regular Memory album and moves it out of Drive Safe."
+            footer={
+              <div className="grid grid-cols-2 gap-2">
+                <Button variant="secondary" disabled={Boolean(movingId)} onClick={() => setRestoreCandidate(null)}>
+                  Cancel
+                </Button>
+                <Button
+                  loading={Boolean(movingId)}
+                  onClick={() => restoreCandidate && void handleMoveBackToAlbum(restoreCandidate)}
+                >
+                  <FolderOutput className="w-3.5 h-3.5 mr-1.5" />
+                  Move back
+                </Button>
+              </div>
+            }
+          >
+            {restoreCandidate && (
+              <div className="flex items-center gap-3 rounded-2xl bg-white/[0.03] border border-white/[0.08] p-2.5">
+                <div className="w-14 h-14 rounded-xl overflow-hidden bg-zinc-900 shrink-0">
+                  <DrivePhotoImg
+                    photoId={restoreCandidate.id}
+                    thumbnailUrl={restoreCandidate.thumbnailUrl}
+                    safeToken={safeToken ?? undefined}
+                    version={restoreCandidate.version}
+                    alt={restoreCandidate.fileName}
+                    className="w-full h-full object-cover"
+                  />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-xs font-semibold text-white truncate">{restoreCandidate.fileName}</p>
+                  <p className="text-[11px] text-zinc-400 truncate">
+                    {selectedMemory?.title ?? 'Memory'}
+                  </p>
+                </div>
+              </div>
+            )}
+          </Sheet>
+
           {/* Unlocked Safe Fullscreen Lightbox */}
-          {currentLightbox && safeToken && (
+          {currentLightbox && safeToken && selectedMemory && (
             <div
               className="fixed inset-0 z-[140] bg-black flex flex-col"
               role="dialog"
@@ -604,15 +950,15 @@ export const DatesSafeModal: React.FC<DatesSafeModalProps> = ({ open, onClose, o
                     setLightboxIdx(null);
                     setConfirmDelete(false);
                   }}
-                  aria-label="Back to Safe grid"
+                  aria-label="Back to Safe memory"
                   className="w-11 h-11 rounded-full bg-white/[0.07] hover:bg-white/[0.14] text-white flex items-center justify-center cursor-pointer"
                 >
                   <ArrowLeft className="w-4 h-4" />
                 </button>
                 <div className="text-center min-w-0">
-                  <span className="text-xs font-semibold text-white truncate block">{currentLightbox.memoryTitle}</span>
+                  <span className="text-xs font-semibold text-white truncate block">{selectedMemory.title}</span>
                   <span className="text-[11px] font-mono text-zinc-400 block">
-                    {formatShortDateLabel(currentLightbox.memoryDate)} · {(lightboxIdx ?? 0) + 1}/{orderedPhotos.length}
+                    {formatShortDateLabel(selectedMemory.memoryDate)} · {(lightboxIdx ?? 0) + 1}/{displayedPhotos.length}
                   </span>
                 </div>
                 <button
@@ -650,12 +996,12 @@ export const DatesSafeModal: React.FC<DatesSafeModalProps> = ({ open, onClose, o
                   className="max-h-full max-w-full object-contain rounded-xl"
                 />
 
-                {lightboxIdx! < orderedPhotos.length - 1 && (
+                {lightboxIdx! < displayedPhotos.length - 1 && (
                   <button
                     type="button"
                     onClick={() => {
                       setConfirmDelete(false);
-                      setLightboxIdx((i) => Math.min(orderedPhotos.length - 1, (i ?? 0) + 1));
+                      setLightboxIdx((i) => Math.min(displayedPhotos.length - 1, (i ?? 0) + 1));
                     }}
                     aria-label="Next Safe photo"
                     className="hidden sm:flex absolute right-4 z-10 w-10 h-10 rounded-full bg-white/[0.08] hover:bg-white/[0.16] text-white items-center justify-center cursor-pointer"
