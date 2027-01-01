@@ -15,6 +15,7 @@ import {
   Info,
   KeyRound,
   Loader2,
+  Lock,
   LogOut,
   Pencil,
   RefreshCw,
@@ -220,6 +221,15 @@ export const AccountModal: React.FC<AccountModalProps> = ({
   const [pwBusy, setPwBusy] = useState(false);
   const [pwError, setPwError] = useState<string | null>(null);
   const [pwDone, setPwDone] = useState(false);
+
+  const [safePwOpen, setSafePwOpen] = useState(false);
+  const [safeConfigured, setSafeConfigured] = useState<boolean | null>(null);
+  const [safeLoginPw, setSafeLoginPw] = useState('');
+  const [safeNewPw, setSafeNewPw] = useState('');
+  const [safeConfirmPw, setSafeConfirmPw] = useState('');
+  const [safePwBusy, setSafePwBusy] = useState(false);
+  const [safePwError, setSafePwError] = useState<string | null>(null);
+  const [safePwDone, setSafePwDone] = useState(false);
 
   const [driveInfo, setDriveInfo] = useState<WorkspaceDriveInfo | null>(null);
   const [driveBusy, setDriveBusy] = useState(false);
@@ -810,6 +820,33 @@ export const AccountModal: React.FC<AccountModalProps> = ({
       setPwError(message(err, 'Could not change password.'));
     } finally {
       setPwBusy(false);
+    }
+  };
+
+  const handleChangeSafePassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSafePwError(null);
+    setSafePwDone(false);
+    if (safeNewPw.length < 4) {
+      setSafePwError('Safe password must be at least 4 characters.');
+      return;
+    }
+    if (safeNewPw !== safeConfirmPw) {
+      setSafePwError('Safe passwords do not match.');
+      return;
+    }
+    setSafePwBusy(true);
+    try {
+      await api.dates.safeChangePassword(safeLoginPw, safeNewPw);
+      setSafeConfigured(true);
+      setSafeLoginPw('');
+      setSafeNewPw('');
+      setSafeConfirmPw('');
+      setSafePwDone(true);
+    } catch (err) {
+      setSafePwError(message(err, 'Could not update Safe password.'));
+    } finally {
+      setSafePwBusy(false);
     }
   };
 
@@ -1668,6 +1705,71 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                     {pwDone && <p className="text-xs text-emerald-400">Password updated and other devices signed out.</p>}
                     <Button type="submit" size="sm" block loading={pwBusy} disabled={!curPw || !newPw || !confirmNewPw}>
                       Update Password
+                    </Button>
+                  </form>
+                )}
+              </div>
+
+              {/* Shared Safe Album Password */}
+              <div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = !safePwOpen;
+                    setSafePwOpen(next);
+                    setSafePwError(null);
+                    setSafePwDone(false);
+                    if (next && safeConfigured === null) {
+                      void api.dates
+                        .safeStatus()
+                        .then((r) => setSafeConfigured(r.configured))
+                        .catch(() => undefined);
+                    }
+                  }}
+                  className={tappableRow}
+                >
+                  <RowIcon>
+                    <Lock className="h-4 w-4" />
+                  </RowIcon>
+                  <RowText
+                    title="Safe Album Password"
+                    note={
+                      safeConfigured === null
+                        ? 'Reset or update shared photo Safe password'
+                        : safeConfigured
+                          ? 'Configured · shared between you both'
+                          : 'Not set yet'
+                    }
+                  />
+                  <ChevronDown className={`h-4 w-4 shrink-0 text-zinc-500 transition-transform ${safePwOpen ? 'rotate-180' : ''}`} />
+                </button>
+                {safePwOpen && (
+                  <form onSubmit={handleChangeSafePassword} className="space-y-2.5 border-t border-white/[0.06] px-4 py-3.5 bg-black/30">
+                    <PasswordInput
+                      autoComplete="current-password"
+                      value={safeLoginPw}
+                      onChange={(e) => setSafeLoginPw(e.target.value)}
+                      placeholder="Your DuoSync login password"
+                      aria-label="Your DuoSync login password"
+                    />
+                    <PasswordInput
+                      autoComplete="new-password"
+                      value={safeNewPw}
+                      onChange={(e) => setSafeNewPw(e.target.value)}
+                      placeholder="New shared Safe password (min 4 chars)"
+                      aria-label="New shared Safe password"
+                    />
+                    <PasswordInput
+                      autoComplete="new-password"
+                      value={safeConfirmPw}
+                      onChange={(e) => setSafeConfirmPw(e.target.value)}
+                      placeholder="Confirm shared Safe password"
+                      aria-label="Confirm shared Safe password"
+                    />
+                    <InlineError message={safePwError} />
+                    {safePwDone && <p className="text-xs text-emerald-400">Shared Safe password updated.</p>}
+                    <Button type="submit" size="sm" block loading={safePwBusy} disabled={!safeLoginPw || safeNewPw.length < 4 || !safeConfirmPw}>
+                      Save Safe Password
                     </Button>
                   </form>
                 )}

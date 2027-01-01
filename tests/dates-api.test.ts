@@ -1,7 +1,7 @@
 import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
-import { memoryBucket, pairedCouple, signUp, startServer } from './helpers.ts';
+import { memoryBucket, pairedCouple, PASSWORD, signUp, startServer } from './helpers.ts';
 import { solidPng } from './png.ts';
 
 const { setTestDriveDriver } = await import('../server/googleDrive.js');
@@ -1497,5 +1497,143 @@ describe('Dates section API (v4.0.0)', () => {
       aWsId,
     ]);
     assert.equal((remDrive.rows[0] as { c: number }).c, 0);
+  });
+
+  it('supports couple Secret Safe Album: setup, lock/unlock, Drive Safe subfolder move, and Settings reset', async () => {
+    const { a, b } = await pairedCouple(
+      srv.base,
+      { email: 'safe.a@example.com', name: 'Aarav', gender: 'male' },
+      { email: 'safe.b@example.com', name: 'Meera', gender: 'female' }
+    );
+
+    // Connect shared Drive for couple
+    const connRes = await a.get('/api/dates/drive/connect');
+    const state = new URL(connRes.body.authUrl).searchParams.get('state')!;
+    const nonceCookie = (connRes.cookies || []).find((c) => c.startsWith('duosync_drive_nonce='));
+    await fetch(`${srv.base}/api/dates/drive/callback?code=safe-code&state=${encodeURIComponent(state)}`, {
+      redirect: 'manual',
+      headers: nonceCookie ? { Cookie: nonceCookie } : undefined,
+    });
+
+    // Initially unconfigured
+    const st0 = await a.get('/api/dates/safe/status');
+    assert.equal(st0.status, 200);
+    assert.equal(st0.body.configured, false);
+
+    // Create memory & upload two photos
+    const memRes = await a.post('/api/dates/memories', {
+      title: 'Private Trip',
+      memoryDate: '2026-12-28',
+    });
+    const memId = memRes.body.id as string;
+    const folderId = memRes.body.bundle.memories.find((m: { id: string }) => m.id === memId).driveFolderId as string;
+
+    const f1 = 'drv-safe-1';
+    const f2 = 'drv-safe-2';
+    driveFiles.set(f1, {
+      id: f1,
+      account: 'old',
+      name: 'first.png',
+      mimeType: 'image/png',
+      parents: [folderId],
+      trashed: false,
+      body: solidPng(10, 10, [10, 20, 30]),
+    });
+    driveFiles.set(f2, {
+      id: f2,
+      account: 'old',
+      name: 'second.png',
+      mimeType: 'image/png',
+      parents: [folderId],
+      trashed: false,
+      body: solidPng(10, 10, [40, 50, 60]),
+    });
+
+    const up1 = await a.post('/api/dates/photos/upload-complete', {
+      targetType: 'memory',
+      targetId: memId,
+      driveFileId: f1,
+      fileName: 'first.png',
+      mimeType: 'image/png',
+      byteSize: 100,
+    });
+    const up2 = await a.post('/api/dates/photos/upload-complete', {
+      targetType: 'memory',
+      targetId: memId,
+      driveFileId: f2,
+      fileName: 'second.png',
+      mimeType: 'image/png',
+      byteSize: 100,
+    });
+    const p1Id = up1.body.uploadedPhotoId as string;
+    const p2Id = up2.body.uploadedPhotoId as string;
+
+    // Set shared password on first long-press; duplicate setup rejected
+    const setupRes = await a.post('/api/dates/safe/setup', { password: 'our-secret-pin' });
+    assert.equal(setupRes.status, 201);
+    assert.ok(setupRes.body.safeToken);
+    const dupSetup = await b.post('/api/dates/safe/setup', { password: 'another-pin' });
+    assert.equal(dupSetup.status, 409);
+
+    // Move photo 1 (cover) into Safe
+    const mvIn = await a.post(`/api/dates/photos/${p1Id}/safe`, { inSafe: true });
+    assert.equal(mvIn.status, 200);
+    const memAfterMove = mvIn.body.bundle.memories.find((m: { id: string }) => m.id === memId);
+    // Photo 1 is completely absent from main album bundle & cover promotes to p2Id
+    assert.equal(memAfterMove.photos.length, 1);
+    assert.equal(memAfterMove.photos[0].id, p2Id);
+    assert.equal(memAfterMove.coverPhotoId, p2Id);
+
+    // Verify Google Drive moved f1 into a 'Safe' subfolder inside memory folder
+    const safeFolders = [...driveFolders.values()].filter((f) => !f.trashed && f.name === 'Safe' && f.parentId === folderId);
+    assert.equal(safeFolders.length, 1);
+    assert.deepEqual(driveFiles.get(f1)?.parents, [safeFolders[0].id]);
+
+    // While locked: safe list, moving back out, and original streaming are blocked with 403 safe_locked
+    assert.equal((await b.get('/api/dates/safe/photos')).status, 403);
+    assert.equal((await b.get(`/api/dates/photos/${p1Id}/original`)).status, 403);
+    assert.equal((await b.post(`/api/dates/photos/${p1Id}/safe`, { inSafe: false })).status, 403);
+
+    // Wrong password rejected with invalid_credentials
+    const wrongUnlock = await b.post('/api/dates/safe/unlock', { password: 'wrong-password' });
+    assert.equal(wrongUnlock.status, 401);
+    assert.equal(wrongUnlock.body.code, 'invalid_credentials');
+
+    // Partner unlocks with shared password and sees photo 1 + can stream original with Safe token
+    const unlock = await b.post('/api/dates/safe/unlock', { password: 'our-secret-pin' });
+    assert.equal(unlock.status, 200);
+    assert.equal(unlock.body.photos.length, 1);
+    assert.equal(unlock.body.photos[0].id, p1Id);
+    assert.equal(unlock.body.photos[0].memoryTitle, 'Private Trip');
+    const safeTok = unlock.body.safeToken as string;
+
+    const origWithTok = await fetch(`${srv.base}/api/dates/photos/${p1Id}/original`, {
+      headers: { Authorization: `Bearer ${b.accessToken}`, 'X-Safe-Token': safeTok },
+    });
+    assert.equal(origWithTok.status, 200);
+    assert.equal(origWithTok.headers.get('cache-control'), 'private, no-store');
+
+    // Move photo 1 back to normal Album with Safe token -> restores to Memory folder in Drive & bundle
+    const mvOut = await b.call('POST', `/api/dates/photos/${p1Id}/safe`, { inSafe: false }, { headers: { 'X-Safe-Token': safeTok } });
+    assert.equal(mvOut.status, 200);
+    assert.equal(mvOut.body.bundle.memories.find((m: { id: string }) => m.id === memId).photos.length, 2);
+    assert.equal(mvOut.body.safePhotos.length, 0);
+    assert.deepEqual(driveFiles.get(f1)?.parents, [folderId]);
+
+    // Change shared Safe password in Settings using account login password
+    const badReset = await a.post('/api/dates/safe/change-password', {
+      loginPassword: 'not-my-login-password',
+      newSafePassword: 'new-shared-secret',
+    });
+    assert.equal(badReset.status, 401);
+
+    const okReset = await a.post('/api/dates/safe/change-password', {
+      loginPassword: PASSWORD,
+      newSafePassword: 'new-shared-secret',
+    });
+    assert.equal(okReset.status, 200);
+
+    assert.equal((await b.post('/api/dates/safe/unlock', { password: 'our-secret-pin' })).status, 401);
+    assert.equal((await b.post('/api/dates/safe/unlock', { password: 'new-shared-secret' })).status, 200);
   });
 });

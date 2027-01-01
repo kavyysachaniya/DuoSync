@@ -111,6 +111,12 @@ export interface DateMemoryPhotoDoc {
   updatedAt?: string;
 }
 
+export interface SafePhotoDoc extends DateMemoryPhotoDoc {
+  memoryTitle: string;
+  memoryDate: string;
+  safeMovedAt: string | null;
+}
+
 export interface DateMemoryDoc {
   id: string;
   workspaceId: string;

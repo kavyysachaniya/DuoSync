@@ -1,7 +1,7 @@
 // Memory scrapbook sheet with integrated drag/drop photo uploader, queued preview grid,
 // per-tile progress bars, custom detail fields ("add anything"), and Google Drive sync.
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, ExternalLink, GripVertical, MapPin, MessageCircle, Pencil, Plus, RotateCcw, Shirt, Trash2, Upload, X } from 'lucide-react';
+import { Check, ExternalLink, GripVertical, Lock, MapPin, MessageCircle, Pencil, Plus, RotateCcw, Shirt, Trash2, Upload, X } from 'lucide-react';
 import { api } from '../../services/apiClient';
 import { MAX_DATES_UPLOAD_BATCH, useDatesUploadQueue } from '../../state/datesUploadQueue';
 import { formatShortDateLabel, formatTime12h, googleMapsSearchUrl } from '../../../shared/dates';
@@ -17,7 +17,7 @@ import type {
 } from '../../types';
 import { useGridReorder } from '../shared';
 import { InlineReorderButton, InlineSortButton, type SortOption } from '../shared/SortableControls';
-import { Button, Field, HoldToConfirmButton, TextArea, TextInput, useToast } from '../ui';
+import { Button, Field, HoldToConfirmButton, Sheet, TextArea, TextInput, useToast } from '../ui';
 import { DuoDatePicker } from '../ui/DuoDatePicker';
 import { DuoTimeField } from '../ui/DuoTimeField';
 import { DrivePhotoImg } from './DrivePhotoImg';
@@ -146,6 +146,20 @@ export const MemoryDetailSheet: React.FC<MemoryDetailSheetProps> = ({
   const [saving, setSaving] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [lightboxIdx, setLightboxIdx] = useState<number | null>(null);
+  const [safeCandidate, setSafeCandidate] = useState<DateMemoryPhotoDoc | null>(null);
+  const [movingToSafe, setMovingToSafe] = useState(false);
+  const safePressTimerRef = useRef<number | null>(null);
+  const safePressOriginRef = useRef<{ x: number; y: number } | null>(null);
+  const safeLongPressedRef = useRef(false);
+
+  const clearSafePressTimer = () => {
+    if (safePressTimerRef.current != null) {
+      window.clearTimeout(safePressTimerRef.current);
+      safePressTimerRef.current = null;
+    }
+    safePressOriginRef.current = null;
+  };
+  useEffect(() => clearSafePressTimer, []);
   const [viewedPiece, setViewedPiece] = useState<{ item: WardrobeItemDoc; ownerName: string } | null>(null);
   const [fitPicker, setFitPicker] = useState<{
     targetUserId: string;
@@ -260,6 +274,9 @@ export const MemoryDetailSheet: React.FC<MemoryDetailSheetProps> = ({
 
   useEffect(() => {
     if (!open) {
+      clearSafePressTimer();
+      setSafeCandidate(null);
+      setMovingToSafe(false);
       setEditing(false);
       setEditingDraftId(null);
       setDraftPhotos((prev) => {
@@ -958,7 +975,40 @@ export const MemoryDetailSheet: React.FC<MemoryDetailSheetProps> = ({
                         <button
                           type="button"
                           disabled={reorderingPhotos}
-                          onClick={() => {
+                          onPointerDown={(e) => {
+                            if (reorderingPhotos || editing || e.button === 2) return;
+                            clearSafePressTimer();
+                            safeLongPressedRef.current = false;
+                            safePressOriginRef.current = { x: e.clientX, y: e.clientY };
+                            safePressTimerRef.current = window.setTimeout(() => {
+                              safePressTimerRef.current = null;
+                              safePressOriginRef.current = null;
+                              safeLongPressedRef.current = true;
+                              try {
+                                navigator.vibrate?.(12);
+                              } catch {
+                                /* ignore */
+                              }
+                              setSafeCandidate(photo);
+                            }, 520);
+                          }}
+                          onPointerMove={(e) => {
+                            const origin = safePressOriginRef.current;
+                            if (!origin) return;
+                            if (Math.hypot(e.clientX - origin.x, e.clientY - origin.y) > 10) {
+                              clearSafePressTimer();
+                            }
+                          }}
+                          onPointerUp={clearSafePressTimer}
+                          onPointerCancel={clearSafePressTimer}
+                          onPointerLeave={clearSafePressTimer}
+                          onContextMenu={(e) => e.preventDefault()}
+                          onClick={(e) => {
+                            if (safeLongPressedRef.current) {
+                              safeLongPressedRef.current = false;
+                              e.preventDefault();
+                              return;
+                            }
                             if (reorderingPhotos) return;
                             if (Date.now() - lastSortChangeAtRef.current < 320) return;
                             setLightboxIdx(pos.displayIndex);
@@ -1344,6 +1394,67 @@ export const MemoryDetailSheet: React.FC<MemoryDetailSheetProps> = ({
         onClose={() => setFitPicker(null)}
         onBundleChange={onBundleChange}
       />
+
+      <Sheet
+        open={Boolean(safeCandidate)}
+        onClose={() => {
+          if (!movingToSafe) setSafeCandidate(null);
+        }}
+        dismissible={!movingToSafe}
+        title="Move photo to Safe?"
+        description="Hides this photo from your album and moves it into a Safe subfolder in Google Drive."
+        footer={
+          <div className="grid grid-cols-2 gap-2">
+            <Button
+              variant="secondary"
+              disabled={movingToSafe}
+              onClick={() => setSafeCandidate(null)}
+            >
+              Cancel
+            </Button>
+            <Button
+              loading={movingToSafe}
+              onClick={async () => {
+                if (!safeCandidate) return;
+                setMovingToSafe(true);
+                try {
+                  const res = await api.dates.movePhotoSafe(safeCandidate.id, true);
+                  onBundleChange(res.bundle);
+                  setSafeCandidate(null);
+                  toast('Moved to Safe');
+                } catch (err) {
+                  toast(err instanceof Error ? err.message : 'Could not move photo to Safe.', 'error');
+                } finally {
+                  setMovingToSafe(false);
+                }
+              }}
+            >
+              <Lock className="w-3.5 h-3.5 mr-1.5" />
+              Move to Safe
+            </Button>
+          </div>
+        }
+      >
+        {safeCandidate && (
+          <div className="flex items-center gap-3 rounded-2xl bg-white/[0.03] border border-white/[0.08] p-2.5">
+            <div className="w-14 h-14 rounded-xl overflow-hidden bg-zinc-900 shrink-0">
+              <DrivePhotoImg
+                photoId={safeCandidate.id}
+                thumbnailUrl={safeCandidate.thumbnailUrl}
+                version={safeCandidate.version}
+                alt={safeCandidate.fileName}
+                className="w-full h-full object-cover"
+              />
+            </div>
+            <div className="min-w-0">
+              <p className="text-xs font-semibold text-white truncate">{safeCandidate.fileName}</p>
+              <p className="text-[11px] text-zinc-400 truncate">
+                Hidden from Memories &amp; moved to Drive / Safe
+              </p>
+            </div>
+          </div>
+        )}
+      </Sheet>
     </FullScreenDateModal>
   );
 };

@@ -8,6 +8,15 @@ export interface ReleaseHighlight {
 
 export const RELEASE_HIGHLIGHTS: ReleaseHighlight[] = [
   {
+    version: '4.4.3',
+    title: 'Stealth Secret Safe Album & Google Drive Vault Sync',
+    changes: [
+      'Added a stealth Secret Safe Album accessible only by long-pressing the Dates tab, with zero visible Safe UI in normal Dates screens.',
+      'Long-pressing any Memory photo lets you move it out of your album and into a private Safe subfolder inside that date’s Google Drive folder.',
+      'Protected by a couple-shared password set on first long-press (resettable in Settings via your login password), with instant re-lock on close, tab switch, or app backgrounding.',
+    ],
+  },
+  {
     version: '4.4.2',
     title: 'Full-System Audit, Smarter Sync & Photo Editor Reliability',
     changes: [

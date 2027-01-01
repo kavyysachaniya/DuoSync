@@ -67,8 +67,17 @@ export class Client {
   refreshCookie: string | null = null;
   constructor(public base: string) {}
 
-  async call<T = any>(method: string, url: string, body?: unknown, opts: { auth?: boolean; cookie?: string | null } = {}): Promise<Reply<T>> {
-    const headers: Record<string, string> = { 'Content-Type': 'application/json', 'X-DuoSync-Client': 'web' };
+  async call<T = any>(
+    method: string,
+    url: string,
+    body?: unknown,
+    opts: { auth?: boolean; cookie?: string | null; headers?: Record<string, string> } = {}
+  ): Promise<Reply<T>> {
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+      'X-DuoSync-Client': 'web',
+      ...opts.headers,
+    };
     if (opts.auth !== false && this.accessToken) headers.Authorization = `Bearer ${this.accessToken}`;
     const cookie = opts.cookie === undefined ? this.refreshCookie : opts.cookie;
     if (cookie) headers.Cookie = cookie;

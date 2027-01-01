@@ -40,6 +40,7 @@ const HealthDashboard = lazyWithRetry(() => import('./components/HealthDashboard
 const SkinDashboard = lazyWithRetry(() => import('./components/SkinDashboard').then((m) => ({ default: React.memo(m.SkinDashboard) })));
 const WardrobeDashboard = lazyWithRetry(() => import('./components/WardrobeDashboard').then((m) => ({ default: React.memo(m.WardrobeDashboard) })));
 const DatesDashboard = lazyWithRetry(() => import('./components/dates/DatesDashboard').then((m) => ({ default: React.memo(m.DatesDashboard) })));
+const DatesSafeModal = lazyWithRetry(() => import('./components/dates/DatesSafeModal').then((m) => ({ default: m.DatesSafeModal })));
 const AccountModal = lazyWithRetry(() => import('./components/AccountModal').then((m) => ({ default: m.AccountModal })));
 const OnboardingFlow = lazyWithRetry(() => import('./components/OnboardingFlow').then((m) => ({ default: m.OnboardingFlow })));
 const LandingPage = lazyWithRetry(() => import('./components/landing/LandingPage').then((m) => ({ default: m.LandingPage })));
@@ -452,6 +453,11 @@ function Shell({ me, setMe, onSignedOut, toastError, toastInfo }: ShellProps) {
   });
   const [isAccountModalOpen, setIsAccountModalOpen] = useState(false);
   const [accountMounted, setAccountMounted] = useState(false);
+  const [datesSafeOpen, setDatesSafeOpen] = useState(false);
+  const [datesSafeMounted, setDatesSafeMounted] = useState(false);
+  const datesPressTimerRef = useRef<number | null>(null);
+  const datesPressOriginRef = useRef<{ x: number; y: number } | null>(null);
+  const datesLongPressedRef = useRef(false);
   const [manualWizardOpen, setManualWizardOpen] = useState(false);
   const [inboxOpen, setInboxOpen] = useState(false);
   const [inboxMounted, setInboxMounted] = useState(false);
@@ -548,6 +554,49 @@ function Shell({ me, setMe, onSignedOut, toastError, toastInfo }: ShellProps) {
   }));
   const datesState = useDates(me, snapshot?.version, visitedSections.dates || activeSection === 'dates', toastError);
 
+  const clearDatesPressTimer = useCallback(() => {
+    if (datesPressTimerRef.current != null) {
+      window.clearTimeout(datesPressTimerRef.current);
+      datesPressTimerRef.current = null;
+    }
+    datesPressOriginRef.current = null;
+  }, []);
+
+  useEffect(() => clearDatesPressTimer, [clearDatesPressTimer]);
+
+  const handleDatesPointerDown = useCallback(
+    (e: React.PointerEvent<HTMLButtonElement>) => {
+      if (e.button === 2) return;
+      clearDatesPressTimer();
+      datesLongPressedRef.current = false;
+      datesPressOriginRef.current = { x: e.clientX, y: e.clientY };
+      datesPressTimerRef.current = window.setTimeout(() => {
+        datesPressTimerRef.current = null;
+        datesPressOriginRef.current = null;
+        datesLongPressedRef.current = true;
+        try {
+          navigator.vibrate?.(12);
+        } catch {
+          /* ignore */
+        }
+        setDatesSafeMounted(true);
+        setDatesSafeOpen(true);
+      }, 550);
+    },
+    [clearDatesPressTimer]
+  );
+
+  const handleDatesPointerMove = useCallback(
+    (e: React.PointerEvent<HTMLButtonElement>) => {
+      const origin = datesPressOriginRef.current;
+      if (!origin) return;
+      if (Math.hypot(e.clientX - origin.x, e.clientY - origin.y) > 10) {
+        clearDatesPressTimer();
+      }
+    },
+    [clearDatesPressTimer]
+  );
+
   const [slotBySection, setSlotBySection] = useState<Record<'health' | 'skin' | 'wardrobe', ProfileSlot>>({
     health: activeSlot,
     skin: activeSlot,
@@ -556,6 +605,7 @@ function Shell({ me, setMe, onSignedOut, toastError, toastInfo }: ShellProps) {
 
   const selectSection = useCallback(
     (next: TopNavSection, slotOverride?: ProfileSlot) => {
+      setDatesSafeOpen(false);
       const targetSlot =
         slotOverride === 'partner' && !partnerProfileRef.current ? 'self' : slotOverride;
       if (next !== activeSection) {
@@ -1094,8 +1144,21 @@ function Shell({ me, setMe, onSignedOut, toastError, toastInfo }: ShellProps) {
 
           <button
             type="button"
-            onClick={() => selectSection('dates')}
-            className={`relative min-h-[34px] sm:min-h-[36px] px-3 sm:px-4 py-1 rounded-full text-xs font-semibold transition-colors whitespace-nowrap flex items-center justify-center gap-1.5 z-10 ${
+            onPointerDown={handleDatesPointerDown}
+            onPointerMove={handleDatesPointerMove}
+            onPointerUp={clearDatesPressTimer}
+            onPointerCancel={clearDatesPressTimer}
+            onPointerLeave={clearDatesPressTimer}
+            onContextMenu={(e) => e.preventDefault()}
+            onClick={(e) => {
+              if (datesLongPressedRef.current) {
+                datesLongPressedRef.current = false;
+                e.preventDefault();
+                return;
+              }
+              selectSection('dates');
+            }}
+            className={`relative min-h-[34px] sm:min-h-[36px] px-3 sm:px-4 py-1 rounded-full text-xs font-semibold transition-colors whitespace-nowrap flex items-center justify-center gap-1.5 z-10 select-none ${
               activeSection === 'dates' ? 'text-zinc-950 font-bold' : 'text-white/60 hover:text-white'
             }`}
           >
@@ -1418,8 +1481,21 @@ function Shell({ me, setMe, onSignedOut, toastError, toastInfo }: ShellProps) {
 
           <button
             type="button"
-            onClick={() => selectSection('dates')}
-            className={`relative min-h-[46px] rounded-full text-xs font-semibold flex items-center justify-center gap-1 transition-colors z-10 ${
+            onPointerDown={handleDatesPointerDown}
+            onPointerMove={handleDatesPointerMove}
+            onPointerUp={clearDatesPressTimer}
+            onPointerCancel={clearDatesPressTimer}
+            onPointerLeave={clearDatesPressTimer}
+            onContextMenu={(e) => e.preventDefault()}
+            onClick={(e) => {
+              if (datesLongPressedRef.current) {
+                datesLongPressedRef.current = false;
+                e.preventDefault();
+                return;
+              }
+              selectSection('dates');
+            }}
+            className={`relative min-h-[46px] rounded-full text-xs font-semibold flex items-center justify-center gap-1 transition-colors z-10 select-none ${
               activeSection === 'dates' ? 'text-zinc-950 font-bold' : 'text-white/60 hover:text-white'
             }`}
           >
@@ -1549,6 +1625,15 @@ function Shell({ me, setMe, onSignedOut, toastError, toastInfo }: ShellProps) {
             outfits={ws.outfits.filter((o) => o.profileSlot === 'shared' || o.profileSlot === (suggestIntent === 'wearing' ? 'self' : 'partner'))}
             items={ws.wardrobeItems}
             initialOutfitId={suggestOutfitId}
+          />
+        </Suspense>
+      )}
+      {(datesSafeMounted || datesSafeOpen) && (
+        <Suspense fallback={null}>
+          <DatesSafeModal
+            open={datesSafeOpen}
+            onClose={() => setDatesSafeOpen(false)}
+            onBundleChange={datesState.applyBundle}
           />
         </Suspense>
       )}

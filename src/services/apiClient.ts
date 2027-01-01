@@ -34,6 +34,7 @@ import type {
   DateIdeaDoc,
   DateRequestAction,
   DatesBundle,
+  SafePhotoDoc,
   WorkspaceDriveMigrationInfo,
 } from '../types';
 
@@ -57,8 +58,15 @@ export class ApiError extends Error {
 
 const unreachable = () => new ApiError('Cannot reach DuoSync. Check your connection and try again.', 0, 'unreachable');
 
-async function raw(method: string, url: string, body?: unknown, token?: string | null, signal?: AbortSignal): Promise<Response> {
-  const headers: Record<string, string> = { 'X-DuoSync-Client': 'web' };
+async function raw(
+  method: string,
+  url: string,
+  body?: unknown,
+  token?: string | null,
+  signal?: AbortSignal,
+  extraHeaders?: Record<string, string>
+): Promise<Response> {
+  const headers: Record<string, string> = { 'X-DuoSync-Client': 'web', ...extraHeaders };
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   if (token) headers.Authorization = `Bearer ${token}`;
   return fetch(url, { method, headers, credentials: 'same-origin', signal, body: body === undefined ? undefined : JSON.stringify(body) });
@@ -155,7 +163,12 @@ async function parse<T>(res: Response): Promise<T> {
   return data as T;
 }
 
-async function authorizedRaw(method: string, url: string, body?: unknown): Promise<Response> {
+async function authorizedRaw(
+  method: string,
+  url: string,
+  body?: unknown,
+  extraHeaders?: Record<string, string>
+): Promise<Response> {
   if (!accessToken) {
     const { outcome } = await refreshSession();
     if (outcome === 'unavailable') throw unreachable();
@@ -165,7 +178,7 @@ async function authorizedRaw(method: string, url: string, body?: unknown): Promi
     }
   }
   const sent = accessToken;
-  let res = await raw(method, url, body, sent);
+  let res = await raw(method, url, body, sent, undefined, extraHeaders);
   if (res.status === 401) {
     const code = (await res.clone().json().catch(() => null))?.code;
     // A wrong password typed into a confirmation field says nothing about the session: show it, stay signed in.
@@ -174,7 +187,7 @@ async function authorizedRaw(method: string, url: string, body?: unknown): Promi
       // If the token was already renewed while this request was on its way, it only needs sending again.
       const { outcome } = accessToken && accessToken !== sent ? { outcome: 'ok' as const } : await refreshSession();
       if (outcome === 'unavailable') throw unreachable();
-      if (outcome === 'ok') res = await raw(method, url, body, accessToken);
+      if (outcome === 'ok') res = await raw(method, url, body, accessToken, undefined, extraHeaders);
     }
     if (res.status === 401) {
       accessToken = null;
@@ -184,8 +197,13 @@ async function authorizedRaw(method: string, url: string, body?: unknown): Promi
   return res;
 }
 
-async function request<T>(method: string, url: string, body?: unknown): Promise<T> {
-  return parse<T>(await authorizedRaw(method, url, body));
+async function request<T>(
+  method: string,
+  url: string,
+  body?: unknown,
+  extraHeaders?: Record<string, string>
+): Promise<T> {
+  return parse<T>(await authorizedRaw(method, url, body, extraHeaders));
 }
 
 async function publicRequest<T>(url: string, body: unknown): Promise<T> {
@@ -633,17 +651,45 @@ export const api = {
       request<{ bundle: DatesBundle }>('PATCH', `/api/dates/memories/${memoryId}/photos/reorder`, { orderedIds }).then(
         (r) => r.bundle
       ),
-    deletePhoto: (photoId: string, permanent = false) =>
+    deletePhoto: (photoId: string, permanent = false, safeToken?: string) =>
       request<{ bundle: DatesBundle }>(
         'DELETE',
-        `/api/dates/photos/${photoId}${permanent ? '?permanent=true' : ''}`
+        `/api/dates/photos/${photoId}${permanent ? '?permanent=true' : ''}`,
+        undefined,
+        safeToken ? { 'X-Safe-Token': safeToken } : undefined
       ).then((r) => r.bundle),
-    fetchOriginalBlob: async (photoId: string, version?: number) => {
+    fetchOriginalBlob: async (photoId: string, version?: number, safeToken?: string) => {
       const qs = version != null ? `?v=${encodeURIComponent(String(version))}` : '';
-      const res = await authorizedRaw('GET', `/api/dates/photos/${photoId}/original${qs}`);
+      const res = await authorizedRaw(
+        'GET',
+        `/api/dates/photos/${photoId}/original${qs}`,
+        undefined,
+        safeToken ? { 'X-Safe-Token': safeToken } : undefined
+      );
       if (!res.ok) throw new ApiError('Could not load original photo.', res.status);
       return res.blob();
     },
+    safeStatus: () => request<{ configured: boolean }>('GET', '/api/dates/safe/status'),
+    safeSetup: (password: string) =>
+      request<{ ok: boolean; safeToken: string }>('POST', '/api/dates/safe/setup', { password }),
+    safeUnlock: (password: string) =>
+      request<{ safeToken: string; photos: SafePhotoDoc[] }>('POST', '/api/dates/safe/unlock', { password }),
+    safePhotos: (safeToken: string) =>
+      request<{ photos: SafePhotoDoc[] }>('GET', '/api/dates/safe/photos', undefined, {
+        'X-Safe-Token': safeToken,
+      }),
+    safeChangePassword: (loginPassword: string, newSafePassword: string) =>
+      request<{ ok: boolean }>('POST', '/api/dates/safe/change-password', {
+        loginPassword,
+        newSafePassword,
+      }),
+    movePhotoSafe: (photoId: string, inSafe: boolean, safeToken?: string) =>
+      request<{ bundle: DatesBundle; safePhotos?: SafePhotoDoc[] }>(
+        'POST',
+        `/api/dates/photos/${photoId}/safe`,
+        { inSafe },
+        safeToken ? { 'X-Safe-Token': safeToken } : undefined
+      ),
     uploadPhotoToDriveDetailed: async (
       file: File,
       target: { targetType: 'memory' | 'idea'; targetId: string },

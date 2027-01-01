@@ -40,6 +40,7 @@ export type {
   WorkspaceDriveMigrationInfo,
   WorkspaceDriveInfo,
   DateMemoryPhotoDoc,
+  SafePhotoDoc,
   DateMemoryDoc,
   UpcomingDateDoc,
   DateIdeaDoc,

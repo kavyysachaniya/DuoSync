@@ -8,6 +8,7 @@ interface DrivePhotoImgProps {
   photoId: string;
   thumbnailUrl?: string | null;
   preferOriginal?: boolean;
+  safeToken?: string;
   version?: number;
   alt: string;
   className?: string;
@@ -19,6 +20,7 @@ export const DrivePhotoImg: React.FC<DrivePhotoImgProps> = ({
   photoId,
   thumbnailUrl,
   preferOriginal = false,
+  safeToken,
   version,
   alt,
   className = '',
@@ -38,7 +40,7 @@ export const DrivePhotoImg: React.FC<DrivePhotoImgProps> = ({
     let createdUrl: string | null = null;
     setLoadingOriginal(true);
     api.dates
-      .fetchOriginalBlob(photoId, version)
+      .fetchOriginalBlob(photoId, version, safeToken)
       .then((blob) => {
         if (cancelled) return;
         createdUrl = URL.createObjectURL(blob);
@@ -55,7 +57,7 @@ export const DrivePhotoImg: React.FC<DrivePhotoImgProps> = ({
       cancelled = true;
       if (createdUrl) URL.revokeObjectURL(createdUrl);
     };
-  }, [photoId, thumbnailUrl, preferOriginal, version]);
+  }, [photoId, thumbnailUrl, preferOriginal, version, safeToken]);
 
   const src = preferOriginal ? blobUrl || thumbnailUrl : thumbnailUrl || blobUrl;
 
