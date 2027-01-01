@@ -1520,7 +1520,7 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
       >
         <form
           onSubmit={handleSaveNote}
-          className="rounded-3xl bg-[#0A0A0F] border border-white/[0.08] p-3.5 sm:p-4 flex flex-col sm:flex-row items-stretch sm:items-center gap-3"
+          className="rounded-[26px] bg-[#0A0A0F] border border-white/[0.08] p-3.5 sm:p-4 flex flex-col sm:flex-row items-stretch sm:items-center gap-3"
         >
           <div className="flex items-center gap-2 text-xs font-medium text-zinc-300 shrink-0">
             <Sparkles className="w-4 h-4 text-amber-400" />
@@ -1532,12 +1532,12 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
             value={noteInput}
             onChange={(e) => setNoteInput(e.target.value)}
             placeholder="Add a note for today (e.g. Evening walk together, post-workout weigh-in)..."
-            className="flex-1 min-h-[44px] bg-black border border-white/10 rounded-xl px-3.5 text-base sm:text-sm text-white placeholder:text-zinc-600 focus:outline-none focus:border-amber-400/60"
+            className="flex-1 min-h-[44px] bg-black border border-white/10 rounded-[11px] px-3.5 text-base sm:text-sm text-white placeholder:text-zinc-600 focus:outline-none focus:border-amber-400/60"
           />
           <button
             type="submit"
             disabled={savingField === 'note'}
-            className="min-h-[44px] px-5 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-semibold text-white transition-colors whitespace-nowrap shrink-0 active:scale-95"
+            className="min-h-[44px] px-5 rounded-[11px] bg-white/10 hover:bg-white/15 text-xs font-semibold text-white transition-colors whitespace-nowrap shrink-0 active:scale-95"
           >
             {savingField === 'note' ? 'Saving...' : 'Save Note'}
           </button>
@@ -1560,7 +1560,7 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
               role="dialog"
               aria-modal="true"
               aria-label={`Customize ${profile.name}’s Targets`}
-              className="w-full sm:max-w-md max-h-[90dvh] flex flex-col rounded-t-3xl sm:rounded-3xl bg-[#0A0A0F] border border-white/10 text-zinc-100 shadow-2xl overflow-hidden"
+              className="w-full sm:max-w-md max-h-[90dvh] flex flex-col rounded-t-[28px] sm:rounded-[28px] bg-[#0A0A0F] border border-white/10 text-zinc-100 shadow-2xl overflow-hidden"
             >
             {/* Modal Header */}
             <div
@@ -1719,20 +1719,20 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
                 </div>
               </div>
 
-              {/* Sticky Footer: 50/50 balanced 48px buttons */}
+              {/* Sticky Footer: 50/50 balanced 48px concentric buttons (28 - 16 - 1 = 11px) */}
               <div className="shrink-0 p-4 border-t border-white/10 bg-[#0A0A0F] grid grid-cols-2 gap-3 w-full">
                 <button
                   type="button"
                   disabled={savingField === 'goals'}
                   onClick={() => setIsGoalsOpen(false)}
-                  className="w-full min-h-[48px] h-12 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-semibold text-zinc-300 transition-colors flex items-center justify-center active:scale-95 cursor-pointer disabled:opacity-40"
+                  className="w-full min-h-[48px] h-12 rounded-[11px] bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-semibold text-zinc-300 transition-colors flex items-center justify-center active:scale-95 cursor-pointer disabled:opacity-40"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={savingField === 'goals'}
-                  className="w-full min-h-[48px] h-12 rounded-xl bg-white text-zinc-950 hover:bg-zinc-200 text-xs font-bold transition-all flex items-center justify-center active:scale-95 shadow-md shadow-white/5 cursor-pointer disabled:opacity-40"
+                  className="w-full min-h-[48px] h-12 rounded-[11px] bg-white text-zinc-950 hover:bg-zinc-200 text-xs font-bold transition-all flex items-center justify-center active:scale-95 shadow-md shadow-white/5 cursor-pointer disabled:opacity-40"
                 >
                   {savingField === 'goals' ? 'Saving...' : 'Save Targets'}
                 </button>

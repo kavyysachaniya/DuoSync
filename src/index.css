@@ -38,14 +38,14 @@
     --sal: env(safe-area-inset-left, 0px);
     --sar: env(safe-area-inset-right, 0px);
 
-    /* Concentric Radius Tokens */
+    /* Concentric Radius Tokens (inner = outer - padding - border) */
     --r-sheet: 28px;
     --r-bento: 24px;
     --r-fit: 22px;
-    --r-card: 16px;
-    --r-btn-md: 14px;
+    --r-card: 20px;
+    --r-btn-md: 13px;
     --r-fit-media: 13px;
-    --r-control: 12px;
+    --r-control: 11px;
     --r-sm: 8px;
   }
   :root[data-font='system'] {

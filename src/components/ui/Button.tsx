@@ -16,10 +16,10 @@ const VARIANTS: Record<ButtonVariant, string> = {
   danger: 'bg-rose-500/15 text-rose-300 border border-rose-500/30 hover:bg-rose-500/25 font-semibold shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]',
 };
 
-// Every size keeps a 44px minimum touch target (Fitts's Law) and concentric Sheet radius.
+// Every size keeps a 44px minimum touch target (Fitts's Law) and concentric Sheet radius (28 - 14 - 1 = 13px).
 const SIZES: Record<ButtonSize, string> = {
-  md: 'min-h-[44px] px-5 text-sm rounded-[var(--r-btn-md,14px)]',
-  sm: 'min-h-[44px] px-4 text-[13px] rounded-xl',
+  md: 'min-h-[44px] px-5 text-sm rounded-[var(--r-btn-md,13px)]',
+  sm: 'min-h-[44px] px-4 text-[13px] rounded-[var(--r-control,11px)]',
   icon: 'w-11 h-11 min-w-[44px] rounded-full',
 };
 

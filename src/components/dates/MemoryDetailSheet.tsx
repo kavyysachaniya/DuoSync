@@ -769,7 +769,7 @@ export const MemoryDetailSheet: React.FC<MemoryDetailSheetProps> = ({
 
           {/* Narrative Details & Custom Fields */}
           {(memory.whereWent || memory.description || memory.moments || memory.customFields.length > 0) && (
-            <div className="rounded-3xl bg-black/55 border border-white/[0.08] p-4 space-y-3">
+            <div className="rounded-[24px] bg-black/55 border border-white/[0.08] p-3.5 space-y-3">
               {memory.whereWent && (
                 <div>
                   <p className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">Where we went</p>
@@ -783,7 +783,7 @@ export const MemoryDetailSheet: React.FC<MemoryDetailSheetProps> = ({
                 </div>
               )}
               {memory.moments && (
-                <div className="rounded-2xl bg-white/[0.03] border border-white/[0.08] p-3">
+                <div className="rounded-[9px] bg-white/[0.03] border border-white/[0.08] p-3">
                   <p className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500 mb-1">Moments</p>
                   <p className="text-xs text-zinc-200 leading-relaxed whitespace-pre-wrap">{memory.moments}</p>
                 </div>
@@ -1298,13 +1298,13 @@ export const MemoryDetailSheet: React.FC<MemoryDetailSheetProps> = ({
           {/* Delete Memory */}
           <div className="pt-3 border-t border-white/[0.06]">
             {confirmDelete ? (
-              <div className="rounded-2xl bg-rose-500/10 border border-rose-400/30 p-3.5 space-y-2.5">
+              <div className="rounded-[22px] bg-rose-500/10 border border-rose-400/30 p-3 space-y-2.5">
                 <p className="text-xs font-semibold text-rose-100">Delete this memory?</p>
                 <div className="grid grid-cols-[auto_auto_minmax(0,1fr)] gap-2 items-center">
                   <Button
                     size="sm"
                     variant="secondary"
-                    className="!rounded-[10px] !px-3 !text-xs whitespace-nowrap"
+                    className="!rounded-[9px] !px-3 !text-xs whitespace-nowrap"
                     disabled={saving}
                     onClick={() => setConfirmDelete(false)}
                   >
@@ -1313,7 +1313,7 @@ export const MemoryDetailSheet: React.FC<MemoryDetailSheetProps> = ({
                   <Button
                     size="sm"
                     variant="secondary"
-                    className="!rounded-[10px] !px-3.5 !text-xs whitespace-nowrap"
+                    className="!rounded-[9px] !px-3.5 !text-xs whitespace-nowrap"
                     disabled={saving}
                     loading={saving}
                     onClick={() => void handleDeleteMemory(false)}
@@ -1322,7 +1322,7 @@ export const MemoryDetailSheet: React.FC<MemoryDetailSheetProps> = ({
                   </Button>
                   <HoldToConfirmButton
                     size="sm"
-                    radius={10}
+                    radius={9}
                     block
                     tone="danger"
                     className="!px-3 !text-xs"

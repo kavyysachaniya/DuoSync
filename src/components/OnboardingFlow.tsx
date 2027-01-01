@@ -551,21 +551,21 @@ export const OnboardingFlow: React.FC<Props> = ({ me, onMeChange, onSignOut, edi
                 <>
                   {header('emerald', <Users className="w-4 h-4" />, `Step ${totalSteps} · Invite your partner`, 'Share your invitation code', 'Your partner creates their own account, chooses “Join partner’s code” and enters this. It works once and expires in 48 hours.')}
                   {invite ? (
-                    <div className="rounded-3xl border border-white/10 bg-black p-6 text-center">
+                    <div className="rounded-[28px] border border-white/10 bg-black p-4 sm:p-5 text-center">
                       <p className="font-mono text-3xl font-semibold tracking-[0.18em] text-white break-anywhere">{invite.code}</p>
                       <p className="mt-2 text-xs text-zinc-500">Expires {new Date(invite.expiresAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}</p>
                       <div className="mt-5 grid grid-cols-2 gap-2.5">
-                        <button type="button" onClick={shareInvite} className="min-h-[46px] rounded-2xl bg-white/10 hover:bg-white/15 text-sm font-semibold text-white flex items-center justify-center gap-2">
+                        <button type="button" onClick={shareInvite} className="min-h-[46px] rounded-[11px] bg-white/10 hover:bg-white/15 text-sm font-semibold text-white flex items-center justify-center gap-2">
                           {copied ? <Check className="w-4 h-4" /> : navigator.share ? <Share2 className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
                           <span>{copied ? 'Copied' : navigator.share ? 'Share' : 'Copy'}</span>
                         </button>
-                        <button type="button" disabled={busy} onClick={newInvite} className="min-h-[46px] rounded-2xl bg-white/5 hover:bg-white/10 text-sm text-zinc-300">New code</button>
+                        <button type="button" disabled={busy} onClick={newInvite} className="min-h-[46px] rounded-[11px] bg-white/5 hover:bg-white/10 text-sm text-zinc-300">New code</button>
                       </div>
                     </div>
                   ) : (
-                    <div className="rounded-3xl border border-white/10 bg-black p-6 text-center space-y-3">
+                    <div className="rounded-[28px] border border-white/10 bg-black p-4 sm:p-5 text-center space-y-3">
                       <p className="text-sm text-zinc-400 leading-relaxed">Codes are shown only once for security. Create one when you’re ready to share it.</p>
-                      <button type="button" disabled={busy} onClick={newInvite} className="min-h-[46px] px-5 rounded-2xl bg-white/10 hover:bg-white/15 text-sm font-semibold text-white">Create invitation code</button>
+                      <button type="button" disabled={busy} onClick={newInvite} className="min-h-[46px] px-5 rounded-[11px] bg-white/10 hover:bg-white/15 text-sm font-semibold text-white">Create invitation code</button>
                     </div>
                   )}
                   <p className="text-center text-xs text-zinc-500">You can also invite your partner later from the top of the app or from Account.</p>

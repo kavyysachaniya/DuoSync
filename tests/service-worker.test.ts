@@ -168,18 +168,20 @@ function makeReq(url: string, init?: { mode?: string; accept?: string }) {
 }
 
 describe('service worker cache isolation and asset protection', () => {
-  it('purges legacy duosync-pwa-v2 and v3 caches on activate', async () => {
+  it('purges legacy duosync-pwa-v2, v3, and v4 caches on activate', async () => {
     const w = worker([], {
       initialCaches: {
         'duosync-pwa-v2': { 'https://duosync.test/': {} },
         'duosync-pwa-v3': { 'https://duosync.test/': {} },
-        'duosync-pwa-v4': {},
+        'duosync-pwa-v4': { 'https://duosync.test/': {} },
+        'duosync-pwa-v5': {},
       },
     });
     await w.dispatch('activate', {});
     assert.equal(w.cacheStores.has('duosync-pwa-v2'), false);
     assert.equal(w.cacheStores.has('duosync-pwa-v3'), false);
-    assert.equal(w.cacheStores.has('duosync-pwa-v4'), true);
+    assert.equal(w.cacheStores.has('duosync-pwa-v4'), false);
+    assert.equal(w.cacheStores.has('duosync-pwa-v5'), true);
   });
 
   it('never caches HTML fallback pages for hashed JS chunks under /assets/', async () => {
@@ -191,7 +193,7 @@ describe('service worker cache isolation and asset protection', () => {
       request: makeReq('https://duosync.test/assets/SkinDashboard-OLD.js'),
     });
     assert.equal(res.status, 404);
-    const store = w.cacheStores.get('duosync-pwa-v4');
+    const store = w.cacheStores.get('duosync-pwa-v5');
     assert.equal(store?.has('https://duosync.test/assets/SkinDashboard-OLD.js') ?? false, false);
   });
 
@@ -227,7 +229,7 @@ describe('service worker cache isolation and asset protection', () => {
     });
     // Populate '/' in current cache
     w.cacheStores.set(
-      'duosync-pwa-v4',
+      'duosync-pwa-v5',
       new Map([['https://duosync.test/', new w.FakeResponse('<html>ok</html>', { headers: { 'content-type': 'text/html' } })]])
     );
     const res: any = await w.dispatch('fetch', {

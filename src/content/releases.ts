@@ -8,6 +8,14 @@ export interface ReleaseHighlight {
 
 export const RELEASE_HIGHLIGHTS: ReleaseHighlight[] = [
   {
+    version: '4.4.7',
+    title: 'Concentric Border Radii & App-Switch Resume Hardening',
+    changes: [
+      'Applied true concentric border-radius proportions (inner = outer − padding − border) across nested cards, error/connection cards, confirm dialogs, Sheets, Settings sub-cards, Fit cards, Auth, and Dates.',
+      'Isolated lazy modals/Safe/Inbox inside compact error boundaries, improved stale-chunk/hook resume recovery in AppErrorBoundary, and bumped the PWA service worker cache to evict older app shells cleanly.',
+    ],
+  },
+  {
     version: '4.4.6',
     title: 'Full Memories Feature Parity Inside Secret Safe',
     changes: [

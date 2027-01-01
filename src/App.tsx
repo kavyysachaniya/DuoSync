@@ -72,7 +72,7 @@ const DashboardFallback: React.FC<{ section?: TopNavSection }> = ({ section = 'h
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
           {[0, 1, 2, 3].map((k) => (
             <div key={k} className="rounded-[22px] bg-[#0A0A0F] border border-white/[0.06] p-2 space-y-2.5">
-              <div className="aspect-[3/4] rounded-[16px] bg-white/[0.04]" />
+              <div className="aspect-[3/4] rounded-[13px] bg-white/[0.04]" />
               <div className="px-1 space-y-1.5 pb-1">
                 <div className="h-3 w-16 rounded bg-white/[0.05]" />
                 <div className="h-4 w-28 rounded bg-white/[0.06]" />
@@ -131,8 +131,8 @@ const BootScreen = () => (
 /** Something needed from the server could not be loaded: say so and offer to try again. */
 const ConnectionCard: React.FC<{ title: string; message: string; onRetry: () => void; alternative?: { label: string; onClick: () => void } }> = ({ title, message, onRetry, alternative }) => (
   <div className="min-h-screen bg-black text-zinc-100 flex items-center justify-center p-4 sm:p-6 select-none">
-    <div role="alert" className="w-full max-w-sm rounded-3xl bg-[#0A0A0F] border border-white/[0.08] p-6 text-center space-y-4 shadow-2xl">
-      <div className="w-10 h-10 rounded-2xl bg-white/5 border border-white/10 flex items-center justify-center mx-auto">
+    <div role="alert" className="w-full max-w-sm rounded-[28px] bg-[#0A0A0F] border border-white/[0.08] p-4 sm:p-5 text-center space-y-3.5 shadow-2xl">
+      <div className="w-10 h-10 rounded-[14px] bg-white/5 border border-white/10 flex items-center justify-center mx-auto">
         <AlertCircle className="w-5 h-5 text-amber-400" />
       </div>
       <div className="space-y-1">
@@ -142,7 +142,7 @@ const ConnectionCard: React.FC<{ title: string; message: string; onRetry: () => 
       <button
         type="button"
         onClick={onRetry}
-        className="w-full min-h-[44px] rounded-xl bg-black hover:bg-white/5 border border-white/10 text-xs font-medium text-zinc-300 hover:text-white flex items-center justify-center gap-1.5 transition-colors"
+        className="w-full min-h-[44px] rounded-[11px] bg-black hover:bg-white/5 border border-white/10 text-xs font-medium text-zinc-300 hover:text-white flex items-center justify-center gap-1.5 transition-colors"
       >
         <RotateCcw className="w-3.5 h-3.5" />
         <span>Retry Connection</span>
@@ -1040,9 +1040,11 @@ function Shell({ me, setMe, onSignedOut, toastError, toastInfo }: ShellProps) {
 
   if (manualWizardOpen) {
     return (
-      <Suspense fallback={<BootScreen />}>
-        <OnboardingFlow me={me} onMeChange={setMe} editMode onClose={() => setManualWizardOpen(false)} />
-      </Suspense>
+      <AppErrorBoundary key="boundary-wizard" onRetry={() => setManualWizardOpen(false)}>
+        <Suspense fallback={<BootScreen />}>
+          <OnboardingFlow me={me} onMeChange={setMe} editMode onClose={() => setManualWizardOpen(false)} />
+        </Suspense>
+      </AppErrorBoundary>
     );
   }
 
@@ -1507,172 +1509,180 @@ function Shell({ me, setMe, onSignedOut, toastError, toastInfo }: ShellProps) {
 
       {/* Account Profile, Partner Pairing & Preferences Modal */}
       {(accountMounted || isAccountModalOpen) && (
-        <Suspense fallback={null}>
-          <AccountModal
-            isOpen={isAccountModalOpen}
-            onClose={() => setIsAccountModalOpen(false)}
-            me={me}
-            onMeChange={setMe}
-            onOpenEditOnboarding={() => setManualWizardOpen(true)}
-            cycleReminderEnabled={ws.cycleData.self?.settings.reminderEnabled}
-            cycleNotifyPartnerOnLog={ws.cycleData.self?.settings.notifyPartnerOnLog}
-            onNotificationsChanged={() => void ws.refresh()}
-            onSignOut={onSignedOut}
-          />
-        </Suspense>
+        <AppErrorBoundary compact key="boundary-account" onRetry={() => setIsAccountModalOpen(false)}>
+          <Suspense fallback={null}>
+            <AccountModal
+              isOpen={isAccountModalOpen}
+              onClose={() => setIsAccountModalOpen(false)}
+              me={me}
+              onMeChange={setMe}
+              onOpenEditOnboarding={() => setManualWizardOpen(true)}
+              cycleReminderEnabled={ws.cycleData.self?.settings.reminderEnabled}
+              cycleNotifyPartnerOnLog={ws.cycleData.self?.settings.notifyPartnerOnLog}
+              onNotificationsChanged={() => void ws.refresh()}
+              onSignOut={onSignedOut}
+            />
+          </Suspense>
+        </AppErrorBoundary>
       )}
 
       {(inboxMounted || inboxOpen) && (
-        <Suspense
-          fallback={
-            inboxOpen ? (
-              <div
-                aria-busy="true"
-                aria-label="Loading notifications"
-                className="fixed inset-0 z-50 bg-black text-zinc-100 flex flex-col"
-                style={{ paddingTop: 'var(--sat)', paddingBottom: 'var(--sab)' }}
-              >
-                <div className="h-14 px-4 border-b border-white/[0.08] flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-xl bg-white/[0.05] animate-pulse" />
-                  <div className="h-4 w-28 rounded-full bg-white/[0.07] animate-pulse" />
-                </div>
-                <div className="p-4 space-y-3 max-w-xl w-full mx-auto">
-                  {[0, 1, 2, 3].map((i) => (
-                    <div key={i} className="flex items-start gap-3 py-2">
-                      <div className="h-12 w-12 rounded-full bg-white/[0.07] animate-pulse shrink-0" />
-                      <div className="flex-1 space-y-2">
-                        <div className="h-4 w-44 rounded-full bg-white/[0.07] animate-pulse" />
-                        <div className="h-3.5 w-56 rounded-full bg-white/[0.05] animate-pulse" />
+        <AppErrorBoundary compact key="boundary-inbox" onRetry={() => setInboxOpen(false)}>
+          <Suspense
+            fallback={
+              inboxOpen ? (
+                <div
+                  aria-busy="true"
+                  aria-label="Loading notifications"
+                  className="fixed inset-0 z-50 bg-black text-zinc-100 flex flex-col"
+                  style={{ paddingTop: 'var(--sat)', paddingBottom: 'var(--sab)' }}
+                >
+                  <div className="h-14 px-4 border-b border-white/[0.08] flex items-center gap-3">
+                    <div className="w-10 h-10 rounded-xl bg-white/[0.05] animate-pulse" />
+                    <div className="h-4 w-28 rounded-full bg-white/[0.07] animate-pulse" />
+                  </div>
+                  <div className="p-4 space-y-3 max-w-xl w-full mx-auto">
+                    {[0, 1, 2, 3].map((i) => (
+                      <div key={i} className="flex items-start gap-3 py-2">
+                        <div className="h-12 w-12 rounded-full bg-white/[0.07] animate-pulse shrink-0" />
+                        <div className="flex-1 space-y-2">
+                          <div className="h-4 w-44 rounded-full bg-white/[0.07] animate-pulse" />
+                          <div className="h-3.5 w-56 rounded-full bg-white/[0.05] animate-pulse" />
+                        </div>
                       </div>
-                    </div>
-                  ))}
+                    ))}
+                  </div>
                 </div>
-              </div>
-            ) : null
-          }
-        >
-          <NotificationInbox
-            open={inboxOpen}
-            currentUserId={me.user.id}
-            partnerName={partnerProfile?.name ?? me.partner?.displayName}
-            partnerPhotoUrl={me.partner?.avatarUrl ?? null}
-            onClose={() => setInboxOpen(false)}
-            syncVersion={snapshot.version}
-            onUnreadChange={handleUnreadChange}
-            onSaved={() => void ws.refresh()}
-            onOpenFits={(whose) => {
-              try {
-                localStorage.setItem('duosync_wardrobe_active_tab', 'fits');
-              } catch {
-                /* ignore */
-              }
-              const targetSlot: ProfileSlot = whose === 'partner' && partnerProfile ? 'partner' : 'self';
-              cancelSwitchTimers();
-              setSwitchStage('idle');
-              setFitsVisit((n) => n + 1);
-              selectSection('wardrobe', targetSlot);
-            }}
-            onOpenHealth={(whose) => {
-              cancelSwitchTimers();
-              setSwitchStage('idle');
-              const targetSlot: ProfileSlot | undefined = whose
-                ? whose === 'partner' && partnerProfile
-                  ? 'partner'
-                  : 'self'
-                : undefined;
-              selectSection('health', targetSlot);
-            }}
-            onOpenPartnerCycle={() => {
-              const targetSlot: ProfileSlot = partnerProfile ? 'partner' : 'self';
-              cancelSwitchTimers();
-              setSwitchStage('idle');
-              selectSection('health', targetSlot);
-              setOpenCycleToken((n) => n + 1);
-            }}
-            onOpenSkinProduct={(productId) => {
-              cancelSwitchTimers();
-              setSwitchStage('idle');
-              selectSection('skin', 'self');
-              if (productId) setSkinFocusProductId(productId);
-            }}
-            onOpenDates={(sub, upcomingId) => {
-              if (sub || upcomingId) {
-                setDatesSubTabNav((prev) => ({
-                  tab: sub ?? 'upcoming',
-                  upcomingId: upcomingId ?? null,
-                  token: (prev?.token ?? 0) + 1,
-                }));
-              }
-              selectSection('dates');
-            }}
-            initialThreadId={inboxDeepLinkThreadId}
-            initialNotifId={inboxDeepLinkNotifId}
-            onClearDeepLink={() => {
-              setInboxDeepLinkThreadId(null);
-              setInboxDeepLinkNotifId(null);
-            }}
-          />
-        </Suspense>
+              ) : null
+            }
+          >
+            <NotificationInbox
+              open={inboxOpen}
+              currentUserId={me.user.id}
+              partnerName={partnerProfile?.name ?? me.partner?.displayName}
+              partnerPhotoUrl={me.partner?.avatarUrl ?? null}
+              onClose={() => setInboxOpen(false)}
+              syncVersion={snapshot.version}
+              onUnreadChange={handleUnreadChange}
+              onSaved={() => void ws.refresh()}
+              onOpenFits={(whose) => {
+                try {
+                  localStorage.setItem('duosync_wardrobe_active_tab', 'fits');
+                } catch {
+                  /* ignore */
+                }
+                const targetSlot: ProfileSlot = whose === 'partner' && partnerProfile ? 'partner' : 'self';
+                cancelSwitchTimers();
+                setSwitchStage('idle');
+                setFitsVisit((n) => n + 1);
+                selectSection('wardrobe', targetSlot);
+              }}
+              onOpenHealth={(whose) => {
+                cancelSwitchTimers();
+                setSwitchStage('idle');
+                const targetSlot: ProfileSlot | undefined = whose
+                  ? whose === 'partner' && partnerProfile
+                    ? 'partner'
+                    : 'self'
+                  : undefined;
+                selectSection('health', targetSlot);
+              }}
+              onOpenPartnerCycle={() => {
+                const targetSlot: ProfileSlot = partnerProfile ? 'partner' : 'self';
+                cancelSwitchTimers();
+                setSwitchStage('idle');
+                selectSection('health', targetSlot);
+                setOpenCycleToken((n) => n + 1);
+              }}
+              onOpenSkinProduct={(productId) => {
+                cancelSwitchTimers();
+                setSwitchStage('idle');
+                selectSection('skin', 'self');
+                if (productId) setSkinFocusProductId(productId);
+              }}
+              onOpenDates={(sub, upcomingId) => {
+                if (sub || upcomingId) {
+                  setDatesSubTabNav((prev) => ({
+                    tab: sub ?? 'upcoming',
+                    upcomingId: upcomingId ?? null,
+                    token: (prev?.token ?? 0) + 1,
+                  }));
+                }
+                selectSection('dates');
+              }}
+              initialThreadId={inboxDeepLinkThreadId}
+              initialNotifId={inboxDeepLinkNotifId}
+              onClearDeepLink={() => {
+                setInboxDeepLinkThreadId(null);
+                setInboxDeepLinkNotifId(null);
+              }}
+            />
+          </Suspense>
+        </AppErrorBoundary>
       )}
 
       {(suggestMounted || suggestOpen) && (
-        <Suspense fallback={null}>
-          <SuggestOutfitSheet
-            open={suggestOpen}
-            onClose={() => setSuggestOpen(false)}
-            partnerName={partnerProfile?.name ?? 'your partner'}
-            intent={suggestIntent}
-            outfits={ws.outfits.filter((o) => o.profileSlot === 'shared' || o.profileSlot === (suggestIntent === 'wearing' ? 'self' : 'partner'))}
-            items={ws.wardrobeItems}
-            initialOutfitId={suggestOutfitId}
-          />
-        </Suspense>
+        <AppErrorBoundary compact key="boundary-suggest" onRetry={() => setSuggestOpen(false)}>
+          <Suspense fallback={null}>
+            <SuggestOutfitSheet
+              open={suggestOpen}
+              onClose={() => setSuggestOpen(false)}
+              partnerName={partnerProfile?.name ?? 'your partner'}
+              intent={suggestIntent}
+              outfits={ws.outfits.filter((o) => o.profileSlot === 'shared' || o.profileSlot === (suggestIntent === 'wearing' ? 'self' : 'partner'))}
+              items={ws.wardrobeItems}
+              initialOutfitId={suggestOutfitId}
+            />
+          </Suspense>
+        </AppErrorBoundary>
       )}
       {(datesSafeMounted || datesSafeOpen) && (
-        <Suspense fallback={null}>
-          <DatesSafeModal
-            open={datesSafeOpen}
-            currentUserId={me.user.id}
-            partnerId={me.partner?.userId ?? null}
-            partnerName={partnerProfile?.name ?? me.partner?.displayName ?? null}
-            todayDate={todayDate}
-            drive={
-              datesState.bundle?.drive ?? {
-                oauthConfigured: false,
-                status: 'disconnected',
-                googleEmail: '',
-                rootFolderId: null,
-                rootFolderUrl: null,
-                lastError: '',
+        <AppErrorBoundary compact key="boundary-safe" onRetry={() => setDatesSafeOpen(false)}>
+          <Suspense fallback={null}>
+            <DatesSafeModal
+              open={datesSafeOpen}
+              currentUserId={me.user.id}
+              partnerId={me.partner?.userId ?? null}
+              partnerName={partnerProfile?.name ?? me.partner?.displayName ?? null}
+              todayDate={todayDate}
+              drive={
+                datesState.bundle?.drive ?? {
+                  oauthConfigured: false,
+                  status: 'disconnected',
+                  googleEmail: '',
+                  rootFolderId: null,
+                  rootFolderUrl: null,
+                  lastError: '',
+                }
               }
-            }
-            outfits={ws.outfits}
-            wardrobeItems={ws.wardrobeItems}
-            fitBuilder={{
-              selfName: selfProfile.name,
-              canShare: Boolean(me.partner),
-              wardrobeCategories: workspace.wardrobeCategories || DEFAULT_WARDROBE_CATEGORIES,
-              wardrobeColors: workspace.wardrobeColors ?? [],
-              onSaveOutfit: handleSaveOutfit,
-              onSaveWardrobeItem: handleSaveWardrobeItem,
-              onAddWardrobeCategory: handleAddWardrobeCategory,
-              onSaveWardrobeColor: handleAddWardrobeColor,
-              onDeleteWardrobeColor: handleDeleteWardrobeColor,
-              onRefreshWorkspace: () => ws.refresh(),
-            }}
-            onClose={() => setDatesSafeOpen(false)}
-            onBundleChange={datesState.applyBundle}
-            onOpenSettings={() => {
-              setAccountMounted(true);
-              setIsAccountModalOpen(true);
-            }}
-            onOpenChatThread={(threadId) => {
-              setInboxDeepLinkThreadId(threadId);
-              setInboxMounted(true);
-              setInboxOpen(true);
-            }}
-          />
-        </Suspense>
+              outfits={ws.outfits}
+              wardrobeItems={ws.wardrobeItems}
+              fitBuilder={{
+                selfName: selfProfile.name,
+                canShare: Boolean(me.partner),
+                wardrobeCategories: workspace.wardrobeCategories || DEFAULT_WARDROBE_CATEGORIES,
+                wardrobeColors: workspace.wardrobeColors ?? [],
+                onSaveOutfit: handleSaveOutfit,
+                onSaveWardrobeItem: handleSaveWardrobeItem,
+                onAddWardrobeCategory: handleAddWardrobeCategory,
+                onSaveWardrobeColor: handleAddWardrobeColor,
+                onDeleteWardrobeColor: handleDeleteWardrobeColor,
+                onRefreshWorkspace: () => ws.refresh(),
+              }}
+              onClose={() => setDatesSafeOpen(false)}
+              onBundleChange={datesState.applyBundle}
+              onOpenSettings={() => {
+                setAccountMounted(true);
+                setIsAccountModalOpen(true);
+              }}
+              onOpenChatThread={(threadId) => {
+                setInboxDeepLinkThreadId(threadId);
+                setInboxMounted(true);
+                setInboxOpen(true);
+              }}
+            />
+          </Suspense>
+        </AppErrorBoundary>
       )}
       {/* Floating background photo upload progress indicator (Dates -> Google Drive) */}
       <FloatingUploadIndicator />

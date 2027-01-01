@@ -203,7 +203,7 @@ export const MemoriesGrid: React.FC<MemoriesGridProps> = ({
 
                     {/* Bottom Aligned Details Bento Strip */}
                     <div className="p-3.5 sm:p-4 flex items-center gap-3.5">
-                      <div className="w-13 h-14 rounded-[12px] bg-black border border-white/[0.08] flex flex-col items-center justify-center shrink-0">
+                      <div className="w-13 h-14 rounded-[9px] bg-black border border-white/[0.08] flex flex-col items-center justify-center shrink-0">
                         <span className="text-[9px] font-semibold tracking-wider text-accent-400">
                           {dp.monthShort}
                         </span>

@@ -159,9 +159,9 @@ export const Sheet: React.FC<SheetProps> = ({
               </div>
             </header>
             </div>
-            <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-5 pb-5 space-y-4">{children}</div>
+            <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 sm:px-5 pb-5 space-y-4">{children}</div>
             {footer && (
-              <footer className="shrink-0 border-t border-white/10 bg-[#0A0A0F] px-5 pt-3 pb-[max(1rem,env(safe-area-inset-bottom,0px))]">
+              <footer className="shrink-0 border-t border-white/10 bg-[#0A0A0F] px-3.5 pt-3 pb-[max(0.875rem,env(safe-area-inset-bottom,0px))]">
                 {footer}
               </footer>
             )}

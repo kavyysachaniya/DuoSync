@@ -53,10 +53,10 @@ export const AnniversarySheet: React.FC<AnniversarySheetProps> = ({
     >
       <form onSubmit={handleSubmit} className="space-y-4 pb-2">
         {stats ? (
-          <div className="rounded-3xl bg-[#0A0A0F] border border-white/[0.08] p-4 space-y-3">
+          <div className="rounded-[24px] bg-[#0A0A0F] border border-white/[0.08] p-3.5 space-y-3">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2.5">
-                <span className="w-10 h-10 rounded-2xl bg-accent-500/15 border border-accent-400/35 text-accent-300 flex items-center justify-center shrink-0">
+                <span className="w-10 h-10 rounded-[9px] bg-accent-500/15 border border-accent-400/35 text-accent-300 flex items-center justify-center shrink-0">
                   <Heart className="w-4 h-4" />
                 </span>
                 <div>

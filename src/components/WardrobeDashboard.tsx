@@ -756,7 +756,7 @@ export const WardrobeDashboard: React.FC<WardrobeDashboardProps> = ({
                             <button
                               type="button"
                               onClick={() => onSuggestOutfit(outfit.id)}
-                              className="flex-1 min-w-0 min-h-[34px] px-2.5 rounded-xl bg-white hover:bg-zinc-200 text-zinc-950 text-[11px] font-bold flex items-center justify-center gap-1 transition-colors active:scale-95"
+                              className="flex-1 min-w-0 min-h-[34px] px-2.5 rounded-[10px] sm:rounded-[9px] bg-white hover:bg-zinc-200 text-zinc-950 text-[11px] font-bold flex items-center justify-center gap-1 transition-colors active:scale-95"
                             >
                               <Send className="w-3 h-3 shrink-0" />
                               <span className="truncate">{readOnly ? 'Suggest' : 'Wear'}</span>
@@ -766,7 +766,7 @@ export const WardrobeDashboard: React.FC<WardrobeDashboardProps> = ({
                             <button
                               type="button"
                               onClick={() => openFit(outfit.id)}
-                              className={`min-h-[34px] rounded-xl bg-white/[0.06] hover:bg-white/[0.12] text-zinc-300 hover:text-white flex items-center justify-center gap-1.5 text-[11px] font-semibold transition-colors active:scale-90 ${
+                              className={`min-h-[34px] rounded-[10px] sm:rounded-[9px] bg-white/[0.06] hover:bg-white/[0.12] text-zinc-300 hover:text-white flex items-center justify-center gap-1.5 text-[11px] font-semibold transition-colors active:scale-90 ${
                                 partnerProfile && onSuggestOutfit ? 'w-[34px] shrink-0' : 'flex-1 px-2.5'
                               }`}
                               title="Edit Fit"

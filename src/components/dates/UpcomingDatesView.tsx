@@ -1423,13 +1423,13 @@ export const UpcomingDatesView: React.FC<UpcomingDatesViewProps> = ({
                 </Button>
 
                 {confirmDelete ? (
-                  <div className="rounded-2xl bg-rose-500/10 border border-rose-400/30 p-3.5 space-y-2.5">
+                  <div className="rounded-[22px] bg-rose-500/10 border border-rose-400/30 p-3 space-y-2.5">
                     <p className="text-xs font-semibold text-rose-100">Delete this planned date permanently?</p>
                     <div className="grid grid-cols-[auto_minmax(0,1fr)] gap-2 items-center">
                       <Button
                         size="sm"
                         variant="secondary"
-                        className="!rounded-[10px] !px-4 !text-xs whitespace-nowrap"
+                        className="!rounded-[9px] !px-4 !text-xs whitespace-nowrap"
                         disabled={saving}
                         onClick={() => setConfirmDelete(false)}
                       >
@@ -1437,7 +1437,7 @@ export const UpcomingDatesView: React.FC<UpcomingDatesViewProps> = ({
                       </Button>
                       <HoldToConfirmButton
                         size="sm"
-                        radius={10}
+                        radius={9}
                         block
                         tone="danger"
                         className="!px-3 !text-xs"

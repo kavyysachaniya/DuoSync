@@ -39,7 +39,7 @@ export const FloatingUploadIndicator: React.FC = () => {
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 8, scale: 0.96 }}
             transition={spring.snappy}
-            className="pointer-events-auto w-72 max-w-[calc(100vw-2rem)] rounded-2xl bg-[#0A0A0F]/95 backdrop-blur-xl border border-white/12 shadow-2xl overflow-hidden"
+            className="pointer-events-auto w-72 max-w-[calc(100vw-2rem)] rounded-[18px] bg-[#0A0A0F]/95 backdrop-blur-xl border border-white/12 shadow-2xl overflow-hidden"
           >
             <div className="px-3.5 py-2.5 border-b border-white/[0.07] flex items-center justify-between gap-2">
               <span className="text-xs font-semibold text-white">

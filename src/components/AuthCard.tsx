@@ -129,13 +129,13 @@ export const AuthCard: React.FC<AuthCardProps> = ({ onSuccess, initialMode = 'si
   };
 
   return (
-    <div className="w-full max-w-md mx-auto rounded-3xl bg-[#0A0A0F] border border-white/10 p-4 sm:p-7 shadow-2xl shadow-black/60 space-y-5">
+    <div className="w-full max-w-md mx-auto rounded-[28px] bg-[#0A0A0F] border border-white/10 p-4 sm:p-5 shadow-2xl shadow-black/60 space-y-4">
       {/* Auth Mode Toggle Pill */}
-      <div className="flex items-center p-1 rounded-2xl bg-black border border-white/8 text-xs font-semibold">
+      <div className="flex items-center p-1 rounded-[16px] bg-black border border-white/8 text-xs font-semibold">
         <button
           type="button"
           onClick={() => switchMode('signin')}
-          className={`flex-1 min-h-[44px] rounded-xl transition-all flex items-center justify-center gap-1.5 ${
+          className={`flex-1 min-h-[44px] rounded-[11px] transition-all flex items-center justify-center gap-1.5 ${
             authMode === 'signin' || authMode === 'forgot'
               ? 'bg-white text-zinc-950 font-bold shadow-sm'
               : 'text-zinc-400 hover:text-white'
@@ -146,7 +146,7 @@ export const AuthCard: React.FC<AuthCardProps> = ({ onSuccess, initialMode = 'si
         <button
           type="button"
           onClick={() => switchMode('signup')}
-          className={`flex-1 min-h-[44px] rounded-xl transition-all flex items-center justify-center gap-1.5 ${
+          className={`flex-1 min-h-[44px] rounded-[11px] transition-all flex items-center justify-center gap-1.5 ${
             authMode === 'signup'
               ? 'bg-white text-zinc-950 font-bold shadow-sm'
               : 'text-zinc-400 hover:text-white'
@@ -278,7 +278,7 @@ export const AuthCard: React.FC<AuthCardProps> = ({ onSuccess, initialMode = 'si
         <button
           type="submit"
           disabled={loading}
-          className="w-full min-h-[46px] rounded-2xl bg-white hover:bg-zinc-200 text-zinc-950 text-xs sm:text-sm font-semibold flex items-center justify-center gap-2 transition-all shadow-lg shadow-white/10 disabled:opacity-60 cursor-pointer"
+          className="w-full min-h-[46px] rounded-[11px] bg-white hover:bg-zinc-200 text-zinc-950 text-xs sm:text-sm font-semibold flex items-center justify-center gap-2 transition-all shadow-lg shadow-white/10 disabled:opacity-60 cursor-pointer"
         >
           {loading ? (
             <Loader2 className="w-4 h-4 animate-spin text-zinc-950" />

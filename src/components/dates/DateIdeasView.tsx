@@ -572,7 +572,7 @@ export const DateIdeasView: React.FC<DateIdeasViewProps> = ({
             </div>
 
             {(active.description || active.notes || active.customFields.length > 0) && (
-              <div className="rounded-3xl bg-[#0A0A0F] border border-white/[0.08] p-4 space-y-3">
+              <div className="rounded-[24px] bg-[#0A0A0F] border border-white/[0.08] p-3.5 space-y-3">
                 {active.description && (
                   <div>
                     <p className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">About</p>
@@ -582,7 +582,7 @@ export const DateIdeasView: React.FC<DateIdeasViewProps> = ({
                   </div>
                 )}
                 {active.notes && (
-                  <div className="rounded-2xl bg-white/[0.03] border border-white/[0.08] p-3">
+                  <div className="rounded-[9px] bg-white/[0.03] border border-white/[0.08] p-3">
                     <p className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500 mb-1">Notes</p>
                     <p className="text-xs text-zinc-200 leading-relaxed whitespace-pre-wrap">{active.notes}</p>
                   </div>
@@ -624,7 +624,7 @@ export const DateIdeasView: React.FC<DateIdeasViewProps> = ({
 
             <div className="pt-3 border-t border-white/[0.06]">
               {confirmDelete ? (
-                <div className="rounded-2xl bg-rose-500/10 border border-rose-400/30 p-3.5 space-y-2.5">
+                <div className="rounded-[22px] bg-rose-500/10 border border-rose-400/30 p-3 space-y-2.5">
                   <p className="text-xs font-semibold text-rose-100">Delete this idea from your wishlist?</p>
                   <div
                     className={`grid gap-2 items-center ${
@@ -636,7 +636,7 @@ export const DateIdeasView: React.FC<DateIdeasViewProps> = ({
                     <Button
                       size="sm"
                       variant="secondary"
-                      className="!rounded-[10px] !px-3 !text-xs whitespace-nowrap"
+                      className="!rounded-[9px] !px-3 !text-xs whitespace-nowrap"
                       disabled={saving}
                       onClick={() => setConfirmDelete(false)}
                     >
@@ -646,7 +646,7 @@ export const DateIdeasView: React.FC<DateIdeasViewProps> = ({
                       <Button
                         size="sm"
                         variant="secondary"
-                        className="!rounded-[10px] !px-3.5 !text-xs whitespace-nowrap"
+                        className="!rounded-[9px] !px-3.5 !text-xs whitespace-nowrap"
                         disabled={saving}
                         loading={saving}
                         onClick={() => void handleDelete(active.id, false)}
@@ -656,7 +656,7 @@ export const DateIdeasView: React.FC<DateIdeasViewProps> = ({
                     )}
                     <HoldToConfirmButton
                       size="sm"
-                      radius={10}
+                      radius={9}
                       block
                       tone="danger"
                       className="!px-3 !text-xs"
