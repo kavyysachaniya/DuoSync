@@ -8,6 +8,15 @@ export interface ReleaseHighlight {
 
 export const RELEASE_HIGHLIGHTS: ReleaseHighlight[] = [
   {
+    version: '4.4.8',
+    title: 'Secret Safe Mobile Opening & Modal Layer Fixes',
+    changes: [
+      'Fixed mobile/touch long-press on the Dates tab so native touch callouts no longer cancel opening Secret Safe, and ensured intercepted pointer releases never swallow the next tap.',
+      'Fixed z-index stacking inside Safe so adding/editing Memories, Year filter, Lightbox, Photo Editor, and Toast notifications appear above Safe instead of behind it.',
+      'Paused background auto-lock while the phone’s system photo picker is open inside Safe, added a retry state for connection drops, required a photo when creating a Safe Memory, and scoped Safe memory deletion so public photos on shared memories remain untouched.',
+    ],
+  },
+  {
     version: '4.4.7',
     title: 'Concentric Border Radii & App-Switch Resume Hardening',
     changes: [

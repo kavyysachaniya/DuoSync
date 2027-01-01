@@ -592,6 +592,13 @@ export const AccountModal: React.FC<AccountModalProps> = ({
     setConfirmNewPw('');
     setPwError(null);
     setPwDone(false);
+    setSafePwOpen(false);
+    setSafeConfigured(null);
+    setSafeLoginPw('');
+    setSafeNewPw('');
+    setSafeConfirmPw('');
+    setSafePwError(null);
+    setSafePwDone(false);
     setSessionsOpen(false);
     setSessionsError(null);
     setConfirmLogoutAll(false);

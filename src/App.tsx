@@ -570,10 +570,15 @@ function Shell({ me, setMe, onSignedOut, toastError, toastInfo }: ShellProps) {
       clearDatesPressTimer();
       datesLongPressedRef.current = false;
       datesPressOriginRef.current = { x: e.clientX, y: e.clientY };
+      const moveTolerance = e.pointerType === 'touch' ? 20 : 12;
       datesPressTimerRef.current = window.setTimeout(() => {
         datesPressTimerRef.current = null;
         datesPressOriginRef.current = null;
         datesLongPressedRef.current = true;
+        // Safety reset so an intercepted pointerup never swallows a future normal tap on Dates.
+        window.setTimeout(() => {
+          datesLongPressedRef.current = false;
+        }, 900);
         try {
           navigator.vibrate?.(12);
         } catch {
@@ -581,7 +586,9 @@ function Shell({ me, setMe, onSignedOut, toastError, toastInfo }: ShellProps) {
         }
         setDatesSafeMounted(true);
         setDatesSafeOpen(true);
-      }, 550);
+      }, 460);
+      // Store tolerance on origin element dataset for move handler
+      e.currentTarget.dataset.lpTol = String(moveTolerance);
     },
     [clearDatesPressTimer]
   );
@@ -590,7 +597,8 @@ function Shell({ me, setMe, onSignedOut, toastError, toastInfo }: ShellProps) {
     (e: React.PointerEvent<HTMLButtonElement>) => {
       const origin = datesPressOriginRef.current;
       if (!origin) return;
-      if (Math.hypot(e.clientX - origin.x, e.clientY - origin.y) > 10) {
+      const tol = Number(e.currentTarget.dataset.lpTol) || 16;
+      if (Math.hypot(e.clientX - origin.x, e.clientY - origin.y) > tol) {
         clearDatesPressTimer();
       }
     },
@@ -1160,7 +1168,8 @@ function Shell({ me, setMe, onSignedOut, toastError, toastInfo }: ShellProps) {
               }
               selectSection('dates');
             }}
-            className={`relative min-h-[34px] sm:min-h-[36px] px-3 sm:px-4 py-1 rounded-full text-xs font-semibold transition-colors whitespace-nowrap flex items-center justify-center gap-1.5 z-10 select-none ${
+            style={{ WebkitTouchCallout: 'none' }}
+            className={`relative min-h-[34px] sm:min-h-[36px] px-3 sm:px-4 py-1 rounded-full text-xs font-semibold transition-colors whitespace-nowrap flex items-center justify-center gap-1.5 z-10 select-none touch-none ${
               activeSection === 'dates' ? 'text-zinc-950 font-bold' : 'text-white/60 hover:text-white'
             }`}
           >
@@ -1497,7 +1506,8 @@ function Shell({ me, setMe, onSignedOut, toastError, toastInfo }: ShellProps) {
               }
               selectSection('dates');
             }}
-            className={`relative min-h-[46px] rounded-full text-xs font-semibold flex items-center justify-center gap-1 transition-colors z-10 select-none ${
+            style={{ WebkitTouchCallout: 'none' }}
+            className={`relative min-h-[46px] rounded-full text-xs font-semibold flex items-center justify-center gap-1 transition-colors z-10 select-none touch-none ${
               activeSection === 'dates' ? 'text-zinc-950 font-bold' : 'text-white/60 hover:text-white'
             }`}
           >

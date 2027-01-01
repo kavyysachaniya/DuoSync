@@ -1712,5 +1712,18 @@ describe('Dates section API (v4.0.0)', () => {
     assert.equal(covRes.body.safeMemories[0].coverPhotoId, safeDirectId);
     // Public coverPhotoId remains public photo p1Id
     assert.notEqual(covRes.body.bundle.memories.find((m: { id: string }) => m.id === memId).coverPhotoId, safeDirectId);
+
+    // Deleting a memory from inside Safe (?inSafe=true) removes only Safe photos & Safe folder when public photos still exist
+    const delSafeOnly = await b.call(
+      'DELETE',
+      `/api/dates/memories/${memId}?inSafe=true`,
+      undefined,
+      { headers: { 'X-Safe-Token': safeTok2 } }
+    );
+    assert.equal(delSafeOnly.status, 200);
+    assert.equal(delSafeOnly.body.safeMemories.length, 0);
+    assert.equal(delSafeOnly.body.bundle.memories.find((m: { id: string }) => m.id === memId).photos.length, 2);
+    assert.equal(driveFolders.get(safeFolderId)?.trashed, true);
+    assert.equal(driveFolders.get(folderId)?.trashed, false);
   });
 });

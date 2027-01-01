@@ -1227,35 +1227,76 @@ datesRouter.delete(
     const userId = me(req);
     const id = parse(zUuid, req.params.id);
     const permanent = req.query.permanent === 'true' || req.query.permanent === '1';
+    const inSafe = req.query.inSafe === 'true' || req.query.inSafe === '1';
 
     const outcome = await tx(async (q) => {
       const m = await requireMembership(userId, null, q);
-      const [prev] = await q`SELECT id, drive_folder_id FROM date_memories WHERE id = ${id} AND workspace_id = ${m.workspaceId} FOR UPDATE`;
+      if (inSafe) requireSafeToken(req, m.workspaceId, userId);
+
+      const [prev] = await q`
+        SELECT id, drive_folder_id, safe_drive_folder_id FROM date_memories
+        WHERE id = ${id} AND workspace_id = ${m.workspaceId} FOR UPDATE`;
       if (!prev) throw new HttpError(404, 'Memory not found.', 'not_found');
+
       const photoRows = await q`
-        SELECT thumb_media_id FROM date_memory_photos WHERE memory_id = ${id}`;
-      await q`UPDATE date_memories SET cover_photo_id = NULL WHERE id = ${id}`;
+        SELECT id, drive_file_id, thumb_media_id, COALESCE(is_safe, false) AS is_safe
+        FROM date_memory_photos WHERE memory_id = ${id}`;
+      const safePhotos = photoRows.filter((p) => Boolean(p.is_safe));
+      const publicPhotos = photoRows.filter((p) => !p.is_safe);
+
+      // Keep the other side's photos intact if a memory has both public and Safe photos.
+      if (inSafe && publicPhotos.length > 0) {
+        await q`DELETE FROM date_memory_photos WHERE memory_id = ${id} AND COALESCE(is_safe, false) = true`;
+        await q`UPDATE date_memories SET safe_cover_photo_id = NULL, safe_drive_folder_id = NULL, updated_at = now() WHERE id = ${id}`;
+        await bumpWorkspace(q, m.workspaceId);
+        return {
+          workspaceId: m.workspaceId,
+          driveFolderId: (prev.safe_drive_folder_id as string | null) ?? null,
+          driveFileIds: prev.safe_drive_folder_id ? [] : safePhotos.map((p) => p.drive_file_id as string),
+          thumbIds: safePhotos.map((p) => p.thumb_media_id as string | null),
+        };
+      }
+      if (!inSafe && safePhotos.length > 0) {
+        await q`DELETE FROM date_memory_photos WHERE memory_id = ${id} AND COALESCE(is_safe, false) = false`;
+        await q`UPDATE date_memories SET cover_photo_id = NULL, updated_at = now() WHERE id = ${id}`;
+        await bumpWorkspace(q, m.workspaceId);
+        return {
+          workspaceId: m.workspaceId,
+          driveFolderId: null as string | null,
+          driveFileIds: publicPhotos.map((p) => p.drive_file_id as string),
+          thumbIds: publicPhotos.map((p) => p.thumb_media_id as string | null),
+        };
+      }
+
+      await q`UPDATE date_memories SET cover_photo_id = NULL, safe_cover_photo_id = NULL WHERE id = ${id}`;
       await q`DELETE FROM date_memories WHERE id = ${id}`;
       await bumpWorkspace(q, m.workspaceId);
       return {
         workspaceId: m.workspaceId,
         driveFolderId: (prev.drive_folder_id as string | null) ?? null,
+        driveFileIds: prev.drive_folder_id ? [] : photoRows.map((p) => p.drive_file_id as string),
         thumbIds: photoRows.map((p) => p.thumb_media_id as string | null),
       };
     });
 
     await purgeMedia(outcome.thumbIds);
-    if (outcome.driveFolderId) {
-      const session = await getWorkspaceDriveSession(outcome.workspaceId).catch(() => null);
-      if (session) {
-        const drv = driveDriver();
+    const session = await getWorkspaceDriveSession(outcome.workspaceId).catch(() => null);
+    if (session) {
+      const drv = driveDriver();
+      const removeDriveId = async (fileId: string) => {
         const op =
           permanent && drv.deleteItemPermanently
-            ? drv.deleteItemPermanently(session.accessToken, outcome.driveFolderId)
-            : drv.trashItem(session.accessToken, outcome.driveFolderId);
+            ? drv.deleteItemPermanently(session.accessToken, fileId)
+            : drv.trashItem(session.accessToken, fileId);
         await op.catch((err) => {
-          console.error('[dates] Drive remove memory folder failed softly:', err);
+          console.error('[dates] Drive remove memory item failed softly:', err);
         });
+      };
+      if (outcome.driveFolderId) {
+        await removeDriveId(outcome.driveFolderId);
+      }
+      for (const fid of outcome.driveFileIds) {
+        await removeDriveId(fid);
       }
     }
 

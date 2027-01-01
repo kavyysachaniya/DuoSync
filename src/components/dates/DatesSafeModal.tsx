@@ -82,6 +82,11 @@ export const DatesSafeModal: React.FC<DatesSafeModalProps> = ({
 
   const mountedRef = useRef(true);
   const submitTimerRef = useRef<number | null>(null);
+  const suspendLockUntilRef = useRef<number>(0);
+
+  const suspendAutoLockBriefly = useCallback((ms = 45_000) => {
+    suspendLockUntilRef.current = Date.now() + ms;
+  }, []);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -137,45 +142,63 @@ export const DatesSafeModal: React.FC<DatesSafeModalProps> = ({
   });
   useBackLayer(open && !memorySheetOpen && !filterOpen && !searchOpen, handleCloseAndLock, !busy);
 
-  // Immediately lock and close when backgrounding / switching apps
+  // Immediately lock and close when backgrounding / switching apps (unless system photo picker was just opened)
   useEffect(() => {
     if (!open) return;
     const onVis = () => {
       if (document.visibilityState === 'hidden') {
+        if (Date.now() < suspendLockUntilRef.current) return;
         handleCloseAndLock();
+      } else if (document.visibilityState === 'visible') {
+        // Re-arm instant locking shortly after returning from file picker / external sheet
+        window.setTimeout(() => {
+          suspendLockUntilRef.current = 0;
+        }, 600);
+      }
+    };
+    const onFocus = () => {
+      if (suspendLockUntilRef.current > 0) {
+        window.setTimeout(() => {
+          suspendLockUntilRef.current = 0;
+        }, 600);
       }
     };
     document.addEventListener('visibilitychange', onVis);
-    return () => document.removeEventListener('visibilitychange', onVis);
+    window.addEventListener('focus', onFocus);
+    return () => {
+      document.removeEventListener('visibilitychange', onVis);
+      window.removeEventListener('focus', onFocus);
+    };
   }, [open, handleCloseAndLock]);
+
+  const loadSafeStatus = useCallback(() => {
+    setChecking(true);
+    setError(null);
+    return api.dates
+      .safeStatus()
+      .then((res) => {
+        if (!mountedRef.current) return;
+        setConfigured(res.configured);
+      })
+      .catch((err) => {
+        if (!mountedRef.current) return;
+        setError(err instanceof Error ? err.message : 'Could not open Safe.');
+      })
+      .finally(() => {
+        if (mountedRef.current) setChecking(false);
+      });
+  }, []);
 
   // Query configured state on each open; clear everything when closed
   useEffect(() => {
     if (!open) {
+      suspendLockUntilRef.current = 0;
       lockAndReset();
       setConfigured(null);
       return;
     }
-    let active = true;
-    setChecking(true);
-    setError(null);
-    api.dates
-      .safeStatus()
-      .then((res) => {
-        if (!active) return;
-        setConfigured(res.configured);
-      })
-      .catch((err) => {
-        if (!active) return;
-        setError(err instanceof Error ? err.message : 'Could not open Safe.');
-      })
-      .finally(() => {
-        if (active) setChecking(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [open, lockAndReset]);
+    void loadSafeStatus();
+  }, [open, lockAndReset, loadSafeStatus]);
 
   const triggerShake = useCallback((msg: string) => {
     setError(msg);
@@ -317,7 +340,7 @@ export const DatesSafeModal: React.FC<DatesSafeModalProps> = ({
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           transition={{ duration: 0.18 }}
-          className="fixed inset-0 z-[130] bg-black flex flex-col"
+          className="fixed inset-0 z-[48] bg-black flex flex-col"
           role="dialog"
           aria-modal="true"
           aria-label="Private Safe"
@@ -411,6 +434,23 @@ export const DatesSafeModal: React.FC<DatesSafeModalProps> = ({
             {checking ? (
               <div className="h-full flex items-center justify-center">
                 <Loader2 className="w-6 h-6 animate-spin text-zinc-400" />
+              </div>
+            ) : !safeToken && configured === null ? (
+              <div className="min-h-full flex items-center justify-center p-4">
+                <div className="w-full max-w-xs rounded-[24px] bg-[#0A0A0F] border border-white/10 p-4 text-center space-y-3.5">
+                  <div className="w-11 h-11 rounded-[12px] bg-white/[0.06] border border-white/10 text-zinc-300 flex items-center justify-center mx-auto">
+                    <Lock className="w-5 h-5" />
+                  </div>
+                  <div className="space-y-1">
+                    <h3 className="text-sm font-semibold text-white">Couldn’t open Safe</h3>
+                    <p className="text-xs text-zinc-400 leading-relaxed">
+                      {error || 'Check your connection and try again.'}
+                    </p>
+                  </div>
+                  <Button type="button" block onClick={() => void loadSafeStatus()}>
+                    Retry
+                  </Button>
+                </div>
               </div>
             ) : !safeToken ? (
               /* Custom Snapchat My Eyes Only–inspired 4-digit Number-Only Passcode Screen */
@@ -582,6 +622,7 @@ export const DatesSafeModal: React.FC<DatesSafeModalProps> = ({
               fitBuilder={fitBuilder}
               safeToken={safeToken}
               onSafeMemoriesChange={setMemories}
+              onBeginExternalPicker={() => suspendAutoLockBriefly(45_000)}
               onClose={() => setMemorySheetOpen(false)}
               onBundleChange={onBundleChange}
               onOpenSettings={() => {

@@ -73,6 +73,7 @@ interface MemoryDetailSheetProps {
   fitBuilder?: DateFitBuilderConfig;
   safeToken?: string;
   onSafeMemoriesChange?: (memories: DateMemoryDoc[]) => void;
+  onBeginExternalPicker?: () => void;
   onClose: () => void;
   onBundleChange: (bundle: DatesBundle) => void;
   onOpenSettings: () => void;
@@ -93,6 +94,7 @@ export const MemoryDetailSheet: React.FC<MemoryDetailSheetProps> = ({
   fitBuilder,
   safeToken,
   onSafeMemoriesChange,
+  onBeginExternalPicker,
   onClose,
   onBundleChange,
   onOpenSettings,
@@ -381,8 +383,23 @@ export const MemoryDetailSheet: React.FC<MemoryDetailSheetProps> = ({
 
   const editingDraft = editingDraftId ? draftPhotos.find((d) => d.localId === editingDraftId) ?? null : null;
 
+  const openFilePicker = () => {
+    onBeginExternalPicker?.();
+    fileInputRef.current?.click();
+  };
+
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!memory && safeToken) {
+      if (drive.status !== 'connected') {
+        toast('Connect Google Drive in Settings first to add Safe photos.', 'error');
+        return;
+      }
+      if (draftPhotos.length === 0) {
+        toast('Attach at least one photo to save a memory inside Safe.', 'error');
+        return;
+      }
+    }
     setSaving(true);
     try {
       const cleanCustom = customFields
@@ -562,14 +579,14 @@ export const MemoryDetailSheet: React.FC<MemoryDetailSheetProps> = ({
                     setDragOver(false);
                     if (e.dataTransfer.files) enqueueFiles(e.dataTransfer.files);
                   }}
-                  onClick={() => {
-                    if (drive.status !== 'connected') {
-                      onClose();
-                      onOpenSettings();
-                    } else {
-                      fileInputRef.current?.click();
-                    }
-                  }}
+                    onClick={() => {
+                      if (drive.status !== 'connected') {
+                        onClose();
+                        onOpenSettings();
+                      } else {
+                        openFilePicker();
+                      }
+                    }}
                   className={`w-full rounded-2xl border border-dashed p-5 flex flex-col items-center justify-center gap-1.5 text-center transition-colors cursor-pointer ${
                     dragOver
                       ? 'border-accent-400 bg-accent-500/10'
@@ -632,7 +649,7 @@ export const MemoryDetailSheet: React.FC<MemoryDetailSheetProps> = ({
                   {draftPhotos.length < MAX_DATES_UPLOAD_BATCH * 4 && (
                     <button
                       type="button"
-                      onClick={() => fileInputRef.current?.click()}
+                      onClick={openFilePicker}
                       disabled={saving}
                       className="aspect-square rounded-2xl border border-dashed border-white/15 bg-white/[0.02] hover:bg-white/[0.06] flex flex-col items-center justify-center gap-1 text-zinc-400 hover:text-white cursor-pointer"
                     >
@@ -831,7 +848,7 @@ export const MemoryDetailSheet: React.FC<MemoryDetailSheetProps> = ({
                 {drive.status === 'connected' ? (
                   <button
                     type="button"
-                    onClick={() => fileInputRef.current?.click()}
+                    onClick={openFilePicker}
                     className="h-8 px-3 rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-[11px] font-semibold text-zinc-200 inline-flex items-center gap-1 cursor-pointer"
                   >
                     <Plus className="w-3.5 h-3.5" />
@@ -872,7 +889,7 @@ export const MemoryDetailSheet: React.FC<MemoryDetailSheetProps> = ({
                   if (e.dataTransfer.files) void enqueueFiles(e.dataTransfer.files);
                 }}
                 onClick={() => {
-                  if (drive.status === 'connected') fileInputRef.current?.click();
+                  if (drive.status === 'connected') openFilePicker();
                   else {
                     onClose();
                     onOpenSettings();
@@ -1130,7 +1147,7 @@ export const MemoryDetailSheet: React.FC<MemoryDetailSheetProps> = ({
                 {!reorderingPhotos && drive.status === 'connected' && (
                   <button
                     type="button"
-                    onClick={() => fileInputRef.current?.click()}
+                    onClick={openFilePicker}
                     className="w-full min-h-[56px] py-3.5 px-4 rounded-2xl border border-dashed border-white/15 bg-white/[0.02] hover:bg-white/[0.06] flex items-center justify-center gap-2 text-zinc-300 hover:text-white transition-colors cursor-pointer"
                   >
                     <Plus className="w-4 h-4 text-accent-400" />

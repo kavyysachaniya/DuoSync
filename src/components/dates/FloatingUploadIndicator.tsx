@@ -31,7 +31,7 @@ export const FloatingUploadIndicator: React.FC = () => {
   const dashOffset = circumference - (avgPct / 100) * circumference;
 
   return (
-    <div className="fixed bottom-[calc(5.25rem+env(safe-area-inset-bottom,0px))] right-4 sm:bottom-6 sm:right-6 z-40 flex flex-col items-end gap-2 pointer-events-none">
+    <div className="fixed bottom-[calc(5.25rem+env(safe-area-inset-bottom,0px))] right-4 sm:bottom-6 sm:right-6 z-[49] flex flex-col items-end gap-2 pointer-events-none">
       <AnimatePresence>
         {expanded && items.length > 0 && (
           <motion.div

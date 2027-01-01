@@ -629,16 +629,21 @@ export const api = {
       permanent = false,
       safeToken?: string,
       onSafeMemories?: (memories: DateMemoryDoc[]) => void
-    ) =>
-      request<{ bundle: DatesBundle; safeMemories?: DateMemoryDoc[] }>(
+    ) => {
+      const qs = new URLSearchParams();
+      if (permanent) qs.set('permanent', 'true');
+      if (safeToken) qs.set('inSafe', 'true');
+      const query = qs.toString();
+      return request<{ bundle: DatesBundle; safeMemories?: DateMemoryDoc[] }>(
         'DELETE',
-        `/api/dates/memories/${id}${permanent ? '?permanent=true' : ''}`,
+        `/api/dates/memories/${id}${query ? `?${query}` : ''}`,
         undefined,
         safeToken ? { 'X-Safe-Token': safeToken } : undefined
       ).then((r) => {
         if (r.safeMemories) onSafeMemories?.(r.safeMemories);
         return r.bundle;
-      }),
+      });
+    },
     initPhotoUpload: (
       d: { targetType: 'memory' | 'idea'; targetId: string; fileName: string; mimeType: string; inSafe?: boolean },
       safeToken?: string
