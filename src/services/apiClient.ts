@@ -7,6 +7,7 @@ import type {
   AuthSessionInfo,
   ChatMessageDoc,
   ChatThreadSummary,
+  ChatTopicType,
   SuggestionIntent,
   SuggestionResponse,
   ReminderPreferences,
@@ -139,13 +140,17 @@ export function resetAuthState(): void {
 async function parse<T>(res: Response): Promise<T> {
   const text = await res.text();
   let data: any = null;
+  let parseFailed = false;
   try {
     data = text ? JSON.parse(text) : null;
   } catch {
-    /* not JSON */
+    parseFailed = Boolean(text);
   }
   if (!res.ok) {
     throw new ApiError(data?.error || `Request failed (${res.status})`, res.status, data?.code);
+  }
+  if (parseFailed) {
+    throw new ApiError('Unexpected response from server. Please try again.', res.status, 'invalid_json');
   }
   return data as T;
 }
@@ -279,11 +284,17 @@ export const api = {
         }
         return ok;
       }),
-    logoutAll: async () => {
-      await request('POST', '/api/auth/logout-all', {});
-      accessToken = null;
-      leftOnPurpose = true;
-    },
+    logoutAll: () =>
+      oneTabAtATime(async () => {
+        leftOnPurpose = true;
+        try {
+          await request('POST', '/api/auth/logout-all', {});
+          accessToken = null;
+        } catch (err) {
+          if (accessToken) leftOnPurpose = false;
+          throw err;
+        }
+      }),
     sessions: () => request<{ sessions: AuthSessionInfo[] }>('GET', '/api/auth/sessions').then((r) => r.sessions),
     revokeSession: (sessionId: string) => request<{ ok: true }>('DELETE', `/api/auth/sessions/${sessionId}`),
     forgotPassword: (email: string) => publicRequest<{ ok: true; message: string }>('/api/auth/forgot-password', { email }),
@@ -294,11 +305,17 @@ export const api = {
       return res;
     },
     reauth: (password: string) => request<{ ok: true }>('POST', '/api/auth/reauth', { password }),
-    deleteAccount: async (confirmName: string) => {
-      await request('DELETE', '/api/auth/account', { confirm: 'DELETE MY ACCOUNT', confirmName });
-      accessToken = null;
-      leftOnPurpose = true;
-    },
+    deleteAccount: (confirmName: string) =>
+      oneTabAtATime(async () => {
+        leftOnPurpose = true;
+        try {
+          await request('DELETE', '/api/auth/account', { confirm: 'DELETE MY ACCOUNT', confirmName });
+          accessToken = null;
+        } catch (err) {
+          if (accessToken) leftOnPurpose = false;
+          throw err;
+        }
+      }),
   },
 
   system: {
@@ -369,7 +386,11 @@ export const api = {
         snooze: { id: string; productId: string; slot: CareRoutineSlot; fromDate: string; targetDate: string };
       }>('PUT', '/api/data/care-snooze', d),
     deleteCareSnooze: (d: { productId: string; slot: CareRoutineSlot; fromDate: string }) =>
-      request<{ ok: true }>('DELETE', '/api/data/care-snooze', d),
+      request<{ ok: true }>(
+        'DELETE',
+        `/api/data/care-snooze?productId=${encodeURIComponent(d.productId)}&slot=${encodeURIComponent(d.slot)}&fromDate=${encodeURIComponent(d.fromDate)}`,
+        d
+      ),
     getCareRoutines: () => request<{ schedules: CareRoutineSchedule[] }>('GET', '/api/data/care-routines'),
     saveCareRoutine: (d: {
       slot: CareRoutineSlot;
@@ -411,7 +432,7 @@ export const api = {
         typeof opts === 'boolean' ? { enabled: opts } : opts
       ),
     sendCycleCareCheckin: (message?: string) =>
-      request<{ ok: true; message: string; threadId?: string }>('POST', '/api/data/cycle/care-checkin', {
+      request<{ ok: true; message: string }>('POST', '/api/data/cycle/care-checkin', {
         ...(message ? { message } : {}),
       }),
   },
@@ -453,7 +474,7 @@ export const api = {
     }) => request<{ threadId: string; message: ChatMessageDoc }>('POST', '/api/notifications/threads', d),
     getThread: (threadId: string) =>
       request<{
-        thread: { id: string; topicType: 'care_checkin' | 'general' | 'date_request'; title: string; contextRef: string; lastMessageAt: string };
+        thread: { id: string; topicType: ChatTopicType; title: string; contextRef: string; lastMessageAt: string };
         messages: ChatMessageDoc[];
       }>('GET', `/api/notifications/threads/${threadId}`),
     sendThreadMessage: (threadId: string, body: string, replyToId?: string | null) =>
@@ -482,7 +503,8 @@ export const api = {
   push: {
     config: () => request<{ configured: boolean; publicKey: string | null }>('GET', '/api/push/config'),
     subscribe: (d: { endpoint: string; keys: { p256dh: string; auth: string }; device: string }) => request<{ id: string }>('POST', '/api/push/subscriptions', d),
-    unsubscribe: (endpoint: string) => request('DELETE', '/api/push/subscriptions', { endpoint }),
+    unsubscribe: (endpoint: string) =>
+      request('DELETE', `/api/push/subscriptions?endpoint=${encodeURIComponent(endpoint)}`, { endpoint }),
     test: () => request<{ sent: number }>('POST', '/api/push/test', {}),
     testEmail: () => request<{ ok: boolean }>('POST', '/api/push/test-email', {}),
     preferences: () =>
@@ -630,6 +652,10 @@ export const api = {
     ): Promise<{ uploadedPhotoId: string | null; bundle: DatesBundle }> => {
       if (signal?.aborted) throw new Error('Upload cancelled.');
       onProgress?.(5);
+      const safeRaster = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif', 'image/gif']);
+      if (file.type && file.type.startsWith('image/') && !safeRaster.has(file.type.toLowerCase())) {
+        throw new Error(`Unsupported image format (${file.type}). Use JPEG, PNG, WebP, or HEIC.`);
+      }
       const mimeType = file.type && file.type.startsWith('image/') ? file.type : 'image/jpeg';
       const { thumbnailData, width, height } = await buildClientThumbnail(file);
       if (signal?.aborted) throw new Error('Upload cancelled.');
@@ -639,6 +665,7 @@ export const api = {
         fileName: file.name || `photo-${Date.now()}.jpg`,
         mimeType,
       });
+      if (signal?.aborted) throw new Error('Upload cancelled.');
       onProgress?.(15);
       const uploaded = await new Promise<{ id: string; size?: string; mimeType?: string }>((resolve, reject) => {
         const xhr = new XMLHttpRequest();
@@ -646,6 +673,11 @@ export const api = {
         const onAbortSignal = () => xhr.abort();
         signal?.addEventListener('abort', onAbortSignal, { once: true });
         const cleanup = () => signal?.removeEventListener('abort', onAbortSignal);
+        if (signal?.aborted) {
+          cleanup();
+          reject(new Error('Upload cancelled.'));
+          return;
+        }
         xhr.open('PUT', uploadUrl);
         xhr.setRequestHeader('Content-Type', mimeType);
         xhr.upload.onprogress = (ev) => {
@@ -704,18 +736,29 @@ export const api = {
       blob: Blob,
       target: { targetType: 'memory' | 'idea'; targetId: string },
       meta: { mimeType: string; width: number; height: number; thumbnailData: string | null },
-      onProgress?: (pct: number) => void
+      onProgress?: (pct: number) => void,
+      signal?: AbortSignal
     ): Promise<DatesBundle> => {
+      if (signal?.aborted) throw new Error('Photo update cancelled.');
       onProgress?.(10);
       const { uploadUrl, driveFileId } = await api.dates.initPhotoReplace({
         targetType: target.targetType,
         targetId: target.targetId,
         mimeType: meta.mimeType,
       });
+      if (signal?.aborted) throw new Error('Photo update cancelled.');
       onProgress?.(20);
       const updated = await new Promise<{ id?: string; size?: string; mimeType?: string }>((resolve, reject) => {
         const xhr = new XMLHttpRequest();
         xhr.timeout = 120_000;
+        const onAbortSignal = () => xhr.abort();
+        signal?.addEventListener('abort', onAbortSignal, { once: true });
+        const cleanup = () => signal?.removeEventListener('abort', onAbortSignal);
+        if (signal?.aborted) {
+          cleanup();
+          reject(new Error('Photo update cancelled.'));
+          return;
+        }
         xhr.open('PUT', uploadUrl);
         xhr.setRequestHeader('Content-Type', meta.mimeType);
         xhr.upload.onprogress = (ev) => {
@@ -724,6 +767,7 @@ export const api = {
           }
         };
         xhr.onload = () => {
+          cleanup();
           if (xhr.status >= 200 && xhr.status < 300) {
             try {
               resolve(JSON.parse(xhr.responseText || '{}'));
@@ -734,11 +778,21 @@ export const api = {
             reject(new Error(`Google Drive update failed (${xhr.status}).`));
           }
         };
-        xhr.onerror = () => reject(new Error('Network error while updating photo in Google Drive.'));
-        xhr.ontimeout = () => reject(new Error('Google Drive update timed out. Please retry.'));
-        xhr.onabort = () => reject(new Error('Photo update cancelled.'));
+        xhr.onerror = () => {
+          cleanup();
+          reject(new Error('Network error while updating photo in Google Drive.'));
+        };
+        xhr.ontimeout = () => {
+          cleanup();
+          reject(new Error('Google Drive update timed out. Please retry.'));
+        };
+        xhr.onabort = () => {
+          cleanup();
+          reject(new Error('Photo update cancelled.'));
+        };
         xhr.send(blob);
       });
+      if (signal?.aborted) throw new Error('Photo update cancelled.');
       onProgress?.(95);
       const bundle = await api.dates.completePhotoReplace({
         targetType: target.targetType,
@@ -857,17 +911,18 @@ async function buildClientThumbnail(
       });
       const width = img.naturalWidth || null;
       const height = img.naturalHeight || null;
-      const maxDim = 640;
-      const scale = width && height ? Math.min(1, maxDim / Math.max(width, height)) : 1;
-      const w = Math.max(1, Math.round((width || maxDim) * scale));
-      const h = Math.max(1, Math.round((height || maxDim) * scale));
+      if (!width || !height) return { thumbnailData: null, width: null, height: null };
+      const maxDim = 400;
+      const scale = Math.min(1, maxDim / Math.max(width, height));
+      const w = Math.max(1, Math.round(width * scale));
+      const h = Math.max(1, Math.round(height * scale));
       const canvas = document.createElement('canvas');
       canvas.width = w;
       canvas.height = h;
       const ctx = canvas.getContext('2d');
       if (!ctx) return { thumbnailData: null, width, height };
       ctx.drawImage(img, 0, 0, w, h);
-      const dataUrl = canvas.toDataURL('image/jpeg', 0.78);
+      const dataUrl = canvas.toDataURL('image/jpeg', 0.74);
       return { thumbnailData: dataUrl, width, height };
     } finally {
       URL.revokeObjectURL(objectUrl);

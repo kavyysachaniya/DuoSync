@@ -177,6 +177,8 @@ async function notifyPartnerOfCycleEvent(opts: {
       ON CONFLICT (recipient_id, dedupe_key) DO UPDATE SET
         payload = excluded.payload,
         read_at = null,
+        deleted_at = null,
+        archived_at = null,
         created_at = now()
       RETURNING id`;
     await bumpUser(sql, row.partner_id as string);
@@ -269,6 +271,14 @@ const periodCreateSchema = z.object({
   endDate: zValidDate.nullable().optional(),
 });
 
+async function maxCycleAllowedDate(q: Sql, userId: string): Promise<string> {
+  const [pref] = await q`SELECT timezone FROM reminder_preferences WHERE user_id = ${userId}`;
+  const tz = typeof pref?.timezone === 'string' && pref.timezone ? pref.timezone : 'Asia/Kolkata';
+  const localToday = localClock(new Date(), tz).date;
+  const utcTomorrow = addDaysUtc(new Date().toISOString().slice(0, 10), 1);
+  return localToday > utcTomorrow ? localToday : utcTomorrow;
+}
+
 cycleRouter.post(
   '/periods',
   handler(async (req, res) => {
@@ -277,13 +287,12 @@ cycleRouter.post(
     const endDate = b.endDate ?? null;
     const period = await tx(async (q) => {
       await requireFemaleOwner(q, userId);
-      const [pref] = await q`SELECT timezone FROM reminder_preferences WHERE user_id = ${userId}`;
-      const tz = typeof pref?.timezone === 'string' && pref.timezone ? pref.timezone : 'Asia/Kolkata';
-      const localToday = localClock(new Date(), tz).date;
-      const utcTomorrow = addDaysUtc(new Date().toISOString().slice(0, 10), 1);
-      const maxAllowedDate = localToday > utcTomorrow ? localToday : utcTomorrow;
+      const maxAllowedDate = await maxCycleAllowedDate(q, userId);
       if (b.startDate > maxAllowedDate) {
         throw new HttpError(400, 'Period start date cannot be in the future.', 'future_period_date');
+      }
+      if (endDate && endDate > maxAllowedDate) {
+        throw new HttpError(400, 'Period end date cannot be in the future.', 'future_period_date');
       }
 
       const [settingsRow] = await q`SELECT average_period_length FROM user_cycle_settings WHERE user_id = ${userId}`;
@@ -347,6 +356,13 @@ cycleRouter.patch(
       const current = toCyclePeriod(target);
       const nextStart = b.startDate !== undefined ? b.startDate : current.startDate;
       const nextEnd = b.endDate !== undefined ? b.endDate : current.endDate;
+      const maxAllowedDate = await maxCycleAllowedDate(q, userId);
+      if (nextStart > maxAllowedDate) {
+        throw new HttpError(400, 'Period start date cannot be in the future.', 'future_period_date');
+      }
+      if (nextEnd && nextEnd > maxAllowedDate) {
+        throw new HttpError(400, 'Period end date cannot be in the future.', 'future_period_date');
+      }
 
       const existingRows = await q`
         SELECT * FROM user_cycle_periods WHERE user_id = ${userId} ORDER BY start_date ASC FOR UPDATE`;
@@ -398,6 +414,10 @@ cycleRouter.put(
     const b = parse(dailySchema, req.body);
     const log = await tx(async (q) => {
       await requireFemaleOwner(q, userId);
+      const maxAllowedDate = await maxCycleAllowedDate(q, userId);
+      if (b.date > maxAllowedDate) {
+        throw new HttpError(400, 'Cycle log date cannot be in the future.', 'future_cycle_log_date');
+      }
       const [row] = await q`
         INSERT INTO user_cycle_logs (user_id, date, flow, symptoms, note)
         VALUES (

@@ -54,7 +54,7 @@ export function useDates(
         onErrorRef.current(err instanceof Error ? err.message : 'Could not load dates.');
       }
     } finally {
-      if (userIdRef.current === forUser && workspaceIdRef.current === forWorkspace && seq === seqRef.current) {
+      if (userIdRef.current === forUser && workspaceIdRef.current === forWorkspace) {
         setLoading(false);
       }
     }
@@ -85,7 +85,12 @@ export function useDates(
   const applyBundle = useCallback((next: DatesBundle) => {
     seqRef.current += 1;
     lastSelfApplyAtRef.current = Date.now();
+    if (trailingTimerRef.current != null) {
+      window.clearTimeout(trailingTimerRef.current);
+      trailingTimerRef.current = null;
+    }
     setBundle(next);
+    setLoading(false);
   }, []);
 
   return { bundle, loading, refresh, applyBundle };

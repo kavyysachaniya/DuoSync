@@ -53,6 +53,7 @@ interface DatesDashboardProps {
   onOpenSettings: () => void;
   onOpenChatThread?: (threadId: string) => void;
   onOpenFitsForDate?: (date: UpcomingDateDoc, forPartner: boolean) => void;
+  isActive?: boolean;
 }
 
 export const DatesDashboard: React.FC<DatesDashboardProps> = ({
@@ -73,6 +74,7 @@ export const DatesDashboard: React.FC<DatesDashboardProps> = ({
   onOpenSettings,
   onOpenChatThread,
   onOpenFitsForDate,
+  isActive = true,
 }) => {
   const toast = useToast();
   const [subTab, setSubTab] = useState<DatesSubTab>(() => {
@@ -103,6 +105,13 @@ export const DatesDashboard: React.FC<DatesDashboardProps> = ({
     } catch {
       /* ignore */
     }
+    if (subTab !== 'upcoming') {
+      setUpcomingCreateToken(0);
+      setOpenUpcomingToken(null);
+    }
+    if (subTab !== 'ideas') {
+      setIdeaCreateToken(0);
+    }
   }, [subTab]);
 
   // Shared TodayRow search & filter state
@@ -112,7 +121,7 @@ export const DatesDashboard: React.FC<DatesDashboardProps> = ({
   const [yearFilter, setYearFilter] = useState<string>('all');
   const [statusFilter, setStatusFilter] = useState<'all' | UpcomingDateStatus>('all');
   const [vibeFilter, setVibeFilter] = useState<string>('all');
-  useBackLayer(searchOpen, () => {
+  useBackLayer(isActive && searchOpen, () => {
     setSearchOpen(false);
     setSearchQuery('');
   });
@@ -550,7 +559,9 @@ export const DatesDashboard: React.FC<DatesDashboardProps> = ({
           searchQuery={searchQuery}
           statusFilter={statusFilter}
           openCreateToken={upcomingCreateToken}
+          onConsumedCreateToken={() => setUpcomingCreateToken(0)}
           openDateIdToken={openUpcomingToken}
+          onConsumedOpenToken={() => setOpenUpcomingToken(null)}
           onBundleChange={onBundleChange}
           onOpenMemoryById={handleOpenMemoryById}
           onOpenChatThread={onOpenChatThread}
@@ -567,6 +578,7 @@ export const DatesDashboard: React.FC<DatesDashboardProps> = ({
           searchQuery={searchQuery}
           vibeFilter={vibeFilter}
           openCreateToken={ideaCreateToken}
+          onConsumedCreateToken={() => setIdeaCreateToken(0)}
           randomSignal={randomIdeaToken}
           onBundleChange={onBundleChange}
           onOpenChatThread={onOpenChatThread}

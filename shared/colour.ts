@@ -212,6 +212,7 @@ export function sampleAveragePixelHex(
   radius = 2
 ): string | null {
   if (width <= 0 || height <= 0 || data.length < width * height * 4) return null;
+  if (!Number.isFinite(nx) || !Number.isFinite(ny)) return null;
   const cx = Math.max(0, Math.min(width - 1, Math.round(nx * (width - 1))));
   const cy = Math.max(0, Math.min(height - 1, Math.round(ny * (height - 1))));
 

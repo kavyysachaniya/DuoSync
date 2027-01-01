@@ -152,7 +152,6 @@ export async function sendDueUpcomingDateReminders(now: Date = new Date()): Prom
         await bumpUser(sql, uid);
 
         if (pushReady) {
-          hadChannelAttempt = true;
           const p = await sendPush(
             uid,
             {
@@ -165,6 +164,7 @@ export async function sendDueUpcomingDateReminders(now: Date = new Date()): Prom
             },
             { category: 'dates' }
           );
+          if (p.sent > 0 || p.failed > 0) hadChannelAttempt = true;
           if (p.sent > 0) deliveredAny = true;
           else if (p.failed > 0) attemptedFailed = true;
         }
@@ -294,7 +294,6 @@ export async function sendDueUpcomingDateReminders(now: Date = new Date()): Prom
       await bumpUser(sql, uid);
 
       if (pushReady) {
-        hadChannelAttempt = true;
         const p = await sendPush(
           uid,
           {
@@ -307,6 +306,7 @@ export async function sendDueUpcomingDateReminders(now: Date = new Date()): Prom
           },
           { category: 'dates' }
         );
+        if (p.sent > 0 || p.failed > 0) hadChannelAttempt = true;
         if (p.sent > 0) deliveredAny = true;
         else if (p.failed > 0) attemptedFailed = true;
       }
@@ -422,7 +422,6 @@ export async function sendDueChecklistItemReminders(now: Date = new Date()): Pro
       await bumpUser(sql, uid);
 
       if (pushReady) {
-        hadChannelAttempt = true;
         const p = await sendPush(
           uid,
           {
@@ -435,6 +434,7 @@ export async function sendDueChecklistItemReminders(now: Date = new Date()): Pro
           },
           { category: 'dates' }
         );
+        if (p.sent > 0 || p.failed > 0) hadChannelAttempt = true;
         if (p.sent > 0) deliveredAny = true;
         else if (p.failed > 0) attemptedFailed = true;
       }

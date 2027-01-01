@@ -72,6 +72,13 @@ export function createBackStack(env: BackEnv) {
     }
     // The person pressed Back: close from the top down to the entry they landed on.
     const open = layers.filter((l) => !l.closing);
+    if (open.length === 0 && depth > 0) {
+      // Stale duoLayer entry from before a page reload; clear it in-place without multi-step back jumps.
+      depth = 0;
+      env.history.replaceState({ ...state(), [KEY]: 0 }, '');
+      schedule();
+      return;
+    }
     for (let i = open.length - 1; i >= depth; i--) {
       const layer = open[i];
       if (!layer.canClose()) break;

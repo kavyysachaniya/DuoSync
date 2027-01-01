@@ -76,7 +76,7 @@ export async function detachMember(
   q: Sql,
   userId: string,
   reason: 'left' | 'account_deleted'
-): Promise<{ workspaceId: string; partnerId: string | null } | null> {
+): Promise<{ workspaceId: string; partnerId: string | null; driveTokensToRevoke?: string[] } | null> {
   const [m] = await q`SELECT workspace_id FROM workspace_members WHERE user_id = ${userId}`;
   if (!m) return null;
   const workspaceId: string = m.workspace_id;
@@ -95,6 +95,7 @@ export async function detachMember(
   await q`UPDATE workspace_invitations SET revoked_at = now() WHERE workspace_id = ${workspaceId} AND used_at IS NULL AND revoked_at IS NULL`;
   await q`DELETE FROM workspace_members WHERE user_id = ${userId}`;
 
+  const driveTokensToRevoke: string[] = [];
   if (partnerId) {
     await q`UPDATE workspaces SET created_by = ${partnerId}, data_version = nextval('sync_version_seq'), updated_at = now() WHERE id = ${workspaceId}`;
     await q`UPDATE workspace_members SET role = 'owner' WHERE workspace_id = ${workspaceId} AND user_id = ${partnerId}`;
@@ -103,7 +104,18 @@ export async function detachMember(
             ON CONFLICT DO NOTHING`;
     await bumpUser(q, partnerId);
   } else {
+    const [driveRow] = await q`
+      SELECT encrypted_refresh_token, pending_migration
+      FROM workspace_google_drive
+      WHERE workspace_id = ${workspaceId}`;
+    if (driveRow?.encrypted_refresh_token) {
+      driveTokensToRevoke.push(driveRow.encrypted_refresh_token as string);
+    }
+    const pendingMig = driveRow?.pending_migration as { targetEncryptedRefreshToken?: string } | null | undefined;
+    if (pendingMig?.targetEncryptedRefreshToken && pendingMig.targetEncryptedRefreshToken !== '[committed]') {
+      driveTokensToRevoke.push(pendingMig.targetEncryptedRefreshToken);
+    }
     await q`DELETE FROM workspaces WHERE id = ${workspaceId}`;
   }
-  return { workspaceId, partnerId };
+  return { workspaceId, partnerId, ...(driveTokensToRevoke.length ? { driveTokensToRevoke } : {}) };
 }

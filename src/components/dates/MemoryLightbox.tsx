@@ -64,6 +64,7 @@ export const MemoryLightbox: React.FC<MemoryLightboxProps> = ({
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
+      if (editSource) return;
       if (captionEditing) {
         if (e.key === 'Escape') setCaptionEditing(false);
         return;

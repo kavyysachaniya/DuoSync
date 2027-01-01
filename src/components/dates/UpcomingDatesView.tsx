@@ -24,6 +24,7 @@ import {
   formatTime12h,
   formatYmdCalendarParts,
   googleMapsSearchUrl,
+  isExpiredCompletedUpcoming,
 } from '../../../shared/dates';
 import type {
   DateChecklistItem,
@@ -57,7 +58,9 @@ interface UpcomingDatesViewProps {
   searchQuery: string;
   statusFilter: 'all' | UpcomingDateStatus;
   openCreateToken?: number;
+  onConsumedCreateToken?: () => void;
   openDateIdToken?: { id: string; checkItemId?: string | null; token: number } | null;
+  onConsumedOpenToken?: () => void;
   onBundleChange: (bundle: DatesBundle) => void;
   onOpenMemoryById: (memoryId: string) => void;
   onOpenChatThread?: (threadId: string) => void;
@@ -114,7 +117,9 @@ export const UpcomingDatesView: React.FC<UpcomingDatesViewProps> = ({
   searchQuery,
   statusFilter,
   openCreateToken = 0,
+  onConsumedCreateToken,
   openDateIdToken = null,
+  onConsumedOpenToken,
   onBundleChange,
   onOpenMemoryById,
   onOpenChatThread,
@@ -269,9 +274,14 @@ export const UpcomingDatesView: React.FC<UpcomingDatesViewProps> = ({
     return patch ? { ...base, ...patch } : base;
   }, [upcoming, selectedId, optimisticPatch]);
 
+  const visibleUpcoming = useMemo(
+    () => upcoming.filter((d) => !isExpiredCompletedUpcoming(d)),
+    [upcoming]
+  );
+
   const filtered = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return upcoming.filter((d) => {
+    return visibleUpcoming.filter((d) => {
       if (statusFilter !== 'all' && d.status !== statusFilter) return false;
       if (!q) return true;
       return (
@@ -283,7 +293,7 @@ export const UpcomingDatesView: React.FC<UpcomingDatesViewProps> = ({
         )
       );
     });
-  }, [upcoming, searchQuery, statusFilter]);
+  }, [visibleUpcoming, searchQuery, statusFilter]);
 
   const populateForm = (d: UpcomingDateDoc | null) => {
     setTitle(d?.title || '');
@@ -318,7 +328,10 @@ export const UpcomingDatesView: React.FC<UpcomingDatesViewProps> = ({
   };
 
   useEffect(() => {
-    if (openCreateToken > 0) openCreate();
+    if (openCreateToken > 0) {
+      openCreate();
+      onConsumedCreateToken?.();
+    }
   }, [openCreateToken]);
 
   const lastOpenTokenRef = useRef<number>(0);
@@ -329,6 +342,7 @@ export const UpcomingDatesView: React.FC<UpcomingDatesViewProps> = ({
       if (target) {
         lastOpenTokenRef.current = openDateIdToken.token;
         openDetail(target);
+        onConsumedOpenToken?.();
         if (openDateIdToken.checkItemId) {
           const cid = openDateIdToken.checkItemId;
           setHighlightedCheckId(cid);
@@ -595,7 +609,7 @@ export const UpcomingDatesView: React.FC<UpcomingDatesViewProps> = ({
 
   return (
     <div className="space-y-4">
-      {upcoming.length === 0 ? (
+      {visibleUpcoming.length === 0 ? (
         <div className="rounded-3xl bg-[#0A0A0F] border border-white/[0.08] p-8 text-center space-y-4">
           <svg
             viewBox="0 0 24 24"
@@ -750,7 +764,7 @@ export const UpcomingDatesView: React.FC<UpcomingDatesViewProps> = ({
             setModalOpen(false);
           }
         }}
-        dismissible={!saving && !fitPicker && !fitAskTarget}
+        dismissible={!saving && !fitPicker && !fitAskTarget && !viewedPiece && !checkRemTarget}
         eyebrow={active ? (editing ? 'EDIT DATE' : 'UPCOMING DATE') : 'PLAN A DATE'}
         title={
           active

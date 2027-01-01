@@ -445,6 +445,8 @@ export interface ApiNotification {
   threadId?: string | null;
   sender: { userId: string; displayName: string; gender: Gender | null } | null;
   payload: Record<string, any>;
+  dateRequestStatus?: 'pending' | 'accepted' | 'countered' | 'declined' | 'cancelled' | null;
+  dateRequestAwaitingMe?: boolean;
   suggestion: {
     id: string;
     intent: SuggestionIntent;
@@ -464,9 +466,17 @@ export interface ApiNotification {
   } | null;
 }
 
+export type ChatTopicType =
+  | 'care_checkin'
+  | 'general'
+  | 'date_request'
+  | 'upcoming_date'
+  | 'date_memory'
+  | 'date_idea';
+
 export interface ChatThreadSummary {
   id: string;
-  topicType: 'care_checkin' | 'general' | 'date_request';
+  topicType: ChatTopicType;
   title: string;
   contextRef: string;
   lastMessageAt: string;

@@ -291,15 +291,24 @@ export const AccountModal: React.FC<AccountModalProps> = ({
     }
   };
 
+  const driveConnectTimerRef = useRef<number | null>(null);
+
   const handleConnectDrive = async (intent: 'connect' | 'migrate' = 'connect') => {
     setDriveBusy(true);
     setDriveError(null);
     setDriveNotice(null);
+    if (driveConnectTimerRef.current != null) {
+      window.clearTimeout(driveConnectTimerRef.current);
+      driveConnectTimerRef.current = null;
+    }
     try {
       const { authUrl } = await api.dates.getDriveConnectUrl(intent);
       window.location.assign(authUrl);
       // Fallback: if browser blocks or user stays on page, release spinner after 8s
-      window.setTimeout(() => setDriveBusy(false), 8000);
+      driveConnectTimerRef.current = window.setTimeout(() => {
+        driveConnectTimerRef.current = null;
+        setDriveBusy(false);
+      }, 8000);
     } catch (err) {
       setDriveError(err instanceof Error ? err.message : 'Could not start Google Drive sign-in.');
       setDriveBusy(false);
@@ -536,6 +545,15 @@ export const AccountModal: React.FC<AccountModalProps> = ({
 
   const expectedDeleteName = (me.profile?.displayName || '').trim() || me.user.email;
   const deleteNameMatches = deleteConfirmName.trim() === expectedDeleteName;
+
+  useEffect(() => {
+    return () => {
+      if (driveConnectTimerRef.current != null) {
+        window.clearTimeout(driveConnectTimerRef.current);
+        driveConnectTimerRef.current = null;
+      }
+    };
+  }, []);
 
   // Every opening starts clean: no half-finished confirmation or typed password is carried over.
   useEffect(() => {

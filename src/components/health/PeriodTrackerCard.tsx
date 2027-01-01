@@ -37,7 +37,6 @@ interface PeriodTrackerCardProps {
     updates: { flow?: CycleFlow; symptoms?: string[]; note?: string }
   ) => Promise<unknown>;
   onUpdateCycleSettings: (updates: Partial<CycleSettingsData>) => Promise<unknown>;
-  onTogglePartnerAlerts?: (opts: boolean | { enabled?: boolean; emailEnabled?: boolean }) => Promise<unknown>;
   onSendCareCheckin?: (message?: string) => Promise<unknown>;
   openCycleToken?: number;
 }
@@ -89,7 +88,6 @@ export const PeriodTrackerCard: React.FC<PeriodTrackerCardProps> = ({
   onDeletePeriod,
   onSaveCycleDaily,
   onUpdateCycleSettings,
-  onTogglePartnerAlerts,
   onSendCareCheckin,
   openCycleToken = 0,
 }) => {
@@ -218,7 +216,10 @@ export const PeriodTrackerCard: React.FC<PeriodTrackerCardProps> = ({
     setCareBusy(true);
     setCareError(null);
     try {
-      await onSendCareCheckin(trimmed);
+      const res = await onSendCareCheckin(trimmed);
+      if (!res) {
+        throw new Error('Could not send care note. Try again.');
+      }
       setCareDraft('');
       setCareSent(true);
       setTimeout(() => setCareSent(false), 3000);
@@ -495,7 +496,6 @@ export const PeriodTrackerCard: React.FC<PeriodTrackerCardProps> = ({
           onDeletePeriod={onDeletePeriod}
           onSaveCycleDaily={onSaveCycleDaily}
           onUpdateCycleSettings={onUpdateCycleSettings}
-          onTogglePartnerAlerts={onTogglePartnerAlerts}
           onSendCareCheckin={onSendCareCheckin}
         />
       )}

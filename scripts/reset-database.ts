@@ -16,9 +16,17 @@ import { closeDatabase, describeDatabaseTarget, execScript, isDatabaseConfigured
 import { isLegacySchema, migrate } from './migrate.js';
 
 export const APP_TABLES = [
-  'notifications', 'outfit_suggestions', 'notification_templates', 'outfits', 'wardrobe_items', 'routine_completions',
-  'care_product_events', 'care_product_units', 'care_products', 'user_health_logs', 'workspace_invitations',
-  'workspace_members', 'workspaces', 'rate_limits', 'sessions', 'email_tokens', 'user_profiles', 'users',
+  'date_checklist_reminders', 'date_memory_photos', 'date_memories', 'date_idea_requests',
+  'date_ideas', 'upcoming_dates', 'workspace_google_drive',
+  'notifications', 'chat_messages', 'chat_threads',
+  'outfit_suggestion_responses', 'outfit_suggestions', 'notification_templates',
+  'outfits', 'wardrobe_items',
+  'care_routine_snoozes', 'care_routine_schedules', 'routine_completions',
+  'care_product_events', 'care_product_units', 'care_products',
+  'user_cycle_logs', 'user_cycle_periods', 'user_cycle_settings',
+  'user_health_logs', 'push_subscriptions', 'reminder_preferences',
+  'workspace_invitations', 'workspace_members', 'workspaces',
+  'media_objects', 'rate_limits', 'sessions', 'email_tokens', 'user_profiles', 'users',
   // legacy (pre-v3) tables
   'health_logs', 'pairing_codes',
 ];

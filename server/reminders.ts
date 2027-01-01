@@ -460,6 +460,7 @@ export async function runScheduledReminders(now: Date = new Date()) {
         sql`DELETE FROM rate_limits WHERE window_start < now() - interval '2 days'`,
         sql`DELETE FROM email_tokens WHERE expires_at < now() - interval '1 day'`,
         sql`DELETE FROM sessions WHERE (revoked_at IS NOT NULL OR expires_at < now()) AND expires_at < now() - interval '7 days'`,
+        sql`DELETE FROM notifications WHERE expires_at < now() OR (deleted_at IS NOT NULL AND deleted_at < now() - interval '7 days')`,
       ]);
     },
     undefined

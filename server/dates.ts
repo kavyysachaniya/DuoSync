@@ -1084,7 +1084,7 @@ datesRouter.post(
             SELECT id, drive_folder_id, cover_photo_id FROM date_memories
             WHERE id = ${b.targetId} AND workspace_id = ${m.workspaceId} FOR UPDATE`;
           if (!mem) throw new HttpError(404, 'Memory not found.', 'not_found');
-          if (mem.drive_folder_id && meta.parents.length > 0 && !meta.parents.includes(mem.drive_folder_id as string)) {
+          if (mem.drive_folder_id && !meta.parents.includes(mem.drive_folder_id as string)) {
             throw new HttpError(403, 'Drive file does not belong to this memory folder.', 'folder_mismatch');
           }
           const [existingPhoto] = await q`
@@ -1120,7 +1120,7 @@ datesRouter.post(
           if (idea.status === 'scheduled') {
             throw new HttpError(409, 'This date idea is already scheduled.', 'already_scheduled');
           }
-          if (idea.ref_drive_folder_id && meta.parents.length > 0 && !meta.parents.includes(idea.ref_drive_folder_id as string)) {
+          if (idea.ref_drive_folder_id && !meta.parents.includes(idea.ref_drive_folder_id as string)) {
             throw new HttpError(403, 'Drive file does not belong to this idea folder.', 'folder_mismatch');
           }
           oldIdeaThumbId = (idea.ref_thumb_media_id as string | null) ?? null;
@@ -1449,7 +1449,7 @@ const upcomingSchema = z.object({
   description: z.string().trim().max(2000).optional().default(''),
   status: z.enum(['planned', 'confirmed', 'completed']).optional().default('planned'),
   remindDayBefore: z.boolean().optional().default(true),
-  remindSameDay: z.boolean().optional().default(false),
+  remindSameDay: z.boolean().optional().default(true),
   isSurprise: z.boolean().optional().default(false),
   checklist: zChecklistOpt,
   customFields: zCustomFieldsOpt,
@@ -1513,8 +1513,9 @@ datesRouter.patch(
       const nextTime = b.plannedTime !== undefined ? b.plannedTime : (prev.planned_time as string | null);
       const nextStatus = b.status ?? (prev.status as string);
       const reopened = prev.status === 'completed' && nextStatus !== 'completed';
-      const reminderTurnedOn = !prev.remind_day_before && b.remindDayBefore === true;
-      const dateChanged = nextDate !== ymd(prev.planned_date) || nextTime !== prev.planned_time || reopened || reminderTurnedOn;
+      const scheduleChanged = nextDate !== ymd(prev.planned_date) || nextTime !== prev.planned_time || reopened;
+      const dayBeforeReset = scheduleChanged || (!prev.remind_day_before && b.remindDayBefore === true);
+      const sameDayReset = scheduleChanged || (!prev.remind_same_day && b.remindSameDay === true);
 
       await q`
         UPDATE upcoming_dates SET
@@ -1529,9 +1530,9 @@ datesRouter.patch(
           is_surprise = ${b.isSurprise ?? Boolean(prev.is_surprise)},
           checklist = coalesce(${b.checklist !== undefined ? JSON.stringify(b.checklist) : null}::jsonb, checklist),
           custom_fields = coalesce(${b.customFields !== undefined ? JSON.stringify(b.customFields) : null}::jsonb, custom_fields),
-          two_days_before_notified_at = CASE WHEN ${dateChanged} THEN NULL ELSE two_days_before_notified_at END,
-          day_before_notified_at = CASE WHEN ${dateChanged} THEN NULL ELSE day_before_notified_at END,
-          same_day_notified_at = CASE WHEN ${dateChanged} THEN NULL ELSE same_day_notified_at END,
+          two_days_before_notified_at = CASE WHEN ${dayBeforeReset} THEN NULL ELSE two_days_before_notified_at END,
+          day_before_notified_at = CASE WHEN ${dayBeforeReset} THEN NULL ELSE day_before_notified_at END,
+          same_day_notified_at = CASE WHEN ${sameDayReset} THEN NULL ELSE same_day_notified_at END,
           updated_at = now()
         WHERE id = ${id}`;
 
@@ -2067,6 +2068,10 @@ datesRouter.post(
         )
         RETURNING id`;
       await q`UPDATE upcoming_dates SET status = 'completed', updated_at = now() WHERE id = ${id}`;
+      await q`
+        UPDATE date_checklist_reminders
+        SET cancelled_at = now(), updated_at = now()
+        WHERE upcoming_date_id = ${id} AND notified_at IS NULL AND cancelled_at IS NULL`;
       await bumpWorkspace(q, m.workspaceId);
       return {
         workspaceId: m.workspaceId,

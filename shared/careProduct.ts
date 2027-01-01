@@ -78,30 +78,33 @@ export function categoryError(list: string[], name: string): string | null {
  * Returns item indices in display order; the index `widths.length` stands for the trailing pill.
  */
 export function packPills(widths: number[], rowWidth: number, gap: number, trailing?: number): number[] {
+  if (!Number.isFinite(rowWidth) || rowWidth <= 0) return widths.map((_, i) => i).concat(trailing !== undefined ? [widths.length] : []);
+  const safeGap = Number.isFinite(gap) ? gap : 0;
+  const safeWidths = widths.map((w) => (Number.isFinite(w) && w >= 0 ? w : 0));
   const rows: { items: number[]; used: number }[] = [];
-  let remaining = widths.map((_, i) => i);
+  let remaining = safeWidths.map((_, i) => i);
   while (remaining.length) {
     const [first, ...rest] = remaining;
-    const room = Math.max(0, Math.floor(rowWidth - widths[first]));
+    const room = Math.max(0, Math.floor(rowWidth - safeWidths[first]));
     // best[w] = a set of later pills whose total (including gaps) is exactly w
     const best: (number[] | undefined)[] = [[]];
     for (const i of rest) {
-      const cost = Math.ceil(widths[i] + gap);
+      const cost = Math.ceil(safeWidths[i] + safeGap);
       for (let w = room; w >= cost; w--) {
         const base = best[w - cost];
         if (best[w] === undefined && base !== undefined) best[w] = [...base, i];
       }
     }
     let fill = room;
-    while (best[fill] === undefined) fill--;
-    const items = [first, ...best[fill]!];
-    rows.push({ items, used: widths[first] + fill });
+    while (fill > 0 && best[fill] === undefined) fill--;
+    const items = [first, ...(best[fill] ?? [])];
+    rows.push({ items, used: safeWidths[first] + fill });
     remaining = remaining.filter((i) => !items.includes(i));
   }
   if (trailing !== undefined) {
-    const row = [...rows].reverse().find((r) => r.used + gap + trailing <= rowWidth);
-    if (row) row.items.push(widths.length);
-    else rows.push({ items: [widths.length], used: trailing });
+    const row = [...rows].reverse().find((r) => r.used + safeGap + trailing <= rowWidth);
+    if (row) row.items.push(safeWidths.length);
+    else rows.push({ items: [safeWidths.length], used: trailing });
   }
   return rows.flatMap((r) => r.items);
 }

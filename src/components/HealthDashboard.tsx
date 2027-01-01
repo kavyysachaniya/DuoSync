@@ -78,7 +78,6 @@ interface HealthDashboardProps {
     updates: { flow?: CycleFlow; symptoms?: string[]; note?: string }
   ) => Promise<unknown>;
   onUpdateCycleSettings?: (updates: Partial<CycleSettingsData>) => Promise<unknown>;
-  onTogglePartnerAlerts?: (opts: boolean | { enabled?: boolean; emailEnabled?: boolean }) => Promise<unknown>;
   onSendCareCheckin?: (message?: string) => Promise<unknown>;
   openCycleToken?: number;
 }
@@ -144,7 +143,6 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
   onDeletePeriod = async () => {},
   onSaveCycleDaily = async () => {},
   onUpdateCycleSettings = async () => {},
-  onTogglePartnerAlerts,
   onSendCareCheckin,
   openCycleToken = 0,
 }) => {
@@ -1507,7 +1505,6 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
             onDeletePeriod={onDeletePeriod}
             onSaveCycleDaily={onSaveCycleDaily}
             onUpdateCycleSettings={onUpdateCycleSettings}
-            onTogglePartnerAlerts={onTogglePartnerAlerts}
             onSendCareCheckin={readOnly ? onSendCareCheckin : undefined}
             openCycleToken={openCycleToken + localOpenCycleToken}
           />
@@ -1559,7 +1556,12 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
             }}
             className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/75 backdrop-blur-sm p-0 sm:p-4"
           >
-            <div className="w-full sm:max-w-md max-h-[90dvh] flex flex-col rounded-t-3xl sm:rounded-3xl bg-[#0A0A0F] border border-white/10 text-zinc-100 shadow-2xl overflow-hidden">
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-label={`Customize ${profile.name}’s Targets`}
+              className="w-full sm:max-w-md max-h-[90dvh] flex flex-col rounded-t-3xl sm:rounded-3xl bg-[#0A0A0F] border border-white/10 text-zinc-100 shadow-2xl overflow-hidden"
+            >
             {/* Modal Header */}
             <div
               onTouchStart={(e) => {
@@ -1588,9 +1590,10 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
                 </div>
                 <button
                   type="button"
+                  disabled={savingField === 'goals'}
                   onClick={() => setIsGoalsOpen(false)}
                   aria-label="Close Targets Drawer"
-                  className="min-w-[44px] min-h-[44px] rounded-xl flex items-center justify-center text-zinc-400 hover:text-white hover:bg-white/5 transition-colors"
+                  className="min-w-[44px] min-h-[44px] rounded-xl flex items-center justify-center text-zinc-400 hover:text-white hover:bg-white/5 transition-colors disabled:opacity-40"
                 >
                   <X className="w-5 h-5" />
                 </button>
@@ -1720,8 +1723,9 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({
               <div className="shrink-0 p-4 border-t border-white/10 bg-[#0A0A0F] grid grid-cols-2 gap-3 w-full">
                 <button
                   type="button"
+                  disabled={savingField === 'goals'}
                   onClick={() => setIsGoalsOpen(false)}
-                  className="w-full min-h-[48px] h-12 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-semibold text-zinc-300 transition-colors flex items-center justify-center active:scale-95 cursor-pointer"
+                  className="w-full min-h-[48px] h-12 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-semibold text-zinc-300 transition-colors flex items-center justify-center active:scale-95 cursor-pointer disabled:opacity-40"
                 >
                   Cancel
                 </button>

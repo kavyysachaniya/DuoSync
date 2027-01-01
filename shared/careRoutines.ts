@@ -47,7 +47,7 @@ export function isProductDefaultForDay(
 
   if (!isWeekly) {
     if (slot === 'day') return product.routineTime === 'am' || product.routineTime === 'both';
-    return product.routineTime === 'pm' || product.routineTime === 'both';
+    return product.routineTime === 'pm' || product.routineTime === 'both' || product.routineTime === 'weekly';
   }
 
   const dayName = CARE_WEEKDAY_NAMES[weekday];
@@ -110,6 +110,7 @@ export interface CareRoutineSnoozeDoc {
 
 export function addDaysToYmd(ymd: string, delta: number): string {
   const dt = new Date(`${ymd}T12:00:00Z`);
+  if (Number.isNaN(dt.getTime())) return ymd;
   dt.setUTCDate(dt.getUTCDate() + delta);
   return dt.toISOString().slice(0, 10);
 }

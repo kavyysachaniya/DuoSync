@@ -35,7 +35,7 @@ export function hasGmailConfig(): boolean {
 }
 
 export function emailProviderConfigured(): boolean {
-  return hasResendConfig() || hasGmailConfig() || process.env.DUOSYNC_EMAIL === 'memory';
+  return hasResendConfig() || hasGmailConfig() || (process.env.DUOSYNC_EMAIL === 'memory' && !isProduction);
 }
 
 type GmailTransporter = ReturnType<typeof nodemailer.createTransport>;

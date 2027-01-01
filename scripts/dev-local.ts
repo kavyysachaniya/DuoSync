@@ -39,6 +39,7 @@ if (!process.env.DUOSYNC_REAL_PUSH) {
 const objects = new Map<string, { body: Buffer; contentType: string }>();
 setTestStorage({
   async put(key, body, contentType) { objects.set(key, { body, contentType }); },
+  async get(key) { return objects.get(key) ?? null; },
   async remove(key) { objects.delete(key); },
   async exists(key) { return objects.has(key); },
   async signedGetUrl(key) { return `http://localhost:3102/media/${encodeURI(key)}`; },

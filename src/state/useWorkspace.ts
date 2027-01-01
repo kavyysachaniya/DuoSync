@@ -25,7 +25,8 @@ import {
   dashboardLabel,
 } from '../types';
 
-const POLL_MS = 4000;
+const POLL_MS = 15_000;
+const IDLE_PAUSE_MS = 5 * 60 * 1000;
 
 function toView(slot: ProfileSlot, p: MeProfile): PartnerProfileView {
   return {
@@ -102,12 +103,16 @@ export function useWorkspace(me: Me | null, onMeChange: (me: Me) => void, onErro
     }
   }, [onMeChange]);
 
-  // Initial load + heartbeat.
+  // Initial load + adaptive heartbeat (pauses after 5m inactivity so Neon auto-suspends cleanly).
   useEffect(() => {
     if (!userId) return;
     void refresh();
+    let lastActivityAt = Date.now();
+    let lastWakeCheck = 0;
+
     const check = async () => {
       if (document.hidden) return;
+      if (Date.now() - lastActivityAt > IDLE_PAUSE_MS) return;
       try {
         const { version } = await api.sync.poll();
         if (version !== versionRef.current) await refresh();
@@ -116,15 +121,42 @@ export function useWorkspace(me: Me | null, onMeChange: (me: Me) => void, onErro
       }
     };
     const timer = window.setInterval(check, POLL_MS);
-    const onVisible = () => document.visibilityState === 'visible' && void check();
+
+    const onActivity = () => {
+      const now = Date.now();
+      const wasIdle = now - lastActivityAt > IDLE_PAUSE_MS;
+      lastActivityAt = now;
+      if (wasIdle && document.visibilityState === 'visible' && now - lastWakeCheck >= 250) {
+        lastWakeCheck = now;
+        void check();
+      }
+    };
+
+    const onVisible = () => {
+      if (document.visibilityState !== 'visible') return;
+      const now = Date.now();
+      lastActivityAt = now;
+      if (now - lastWakeCheck < 250) return;
+      lastWakeCheck = now;
+      void check();
+    };
+
     document.addEventListener('visibilitychange', onVisible);
     window.addEventListener('focus', onVisible);
     window.addEventListener('online', onVisible);
+    window.addEventListener('pointerdown', onActivity, { passive: true });
+    window.addEventListener('keydown', onActivity, { passive: true });
+    window.addEventListener('touchstart', onActivity, { passive: true });
+    window.addEventListener('scroll', onActivity, { passive: true });
     return () => {
       window.clearInterval(timer);
       document.removeEventListener('visibilitychange', onVisible);
       window.removeEventListener('focus', onVisible);
       window.removeEventListener('online', onVisible);
+      window.removeEventListener('pointerdown', onActivity);
+      window.removeEventListener('keydown', onActivity);
+      window.removeEventListener('touchstart', onActivity);
+      window.removeEventListener('scroll', onActivity);
     };
   }, [userId, refresh]);
 
@@ -441,10 +473,17 @@ export function useWorkspace(me: Me | null, onMeChange: (me: Me) => void, onErro
   const reorderItems = useCallback(
     async (kind: 'care_products' | 'wardrobe_items' | 'outfits', orderedIds: string[]) => {
       const rank = new Map(orderedIds.map((id, idx) => [id, idx + 1]));
-      const sortWithRank = <T extends { id: string; sortOrder?: number }>(list: T[]) =>
-        list
-          .map((entry) => (rank.has(entry.id) ? { ...entry, sortOrder: rank.get(entry.id)! } : entry))
+      const sortWithRank = <T extends { id: string; sortOrder?: number }>(list: T[]) => {
+        const missingBase = orderedIds.length + 1;
+        let nextMissing = missingBase;
+        return list
+          .map((entry) =>
+            rank.has(entry.id)
+              ? { ...entry, sortOrder: rank.get(entry.id)! }
+              : { ...entry, sortOrder: (entry.sortOrder ?? 0) > orderedIds.length ? entry.sortOrder : nextMissing++ }
+          )
           .sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0));
+      };
 
       patch((s) => {
         if (kind === 'care_products') return { ...s, careProducts: sortWithRank(s.careProducts) };
@@ -506,8 +545,11 @@ export function useWorkspace(me: Me | null, onMeChange: (me: Me) => void, onErro
     [guard, patchSelfCycle]
   );
 
+  const cycleSaveSeqRef = useRef<Map<string, number>>(new Map());
   const saveCycleDaily = useCallback(
     async (date: string, updates: { flow?: CycleFlow; symptoms?: string[]; note?: string }) => {
+      const seq = (cycleSaveSeqRef.current.get(date) ?? 0) + 1;
+      cycleSaveSeqRef.current.set(date, seq);
       patchSelfCycle((b) => {
         const existing = b.logs.find((l) => l.date === date);
         const optimistic = {
@@ -520,7 +562,7 @@ export function useWorkspace(me: Me | null, onMeChange: (me: Me) => void, onErro
         return { ...b, logs: [optimistic, ...b.logs.filter((l) => l.date !== date)] };
       });
       const saved = await guard(() => api.data.saveCycleDaily({ date, ...updates }));
-      if (saved) {
+      if (saved && cycleSaveSeqRef.current.get(date) === seq) {
         patchSelfCycle((b) => ({ ...b, logs: [saved, ...b.logs.filter((l) => l.date !== date && l.id !== saved.id)] }));
       }
       return saved;

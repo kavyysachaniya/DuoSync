@@ -75,6 +75,7 @@ interface WardrobeDashboardProps {
   onReorderOutfits?: (orderedIds: string[]) => Promise<void>;
   pendingDateStyle?: { upcomingId: string; title: string; forPartner: boolean; token: number } | null;
   onClearDateStyle?: () => void;
+  isActive?: boolean;
 }
 
 const CLOSET_SORT_OPTIONS: ReadonlyArray<SortOption<ClosetSortKey>> = [
@@ -116,6 +117,7 @@ export const WardrobeDashboard: React.FC<WardrobeDashboardProps> = ({
   onReorderOutfits,
   pendingDateStyle = null,
   onClearDateStyle,
+  isActive = true,
 }) => {
   const toast = useToast();
 
@@ -160,7 +162,7 @@ export const WardrobeDashboard: React.FC<WardrobeDashboardProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [isFilterSheetOpen, setIsFilterSheetOpen] = useState(false);
-  useBackLayer(isSearchOpen, () => {
+  useBackLayer(isActive && isSearchOpen, () => {
     setIsSearchOpen(false);
     setSearchQuery('');
   });
@@ -171,7 +173,7 @@ export const WardrobeDashboard: React.FC<WardrobeDashboardProps> = ({
   const [fitsOccasionFilter, setFitsOccasionFilter] = useState<string>('All');
   const [fitsColorFilter, setFitsColorFilter] = useState<string>('All');
   const [isFitsFilterSheetOpen, setIsFitsFilterSheetOpen] = useState(false);
-  useBackLayer(isFitsSearchOpen, () => {
+  useBackLayer(isActive && isFitsSearchOpen, () => {
     setIsFitsSearchOpen(false);
     setFitsSearchQuery('');
   });

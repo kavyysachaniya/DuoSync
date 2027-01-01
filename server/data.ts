@@ -698,7 +698,7 @@ dataRouter.delete(
         slot: z.enum(['day', 'night']),
         fromDate: zDate,
       }),
-      req.body
+      req.body && typeof req.body === 'object' && 'productId' in req.body ? req.body : req.query
     );
     await tx(async (q) => {
       await q`
@@ -879,7 +879,18 @@ dataRouter.post(
       archivedAt: p.archived_at ? String(p.archived_at) : null,
     }));
 
-    const weekday = b.dayOfWeek ?? new Date().getDay();
+    let weekday = b.dayOfWeek;
+    if (weekday === undefined) {
+      const [pref] = await sql`SELECT timezone FROM reminder_preferences WHERE user_id = ${userId}`;
+      const tz = (pref?.timezone as string | undefined) || 'UTC';
+      try {
+        const { date } = localClock(new Date(), tz);
+        const [yr, mo, dy] = date.split('-').map(Number);
+        weekday = new Date(Date.UTC(yr, mo - 1, dy)).getUTCDay();
+      } catch {
+        weekday = new Date().getDay();
+      }
+    }
     const dayPlan = resolveCareDayPlan(schedule, userProducts, weekday, b.slot);
     const routineName = b.slot === 'night' ? 'Night Routine' : 'Day Routine';
     const weekdayShort = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][weekday] ?? '';

@@ -64,6 +64,7 @@ interface SkinDashboardProps {
   onClearFocusProduct?: () => void;
   openChecklistSignal?: number;
   defaultChecklistSlot?: CareRoutineSlot;
+  isActive?: boolean;
 }
 
 const CARE_SORT_OPTIONS: ReadonlyArray<SortOption<CareSortKey>> = [
@@ -94,6 +95,7 @@ export const SkinDashboard: React.FC<SkinDashboardProps> = ({
   careRoutineSchedules = [],
   onSaveCareRoutine,
   onToggleRoutineCompletion,
+  isActive = true,
   onAddSubCategory,
   onReorderProducts,
   focusProductId,
@@ -148,8 +150,8 @@ export const SkinDashboard: React.FC<SkinDashboardProps> = ({
     }
     return 'custom';
   });
-  useBackLayer(showArchived, () => setShowArchived(false));
-  useBackLayer(isSearchOpen, () => {
+  useBackLayer(isActive && showArchived, () => setShowArchived(false));
+  useBackLayer(isActive && isSearchOpen, () => {
     setIsSearchOpen(false);
     setSearchQuery('');
   });

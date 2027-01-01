@@ -77,7 +77,6 @@ interface CycleFullScreenModalProps {
     updates: { flow?: CycleFlow; symptoms?: string[]; note?: string }
   ) => Promise<unknown>;
   onUpdateCycleSettings: (updates: Partial<CycleSettingsData>) => Promise<unknown>;
-  onTogglePartnerAlerts?: (opts: boolean | { enabled?: boolean; emailEnabled?: boolean }) => Promise<unknown>;
   onSendCareCheckin?: (message?: string) => Promise<unknown>;
 }
 
@@ -136,7 +135,6 @@ export const CycleFullScreenModal: React.FC<CycleFullScreenModalProps> = ({
   onDeletePeriod,
   onSaveCycleDaily,
   onUpdateCycleSettings,
-  onTogglePartnerAlerts,
   onSendCareCheckin,
 }) => {
   const settings = cycle?.settings ?? DEFAULT_CYCLE_SETTINGS;
@@ -365,10 +363,15 @@ export const CycleFullScreenModal: React.FC<CycleFullScreenModalProps> = ({
 
   const handlePartnerCareSend = async () => {
     const msg = careMsg.trim();
-    if (!onSendCareCheckin || careBusy || !msg) return;
+    if (!onSendCareCheckin || careBusy || !msg) {
+      throw new Error('Write a note before sending.');
+    }
     setCareBusy(true);
     try {
-      await onSendCareCheckin(msg);
+      const res = await onSendCareCheckin(msg);
+      if (!res) {
+        throw new Error('Could not send care note. Try again.');
+      }
       setCareMsg('');
       setCareSentNotice(true);
       setTimeout(() => setCareSentNotice(false), 3000);
@@ -414,12 +417,12 @@ export const CycleFullScreenModal: React.FC<CycleFullScreenModalProps> = ({
     if (readOnly) return;
     setSavingTrack(true);
     try {
-      await onSaveCycleDaily(selectedDate, {
+      const saved = await onSaveCycleDaily(selectedDate, {
         flow: draftFlow,
         symptoms: draftSymptoms,
         note: draftNote.trim(),
       });
-      setSavedNotice(true);
+      if (saved) setSavedNotice(true);
     } finally {
       setSavingTrack(false);
     }

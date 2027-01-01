@@ -7,6 +7,7 @@ export function formatYmd(date: Date): string {
 
 export function addDays(dateStr: string, delta: number): string {
   const d = new Date(`${dateStr}T12:00:00`);
+  if (Number.isNaN(d.getTime())) return dateStr;
   d.setDate(d.getDate() + delta);
   return formatYmd(d);
 }

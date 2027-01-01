@@ -8,7 +8,18 @@ import { newRequestId, Stepper, Toggle } from './formControls';
 import { EMPTY_PURCHASE, PurchaseFields, purchaseProblem, PurchaseState, toUnitInput } from './PurchaseFields';
 import { CURRENCY } from '../../utils/money';
 
-const num = (v: string) => (v.trim() === '' ? null : Number(v));
+const num = (v: string) => {
+  const s = v.trim();
+  if (s === '') return null;
+  const n = Number(s);
+  return Number.isFinite(n) ? n : Number.NaN;
+};
+
+const validPrice = (n: number | null, label: string): string | null => {
+  if (n === null) return null;
+  if (Number.isNaN(n) || n < 0 || n > 1_000_000) return `${label} must be a valid amount between 0 and 1,000,000.`;
+  return null;
+};
 
 // ── Record a purchase: one action can add several physical bottles ─────────
 interface AddProps {
@@ -161,6 +172,13 @@ export const UnitEditSheet: React.FC<EditProps> = ({ open, onClose, unit, label,
       setError('Finish date cannot be before opening date.');
       return;
     }
+    const parsedPrice = num(price);
+    const parsedOriginalPrice = num(originalPrice);
+    const priceErr = validPrice(parsedPrice, 'Price') || validPrice(parsedOriginalPrice, 'Original price');
+    if (priceErr) {
+      setError(priceErr);
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
@@ -168,8 +186,8 @@ export const UnitEditSheet: React.FC<EditProps> = ({ open, onClose, unit, label,
         orderedOn: dates.orderedOn || null,
         deliveredOn: dates.deliveredOn || null,
         expiryOn: dates.expiryOn || null,
-        price: num(price),
-        originalPrice: num(originalPrice),
+        price: parsedPrice,
+        originalPrice: parsedOriginalPrice,
         store: store.trim(),
         orderRef: orderRef.trim(),
         batchNo: batch.trim(),

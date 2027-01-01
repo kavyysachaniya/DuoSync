@@ -62,8 +62,16 @@ export function applyAction(unit: UnitLike, action: UnitAction, date: string): U
       if (unit.status !== 'sealed' && unit.status !== 'in_use') {
         throw new InventoryRuleError(`A ${unit.status} bottle cannot be discarded.`, 'invalid_transition');
       }
-      if (unit.openedOn && date < unit.openedOn) {
-        throw new InventoryRuleError('A bottle cannot be discarded before it was opened.', 'invalid_date');
+      {
+        const earliest = unit.openedOn ?? unit.deliveredOn ?? unit.orderedOn;
+        if (earliest && date < earliest) {
+          throw new InventoryRuleError(
+            unit.openedOn
+              ? 'A bottle cannot be discarded before it was opened.'
+              : 'A bottle cannot be discarded before it was ordered or delivered.',
+            'invalid_date'
+          );
+        }
       }
       return { status: 'discarded', discardedOn: date };
   }
@@ -90,7 +98,7 @@ export function isExpiringSoon(unit: Pick<UnitLike, 'status' | 'expiryOn'>, toda
 export function usageDuration(unit: UnitLike): { days: number; estimated: boolean } | null {
   if (unit.status !== 'finished' || !unit.openedOn || !unit.finishedOn) return null;
   const days = daysBetween(unit.openedOn, unit.finishedOn);
-  if (days < 0) return null;
+  if (!Number.isFinite(days) || days < 0) return null;
   const estimated = unit.estimatedFields.includes('openedOn') || unit.estimatedFields.includes('finishedOn');
   return { days, estimated };
 }

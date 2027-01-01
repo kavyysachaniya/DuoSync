@@ -420,17 +420,19 @@ export const DuoDatePicker: React.FC<DuoDatePickerProps> = ({
             </div>
 
             {/* Bottom Footer Action Strip */}
-            <div className="pt-3 mt-3 border-t border-white/8 flex items-center justify-between gap-2">
-              <button
-                type="button"
-                onClick={handleClear}
-                className={`text-xs flex items-center gap-1.5 transition-colors ${
-                  value ? 'text-zinc-400 hover:text-rose-400' : 'text-zinc-600 cursor-default'
-                }`}
-              >
-                <RotateCcw className="w-3.5 h-3.5" />
-                <span>Clear Selection</span>
-              </button>
+            <div className={`pt-3 mt-3 border-t border-white/8 flex items-center gap-2 ${clearable ? 'justify-between' : 'justify-end'}`}>
+              {clearable && (
+                <button
+                  type="button"
+                  onClick={handleClear}
+                  className={`text-xs flex items-center gap-1.5 transition-colors ${
+                    value ? 'text-zinc-400 hover:text-rose-400' : 'text-zinc-600 cursor-default'
+                  }`}
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>Clear Selection</span>
+                </button>
+              )}
 
               <button
                 type="button"

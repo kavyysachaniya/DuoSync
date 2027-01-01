@@ -260,6 +260,7 @@ export const MemoryDetailSheet: React.FC<MemoryDetailSheetProps> = ({
 
   useEffect(() => {
     if (!open) {
+      setEditing(false);
       setEditingDraftId(null);
       setDraftPhotos((prev) => {
         cleanupDrafts(prev);
@@ -446,7 +447,7 @@ export const MemoryDetailSheet: React.FC<MemoryDetailSheetProps> = ({
     <FullScreenDateModal
       open={open}
       onClose={memory && editing ? () => setEditing(false) : onClose}
-      dismissible={!saving && lightboxIdx === null && !editingDraft && !fitPicker}
+      dismissible={!saving && lightboxIdx === null && !editingDraft && !fitPicker && !viewedPiece}
       eyebrow={memory ? (editing ? 'EDIT MEMORY' : 'MEMORY') : 'NEW MEMORY'}
       title={memory ? (editing ? 'Edit Memory' : memory.title) : 'New Memory'}
       subtitle={

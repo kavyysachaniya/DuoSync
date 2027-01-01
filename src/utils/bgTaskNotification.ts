@@ -17,6 +17,7 @@ function canUseSwNotifications(): boolean {
 
 export async function clearBgTaskNotification(tag: string): Promise<void> {
   activeBackgroundedTags.delete(tag);
+  lastSentAt.delete(tag);
   if (!canUseSwNotifications()) return;
   try {
     const reg = await navigator.serviceWorker.ready;
@@ -45,6 +46,7 @@ export async function updateBgTaskNotification(opts: {
 
   try {
     const reg = await navigator.serviceWorker.ready;
+    if (document.visibilityState !== 'hidden') return;
     await reg.showNotification(opts.title, {
       body: opts.body,
       tag: opts.tag,
@@ -72,6 +74,7 @@ export async function finishBgTaskNotification(opts: {
 
   try {
     const reg = await navigator.serviceWorker.ready;
+    if (document.visibilityState !== 'hidden') return;
     await reg.showNotification(opts.title, {
       body: opts.body,
       tag: opts.tag,
@@ -106,9 +109,14 @@ export async function withBackgroundWorkLock<T>(lockName: string, work: () => Pr
     }
   };
   if (typeof navigator !== 'undefined' && navigator.locks && typeof navigator.locks.request === 'function') {
+    let workStarted = false;
     try {
-      return await navigator.locks.request(lockName, work);
-    } catch {
+      return await navigator.locks.request(lockName, () => {
+        workStarted = true;
+        return work();
+      });
+    } catch (err) {
+      if (workStarted) throw err;
       return await work();
     } finally {
       done();

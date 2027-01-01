@@ -40,6 +40,7 @@ const check = (step: string, ok: boolean, detail?: string) => {
 class C {
   token: string | null = null;
   cookie: string | null = null;
+  displayName = '';
   async call(method: string, url: string, body?: unknown) {
     const headers: Record<string, string> = { 'Content-Type': 'application/json', 'X-DuoSync-Client': 'web' };
     if (this.token) headers.Authorization = `Bearer ${this.token}`;
@@ -57,6 +58,7 @@ const created: C[] = [];
 async function account(name: string, gender: 'male' | 'female') {
   const email = `e2e-${tag}-${name.toLowerCase()}@example.test`;
   const c = new C();
+  c.displayName = name;
   created.push(c);
   const reg = await c.call('POST', '/api/auth/register', { email, password: PASSWORD, displayName: name });
   check(`register ${name}`, reg.status === 202, `emailSent=${reg.body.emailSent}`);
@@ -164,7 +166,7 @@ try {
     if (!c.token && !c.cookie) continue;
     if (!c.token) await c.call('POST', '/api/auth/refresh');
     if ((await c.call('POST', '/api/auth/reauth', { password: PASSWORD })).status === 200 &&
-        (await c.call('DELETE', '/api/auth/account', { confirm: 'DELETE MY ACCOUNT' })).status === 200) cleaned++;
+        (await c.call('DELETE', '/api/auth/account', { confirm: 'DELETE MY ACCOUNT', confirmName: c.displayName })).status === 200) cleaned++;
   }
   console.log(`\nCleanup: deleted ${cleaned}/${created.length} test accounts.`);
   server.close();

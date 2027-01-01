@@ -8,6 +8,16 @@ export interface ReleaseHighlight {
 
 export const RELEASE_HIGHLIGHTS: ReleaseHighlight[] = [
   {
+    version: '4.4.2',
+    title: 'Full-System Audit, Smarter Sync & Photo Editor Reliability',
+    changes: [
+      'Fixed Photo Editor crop/rotate snap-back bugs with paired aspect ratio rotation (4:3 ↔ 3:4, 16:9 ↔ 9:16, 2:3 ↔ 3:2) and ref-stabilized image loading.',
+      'Fixed Upcoming Dates auto-reopening old modals across tab switches, auto-hide completed upcoming dates after 24 hours, and defaulted same-day date reminders on.',
+      'Switched sync and chat polling to smart idle-aware intervals (5-minute auto-pause + instant resume), reduced thumbnail payload sizes, and added stale DB row pruning.',
+      'Settled partner date request notifications now display their status badge instead of stale buttons, alongside hardened cycle future-date guards, auth/form validation, and lazy multi-wave photo uploads.',
+    ],
+  },
+  {
     version: '4.4.1',
     title: 'Sleep Clock Calculator, Landing Dates Chapter & Notification Polish',
     changes: [

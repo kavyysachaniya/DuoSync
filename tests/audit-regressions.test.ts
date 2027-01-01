@@ -2,7 +2,12 @@ import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { matchesColour, resolveColourHex } from '../shared/colour.ts';
 import { computeCycleSummary, DEFAULT_CYCLE_SETTINGS, validatePeriodRange } from '../shared/cycle.ts';
-import { computeRelationshipMilestones, formatTime12h } from '../shared/dates.ts';
+import { computeRelationshipMilestones, buildDateIcsContent, formatTime12h, isExpiredCompletedUpcoming } from '../shared/dates.ts';
+import { packPills } from '../shared/careProduct.ts';
+import { panCrop, centredCrop, rotatedPresetRatioKey, resolveAspectAfterRotate } from '../src/utils/cropMath.ts';
+import { toParts } from '../src/utils/timeParts.ts';
+import { withBackgroundWorkLock } from '../src/utils/bgTaskNotification.ts';
+import { createHealthSyncQueue } from '../src/state/healthSyncQueue.ts';
 import { readCookie } from '../server/security.ts';
 import { pairedCouple, startServer, type Client } from './helpers.ts';
 
@@ -43,6 +48,77 @@ describe('Wave 1–4 security, shared domain & API regressions', () => {
     const fakeReq = { headers: { cookie: 'duosync_drive_nonce=%E0%A4%A; duosync_rt=abc123' } } as any;
     assert.equal(readCookie(fakeReq, 'duosync_drive_nonce'), null);
     assert.equal(readCookie(fakeReq, 'duosync_rt'), 'abc123');
+  });
+
+  it('guards date math across month-end, short cycle fertile windows, crop pan NaN, timeParts, packPills, and health queue stalling', async () => {
+    const mar = computeRelationshipMilestones('2025-01-31', '2025-03-01');
+    assert.ok(mar);
+    assert.ok(mar.days >= 0, `days must never be negative, got ${mar.days}`);
+    assert.equal(mar.label.includes('-'), false);
+
+    const ics = buildDateIcsContent({
+      id: 'd1',
+      title: 'Long dinner plan',
+      plannedDate: 'bad-date',
+      description: 'x'.repeat(120),
+    });
+    assert.ok(ics.includes('BEGIN:VCALENDAR'));
+
+    const shortCycle = computeCycleSummary(
+      [{ id: 'p1', startDate: '2026-01-01', endDate: '2026-01-16' }],
+      { ...DEFAULT_CYCLE_SETTINGS, averageCycleLength: 21, averagePeriodLength: 16 },
+      '2026-01-18'
+    );
+    assert.ok(shortCycle.fertileWindowStart! <= shortCycle.fertileWindowEnd!);
+    assert.ok(shortCycle.phaseWindows.fertileStartDay <= shortCycle.phaseWindows.fertileEndDay);
+    assert.ok(shortCycle.phaseWindows.ovulationDay >= shortCycle.phaseWindows.fertileStartDay);
+    assert.ok(shortCycle.phaseWindows.ovulationDay <= shortCycle.phaseWindows.fertileEndDay);
+
+    assert.deepEqual(toParts(''), { hour: 12, minute: 0, period: 'AM' });
+    assert.deepEqual(toParts('bad:xx'), { hour: 12, minute: 0, period: 'AM' });
+
+    const panned = panCrop({ width: 400, height: 300 }, centredCrop({ width: 400, height: 300 }), 4 / 3, 10, 10, 0);
+    assert.ok(Number.isFinite(panned.cx) && Number.isFinite(panned.cy));
+
+    assert.deepEqual(packPills([10, Number.NaN], 0, 4), [0, 1]);
+
+    // Verify different health field tapped mid-flight flushes cleanly instead of stranding
+    let releaseFirst!: () => void;
+    let persistCalls = 0;
+    const sentFields: string[] = [];
+    const q = createHealthSyncQueue({
+      debounceMs: 10,
+      onPatchSelfLog: () => {},
+      persist: async (date, upd) => {
+        persistCalls += 1;
+        sentFields.push(...Object.keys(upd));
+        if (persistCalls === 1) {
+          await new Promise<void>((r) => {
+            releaseFirst = r;
+          });
+        }
+        return { log: { id: 'l1', ownerUserId: 'u1', profileSlot: 'self', date, weight: 0, steps: 0, sleepMinutes: 0, waterMl: 0, note: '', ...upd } };
+      },
+    });
+    const pw = q.enqueue('2026-12-12', { weight: 65 });
+    await new Promise((r) => setTimeout(r, 25));
+    const ps = q.enqueue('2026-12-12', { steps: 5000 });
+    await new Promise((r) => setTimeout(r, 25));
+    releaseFirst();
+    await Promise.all([pw, ps]);
+    assert.ok(sentFields.includes('weight') && sentFields.includes('steps'));
+    assert.equal(q.isIdle(), true);
+
+    // Verify withBackgroundWorkLock propagates errors once without double execution
+    let runs = 0;
+    await assert.rejects(
+      withBackgroundWorkLock('test-lock', async () => {
+        runs += 1;
+        throw new Error('boom');
+      }),
+      /boom/
+    );
+    assert.equal(runs, 1);
   });
 
   describe('chat window & notification clamping', () => {
@@ -112,6 +188,70 @@ describe('Wave 1–4 security, shared domain & API regressions', () => {
 
       const delRes = await a.del(`/api/notifications/threads/${threadId}`);
       assert.equal(delRes.status, 200);
+    });
+
+    it('rejects future PATCH /periods/:id and PUT /daily, defaults remindSameDay=true, supports query DELETE, and hydrates settled dateRequestStatus', async () => {
+      assert.equal(rotatedPresetRatioKey('16:9'), '9:16');
+      assert.equal(rotatedPresetRatioKey('9:16'), '16:9');
+      assert.equal(rotatedPresetRatioKey('1:1'), '1:1');
+      assert.equal(rotatedPresetRatioKey('orig'), 'orig');
+      assert.ok(Math.abs(resolveAspectAfterRotate('9:16', 90, { width: 1600, height: 900 }) - 9 / 16) < 0.001);
+      assert.ok(Math.abs(resolveAspectAfterRotate('orig', 90, { width: 1600, height: 900 }) - 900 / 1600) < 0.001);
+
+      const nowMs = Date.parse('2027-01-02T12:00:00Z');
+      assert.equal(isExpiredCompletedUpcoming({ status: 'completed', updatedAt: '2027-01-01T12:00:00Z' }, nowMs), true);
+      assert.equal(isExpiredCompletedUpcoming({ status: 'completed', updatedAt: '2027-01-01T12:00:01Z' }, nowMs), false);
+      assert.equal(isExpiredCompletedUpcoming({ status: 'confirmed', updatedAt: '2026-12-01T00:00:00Z' }, nowMs), false);
+
+      // Verify cycle future guards + upcoming defaults + query DELETE + settled date_request using paired couple (a=female, b=male)
+      const futureDate = '2035-06-15';
+      const todayStr = new Date().toISOString().slice(0, 10);
+
+      const pRes = await a.post('/api/data/cycle/periods', { startDate: todayStr });
+      assert.equal(pRes.status, 201);
+      const pid = pRes.body.period.id;
+
+      const futurePatch = await a.patch(`/api/data/cycle/periods/${pid}`, { endDate: futureDate });
+      assert.equal(futurePatch.status, 400);
+      assert.equal(futurePatch.body.code, 'future_period_date');
+
+      const futureDaily = await a.put('/api/data/cycle/daily', { date: futureDate, flow: 'light' });
+      assert.equal(futureDaily.status, 400);
+      assert.equal(futureDaily.body.code, 'future_cycle_log_date');
+
+      const upRes = await a.post('/api/dates/upcoming', { title: 'Default reminder test', plannedDate: futureDate });
+      assert.equal(upRes.status, 201);
+      const created = upRes.body.bundle.upcoming.find((u: any) => u.title === 'Default reminder test');
+      assert.equal(created?.remindSameDay, true);
+
+      const delSnooze = await a.del(
+        `/api/data/care-snooze?productId=00000000-0000-4000-8000-000000000001&slot=day&fromDate=${todayStr}`
+      );
+      assert.equal(delSnooze.status, 200);
+
+      const delSub = await a.del('/api/push/subscriptions?endpoint=https%3A%2F%2Fexample.com%2Fpush%2F1');
+      assert.equal(delSub.status, 200);
+
+      const ideaRes = await a.post('/api/dates/ideas', { title: 'Sunset Walk' });
+      assert.equal(ideaRes.status, 201);
+      const ideaId = ideaRes.body.bundle.ideas[0].id;
+      const reqRes = await a.post(`/api/dates/ideas/${ideaId}/request`, { proposedDate: futureDate });
+      assert.equal(reqRes.status, 201);
+      const reqId = reqRes.body.bundle.requests[0].id;
+
+      const inboxBefore = await b.get('/api/notifications');
+      assert.equal(inboxBefore.status, 200);
+      const drNotifBefore = inboxBefore.body.notifications.find((n: any) => n.type === 'date_request' && n.payload?.requestId === reqId);
+      assert.equal(drNotifBefore?.dateRequestStatus, 'pending');
+      assert.equal(drNotifBefore?.dateRequestAwaitingMe, true);
+
+      const acceptRes = await b.post(`/api/dates/requests/${reqId}/respond`, { action: 'accept' });
+      assert.equal(acceptRes.status, 200);
+
+      const inboxAfter = await b.get('/api/notifications');
+      assert.equal(inboxAfter.status, 200);
+      const drNotifAfter = inboxAfter.body.notifications.find((n: any) => n.type === 'date_request' && n.payload?.requestId === reqId);
+      assert.equal(drNotifAfter?.dateRequestStatus, 'accepted');
     });
   });
 });

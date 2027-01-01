@@ -1213,7 +1213,6 @@ function Shell({ me, setMe, onSignedOut, toastError, toastInfo }: ShellProps) {
                   onDeletePeriod={actions.deletePeriod}
                   onSaveCycleDaily={actions.saveCycleDaily}
                   onUpdateCycleSettings={actions.updateCycleSettings}
-                  onTogglePartnerAlerts={actions.setPartnerCycleAlerts}
                   onSendCareCheckin={actions.sendCycleCareCheckin}
                   openCycleToken={openCycleToken}
                 />
@@ -1251,6 +1250,7 @@ function Shell({ me, setMe, onSignedOut, toastError, toastInfo }: ShellProps) {
                   onClearFocusProduct={handleClearSkinFocus}
                   openChecklistSignal={openChecklistSignal}
                   defaultChecklistSlot={defaultChecklistSlot}
+                  isActive={activeSection === 'skin'}
                 />
               </Suspense>
             </AppErrorBoundary>
@@ -1288,6 +1288,7 @@ function Shell({ me, setMe, onSignedOut, toastError, toastInfo }: ShellProps) {
                   pendingDateStyle={pendingDateStyle}
                   onClearDateStyle={handleClearDateStyle}
                   onSuggestOutfit={handleSuggestWardrobeOutfit}
+                  isActive={activeSection === 'wardrobe'}
                 />
               </Suspense>
             </AppErrorBoundary>
@@ -1328,6 +1329,7 @@ function Shell({ me, setMe, onSignedOut, toastError, toastInfo }: ShellProps) {
                     setAccountMounted(true);
                     setIsAccountModalOpen(true);
                   }}
+                  isActive={activeSection === 'dates'}
                   onOpenChatThread={(threadId) => {
                     setInboxDeepLinkThreadId(threadId);
                     setInboxMounted(true);

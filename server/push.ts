@@ -91,7 +91,10 @@ pushRouter.delete(
   '/subscriptions',
   handler(async (req, res) => {
     const { userId } = session(req);
-    const b = parse(z.object({ endpoint: z.string().max(1000) }), req.body);
+    const b = parse(
+      z.object({ endpoint: z.string().max(1000) }),
+      req.body && typeof req.body === 'object' && 'endpoint' in req.body ? req.body : req.query
+    );
     await sql`DELETE FROM push_subscriptions WHERE endpoint = ${b.endpoint} AND user_id = ${userId}`;
     res.json({ ok: true });
   })

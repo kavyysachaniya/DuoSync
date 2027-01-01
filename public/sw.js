@@ -29,7 +29,7 @@ function safePath(url) {
     /^\/\?open=notifications(&(thread|notif)=[0-9a-f-]{36})?$/i,
     /^\/\?open=health(&(who=(self|partner)|cycle=1))*$/i,
     /^\/\?open=skin(&routine=(day|night))?$/i,
-    /^\/\?open=dates(&sub=(memories|upcoming|ideas))?(&upcomingId=[0-9a-f-]{36})?(&check=[A-Za-z0-9_-]{1,64})?$/i,
+    /^\/\?open=dates(&sub=(memories|upcoming|ideas))?(&upcomingId=[0-9a-f-]{36})?(&check=[A-Za-z0-9_%-]{1,128})?$/i,
   ];
   return patterns.some((re) => re.test(url)) ? url : '/';
 }
@@ -79,7 +79,7 @@ self.addEventListener('notificationclick', (event) => {
         }
       });
       if (!open) return self.clients.openWindow(url);
-      await open.focus();
+      await open.focus().catch(() => {});
       open.postMessage({ type: 'duosync:open', url });
     })
   );

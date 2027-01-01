@@ -9,8 +9,12 @@ export function useMediaQuery(query: string): boolean {
     const mq = window.matchMedia(query);
     const onChange = () => setMatches(mq.matches);
     onChange();
-    mq.addEventListener('change', onChange);
-    return () => mq.removeEventListener('change', onChange);
+    if (typeof mq.addEventListener === 'function') {
+      mq.addEventListener('change', onChange);
+      return () => mq.removeEventListener('change', onChange);
+    }
+    mq.addListener(onChange);
+    return () => mq.removeListener(onChange);
   }, [query]);
   return matches;
 }
@@ -51,10 +55,14 @@ export function useScrollLock(locked: boolean): void {
       beforeLock = { overflow: body.style.overflow, pr: body.style.paddingRight };
       const scrollbar = window.innerWidth - html.clientWidth;
       body.style.overflow = 'hidden';
-      if (scrollbar > 0) body.style.paddingRight = `${scrollbar}px`;
+      if (scrollbar > 0) {
+        const basePr = Number.parseFloat(beforeLock.pr || '0');
+        body.style.paddingRight = `${Number.isFinite(basePr) && basePr > 0 ? basePr + scrollbar : scrollbar}px`;
+      }
     }
     return () => {
-      if (--scrollLocks > 0) return;
+      scrollLocks = Math.max(0, scrollLocks - 1);
+      if (scrollLocks > 0) return;
       body.style.overflow = beforeLock.overflow;
       body.style.paddingRight = beforeLock.pr;
     };

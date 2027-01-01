@@ -22,6 +22,7 @@ interface DateIdeasViewProps {
   searchQuery: string;
   vibeFilter: string;
   openCreateToken?: number;
+  onConsumedCreateToken?: () => void;
   randomSignal?: number;
   onBundleChange: (bundle: DatesBundle) => void;
   onOpenChatThread?: (threadId: string) => void;
@@ -35,6 +36,7 @@ export const DateIdeasView: React.FC<DateIdeasViewProps> = ({
   searchQuery,
   vibeFilter,
   openCreateToken = 0,
+  onConsumedCreateToken,
   randomSignal = 0,
   onBundleChange,
   onOpenChatThread,
@@ -109,7 +111,10 @@ export const DateIdeasView: React.FC<DateIdeasViewProps> = ({
   };
 
   useEffect(() => {
-    if (openCreateToken > 0) openCreate();
+    if (openCreateToken > 0) {
+      openCreate();
+      onConsumedCreateToken?.();
+    }
   }, [openCreateToken]);
 
   useEffect(() => {

@@ -13,6 +13,8 @@ import {
   flipCrop,
   panCrop,
   rotateCrop,
+  rotatedPresetRatioKey,
+  resolveAspectAfterRotate,
 } from '../../utils/cropMath';
 import {
   EditedPhotoResult,
@@ -53,6 +55,11 @@ export const PhotoEditorSheet: React.FC<PhotoEditorSheetProps> = ({
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const frameRef = useRef<HTMLDivElement | null>(null);
+  const sourceNameRef = useRef(sourceName);
+  sourceNameRef.current = sourceName;
+  const sourceMimeTypeRef = useRef(sourceMimeType);
+  sourceMimeTypeRef.current = sourceMimeType;
+
   const fingers = useRef(new Map<number, { x: number; y: number }>());
   const lastTapAtRef = useRef<number>(0);
   const edgeSwipeRef = useRef<{ x0: number; y0: number } | null>(null);
@@ -95,7 +102,9 @@ export const PhotoEditorSheet: React.FC<PhotoEditorSheetProps> = ({
     const fileObj =
       source instanceof File
         ? source
-        : new File([source], sourceName, { type: source.type || sourceMimeType || 'image/jpeg' });
+        : new File([source], sourceNameRef.current, {
+            type: source.type || sourceMimeTypeRef.current || 'image/jpeg',
+          });
 
     loadPhoto(fileObj)
       .then((loaded) => {
@@ -111,7 +120,7 @@ export const PhotoEditorSheet: React.FC<PhotoEditorSheetProps> = ({
     return () => {
       active = false;
     };
-  }, [open, source, sourceName, sourceMimeType]);
+  }, [open, source]);
 
   const activeAspect = useMemo(() => {
     if (ratioKey !== 'orig') {
@@ -377,18 +386,15 @@ export const PhotoEditorSheet: React.FC<PhotoEditorSheetProps> = ({
                 <button
                   type="button"
                   disabled={!ready || busy}
-                  onClick={() =>
+                  onClick={() => {
+                    const nextKey = rotatedPresetRatioKey(ratioKey);
+                    if (nextKey !== ratioKey) setRatioKey(nextKey);
                     changeCrop((c, p) => {
                       const nextRot = ((c.rotation + 270) % 360) as 0 | 90 | 180 | 270;
-                      const nextAspect =
-                        ratioKey === 'orig'
-                          ? nextRot === 90 || nextRot === 270
-                            ? p.height / Math.max(1, p.width)
-                            : p.width / Math.max(1, p.height)
-                          : activeAspect;
+                      const nextAspect = resolveAspectAfterRotate(nextKey, nextRot, p);
                       return rotateCrop(p, c, nextAspect, 'left');
-                    })
-                  }
+                    });
+                  }}
                   aria-label="Rotate left 90 degrees"
                   title="Rotate left"
                   className="w-11 h-11 rounded-full bg-white/[0.06] hover:bg-white/[0.14] border border-white/10 text-zinc-200 flex items-center justify-center active:scale-95 transition-transform cursor-pointer disabled:opacity-40"
@@ -398,18 +404,15 @@ export const PhotoEditorSheet: React.FC<PhotoEditorSheetProps> = ({
                 <button
                   type="button"
                   disabled={!ready || busy}
-                  onClick={() =>
+                  onClick={() => {
+                    const nextKey = rotatedPresetRatioKey(ratioKey);
+                    if (nextKey !== ratioKey) setRatioKey(nextKey);
                     changeCrop((c, p) => {
                       const nextRot = ((c.rotation + 90) % 360) as 0 | 90 | 180 | 270;
-                      const nextAspect =
-                        ratioKey === 'orig'
-                          ? nextRot === 90 || nextRot === 270
-                            ? p.height / Math.max(1, p.width)
-                            : p.width / Math.max(1, p.height)
-                          : activeAspect;
+                      const nextAspect = resolveAspectAfterRotate(nextKey, nextRot, p);
                       return rotateCrop(p, c, nextAspect, 'right');
-                    })
-                  }
+                    });
+                  }}
                   aria-label="Rotate right 90 degrees"
                   title="Rotate right"
                   className="w-11 h-11 rounded-full bg-white/[0.06] hover:bg-white/[0.14] border border-white/10 text-zinc-200 flex items-center justify-center active:scale-95 transition-transform cursor-pointer disabled:opacity-40"

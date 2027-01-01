@@ -61,7 +61,11 @@ export interface DriveStorageDriver {
 }
 
 let testDriveDriver: DriveStorageDriver | null = null;
-const accessTokenCache = new Map<string, { token: string; expiresAt: number }>();
+const accessTokenCache = new Map<string, { token: string; expiresAt: number; tokenHash: string }>();
+
+function refreshTokenFingerprint(encrypted: string): string {
+  return crypto.createHash('sha256').update(encrypted).digest('hex').slice(0, 16);
+}
 
 export function setTestDriveDriver(driver: DriveStorageDriver | null): void {
   testDriveDriver = driver;
@@ -493,6 +497,9 @@ const realDriveDriver: DriveStorageDriver = {
       throw new HttpError(413, 'Media file is too large to stream inline.', 'media_too_large');
     }
     const buf = Buffer.from(await resp.arrayBuffer());
+    if (buf.length > 50 * 1024 * 1024) {
+      throw new HttpError(413, 'Media file is too large to stream inline.', 'media_too_large');
+    }
     return {
       status: resp.status,
       contentType: resp.headers.get('content-type') || 'application/octet-stream',
@@ -527,8 +534,9 @@ export async function getWorkspaceDriveSession(
     throw new HttpError(409, 'Google Drive needs to be reconnected in Settings.', 'drive_reauth_required');
   }
 
+  const tokenHash = refreshTokenFingerprint(row.encrypted_refresh_token as string);
   const cached = accessTokenCache.get(workspaceId);
-  if (cached && cached.expiresAt > Date.now() + 60_000) {
+  if (cached && cached.tokenHash === tokenHash && cached.expiresAt > Date.now() + 60_000) {
     return {
       accessToken: cached.token,
       googleEmail: (row.google_email as string) || '',
@@ -543,7 +551,7 @@ export async function getWorkspaceDriveSession(
   try {
     refreshToken = decryptRefreshToken(row.encrypted_refresh_token as string);
   } catch (err) {
-    await q`
+    await sql`
       UPDATE workspace_google_drive
       SET status = 'needs_reauth', last_error = 'Saved authorization could not be decrypted.', updated_at = now()
       WHERE workspace_id = ${workspaceId}`;
@@ -553,13 +561,14 @@ export async function getWorkspaceDriveSession(
   try {
     const refreshed = await withWorkspaceDriveLock(`refresh:${workspaceId}`, async () => {
       const again = accessTokenCache.get(workspaceId);
-      if (again && again.expiresAt > Date.now() + 60_000) {
+      if (again && again.tokenHash === tokenHash && again.expiresAt > Date.now() + 60_000) {
         return { accessToken: again.token, expiresIn: Math.ceil((again.expiresAt - Date.now()) / 1000) };
       }
       const next = await driveDriver().refreshAccessToken(refreshToken);
       accessTokenCache.set(workspaceId, {
         token: next.accessToken,
         expiresAt: Date.now() + next.expiresIn * 1000,
+        tokenHash,
       });
       return next;
     });

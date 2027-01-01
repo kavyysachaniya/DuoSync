@@ -315,7 +315,8 @@ export async function cleanupWorkspaceDriveDuplicates(
             OR m.id IN (SELECT image_media_id FROM wardrobe_items WHERE image_media_id IS NOT NULL)
             OR EXISTS (
               SELECT 1 FROM wardrobe_items wi
-              WHERE wi.owner_user_id = m.owner_user_id AND m.id = ANY(wi.image_media_ids)
+              JOIN workspace_members wim ON wim.user_id = wi.owner_user_id
+              WHERE wim.workspace_id = ${workspaceId} AND m.id = ANY(wi.image_media_ids)
             )
             OR m.id IN (SELECT cover_media_id FROM outfits WHERE cover_media_id IS NOT NULL)
             OR m.id IN (SELECT avatar_media_id FROM user_profiles WHERE avatar_media_id IS NOT NULL)
@@ -703,7 +704,7 @@ async function ensureTargetStructuredFolder(
   }
   let parentId: string | null = null;
   for (let i = 0; i < segments.length; i++) {
-    const partialKey = i === segments.length - 1 ? cacheKey : `${cacheKey}::d${i}`;
+    const partialKey = i === segments.length - 1 ? cacheKey : `struct:${segments.slice(0, i + 1).join('/')}`;
     const cached = mig.targetStructuredFolderIds[partialKey];
     if (cached) {
       parentId = cached;
@@ -1106,11 +1107,18 @@ export async function runDriveMigrationBatch(
 }
 
 export async function cancelDriveMigration(workspaceId: string): Promise<void> {
-  const [row] = await sql`
-    SELECT pending_migration FROM workspace_google_drive WHERE workspace_id = ${workspaceId}`;
-  const mig = row?.pending_migration as Partial<PendingMigrationState> | null | undefined;
-  await sql`UPDATE workspace_google_drive SET pending_migration = NULL, updated_at = now() WHERE workspace_id = ${workspaceId}`;
-  if (mig?.targetEncryptedRefreshToken && mig.targetEncryptedRefreshToken !== '[committed]') {
-    await revokeDriveRefreshToken(mig.targetEncryptedRefreshToken);
+  let tokenToRevoke: string | null = null;
+  await withWorkspaceDriveLock(`migrate:${workspaceId}`, async () => {
+    const [row] = await sql`
+      SELECT pending_migration FROM workspace_google_drive WHERE workspace_id = ${workspaceId}`;
+    const mig = row?.pending_migration as Partial<PendingMigrationState> | null | undefined;
+    await sql`UPDATE workspace_google_drive SET pending_migration = NULL, updated_at = now() WHERE workspace_id = ${workspaceId}`;
+    await bumpWorkspace(sql, workspaceId);
+    if (mig?.targetEncryptedRefreshToken && mig.targetEncryptedRefreshToken !== '[committed]') {
+      tokenToRevoke = mig.targetEncryptedRefreshToken;
+    }
+  });
+  if (tokenToRevoke) {
+    await revokeDriveRefreshToken(tokenToRevoke);
   }
 }

@@ -43,7 +43,8 @@ function canAutoReload(storage: Pick<Storage, 'getItem' | 'setItem'> | null, now
   if (!storage) return false;
   try {
     const raw = storage.getItem(RELOAD_STORAGE_KEY);
-    const last = raw ? Number(raw) : 0;
+    if (!raw) return true;
+    const last = Number(raw);
     return !Number.isFinite(last) || nowMs - last > RELOAD_COOLDOWN_MS;
   } catch {
     return false;

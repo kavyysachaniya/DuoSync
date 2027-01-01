@@ -5,6 +5,7 @@ import { sql, tx } from './db.js';
 import { AuthenticatedRequest, auth, requireAuth } from './authn.js';
 import { buildMe } from './me.js';
 import { dedupeCategories } from '../shared/careProduct.js';
+import { clearDriveTokenCache, revokeDriveRefreshToken } from './googleDrive.js';
 import { bumpUser, bumpWorkspace, detachMember, requireMembership, resolveWorkspaceMember } from './membership.js';
 import {
   HttpError,
@@ -248,7 +249,7 @@ workspaceRouter.post(
     const [profile] = await sql`SELECT gender, display_name FROM user_profiles WHERE user_id = ${userId}`;
     if (!profile?.gender) throw new HttpError(409, 'Complete your profile (including gender) first.', 'profile_incomplete');
 
-    await tx(async (q) => {
+    const detached = await tx(async (q) => {
       // Someone alone in their own space may join a partner's. The solo space is left inside this same transaction,
       // so if anything below fails they keep it.
       const solo = await resolveWorkspaceMember(userId, null, q);
@@ -269,7 +270,7 @@ workspaceRouter.post(
       if (inv.inviter_id === userId) throw new HttpError(400, 'You cannot accept your own invitation.', 'self_pairing');
       const inviter = await q`SELECT 1 FROM workspace_members WHERE workspace_id = ${inv.workspace_id} AND user_id = ${inv.inviter_id}`;
       if (!inviter[0]) throw INVALID_INVITE();
-      if (solo) await detachMember(q, userId, 'left');
+      const det = solo ? await detachMember(q, userId, 'left') : null;
       try {
         await q`INSERT INTO workspace_members (workspace_id, user_id, role) VALUES (${inv.workspace_id}, ${userId}, 'member')`;
       } catch (err) {
@@ -281,12 +282,17 @@ workspaceRouter.post(
       await q`UPDATE user_profiles SET onboarding_step = 'done', updated_at = now() WHERE user_id = ${userId}`;
       await q`INSERT INTO notifications (recipient_id, sender_id, type, payload, dedupe_key)
               VALUES (${inv.inviter_id}, ${userId}, 'partner_joined', ${JSON.stringify({ displayName: profile.display_name })}::jsonb,
-                      ${`partner_joined:${userId}`})
+                      ${`partner_joined:${userId}:${Date.now()}`})
               ON CONFLICT (recipient_id, dedupe_key) DO NOTHING`;
       await bumpUser(q, userId);
       await bumpUser(q, inv.inviter_id);
       await bumpWorkspace(q, inv.workspace_id);
+      return det;
     });
+    if (detached?.driveTokensToRevoke?.length) {
+      clearDriveTokenCache(detached.workspaceId);
+      await Promise.all(detached.driveTokensToRevoke.map((tok) => revokeDriveRefreshToken(tok)));
+    }
     res.json({ me: await buildMe(userId) });
   })
 );
@@ -298,12 +304,17 @@ workspaceRouter.post(
     const { userId } = auth(req as AuthenticatedRequest);
     const { confirm } = parse(z.object({ confirm: z.literal(true) }), req.body);
     void confirm;
-    await tx(async (q) => {
-      const result = await detachMember(q, userId, 'left');
-      if (!result) throw new HttpError(409, 'You are not in a workspace.', 'not_a_member');
+    const result = await tx(async (q) => {
+      const detached = await detachMember(q, userId, 'left');
+      if (!detached) throw new HttpError(409, 'You are not in a workspace.', 'not_a_member');
       await q`UPDATE user_profiles SET onboarding_step = 'workspace', updated_at = now() WHERE user_id = ${userId}`;
       await bumpUser(q, userId);
+      return detached;
     });
+    if (result.driveTokensToRevoke?.length) {
+      clearDriveTokenCache(result.workspaceId);
+      await Promise.all(result.driveTokensToRevoke.map((tok) => revokeDriveRefreshToken(tok)));
+    }
     res.json({ me: await buildMe(userId) });
   })
 );

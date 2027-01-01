@@ -373,10 +373,28 @@ notificationsRouter.get(
     const outfitById = new Map(outfits.map((o) => [o.id, o]));
 
     const suggestionIds = [...new Set(rows.map((r) => r.suggestion_id).filter(Boolean))];
-    const history = suggestionIds.length
-      ? await sql`SELECT suggestion_id, response, remind_at, reminded_at, cancelled_at, created_at
-                  FROM outfit_suggestion_responses WHERE suggestion_id = ANY(${suggestionIds}::uuid[]) ORDER BY created_at, id`
-      : [];
+    const reqIds = [
+      ...new Set(
+        rows
+          .map((r) => (r.payload as Record<string, unknown> | null)?.requestId)
+          .filter((x): x is string => typeof x === 'string' && x.length > 0)
+      ),
+    ];
+    const [history, reqRows] = await Promise.all([
+      suggestionIds.length
+        ? sql`SELECT suggestion_id, response, remind_at, reminded_at, cancelled_at, created_at
+              FROM outfit_suggestion_responses WHERE suggestion_id = ANY(${suggestionIds}::uuid[]) ORDER BY created_at, id`
+        : Promise.resolve([]),
+      reqIds.length
+        ? sql`SELECT id, status, awaiting_user_id FROM date_idea_requests WHERE id = ANY(${reqIds}::uuid[])`
+        : Promise.resolve([]),
+    ]);
+    const reqById = new Map(
+      reqRows.map((rr) => [
+        rr.id as string,
+        { status: rr.status as string, awaitingUserId: (rr.awaiting_user_id as string | null) ?? null },
+      ])
+    );
 
     const [unread, archived] = await Promise.all([
       sql`SELECT count(*)::int AS n FROM notifications WHERE recipient_id = ${userId} AND read_at IS NULL AND expires_at > now() AND deleted_at IS NULL AND archived_at IS NULL AND NOT (type = 'thread_message' AND read_at IS NOT NULL)`,
@@ -387,6 +405,8 @@ notificationsRouter.get(
       archivedCount: archived[0].n,
       notifications: rows.map((r) => {
         const o = r.outfit_id ? outfitById.get(r.outfit_id) : undefined;
+        const reqId = (r.payload as Record<string, unknown> | null)?.requestId;
+        const reqState = typeof reqId === 'string' ? reqById.get(reqId) : undefined;
         return {
           id: r.id,
           type: r.type,
@@ -396,6 +416,8 @@ notificationsRouter.get(
           threadId: (r.thread_id as string | null) ?? (r.payload?.threadId as string | null) ?? null,
           sender: r.sender_id ? { userId: r.sender_id, displayName: r.sender_name || '', gender: r.sender_gender ?? null } : null,
           payload: r.payload,
+          dateRequestStatus: reqState?.status ?? null,
+          dateRequestAwaitingMe: reqState ? reqState.awaitingUserId === userId : undefined,
           suggestion: r.suggestion_id
             ? {
                 id: r.suggestion_id,

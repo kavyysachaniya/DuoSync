@@ -151,15 +151,17 @@ authRouter.post(
     const { token } = parse(z.object({ token: z.string().min(20).max(200) }), req.body);
     await rateLimit(`verify:ip:${clientIp(req)}`, 30, 900);
     const hash = sha256(token);
-    // Single atomic statement: only a live, unused token matches, and it is consumed in the same step.
-    const consumed = await sql`
-      UPDATE email_tokens SET used_at = now()
-      WHERE token_hash = ${hash} AND kind = 'verify_email' AND used_at IS NULL AND expires_at > now()
-      RETURNING user_id`;
-    if (!consumed[0]) {
-      throw new HttpError(400, 'This verification link is invalid, expired, or has already been used.', 'token_invalid');
-    }
-    await sql`UPDATE users SET email_verified_at = coalesce(email_verified_at, now()), updated_at = now() WHERE id = ${consumed[0].user_id}`;
+    // Single atomic transaction: only a live, unused token matches, and verifying the user commits together.
+    await tx(async (q) => {
+      const consumed = await q`
+        UPDATE email_tokens SET used_at = now()
+        WHERE token_hash = ${hash} AND kind = 'verify_email' AND used_at IS NULL AND expires_at > now()
+        RETURNING user_id`;
+      if (!consumed[0]) {
+        throw new HttpError(400, 'This verification link is invalid, expired, or has already been used.', 'token_invalid');
+      }
+      await q`UPDATE users SET email_verified_at = coalesce(email_verified_at, now()), updated_at = now() WHERE id = ${consumed[0].user_id}`;
+    });
     res.json({ ok: true });
   })
 );
@@ -391,7 +393,7 @@ authRouter.post(
   })
 );
 
-const DELETE_REAUTH_WINDOW_SECONDS = 120;
+const DELETE_REAUTH_WINDOW_SECONDS = REAUTH_WINDOW_SECONDS;
 
 authRouter.delete(
   '/account',

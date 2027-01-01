@@ -64,7 +64,7 @@ export const AuthCard: React.FC<AuthCardProps> = ({ onSuccess, initialMode = 'si
     setInfoMessage(null);
 
     const cleanEmail = email.trim().toLowerCase();
-    const cleanPassword = password.trim();
+    const cleanPassword = password;
 
     if (!cleanEmail || !cleanEmail.includes('@')) {
       setErrorMessage('Please enter a valid email address.');

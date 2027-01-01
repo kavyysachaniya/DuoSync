@@ -179,27 +179,28 @@ export const ProductDetailSheet: React.FC<Props> = ({ product, onClose, today, o
     );
   const doneDay = Boolean(completions[completionKey(viewSlot, p.id, today, 'day')]?.completed);
   const doneNight = Boolean(completions[completionKey(viewSlot, p.id, today, 'night')]?.completed);
+  const doneLegacy = Boolean(completions[completionKey(viewSlot, p.id, today)]?.completed);
   const doneToday =
     p.routineTime === 'pm'
-      ? doneNight
-      : p.routineTime === 'both'
-        ? doneDay || doneNight
-        : doneDay || done(today);
+      ? doneNight || doneLegacy
+      : p.routineTime === 'am'
+        ? doneDay || doneLegacy
+        : doneDay || doneNight || doneLegacy;
   const toggleTodayRoutine = async () => {
     if (p.routineTime === 'pm') {
-      await actions.toggleRoutine(p.id, today, !doneNight, 'night');
+      await actions.toggleRoutine(p.id, today, !doneToday, 'night');
       return;
     }
-    if (p.routineTime === 'both') {
-      if (doneDay || doneNight) {
-        if (doneDay) await actions.toggleRoutine(p.id, today, false, 'day');
-        if (doneNight) await actions.toggleRoutine(p.id, today, false, 'night');
-      } else {
-        await actions.toggleRoutine(p.id, today, true, 'day');
-      }
+    if (p.routineTime === 'am') {
+      await actions.toggleRoutine(p.id, today, !doneToday, 'day');
       return;
     }
-    await actions.toggleRoutine(p.id, today, !doneToday, 'day');
+    if (doneToday) {
+      if (doneDay || doneLegacy) await actions.toggleRoutine(p.id, today, false, 'day');
+      if (doneNight) await actions.toggleRoutine(p.id, today, false, 'night');
+    } else {
+      await actions.toggleRoutine(p.id, today, true, 'day');
+    }
   };
   const [y, m, d] = today.split('-').map(Number);
   const todayIndex = new Date(y, m - 1, d).getDay();

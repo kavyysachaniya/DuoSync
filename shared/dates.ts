@@ -259,7 +259,24 @@ export function googleMapsSearchUrl(venue: string): string {
 }
 
 function escapeIcsText(value: string): string {
-  return value.replace(/\\/g, '\\\\').replace(/\n/g, '\\n').replace(/;/g, '\\;').replace(/,/g, '\\,');
+  return value
+    .replace(/\r\n/g, '\n')
+    .replace(/\r/g, '\n')
+    .replace(/\\/g, '\\\\')
+    .replace(/\n/g, '\\n')
+    .replace(/;/g, '\\;')
+    .replace(/,/g, '\\,');
+}
+
+function foldIcsLine(line: string): string {
+  if (line.length <= 75) return line;
+  const parts: string[] = [line.slice(0, 75)];
+  let idx = 75;
+  while (idx < line.length) {
+    parts.push(' ' + line.slice(idx, idx + 74));
+    idx += 74;
+  }
+  return parts.join('\r\n');
 }
 
 export function buildDateIcsContent(opts: {
@@ -270,7 +287,10 @@ export function buildDateIcsContent(opts: {
   venue?: string;
   description?: string;
 }): string {
-  const yyyymmdd = opts.plannedDate.replace(/-/g, '');
+  const safePlannedDate = /^\d{4}-\d{2}-\d{2}$/.test(opts.plannedDate)
+    ? opts.plannedDate
+    : new Date().toISOString().slice(0, 10);
+  const yyyymmdd = safePlannedDate.replace(/-/g, '');
   const nowStamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d{3}Z$/, 'Z');
   const lines = [
     'BEGIN:VCALENDAR',
@@ -291,7 +311,7 @@ export function buildDateIcsContent(opts: {
       const endHour = (h + 2) % 24;
       const endDate =
         h + 2 >= 24
-          ? new Date(Date.parse(`${opts.plannedDate}T12:00:00Z`) + 86_400_000)
+          ? new Date(Date.parse(`${safePlannedDate}T12:00:00Z`) + 86_400_000)
               .toISOString()
               .slice(0, 10)
               .replace(/-/g, '')
@@ -302,7 +322,7 @@ export function buildDateIcsContent(opts: {
     }
   }
   if (!isValidTime) {
-    const nextDay = new Date(Date.parse(`${opts.plannedDate}T12:00:00Z`) + 86_400_000)
+    const nextDay = new Date(Date.parse(`${safePlannedDate}T12:00:00Z`) + 86_400_000)
       .toISOString()
       .slice(0, 10)
       .replace(/-/g, '');
@@ -312,8 +332,8 @@ export function buildDateIcsContent(opts: {
   lines.push(`SUMMARY:${escapeIcsText(opts.title || 'DuoSync Date')}`);
   if (opts.venue?.trim()) lines.push(`LOCATION:${escapeIcsText(opts.venue.trim())}`);
   if (opts.description?.trim()) lines.push(`DESCRIPTION:${escapeIcsText(opts.description.trim())}`);
-  lines.push('END:VEVENT', 'END:VCALENDAR', '');
-  return lines.join('\r\n');
+  lines.push('END:VEVENT', 'END:VCALENDAR');
+  return lines.map(foldIcsLine).join('\r\n') + '\r\n';
 }
 
 export interface RelationshipMilestoneInfo {
@@ -361,8 +381,8 @@ export function computeRelationshipMilestones(
   let days = td - sd;
   if (days < 0) {
     months -= 1;
-    const prevMonthDays = new Date(Date.UTC(ty, tm - 1, 0)).getUTCDate();
-    days += prevMonthDays;
+    const prevMonthEndDay = new Date(Date.UTC(ty, tm - 1, 0)).getUTCDate();
+    days = Math.max(0, prevMonthEndDay - Math.min(sd, prevMonthEndDay) + td);
   }
   if (months < 0) {
     years -= 1;
@@ -428,4 +448,20 @@ export function computeRelationshipMilestones(
     nextMilestoneDate: chosen.date,
     daysUntilNext: chosen.daysUntil,
   };
+}
+
+export const COMPLETED_UPCOMING_HIDE_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Completed upcoming dates stay visible for 24 hours so both partners see completion,
+ * then automatically clear from the Upcoming tab while remaining in Postgres and linked Memories.
+ */
+export function isExpiredCompletedUpcoming(
+  item: { status: string; updatedAt?: string | null },
+  nowMs: number = Date.now()
+): boolean {
+  if (item.status !== 'completed' || !item.updatedAt) return false;
+  const updatedMs = Date.parse(item.updatedAt);
+  if (!Number.isFinite(updatedMs)) return false;
+  return nowMs - updatedMs >= COMPLETED_UPCOMING_HIDE_MS;
 }

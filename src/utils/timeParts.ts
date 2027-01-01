@@ -10,7 +10,11 @@ export interface TimeParts {
 }
 
 export function toParts(time: string): TimeParts {
-  const [h, m] = time.split(':').map(Number);
+  const [rawH, rawM] = (time || '').split(':');
+  const parsedH = Number(rawH);
+  const parsedM = Number(rawM);
+  const h = Number.isInteger(parsedH) && parsedH >= 0 && parsedH <= 23 ? parsedH : 0;
+  const m = Number.isInteger(parsedM) && parsedM >= 0 && parsedM <= 59 ? parsedM : 0;
   return { hour: h % 12 || 12, minute: m, period: h < 12 ? 'AM' : 'PM' };
 }
 

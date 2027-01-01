@@ -724,15 +724,25 @@ export function computeCycleSummary(
 
   const minFertileStart = addDaysUtc(currentCycleStart, currentPeriodLength);
   const rawFertileStart = addDaysUtc(ovulationDate, -5);
-  const fertileWindowStart = rawFertileStart < minFertileStart ? minFertileStart : rawFertileStart;
   const maxFertileEnd = addDaysUtc(nextPeriodStart, -2);
+  const clampedMinFertileStart = minFertileStart > maxFertileEnd ? maxFertileEnd : minFertileStart;
+  const fertileWindowStart = rawFertileStart < clampedMinFertileStart ? clampedMinFertileStart : rawFertileStart;
   const rawFertileEnd = addDaysUtc(ovulationDate, 1);
-  const fertileWindowEnd = rawFertileEnd > maxFertileEnd ? maxFertileEnd : rawFertileEnd;
+  const fertileWindowEnd =
+    rawFertileEnd > maxFertileEnd
+      ? Math.max(0, diffDays(fertileWindowStart, maxFertileEnd)) >= 0 && maxFertileEnd >= fertileWindowStart
+        ? maxFertileEnd
+        : fertileWindowStart
+      : rawFertileEnd < fertileWindowStart
+        ? fertileWindowStart
+        : rawFertileEnd;
 
   const totalCycleDays = Math.max(averages.effectiveCycleLength, diffDays(currentCycleStart, nextPeriodStart));
-  const ovulationDay = Math.max(1, diffDays(currentCycleStart, ovulationDate) + 1);
-  const fertileStartDay = Math.max(currentPeriodLength + 1, diffDays(currentCycleStart, fertileWindowStart) + 1);
-  const fertileEndDay = Math.max(fertileStartDay, diffDays(currentCycleStart, fertileWindowEnd) + 1);
+  const rawFertileStartDay = Math.max(1, diffDays(currentCycleStart, fertileWindowStart) + 1);
+  const fertileEndDay = Math.max(rawFertileStartDay, diffDays(currentCycleStart, fertileWindowEnd) + 1);
+  const fertileStartDay = rawFertileStartDay;
+  const rawOvDay = Math.max(1, diffDays(currentCycleStart, ovulationDate) + 1);
+  const ovulationDay = Math.min(Math.max(rawOvDay, fertileStartDay), fertileEndDay);
 
   const phaseWindows: CyclePhaseWindows = {
     periodStartDay: 1,
@@ -915,9 +925,11 @@ export function computeCycleStripsHistory(
     const totalDays = next && cycleDays >= 15 && cycleDays <= 60 ? cycleDays : avg.effectiveCycleLength;
     const periodDays =
       p.endDate !== null ? Math.max(1, diffDays(p.startDate, p.endDate) + 1) : avg.effectivePeriodLength;
-    const ovulationDay = Math.max(periodDays + 2, totalDays - 14);
-    const fertileStartDay = Math.max(periodDays + 1, ovulationDay - 5);
-    const fertileEndDay = Math.min(totalDays - 1, ovulationDay + 1);
+    const luteal = avg.estimatedLutealLength || 14;
+    const rawOv = totalDays - luteal;
+    const ovulationDay = Math.min(Math.max(periodDays + 2, rawOv), Math.max(periodDays + 2, totalDays - 2));
+    const fertileStartDay = Math.min(Math.max(periodDays + 1, ovulationDay - 5), totalDays);
+    const fertileEndDay = Math.max(fertileStartDay, Math.min(totalDays - 1, ovulationDay + 1));
 
     items.push({
       id: p.id,

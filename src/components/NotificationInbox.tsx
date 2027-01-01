@@ -404,30 +404,50 @@ export const NotificationInbox: React.FC<Props> = ({
       void api.notifications.setChatPresence(null).catch(() => undefined);
       return;
     }
+    const IDLE_MS = 5 * 60 * 1000;
+    let lastActivityAt = Date.now();
     void api.notifications.setChatPresence(tid).catch(() => undefined);
     const heartbeat = window.setInterval(() => {
-      if (document.visibilityState === 'visible') {
+      if (document.visibilityState === 'visible' && Date.now() - lastActivityAt <= IDLE_MS) {
         void api.notifications.setChatPresence(tid).catch(() => undefined);
       }
     }, 25_000);
     const livePoll = window.setInterval(() => {
-      if (document.visibilityState === 'visible') {
+      if (document.visibilityState === 'visible' && Date.now() - lastActivityAt <= IDLE_MS) {
         void loadThread(tid, true);
       }
     }, 2_800);
+    const onActivity = () => {
+      const now = Date.now();
+      const wasIdle = now - lastActivityAt > IDLE_MS;
+      lastActivityAt = now;
+      if (wasIdle && document.visibilityState === 'visible') {
+        void api.notifications.setChatPresence(tid).catch(() => undefined);
+        void loadThread(tid, true);
+      }
+    };
     const onVisibility = () => {
       if (document.visibilityState === 'hidden') {
         void api.notifications.setChatPresence(null).catch(() => undefined);
       } else {
+        lastActivityAt = Date.now();
         void api.notifications.setChatPresence(tid).catch(() => undefined);
         void loadThread(tid, true);
       }
     };
     document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('pointerdown', onActivity, { passive: true });
+    window.addEventListener('keydown', onActivity, { passive: true });
+    window.addEventListener('touchstart', onActivity, { passive: true });
+    window.addEventListener('scroll', onActivity, { passive: true });
     return () => {
       window.clearInterval(heartbeat);
       window.clearInterval(livePoll);
       document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('pointerdown', onActivity);
+      window.removeEventListener('keydown', onActivity);
+      window.removeEventListener('touchstart', onActivity);
+      window.removeEventListener('scroll', onActivity);
       void api.notifications.setChatPresence(null).catch(() => undefined);
     };
   }, [open, activeThread?.id, loadThread]);
@@ -923,7 +943,9 @@ export const NotificationInbox: React.FC<Props> = ({
 
   const submitThreadReply = async () => {
     const text = replyDraft.trim();
-    if (!text || replySending) return;
+    if (!text || replySending) {
+      throw new Error('Write a message before sending.');
+    }
     const savedReplyTarget = replyTarget;
     const quoteId = savedReplyTarget?.id ?? null;
     setReplyDraft('');
@@ -1053,12 +1075,14 @@ export const NotificationInbox: React.FC<Props> = ({
   }, [chatSearchQuery, threadMessages]);
 
   useEffect(() => {
-    setChatMatchIdx(0);
     if (chatSearchMatches.length > 0) {
-      jumpToQuotedMessage(chatSearchMatches[chatSearchMatches.length - 1]);
-      setChatMatchIdx(chatSearchMatches.length - 1);
+      const lastIdx = chatSearchMatches.length - 1;
+      setChatMatchIdx(lastIdx);
+      jumpToQuotedMessage(chatSearchMatches[lastIdx]);
+    } else {
+      setChatMatchIdx(0);
     }
-  }, [chatSearchQuery]);
+  }, [chatSearchQuery, chatSearchMatches]);
 
   const jumpToQuotedMessage = (msgId: string) => {
     const target = document.getElementById(`chat-msg-${msgId}`);
@@ -2213,7 +2237,7 @@ export const NotificationInbox: React.FC<Props> = ({
                   onKeyDown={(e) => {
                     if (e.key === 'Enter' && !e.shiftKey) {
                       e.preventDefault();
-                      threadFoldRef.current?.trigger();
+                      if (replyDraft.trim()) threadFoldRef.current?.trigger();
                     }
                   }}
                   placeholder={`Message ${activeThread.partnerName}...`}
@@ -2676,11 +2700,20 @@ const Row: React.FC<{
 }) => {
   const { icon, title, body, tone } = describe(n);
   const thumbs = n.suggestion?.outfit?.items ?? [];
+  const serverSettledState: 'accepted' | 'countered' | 'declined' | undefined =
+    n.dateRequestStatus === 'accepted'
+      ? 'accepted'
+      : n.dateRequestStatus === 'declined' || n.dateRequestStatus === 'cancelled'
+        ? 'declined'
+        : n.dateRequestStatus === 'countered' && n.dateRequestAwaitingMe === false
+          ? 'countered'
+          : undefined;
+  const effectiveDateState = handledState ?? serverSettledState;
   const hasDateRequestActions =
     n.type === 'date_request' &&
     Boolean(n.payload?.requestId) &&
     Boolean(onDateAction) &&
-    !handledState &&
+    !effectiveDateState &&
     (!n.sender?.userId || n.sender.userId !== currentUserId);
   const hasDateReplyChat =
     n.type === 'date_request_reply' && Boolean(n.payload?.requestId) && Boolean(onOpenDateChat);
@@ -2706,9 +2739,13 @@ const Row: React.FC<{
             <span className="shrink-0 text-xs text-zinc-500">{timeAgo(n.createdAt)}</span>
           </span>
           {body && <span className="mt-0.5 block text-sm leading-snug text-zinc-400 text-pretty line-clamp-2">{body}</span>}
-          {handledState && (
+          {effectiveDateState && (
             <span className="mt-1.5 inline-flex items-center gap-1 rounded-full bg-white/[0.06] border border-white/10 px-2.5 py-0.5 text-[11px] font-semibold text-zinc-200 capitalize">
-              {handledState === 'accepted' ? 'Confirmed ❤️' : handledState}
+              {effectiveDateState === 'accepted'
+                ? 'Confirmed ❤️'
+                : effectiveDateState === 'declined' && n.dateRequestStatus === 'cancelled'
+                  ? 'cancelled'
+                  : effectiveDateState}
             </span>
           )}
           {n.suggestion && n.type.startsWith('outfit_') && (

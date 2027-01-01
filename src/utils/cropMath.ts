@@ -48,13 +48,15 @@ export function clampCrop(photo: Size, crop: Crop, aspect: number): Crop {
   const zoom = between(Number.isFinite(crop.zoom) ? crop.zoom : 1, 1, MAX_ZOOM);
   const turned = rotatedSize(photo, crop.rotation);
   const kept = cropSize(photo, { zoom, rotation: crop.rotation }, aspect);
+  const cx = Number.isFinite(crop.cx) ? crop.cx : turned.width / 2;
+  const cy = Number.isFinite(crop.cy) ? crop.cy : turned.height / 2;
   return {
     zoom,
     rotation: crop.rotation,
     flipX: Boolean(crop.flipX),
     flipY: Boolean(crop.flipY),
-    cx: between(crop.cx, kept.width / 2, turned.width - kept.width / 2),
-    cy: between(crop.cy, kept.height / 2, turned.height - kept.height / 2),
+    cx: between(cx, kept.width / 2, turned.width - kept.width / 2),
+    cy: between(cy, kept.height / 2, turned.height - kept.height / 2),
   };
 }
 
@@ -65,6 +67,7 @@ export function centredCrop(photo: Size, rotation: Rotation = 0, flipX = false, 
 
 /** Moves the photo under the frame by a drag measured in on-screen pixels. */
 export function panCrop(photo: Size, crop: Crop, aspect: number, dx: number, dy: number, frameWidth: number): Crop {
+  if (!Number.isFinite(frameWidth) || frameWidth <= 0) return clampCrop(photo, crop, aspect);
   const perPixel = cropSize(photo, crop, aspect).width / frameWidth;
   return clampCrop(photo, { ...crop, cx: crop.cx - dx * perPixel, cy: crop.cy - dy * perPixel }, aspect);
 }
@@ -101,4 +104,32 @@ export function flipCrop(photo: Size, crop: Crop, aspect: number, axis: 'x' | 'y
 export function outputSize(photo: Size, crop: Crop, aspect: number, maxWidth: number): Size {
   const width = Math.max(1, Math.min(maxWidth, Math.round(cropSize(photo, crop, aspect).width)));
   return { width, height: Math.max(1, Math.round(width / aspect)) };
+}
+
+const ROTATE_RATIO_PAIR: Record<string, string> = {
+  '4:3': '3:4',
+  '3:4': '4:3',
+  '16:9': '9:16',
+  '9:16': '16:9',
+  '2:3': '3:2',
+  '3:2': '2:3',
+};
+
+export function rotatedPresetRatioKey(currentKey: string): string {
+  return ROTATE_RATIO_PAIR[currentKey] ?? currentKey;
+}
+
+export function resolveAspectAfterRotate(
+  nextRatioKey: string,
+  rotation: 0 | 90 | 180 | 270,
+  photo: Size
+): number {
+  if (nextRatioKey !== 'orig') {
+    const preset = CROP_ASPECT_PRESETS.find((p) => p.id === nextRatioKey);
+    if (preset) return preset.aspect;
+  }
+  const isTurned = rotation === 90 || rotation === 270;
+  const w = isTurned ? photo.height : photo.width;
+  const h = isTurned ? photo.width : photo.height;
+  return w / Math.max(1, h);
 }

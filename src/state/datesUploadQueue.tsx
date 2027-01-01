@@ -76,12 +76,28 @@ export const DatesUploadProvider: React.FC<{
   onNotifyRef.current = onNotify;
   const hideTimerRef = useRef<number | null>(null);
   const abortControllersRef = useRef<Map<string, AbortController>>(new Map());
+  const deferredQueueRef = useRef<Array<Omit<DatesUploadItem, 'previewUrl'>>>([]);
   const sessionStatsRef = useRef<{ total: number; done: number; failed: number; targetLabel: string }>({
     total: 0,
     done: 0,
     failed: 0,
     targetLabel: 'Dates',
   });
+
+  const promoteNextWaveIfIdle = useCallback(() => {
+    const activePendingOrUploading = itemsRef.current.some(
+      (it) => it.status === 'pending' || it.status === 'uploading'
+    );
+    if (activePendingOrUploading || deferredQueueRef.current.length === 0) return false;
+    const chunk = deferredQueueRef.current.splice(0, MAX_DATES_UPLOAD_BATCH).map((entry) => ({
+      ...entry,
+      previewUrl: URL.createObjectURL(entry.file),
+    }));
+    const next = [...itemsRef.current, ...chunk];
+    itemsRef.current = next;
+    setItems(next);
+    return true;
+  }, []);
 
   const applyItems = useCallback((updater: (prev: DatesUploadItem[]) => DatesUploadItem[]) => {
     const next = updater(itemsRef.current);
@@ -126,13 +142,17 @@ export const DatesUploadProvider: React.FC<{
 
   const flashSavedIfIdle = useCallback(() => {
     const remaining = itemsRef.current;
-    if (remaining.length === 0) {
-      const { done, total } = sessionStatsRef.current;
+    if (remaining.length === 0 && deferredQueueRef.current.length === 0) {
+      const { done } = sessionStatsRef.current;
       sessionStatsRef.current = { total: 0, done: 0, failed: 0, targetLabel: 'Dates' };
+      if (done === 0) {
+        void clearBgTaskNotification(UPLOAD_BG_TAG);
+        return;
+      }
       void finishBgTaskNotification({
         tag: UPLOAD_BG_TAG,
         title: 'Photos uploaded to Google Drive',
-        body: `Saved ${Math.max(1, done || total)} photo${(done || total) === 1 ? '' : 's'} safely.`,
+        body: `Saved ${done} photo${done === 1 ? '' : 's'} safely.`,
         url: '/?open=dates',
       });
       setJustFinished(true);
@@ -164,7 +184,10 @@ export const DatesUploadProvider: React.FC<{
     try {
       await withBackgroundWorkLock(UPLOAD_BG_TAG, async () => {
         while (true) {
-          const next = itemsRef.current.find((it) => it.status === 'pending');
+          let next = itemsRef.current.find((it) => it.status === 'pending');
+          if (!next && promoteNextWaveIfIdle()) {
+            next = itemsRef.current.find((it) => it.status === 'pending');
+          }
           if (!next) break;
 
           applyItems((prev) =>
@@ -225,28 +248,29 @@ export const DatesUploadProvider: React.FC<{
       });
     } finally {
       processingRef.current = false;
-      if (repumpRequestedRef.current || itemsRef.current.some((it) => it.status === 'pending')) {
+      if (
+        repumpRequestedRef.current ||
+        itemsRef.current.some((it) => it.status === 'pending') ||
+        deferredQueueRef.current.length > 0
+      ) {
         repumpRequestedRef.current = false;
         void pump();
       }
     }
-  }, [applyItems, flashSavedIfIdle, emitBgUploadProgress]);
+  }, [applyItems, flashSavedIfIdle, emitBgUploadProgress, promoteNextWaveIfIdle]);
 
   // Auto-resume queued/network-interrupted uploads when connection returns after switching apps
   useEffect(() => {
     const onOnline = () => {
+      const isRetryableError = (msg: string | null) =>
+        typeof msg === 'string' && /network|timeout|timed out|offline|fetch|connection/i.test(msg);
       const hasFailedNetwork = itemsRef.current.some(
-        (it) =>
-          it.status === 'failed' &&
-          typeof it.error === 'string' &&
-          /network|timeout|offline|fetch|connection/i.test(it.error)
+        (it) => it.status === 'failed' && isRetryableError(it.error)
       );
       if (hasFailedNetwork) {
         applyItems((prev) =>
           prev.map((it) =>
-            it.status === 'failed' &&
-            typeof it.error === 'string' &&
-            /network|timeout|offline|fetch|connection/i.test(it.error)
+            it.status === 'failed' && isRetryableError(it.error)
               ? { ...it, status: 'pending' as const, pct: 0, error: null }
               : it
           )
@@ -266,6 +290,9 @@ export const DatesUploadProvider: React.FC<{
       const seenKeys = new Set<string>([
         ...existingPhotos.map((p) => `${p.fileName.toLowerCase()}::${p.byteSize}`),
         ...itemsRef.current
+          .filter((it) => it.targetType === targetType && it.targetId === targetId)
+          .map((it) => `${it.file.name.toLowerCase()}::${it.file.size}`),
+        ...deferredQueueRef.current
           .filter((it) => it.targetType === targetType && it.targetId === targetId)
           .map((it) => `${it.file.name.toLowerCase()}::${it.file.size}`),
       ]);
@@ -302,21 +329,37 @@ export const DatesUploadProvider: React.FC<{
       }
       setJustFinished(false);
 
-      const batch: DatesUploadItem[] = clean.map((file, idx) => ({
-        localId: `${Date.now()}-${idx}-${Math.random().toString(36).slice(2)}`,
+      const activeCount = itemsRef.current.filter(
+        (it) => it.status === 'pending' || it.status === 'uploading'
+      ).length;
+      const room = Math.max(0, MAX_DATES_UPLOAD_BATCH - activeCount);
+      const stamp = Date.now();
+      const makeEntry = (file: File, idx: number): Omit<DatesUploadItem, 'previewUrl'> => ({
+        localId: `${stamp}-${idx}-${Math.random().toString(36).slice(2)}`,
         targetType,
         targetId,
         targetLabel,
         file,
-        previewUrl: URL.createObjectURL(file),
         status: 'pending',
         pct: 0,
         error: null,
         makeCover: coverIdx === idx,
-      }));
+      });
 
-      applyItems((prev) => [...prev, ...batch]);
-      sessionStatsRef.current.total += batch.length;
+      const entries = clean.map(makeEntry);
+      const immediate = entries.slice(0, room).map((entry) => ({
+        ...entry,
+        previewUrl: URL.createObjectURL(entry.file),
+      }));
+      const deferred = entries.slice(room);
+      if (deferred.length > 0) {
+        deferredQueueRef.current.push(...deferred);
+      }
+
+      if (immediate.length > 0) {
+        applyItems((prev) => [...prev, ...immediate]);
+      }
+      sessionStatsRef.current.total += entries.length;
       sessionStatsRef.current.targetLabel = targetLabel || 'Dates';
       nudgeNotificationPermissionOnce();
       emitBgUploadProgress(true);
@@ -345,11 +388,14 @@ export const DatesUploadProvider: React.FC<{
         abortControllersRef.current.delete(localId);
       }
       const target = itemsRef.current.find((p) => p.localId === localId);
-      if (target && (target.status === 'pending' || target.status === 'uploading')) {
+      if (target) {
         sessionStatsRef.current.total = Math.max(
           sessionStatsRef.current.done,
           sessionStatsRef.current.total - 1
         );
+        if (target.status === 'failed') {
+          sessionStatsRef.current.failed = Math.max(0, sessionStatsRef.current.failed - 1);
+        }
       }
       applyItems((prev) => prev.filter((p) => p.localId !== localId));
       if (target) URL.revokeObjectURL(target.previewUrl);
@@ -359,6 +405,13 @@ export const DatesUploadProvider: React.FC<{
 
   const dismissAllFailed = useCallback(() => {
     const toRemove = itemsRef.current.filter((p) => p.status === 'failed');
+    if (toRemove.length > 0) {
+      sessionStatsRef.current.total = Math.max(
+        sessionStatsRef.current.done,
+        sessionStatsRef.current.total - toRemove.length
+      );
+      sessionStatsRef.current.failed = 0;
+    }
     applyItems((prev) => prev.filter((p) => p.status !== 'failed'));
     toRemove.forEach((p) => URL.revokeObjectURL(p.previewUrl));
   }, [applyItems]);

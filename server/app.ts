@@ -19,8 +19,16 @@ app.set('trust proxy', 1);
 
 const largeJson = express.json({ limit: '6mb' });
 const defaultJson = express.json({ limit: '256kb' });
+const LARGE_JSON_PATHS = new Set([
+  '/api/media',
+  '/media',
+  '/api/dates/photos/upload-complete',
+  '/dates/photos/upload-complete',
+  '/api/dates/photos/replace-complete',
+  '/dates/photos/replace-complete',
+]);
 app.use((req: Request, res: Response, next: NextFunction) => {
-  if (req.path === '/api/media' || req.path === '/media') {
+  if (LARGE_JSON_PATHS.has(req.path)) {
     largeJson(req, res, next);
     return;
   }
