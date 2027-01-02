@@ -1,4 +1,4 @@
-export type FontChoice = 'default' | 'system' | 'native' | 'editorial';
+export type FontChoice = 'default' | 'system' | 'native' | 'editorial' | 'candle';
 
 export const FONT_STORAGE_KEY = 'duosync_font_preference';
 
@@ -27,9 +27,14 @@ export const FONT_OPTIONS: ReadonlyArray<{
     label: 'Serif',
     previewFont: "'Playfair Display', 'Lora', Georgia, serif",
   },
+  {
+    id: 'candle',
+    label: 'Warm Serif',
+    previewFont: "'Fraunces', Georgia, serif",
+  },
 ];
 
-const VALID_FONTS = new Set<FontChoice>(['default', 'system', 'native', 'editorial']);
+const VALID_FONTS = new Set<FontChoice>(['default', 'system', 'native', 'editorial', 'candle']);
 
 export function getFontPreference(): FontChoice {
   if (typeof window === 'undefined') return 'default';

@@ -316,7 +316,7 @@ export const QuestionSessionModal: React.FC<Props> = ({
       open={open}
       onClose={onClose}
       eyebrow={session ? `${session.collectionTitle} · ${session.subcategoryTitle}` : 'Question'}
-      title={session?.source === 'daily' ? 'Daily 3 Question' : 'Explore Question'}
+      title={session?.source === 'daily' ? 'Daily Challenge' : 'Explore Question'}
       subtitle={typeLabel}
       headerAction={
         session?.canEditMine && !isEditing ? (
@@ -344,7 +344,7 @@ export const QuestionSessionModal: React.FC<Props> = ({
           <div className="rounded-3xl bg-[#0A0A0F] border border-white/[0.09] p-5 space-y-3">
             <div className="flex flex-wrap items-center gap-2">
               <span className="px-2.5 py-0.5 rounded-full bg-white/[0.06] border border-white/10 text-[11px] font-medium text-zinc-300">
-                {session.source === 'daily' ? 'Daily 3' : 'Explore'}
+                {session.source === 'daily' ? 'Daily Challenge' : 'Explore'}
               </span>
               <span className="px-2.5 py-0.5 rounded-full bg-white/[0.05] text-[11px] text-zinc-400">
                 {typeLabel}
@@ -362,7 +362,7 @@ export const QuestionSessionModal: React.FC<Props> = ({
               )}
             </div>
 
-            <h2 className="text-xl sm:text-2xl font-semibold tracking-tight text-white leading-snug text-pretty">
+            <h2 className="text-xl sm:text-2xl font-semibold tracking-tight text-white leading-snug font-[family-name:var(--font-display)] text-pretty">
               {session.prompt}
             </h2>
           </div>

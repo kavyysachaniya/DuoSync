@@ -8,6 +8,7 @@ import {
   Compass,
   Flame,
   Heart,
+  Layers,
   Loader2,
   MessageCircle,
   MessageCircleHeart,
@@ -60,121 +61,110 @@ interface Props {
   onOpenSettings: () => void;
 }
 
-interface CandleDeckTileSpec {
+interface ThemedDeckTileSpec {
   id: string;
   collectionSlug: string;
   intimacyLevel?: IntimacyLevel;
   kicker: string;
   hook: string;
-  bgClass: string;
   badge?: string;
 }
 
-// 10 balanced 2-column Candle-style vibrant deck tiles covering all 7 collections + 4 immediate Intimacy levels
-const CANDLE_DECK_TILES: ReadonlyArray<CandleDeckTileSpec> = [
+// 10 balanced 2-column dark DuoSync deck tiles covering all 7 collections + 4 immediate Intimacy levels
+const THEMED_DECK_TILES: ReadonlyArray<ThemedDeckTileSpec> = [
   {
     id: 'lr',
     collectionSlug: 'love-romance',
-    kicker: 'love & romance',
+    kicker: 'Love & Romance',
     hook: 'Skip past the small talk.',
-    bgClass: 'bg-[#7619AD]',
   },
   {
     id: 'fp',
     collectionSlug: 'fun-playful',
-    kicker: 'fun & playful',
-    hook: 'Unhinged icebreakers.',
-    bgClass: 'bg-[#0C7D87]',
+    kicker: 'Fun & Playful',
+    hook: 'Playful prompts & icebreakers.',
   },
   {
     id: 'dt',
     collectionSlug: 'deep-talks',
-    kicker: 'deep talks',
+    kicker: 'Deep Talks',
     hook: 'Real talk for real growth.',
-    bgClass: 'bg-[#0E7F74]',
   },
   {
     id: 'om',
     collectionSlug: 'our-memories',
-    kicker: 'our memories',
+    kicker: 'Our Memories',
     hook: 'A look back at good times.',
-    bgClass: 'bg-[#EB7621]',
   },
   {
     id: 'ft',
     collectionSlug: 'future-together',
-    kicker: 'future together',
+    kicker: 'Future Together',
     hook: 'Dream big together.',
-    bgClass: 'bg-[#1D5EA8]',
   },
   {
     id: 'eu',
     collectionSlug: 'everyday-us',
-    kicker: 'everyday us',
+    kicker: 'Everyday Us',
     hook: 'Habits, vibes & honesty.',
-    bgClass: 'bg-[#EA2584]',
   },
   {
     id: 'id-soft',
     collectionSlug: 'intimacy-desire',
     intimacyLevel: 'soft',
-    kicker: 'soft intimacy',
+    kicker: 'Intimacy · Soft',
     hook: 'Gentle closeness & cuddles.',
-    bgClass: 'bg-[#DF5B26]',
     badge: 'Soft',
   },
   {
     id: 'id-rom',
     collectionSlug: 'intimacy-desire',
     intimacyLevel: 'romantic',
-    kicker: 'romantic desire',
+    kicker: 'Intimacy · Romantic',
     hook: 'Sparks, kissing & chemistry.',
-    bgClass: 'bg-[#7B1BA3]',
     badge: 'Romantic',
   },
   {
     id: 'id-spi',
     collectionSlug: 'intimacy-desire',
     intimacyLevel: 'spicy',
-    kicker: 'hot & spicy',
-    hook: 'Make it interesting.',
-    bgClass: 'bg-[#751B27]',
+    kicker: 'Intimacy · Spicy',
+    hook: 'Playful desires & confessions.',
     badge: 'Spicy',
   },
   {
     id: 'id-deep',
     collectionSlug: 'intimacy-desire',
     intimacyLevel: 'deep_intimacy',
-    kicker: 'deep intimacy',
+    kicker: 'Intimacy · Deep',
     hook: 'Trust, consent & aftercare.',
-    bgClass: 'bg-[#165396]',
     badge: 'Deep',
   },
 ];
 
-function collectionGlyph(slug: string, className = 'w-6 h-6 text-white/85') {
+function collectionGlyph(slug: string, className = 'w-5 h-5') {
   switch (slug) {
     case 'love-romance':
-      return <Heart className={className} strokeWidth={1.8} />;
+      return <Heart className={className} strokeWidth={1.7} />;
     case 'deep-talks':
-      return <MessageCircleHeart className={className} strokeWidth={1.8} />;
+      return <MessageCircleHeart className={className} strokeWidth={1.7} />;
     case 'intimacy-desire':
-      return <Flame className={className} strokeWidth={1.8} />;
+      return <Flame className={className} strokeWidth={1.7} />;
     case 'fun-playful':
-      return <Sparkles className={className} strokeWidth={1.8} />;
+      return <Sparkles className={className} strokeWidth={1.7} />;
     case 'our-memories':
-      return <Camera className={className} strokeWidth={1.8} />;
+      return <Camera className={className} strokeWidth={1.7} />;
     case 'future-together':
-      return <Compass className={className} strokeWidth={1.8} />;
+      return <Compass className={className} strokeWidth={1.7} />;
     default:
-      return <Coffee className={className} strokeWidth={1.8} />;
+      return <Coffee className={className} strokeWidth={1.7} />;
   }
 }
 
 function questionTypeChip(type: 'text' | 'wml' | 'photo') {
   if (type === 'wml') {
     return (
-      <span className="inline-flex items-center gap-1 text-[10px] sm:text-[11px] text-[#8BB8FF]">
+      <span className="inline-flex items-center gap-1 text-[10px] sm:text-[11px] text-accent-300">
         <Users className="w-3 h-3" />
         More Likely
       </span>
@@ -182,7 +172,7 @@ function questionTypeChip(type: 'text' | 'wml' | 'photo') {
   }
   if (type === 'photo') {
     return (
-      <span className="inline-flex items-center gap-1 text-[10px] sm:text-[11px] text-amber-300">
+      <span className="inline-flex items-center gap-1 text-[10px] sm:text-[11px] text-zinc-300">
         <Camera className="w-3 h-3" />
         Photo
       </span>
@@ -233,9 +223,9 @@ export const QuestionsDashboard: React.FC<Props> = ({
 
   const [deckOpen, setDeckOpen] = useState(false);
   const [deckTitle, setDeckTitle] = useState('Daily Challenge');
+  const [deckMode, setDeckMode] = useState<'challenge' | 'explore'>('challenge');
   const [customDeckCards, setCustomDeckCards] = useState<DeckCardItem[] | null>(null);
   const [deckInitialKey, setDeckInitialKey] = useState<string | null>(null);
-  const [deckExtras, setDeckExtras] = useState<QuestionCatalogItem[]>([]);
   const [ignoredKeys, setIgnoredKeys] = useState<Set<string>>(() => new Set());
   const [launchingTileId, setLaunchingTileId] = useState<string | null>(null);
 
@@ -322,32 +312,6 @@ export const QuestionsDashboard: React.FC<Props> = ({
   }, [syncVersion, isActive]);
 
   useEffect(() => {
-    let cancelled = false;
-    api.questions
-      .explore()
-      .then((res) => {
-        if (cancelled) return;
-        const picked: QuestionCatalogItem[] = [];
-        const perCol = new Map<string, number>();
-        for (const item of res.questions) {
-          const cnt = perCol.get(item.collectionSlug) ?? 0;
-          if (cnt < 3) {
-            picked.push(item);
-            perCol.set(item.collectionSlug, cnt + 1);
-          }
-          if (picked.length >= 21) break;
-        }
-        setDeckExtras(picked);
-      })
-      .catch(() => {
-        /* fallback cleanly to daily & open sessions */
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  useEffect(() => {
     if (!requestedNav) return;
     if (requestedNav.tab) {
       setSubTab(requestedNav.tab === 'overview' ? 'today' : requestedNav.tab);
@@ -430,23 +394,27 @@ export const QuestionsDashboard: React.FC<Props> = ({
     void loadOverview(true);
   };
 
-  const openMainDeck = (startSessionId?: string) => {
+  const openDailyChallenge = (startSessionId?: string) => {
     setCustomDeckCards(null);
+    setDeckMode('challenge');
     setDeckTitle('Daily Challenge');
     setDeckInitialKey(startSessionId ? `session:${startSessionId}` : null);
     setDeckOpen(true);
   };
 
-  const openDeckTile = async (tile: CandleDeckTileSpec) => {
+  const openDeckTile = async (tile: ThemedDeckTileSpec) => {
     setLaunchingTileId(tile.id);
     try {
       const res = await api.questions.explore({
         collection: tile.collectionSlug,
         intimacyLevel: tile.intimacyLevel,
       });
-      const cards = buildDeckCards([], [], [], res.questions, ignoredKeys);
+      const cards = buildDeckCards([], [], [], res.questions, ignoredKeys, {
+        sourceBadgeFallback: tile.badge ? tile.badge : 'Themed Deck',
+      });
       const colTitle = QUESTION_COLLECTIONS.find((c) => c.slug === tile.collectionSlug)?.title ?? tile.kicker;
       setCustomDeckCards(cards);
+      setDeckMode('explore');
       setDeckTitle(tile.badge ? `${colTitle} · ${tile.badge}` : colTitle);
       setDeckInitialKey(null);
       setDeckOpen(true);
@@ -459,19 +427,21 @@ export const QuestionsDashboard: React.FC<Props> = ({
 
   const streakCount = overview?.streak.currentStreak ?? 0;
 
-  const deckCards = useMemo(() => {
+  const challengeCards = useMemo(() => {
     if (!overview) return [];
     return buildDeckCards(
       overview.pendingFromPartner,
       overview.daily3,
       overview.exploreActive,
-      deckExtras,
-      ignoredKeys
+      overview.challengePool ?? [],
+      ignoredKeys,
+      { sourceBadgeFallback: 'Daily Challenge', maxCards: 24 }
     );
-  }, [overview, deckExtras, ignoredKeys]);
+  }, [overview, ignoredKeys]);
 
-  const activeModalDeck = customDeckCards ?? deckCards;
-  const waitingAndDailySessions = useMemo(() => {
+  const activeModalDeck = customDeckCards ?? challengeCards;
+
+  const activeSessionsList = useMemo(() => {
     if (!overview) return [];
     const seen = new Set<string>();
     const list: QuestionSessionDoc[] = [];
@@ -485,22 +455,26 @@ export const QuestionsDashboard: React.FC<Props> = ({
 
   return (
     <section className="space-y-5 pb-6">
-      {/* Candle-Style Top Bar: Serif "us." + Flame Streak Pill */}
+      {/* Header Row */}
       <div className="flex items-center justify-between gap-3">
-        <h1
-          className="text-3xl font-bold tracking-tight text-white lowercase"
-          style={{ fontFamily: 'Georgia, "Times New Roman", serif' }}
-        >
-          us.
-        </h1>
+        <div className="flex items-center gap-3 min-w-0">
+          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-white font-[family-name:var(--font-display)]">
+            Us
+          </h1>
+          {overview && (
+            <span className="px-2.5 py-0.5 rounded-full bg-accent-500/15 border border-accent-500/30 text-[11px] font-semibold text-accent-300">
+              {overview.dailyQuota.used} / {overview.dailyQuota.limit} today
+            </span>
+          )}
+        </div>
 
         <button
           type="button"
           onClick={() => setStreakModalOpen(true)}
-          className="shrink-0 min-h-[38px] px-3.5 py-1.5 rounded-full bg-[#16161C] hover:bg-white/[0.1] border border-white/10 inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+          className="shrink-0 min-h-[38px] px-3.5 py-1.5 rounded-full bg-[#0A0A0F] hover:bg-white/[0.06] border border-white/10 inline-flex items-center gap-1.5 transition-colors cursor-pointer"
           aria-label="Open streak calendar"
         >
-          <Flame className="w-4 h-4 text-[#F59E0B] fill-[#F59E0B]/30" strokeWidth={1.8} />
+          <Flame className="w-4 h-4 text-accent-400" strokeWidth={1.8} />
           <span className="text-xs font-bold text-white">{streakCount}</span>
         </button>
       </div>
@@ -530,12 +504,12 @@ export const QuestionsDashboard: React.FC<Props> = ({
         ))}
       </div>
 
-      {/* ── TODAY (CANDLE HOME + 2-COL DECKS) ──────────────────────────────── */}
+      {/* ── TODAY ──────────────────────────────────────────────────────────── */}
       {subTab === 'today' && (
         <div className="space-y-6">
           {loadingOverview && !overview ? (
             <div className="py-16 flex justify-center">
-              <Loader2 className="w-6 h-6 text-[#F59E0B] animate-spin" />
+              <Loader2 className="w-6 h-6 text-accent-400 animate-spin" />
             </div>
           ) : !overview ? (
             <div className="rounded-3xl bg-[#0A0A0F] border border-white/[0.08] p-6 text-center text-sm text-zinc-400">
@@ -543,85 +517,109 @@ export const QuestionsDashboard: React.FC<Props> = ({
             </div>
           ) : (
             <>
-              {/* Candle Amber Pill CTA */}
+              {/* Start Daily Challenge Card (DuoSync Dark + Adaptive Accent) */}
               <div className="space-y-2">
-                <button
-                  type="button"
-                  onClick={() => openMainDeck()}
-                  className="w-full min-h-[50px] px-5 rounded-full bg-[#F59E0B] hover:bg-[#FBBF24] active:scale-[0.99] text-zinc-950 font-bold text-sm sm:text-base transition-all shadow-lg shadow-amber-500/10 cursor-pointer flex items-center justify-center gap-2"
-                >
-                  <span>Start Daily Challenge</span>
-                  {deckCards.length > 0 && (
-                    <span className="px-2 py-0.5 rounded-full bg-black/15 text-xs font-bold">
-                      {deckCards.length}
+                <div className="rounded-3xl bg-[#0A0A0F] border border-white/[0.1] p-4 sm:p-5 space-y-4">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="space-y-1">
+                      <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.14em] text-accent-300">
+                        <Layers className="w-3.5 h-3.5" />
+                        Daily Challenge
+                      </span>
+                      <h2 className="text-lg sm:text-xl font-bold text-white font-[family-name:var(--font-display)]">
+                        {overview.dailyQuota.remaining === 0
+                          ? 'Daily Challenge Complete'
+                          : 'Swipe prompts, answer any 3'}
+                      </h2>
+                      <p className="text-xs text-zinc-400">
+                        {overview.dailyQuota.remaining === 0
+                          ? 'Play any themed deck below anytime — or explore all collections.'
+                          : `${challengeCards.length} cards ready · Swipe to skip, tap below a card to answer`}
+                      </p>
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => openDailyChallenge()}
+                    className="w-full min-h-[48px] px-5 rounded-full bg-white hover:bg-zinc-100 active:scale-[0.99] text-zinc-950 font-bold text-sm transition-all cursor-pointer flex items-center justify-center gap-2"
+                  >
+                    <span>Start Daily Challenge</span>
+                    <span className="px-2 py-0.5 rounded-full bg-zinc-950/10 text-xs font-bold">
+                      {overview.dailyQuota.used}/{overview.dailyQuota.limit}
                     </span>
-                  )}
-                </button>
+                  </button>
+                </div>
 
                 {ignoredKeys.size > 0 && (
                   <div className="flex justify-end px-1">
                     <button
                       type="button"
                       onClick={resetIgnoredCards}
-                      className="inline-flex items-center gap-1 text-[11px] text-zinc-400 hover:text-[#F59E0B] cursor-pointer"
+                      className="inline-flex items-center gap-1 text-[11px] text-zinc-400 hover:text-accent-300 cursor-pointer"
                     >
                       <RotateCcw className="w-3 h-3" />
-                      <span>Restore {ignoredKeys.size} ignored</span>
+                      <span>Restore {ignoredKeys.size} skipped</span>
                     </button>
                   </div>
                 )}
               </div>
 
-              {/* Waiting & Today's Queue (Clean 2-Col Candle Tiles) */}
-              {waitingAndDailySessions.length > 0 && (
+              {/* Waiting on You & Active In-Progress Cards (2-Col Grid) */}
+              {activeSessionsList.length > 0 && (
                 <div className="space-y-2.5">
                   <div className="flex items-center justify-between px-1">
-                    <h2 className="text-base font-bold text-white">Today</h2>
-                    <span className="text-xs font-medium text-zinc-400">
-                      {overview.dailyQuota.remaining} / {overview.dailyQuota.limit} daily left
-                    </span>
+                    <h2 className="text-sm font-bold text-white">Active Prompts</h2>
+                    <span className="text-[11px] text-zinc-500">Tap to reveal &amp; reply</span>
                   </div>
 
                   <div className="grid grid-cols-2 gap-3">
-                    {waitingAndDailySessions.map((sess) => {
+                    {activeSessionsList.map((sess) => {
                       const answeredByMe = Boolean(sess.myAnswer);
                       const partnerWaiting = sess.partnerAnswered && !sess.myAnswer;
                       return (
                         <button
                           key={sess.id}
                           type="button"
-                          onClick={() => openMainDeck(sess.id)}
-                          className={`text-left rounded-[22px] p-4 min-h-[158px] flex flex-col justify-between gap-3 transition-transform active:scale-[0.98] cursor-pointer border ${
+                          onClick={() => openDailyChallenge(sess.id)}
+                          className={`text-left rounded-[22px] p-4 min-h-[154px] flex flex-col justify-between gap-3 transition-colors cursor-pointer border ${
                             partnerWaiting
-                              ? 'bg-[#1D1528] border-[#8BB8FF]/40'
-                              : 'bg-[#141418] border-white/[0.08] hover:border-white/20'
+                              ? 'bg-accent-500/[0.08] hover:bg-accent-500/[0.13] border-accent-500/35'
+                              : 'bg-[#0A0A0F] hover:bg-white/[0.04] border-white/[0.08]'
                           }`}
                         >
                           <div className="flex items-center justify-between gap-1.5">
-                            <span className="w-7 h-7 rounded-xl bg-white/[0.07] flex items-center justify-center text-white/85">
+                            <span
+                              className={`w-7 h-7 rounded-xl flex items-center justify-center ${
+                                partnerWaiting
+                                  ? 'bg-accent-500/20 text-accent-300'
+                                  : 'bg-white/[0.06] text-zinc-300'
+                              }`}
+                            >
                               {collectionGlyph(sess.collectionSlug, 'w-4 h-4')}
                             </span>
                             {partnerWaiting ? (
-                              <span className="px-2 py-0.5 rounded-full bg-[#8BB8FF] text-zinc-950 text-[10px] font-bold">
+                              <span className="px-2 py-0.5 rounded-full bg-white text-zinc-950 text-[10px] font-bold">
                                 Reply
                               </span>
                             ) : answeredByMe ? (
-                              <span className="inline-flex items-center gap-1 text-[10px] text-amber-300 font-medium">
-                                <Clock className="w-3 h-3" /> Wait
+                              <span className="inline-flex items-center gap-1 text-[10px] text-zinc-400 font-medium">
+                                <Clock className="w-3 h-3" /> Waiting
                               </span>
                             ) : (
-                              <span className="w-3.5 h-3.5 rounded-full border border-white/25" />
+                              <ChevronRight className="w-3.5 h-3.5 text-zinc-500" />
                             )}
                           </div>
 
                           <div className="space-y-1">
-                            <span className="text-[11px] text-zinc-400 lowercase block truncate">
-                              {partnerWaiting ? `${partnerName || 'partner'} answered` : sess.subcategoryTitle}
-                            </span>
-                            <p
-                              className="text-[15px] font-bold text-white leading-snug line-clamp-3"
-                              style={{ fontFamily: 'Georgia, "Times New Roman", serif' }}
+                            <span
+                              className={`text-[10px] font-medium block truncate ${
+                                partnerWaiting ? 'text-accent-300' : 'text-zinc-400'
+                              }`}
                             >
+                              {partnerWaiting ? `${partnerName || 'Partner'} answered ❤️` : sess.subcategoryTitle}
+                            </span>
+                            <p className="text-xs sm:text-sm font-semibold text-white leading-snug line-clamp-3 font-[family-name:var(--font-display)]">
                               {sess.prompt}
                             </p>
                           </div>
@@ -632,22 +630,25 @@ export const QuestionsDashboard: React.FC<Props> = ({
                 </div>
               )}
 
-              {/* Candle-Style 2-Column Colorful Decks Grid */}
+              {/* Themed Decks (2-Col Dark DuoSync Grid) */}
               <div className="space-y-3">
                 <div className="flex items-center justify-between px-1">
-                  <h2 className="text-base font-bold text-white">Questions</h2>
+                  <div>
+                    <h2 className="text-base font-bold text-white">Themed Decks</h2>
+                    <p className="text-[11px] text-zinc-400">Unlimited play across all moods</p>
+                  </div>
                   <button
                     type="button"
                     onClick={() => setSubTab('explore')}
-                    className="text-xs font-semibold text-zinc-400 hover:text-white inline-flex items-center gap-0.5 cursor-pointer"
+                    className="text-xs font-semibold text-accent-300 hover:text-accent-200 inline-flex items-center gap-0.5 cursor-pointer"
                   >
-                    <span>All decks</span>
+                    <span>Browse all</span>
                     <ChevronRight className="w-3.5 h-3.5" />
                   </button>
                 </div>
 
                 <div className="grid grid-cols-2 gap-3">
-                  {CANDLE_DECK_TILES.map((tile) => {
+                  {THEMED_DECK_TILES.map((tile) => {
                     const busy = launchingTileId === tile.id;
                     return (
                       <button
@@ -655,38 +656,32 @@ export const QuestionsDashboard: React.FC<Props> = ({
                         type="button"
                         disabled={Boolean(launchingTileId)}
                         onClick={() => void openDeckTile(tile)}
-                        className={`text-left rounded-[22px] ${tile.bgClass} p-4 min-h-[168px] flex flex-col justify-between gap-4 transition-transform active:scale-[0.97] hover:brightness-105 cursor-pointer disabled:opacity-75 shadow-lg shadow-black/40`}
+                        className="text-left rounded-[22px] bg-[#0A0A0F] hover:bg-white/[0.04] border border-white/[0.08] hover:border-white/[0.15] p-4 min-h-[158px] flex flex-col justify-between gap-3 transition-colors active:scale-[0.98] cursor-pointer disabled:opacity-70"
                       >
                         <div className="flex items-center justify-between gap-2">
-                          <span className="inline-flex items-center gap-1.5">
-                            {tile.badge && (
-                              <span className="px-2 py-0.5 rounded-full bg-white text-zinc-950 text-[10px] font-bold">
-                                {tile.badge}
-                              </span>
+                          <span className="w-8 h-8 rounded-2xl bg-white/[0.05] border border-white/[0.07] flex items-center justify-center text-accent-300">
+                            {busy ? (
+                              <Loader2 className="w-4 h-4 animate-spin" />
+                            ) : (
+                              collectionGlyph(tile.collectionSlug, 'w-4 h-4')
                             )}
                           </span>
-                          <span className="w-4 h-4 rounded-full border-2 border-white/35 shrink-0" />
+                          {tile.badge ? (
+                            <span className="px-2 py-0.5 rounded-full bg-accent-500/15 border border-accent-500/25 text-[10px] font-semibold text-accent-300">
+                              {tile.badge}
+                            </span>
+                          ) : (
+                            <ChevronRight className="w-4 h-4 text-zinc-500 shrink-0" />
+                          )}
                         </div>
 
-                        <div className="space-y-2">
-                          <div>
-                            {busy ? (
-                              <Loader2 className="w-6 h-6 text-white animate-spin" />
-                            ) : (
-                              collectionGlyph(tile.collectionSlug, 'w-6 h-6 text-white/90')
-                            )}
-                          </div>
-                          <div>
-                            <span className="text-[11px] font-medium text-white/80 block">
-                              {tile.kicker}
-                            </span>
-                            <p
-                              className="mt-0.5 text-[16px] sm:text-[17px] font-bold text-white leading-tight"
-                              style={{ fontFamily: 'Georgia, "Times New Roman", serif' }}
-                            >
-                              {tile.hook}
-                            </p>
-                          </div>
+                        <div className="space-y-1">
+                          <span className="text-[11px] font-medium text-zinc-400 block truncate">
+                            {tile.kicker}
+                          </span>
+                          <p className="text-sm sm:text-[15px] font-semibold text-white leading-snug font-[family-name:var(--font-display)]">
+                            {tile.hook}
+                          </p>
                         </div>
                       </button>
                     );
@@ -702,7 +697,7 @@ export const QuestionsDashboard: React.FC<Props> = ({
                     <button
                       type="button"
                       onClick={() => setSubTab('history')}
-                      className="text-xs font-medium text-[#8BB8FF] hover:text-white cursor-pointer"
+                      className="text-xs font-medium text-accent-300 hover:text-accent-200 cursor-pointer"
                     >
                       History
                     </button>
@@ -712,7 +707,7 @@ export const QuestionsDashboard: React.FC<Props> = ({
                     {overview.recentCompleted.slice(0, 4).map((sess) => (
                       <div
                         key={sess.id}
-                        className="rounded-[22px] bg-[#141418] border border-white/[0.08] p-3.5 flex flex-col justify-between gap-2.5"
+                        className="rounded-[22px] bg-[#0A0A0F] border border-white/[0.08] p-3.5 flex flex-col justify-between gap-2.5"
                       >
                         <button
                           type="button"
@@ -722,7 +717,7 @@ export const QuestionsDashboard: React.FC<Props> = ({
                           <span className="text-[10px] text-zinc-400 block truncate">
                             {sess.collectionTitle}
                           </span>
-                          <p className="text-xs font-semibold text-white leading-snug line-clamp-2">
+                          <p className="text-xs font-semibold text-white leading-snug line-clamp-2 font-[family-name:var(--font-display)]">
                             {sess.prompt}
                           </p>
                         </button>
@@ -730,9 +725,9 @@ export const QuestionsDashboard: React.FC<Props> = ({
                           <button
                             type="button"
                             onClick={() => onOpenChatThread(sess.chatThreadId!)}
-                            className="self-start min-h-[28px] px-2.5 rounded-full bg-white/[0.08] hover:bg-white/[0.15] text-[11px] font-medium text-white inline-flex items-center gap-1 cursor-pointer"
+                            className="self-start min-h-[28px] px-2.5 rounded-full bg-white/[0.07] hover:bg-white/[0.13] text-[11px] font-medium text-white inline-flex items-center gap-1 cursor-pointer"
                           >
-                            <MessageCircle className="w-3 h-3 text-[#8BB8FF]" />
+                            <MessageCircle className="w-3 h-3 text-accent-300" />
                             <span>Chat</span>
                           </button>
                         )}
@@ -757,7 +752,7 @@ export const QuestionsDashboard: React.FC<Props> = ({
                 value={exploreSearchInput}
                 onChange={(e) => setExploreSearchInput(e.target.value)}
                 placeholder="Search prompts in this collection…"
-                className="w-full h-11 rounded-2xl bg-[#0A0A0F] border border-white/[0.09] pl-10 pr-9 text-sm text-white placeholder:text-zinc-500 focus:outline-none focus:border-[#8BB8FF]/50"
+                className="w-full h-11 rounded-2xl bg-[#0A0A0F] border border-white/[0.09] pl-10 pr-9 text-sm text-white placeholder:text-zinc-500 focus:outline-none focus:border-accent-400/50"
               />
               {exploreSearchInput && (
                 <button
@@ -796,8 +791,8 @@ export const QuestionsDashboard: React.FC<Props> = ({
             </div>
 
             {exploreCollection === 'intimacy-desire' && (
-              <div className="rounded-2xl bg-pink-500/[0.07] border border-pink-400/20 p-3 space-y-2">
-                <p className="text-[11px] font-medium text-pink-200">
+              <div className="rounded-2xl bg-accent-500/[0.07] border border-accent-500/20 p-3 space-y-2">
+                <p className="text-[11px] font-medium text-accent-200">
                   All four levels are open — explore freely in any order.
                 </p>
                 <div className="flex flex-wrap gap-1.5">
@@ -809,7 +804,7 @@ export const QuestionsDashboard: React.FC<Props> = ({
                     }}
                     className={`min-h-[30px] px-3 rounded-full text-xs font-medium cursor-pointer ${
                       exploreIntimacy === 'all'
-                        ? 'bg-pink-400 text-zinc-950 font-semibold'
+                        ? 'bg-white text-zinc-950 font-semibold'
                         : 'bg-white/[0.06] text-zinc-200 hover:bg-white/[0.1]'
                     }`}
                   >
@@ -825,7 +820,7 @@ export const QuestionsDashboard: React.FC<Props> = ({
                       }}
                       className={`min-h-[30px] px-3 rounded-full text-xs font-medium cursor-pointer ${
                         exploreIntimacy === lvl
-                          ? 'bg-pink-400 text-zinc-950 font-semibold'
+                          ? 'bg-white text-zinc-950 font-semibold'
                           : 'bg-white/[0.06] text-zinc-200 hover:bg-white/[0.1]'
                       }`}
                     >
@@ -842,7 +837,7 @@ export const QuestionsDashboard: React.FC<Props> = ({
                 onClick={() => setExploreSubcategory('all')}
                 className={`min-h-[30px] px-3 rounded-full text-[11px] font-medium whitespace-nowrap cursor-pointer ${
                   exploreSubcategory === 'all'
-                    ? 'bg-[#8BB8FF]/20 text-[#B4D1FF] border border-[#8BB8FF]/40'
+                    ? 'bg-accent-500/20 text-accent-200 border border-accent-400/40'
                     : 'bg-white/[0.04] text-zinc-400 hover:text-zinc-200'
                 }`}
               >
@@ -855,7 +850,7 @@ export const QuestionsDashboard: React.FC<Props> = ({
                   onClick={() => setExploreSubcategory(s.slug)}
                   className={`min-h-[30px] px-3 rounded-full text-[11px] font-medium whitespace-nowrap cursor-pointer ${
                     exploreSubcategory === s.slug
-                      ? 'bg-[#8BB8FF]/20 text-[#B4D1FF] border border-[#8BB8FF]/40'
+                      ? 'bg-accent-500/20 text-accent-200 border border-accent-400/40'
                       : 'bg-white/[0.04] text-zinc-400 hover:text-zinc-200'
                   }`}
                 >
@@ -867,7 +862,7 @@ export const QuestionsDashboard: React.FC<Props> = ({
 
           {loadingExplore ? (
             <div className="py-12 flex justify-center">
-              <Loader2 className="w-6 h-6 text-[#8BB8FF] animate-spin" />
+              <Loader2 className="w-6 h-6 text-accent-400 animate-spin" />
             </div>
           ) : exploreQuestions.length === 0 ? (
             <div className="rounded-3xl bg-[#0A0A0F] border border-white/[0.08] p-8 text-center text-sm text-zinc-400">
@@ -885,23 +880,20 @@ export const QuestionsDashboard: React.FC<Props> = ({
                     type="button"
                     disabled={busy}
                     onClick={() => void handleStartExploreQuestion(qItem)}
-                    className="text-left rounded-[22px] bg-[#141418] hover:bg-white/[0.07] border border-white/[0.08] p-3.5 sm:p-4 flex flex-col justify-between gap-3 transition-colors cursor-pointer disabled:opacity-60"
+                    className="text-left rounded-[22px] bg-[#0A0A0F] hover:bg-white/[0.04] border border-white/[0.08] p-3.5 sm:p-4 flex flex-col justify-between gap-3 transition-colors cursor-pointer disabled:opacity-60"
                   >
                     <div className="space-y-2">
                       <div className="flex items-center justify-between gap-1.5">
-                        <span className="text-[10px] sm:text-[11px] font-medium text-[#8BB8FF] truncate">
+                        <span className="text-[10px] sm:text-[11px] font-medium text-accent-300 truncate">
                           {subTitle}
                         </span>
                         {qItem.intimacyLevel && (
-                          <span className="px-2 py-0.5 rounded-full bg-pink-500/15 text-[10px] font-medium text-pink-200 shrink-0">
+                          <span className="px-2 py-0.5 rounded-full bg-accent-500/15 text-[10px] font-medium text-accent-200 shrink-0">
                             {INTIMACY_LEVEL_META[qItem.intimacyLevel].label}
                           </span>
                         )}
                       </div>
-                      <p
-                        className="text-xs sm:text-sm font-bold text-white leading-snug line-clamp-3"
-                        style={{ fontFamily: 'Georgia, "Times New Roman", serif' }}
-                      >
+                      <p className="text-xs sm:text-sm font-semibold text-white leading-snug line-clamp-3 font-[family-name:var(--font-display)]">
                         {qItem.prompt}
                       </p>
                     </div>
@@ -957,10 +949,12 @@ export const QuestionsDashboard: React.FC<Props> = ({
         onOpenSettings={onOpenSettings}
       />
 
-      {/* Full-Screen Candle Card Stack Modal */}
+      {/* Swipeable Challenge / Deck Modal */}
       <QuestionSwipeDeckModal
         open={deckOpen}
         title={deckTitle}
+        mode={deckMode}
+        dailyQuota={overview?.dailyQuota}
         cards={activeModalDeck}
         initialKey={deckInitialKey}
         selfUserId={currentUserId}

@@ -253,6 +253,7 @@ export interface QuestionsOverviewDoc {
   dailyQuota: { used: number; limit: number; remaining: number };
   streak: QuestionStreakDoc;
   daily3: QuestionSessionDoc[];
+  challengePool: QuestionCatalogItem[];
   pendingFromPartner: QuestionSessionDoc[];
   exploreActive: QuestionSessionDoc[];
   recentCompleted: QuestionSessionDoc[];

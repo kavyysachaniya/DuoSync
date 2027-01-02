@@ -3124,8 +3124,8 @@ function describe(n: ApiNotification): {
     case 'question_daily_ready':
       return {
         icon: <MessageCircleQuestion className="h-5 w-5" />,
-        title: 'Today’s Daily 3 questions are ready',
-        body: p.promptPreview || 'Three new prompts picked for you two.',
+        title: 'Today’s Daily Challenge is ready',
+        body: p.promptPreview || 'Swipe through prompts & answer 3 together today.',
         tone: 'bg-accent-500/15 text-accent-300',
       };
     case 'question_expiring':

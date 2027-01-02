@@ -130,29 +130,19 @@ async function expireStaleSessionsForWorkspace(q: Sql, workspaceId: string): Pro
 }
 
 /**
- * Picks 1 question per Daily 3 slot using lightweight deterministic/rule-based balancing:
- * - Slot 1: Playful / Everyday / Memories
- * - Slot 2: Love & Romance / Soft-Romantic Intimacy
- * - Slot 3: Deep Talks / Future Together (with occasional surprise wildcard)
- * Avoids active sessions, respects cooldown_until, and favours under-explored categories.
+ * Builds an 18-card balanced Daily Challenge stack for today without forcing DB writes
+ * until a partner actually answers a question (saving Neon compute & letting partners skip freely).
  */
-async function allocateDaily3IfNeeded(q: Sql, workspaceId: string, todayIst: string): Promise<void> {
-  const existing = await q`
-    SELECT slot_number::int AS slot_number
-    FROM couple_question_sessions
-    WHERE workspace_id = ${workspaceId}
-      AND allocated_date_ist = ${todayIst}::date
-      AND source = 'daily'`;
-  if (existing.length >= DAILY_LIMIT) return;
-
-  const takenSlots = new Set(existing.map((r) => Number(r.slot_number)));
-
-  // Gather candidate active questions not currently open (available/partial) for this couple,
-  // annotated with couple exposure and per-collection completion counts for lightweight balancing.
+async function loadDailyChallengePool(
+  q: Sql,
+  workspaceId: string,
+  todayIst: string,
+  limit = 18
+): Promise<QuestionCatalogItem[]> {
   const [candidates, colCompletions] = await Promise.all([
     q`
-      SELECT qn.id, qn.collection_slug, qn.subcategory_slug, qn.question_type, qn.intimacy_level, qn.is_surprise_eligible,
-             exp.cooldown_until, exp.last_served_at
+      SELECT qn.id, qn.collection_slug, qn.subcategory_slug, qn.question_type, qn.intimacy_level,
+             qn.prompt, qn.is_surprise_eligible, exp.cooldown_until, exp.last_served_at
       FROM questions qn
       LEFT JOIN couple_question_exposure exp
         ON exp.workspace_id = ${workspaceId} AND exp.question_id = qn.id
@@ -171,95 +161,60 @@ async function allocateDaily3IfNeeded(q: Sql, workspaceId: string, todayIst: str
       GROUP BY qn.collection_slug`,
   ]);
 
-  if (candidates.length === 0) return;
-
+  if (candidates.length === 0) return [];
   const completedByCol = new Map<string, number>();
   for (const r of colCompletions) completedByCol.set(r.collection_slug as string, Number(r.completed_cnt ?? 0));
-
   const nowMs = Date.now();
-  const usedIdsToday = new Set<string>();
-  const usedCollectionsToday = new Set<string>();
 
-  // Pre-seed already allocated slots if partial allocation existed
-  if (existing.length > 0) {
-    const todaysRows = await q`
-      SELECT cs.question_id, qn.collection_slug
-      FROM couple_question_sessions cs
-      JOIN questions qn ON qn.id = cs.question_id
-      WHERE cs.workspace_id = ${workspaceId} AND cs.allocated_date_ist = ${todayIst}::date AND cs.source = 'daily'`;
-    for (const r of todaysRows) {
-      usedIdsToday.add(r.question_id as string);
-      usedCollectionsToday.add(r.collection_slug as string);
-    }
+  const ranked = candidates
+    .map((c) => {
+      const col = c.collection_slug as string;
+      const intimacy = c.intimacy_level as IntimacyLevel | null;
+      const hasExposure = Boolean(c.cooldown_until || c.last_served_at);
+      const cooldownOk = !c.cooldown_until || new Date(c.cooldown_until as string).getTime() <= nowMs;
+      const tier = !hasExposure ? 0 : cooldownOk ? 1 : 2;
+      const spicyOffset = intimacy === 'spicy' || intimacy === 'deep_intimacy' ? 18 : 0;
+      const compCount = completedByCol.get(col) ?? 0;
+      const hash = [...`${todayIst}:${workspaceId}:${c.id}`].reduce((a, ch) => (a * 33 + ch.charCodeAt(0)) >>> 0, 5381);
+      const score = tier * 1000 + spicyOffset + Math.min(compCount, 20) * 3 + (hash % 199) * 0.01;
+      return { row: c, score };
+    })
+    .sort((a, b) => a.score - b.score);
+
+  // Interleave evenly across collections so the 18-card challenge stack feels varied & balanced
+  const byCol = new Map<string, any[]>();
+  for (const item of ranked) {
+    const col = item.row.collection_slug as string;
+    const arr = byCol.get(col) ?? [];
+    arr.push(item.row);
+    byCol.set(col, arr);
   }
-
-  // Deterministic wildcard seed from workspaceId + todayIst (no randomness drift across races)
-  const daySeed = [...`${workspaceId}:${todayIst}`].reduce((acc, ch) => (acc * 31 + ch.charCodeAt(0)) >>> 0, 7);
-  const surpriseOnSlot3 = daySeed % 4 === 0; // ~25% occasional surprise on slot 3
-
-  const slotBuckets: Record<number, Set<string>> = {
-    1: new Set(['fun-playful', 'everyday-us', 'our-memories']),
-    2: new Set(['love-romance', 'intimacy-desire']),
-    3: new Set(['deep-talks', 'future-together']),
-  };
-
-  for (let slot = 1; slot <= DAILY_LIMIT; slot++) {
-    if (takenSlots.has(slot)) continue;
-    const preferredCols = slotBuckets[slot] ?? new Set(['deep-talks']);
-    const isWildcard = slot === 3 && surpriseOnSlot3;
-
-    const scored = candidates
-      .filter((c) => !usedIdsToday.has(c.id as string))
-      .map((c) => {
-        const col = c.collection_slug as string;
-        const intimacy = c.intimacy_level as IntimacyLevel | null;
-        const hasExposure = Boolean(c.cooldown_until || c.last_served_at);
-        const cooldownOk = !c.cooldown_until || new Date(c.cooldown_until as string).getTime() <= nowMs;
-        // Tier: 0 = never seen, 1 = cooldown expired, 2 = still on cooldown (last resort)
-        const tier = !hasExposure ? 0 : cooldownOk ? 1 : 2;
-        const colMatches = isWildcard
-          ? Boolean(c.is_surprise_eligible) && (col === 'intimacy-desire' || col === 'our-memories' || col === 'fun-playful')
-          : preferredCols.has(col);
-        // Keep Daily 3 Intimacy balanced: reserve spicy/deep_intimacy for Explore unless wildcard or bank thin
-        const safeDailyTonePenalty = intimacy === 'spicy' || intimacy === 'deep_intimacy' ? 35 : 0;
-        const repeatColPenalty = usedCollectionsToday.has(col) ? 50 : 0;
-        const compCount = completedByCol.get(col) ?? 0;
-        // Deterministic micro-jitter per workspace+date+questionId so order stays varied without external randomness
-        const hash = [...`${todayIst}:${workspaceId}:${c.id}`].reduce((a, ch) => (a * 33 + ch.charCodeAt(0)) >>> 0, 5381);
-        const score =
-          tier * 1000 +
-          (colMatches ? 0 : 120) +
-          safeDailyTonePenalty +
-          repeatColPenalty +
-          Math.min(compCount, 20) * 3 +
-          (hash % 97) * 0.01;
-        return { row: c, score };
-      })
-      .sort((a, b) => a.score - b.score);
-
-    const pick = scored[0]?.row;
-    if (!pick) break;
-
-    const inserted = await q`
-      INSERT INTO couple_question_sessions (
-        workspace_id, question_id, source, allocated_date_ist, slot_number, status
-      )
-      VALUES (${workspaceId}, ${pick.id}, 'daily', ${todayIst}::date, ${slot}, 'available')
-      ON CONFLICT DO NOTHING
-      RETURNING id`;
-
-    if (inserted[0]) {
-      usedIdsToday.add(pick.id as string);
-      usedCollectionsToday.add(pick.collection_slug as string);
-      await q`
-        INSERT INTO couple_question_exposure (workspace_id, question_id, last_served_at, cooldown_until, times_served)
-        VALUES (${workspaceId}, ${pick.id}, now(), now() + interval '14 days', 1)
-        ON CONFLICT (workspace_id, question_id) DO UPDATE SET
-          last_served_at = now(),
-          cooldown_until = GREATEST(couple_question_exposure.cooldown_until, now() + interval '14 days'),
-          times_served = couple_question_exposure.times_served + 1`;
+  const picked: QuestionCatalogItem[] = [];
+  const colKeys = Array.from(byCol.keys());
+  let round = 0;
+  while (picked.length < limit) {
+    let added = false;
+    for (const col of colKeys) {
+      const list = byCol.get(col);
+      if (!list || round >= list.length) continue;
+      const r = list[round];
+      picked.push({
+        id: r.id as string,
+        collectionSlug: r.collection_slug as string,
+        subcategorySlug: r.subcategory_slug as string,
+        questionType: r.question_type as QuestionType,
+        intimacyLevel: (r.intimacy_level as IntimacyLevel | null) ?? null,
+        prompt: r.prompt as string,
+        answeredCount: 0,
+        activeSessionId: null,
+      });
+      added = true;
+      if (picked.length >= limit) break;
     }
+    if (!added) break;
+    round++;
   }
+  return picked;
 }
 
 async function resolveMemberProfiles(q: Sql, workspaceId: string): Promise<Map<string, string>> {
@@ -718,96 +673,152 @@ questionsRouter.post(
   })
 );
 
-// ── 3. Questions Landing Overview (Lazy Daily 3 + Quota + Streak) ───────────
+questionsRouter.post(
+  '/challenge/start',
+  handler(async (req, res) => {
+    const userId = me(req);
+    await rateLimit(`q_challenge_start:${userId}`, 60, 600);
+    const { questionId } = parse(z.object({ questionId: z.string().trim().min(2).max(80) }), req.body);
+    const todayIst = istYmd(new Date());
+
+    const sessionId = await tx(async (q) => {
+      const m = await requireMembership(userId, null, q);
+      await expireStaleSessionsForWorkspace(q, m.workspaceId);
+
+      const [qn] = await q`SELECT id FROM questions WHERE id = ${questionId} AND active = true`;
+      if (!qn) throw new HttpError(404, 'Question not found.', 'not_found');
+
+      const [existing] = await q`
+        SELECT id FROM couple_question_sessions
+        WHERE workspace_id = ${m.workspaceId}
+          AND question_id = ${questionId}
+          AND status IN ('available', 'partial')
+        LIMIT 1`;
+      if (existing) return existing.id as string;
+
+      const [created] = await q`
+        INSERT INTO couple_question_sessions (
+          workspace_id, question_id, source, allocated_date_ist, slot_number, initiated_by, status
+        )
+        VALUES (${m.workspaceId}, ${questionId}, 'daily', ${todayIst}::date, NULL, ${userId}, 'available')
+        ON CONFLICT DO NOTHING
+        RETURNING id`;
+      if (created) {
+        await q`
+          INSERT INTO couple_question_exposure (workspace_id, question_id, last_served_at, cooldown_until, times_served)
+          VALUES (${m.workspaceId}, ${questionId}, now(), now() + interval '14 days', 1)
+          ON CONFLICT (workspace_id, question_id) DO UPDATE SET
+            last_served_at = now(),
+            times_served = couple_question_exposure.times_served + 1`;
+        return created.id as string;
+      }
+      const [fallback] = await q`
+        SELECT id FROM couple_question_sessions
+        WHERE workspace_id = ${m.workspaceId}
+          AND question_id = ${questionId}
+          AND status IN ('available', 'partial')
+        LIMIT 1`;
+      return fallback.id as string;
+    });
+
+    const m = await requireMembership(userId);
+    const row = await fetchSessionById(sql, sessionId, m.workspaceId);
+    const names = await resolveMemberProfiles(sql, m.workspaceId);
+    const [session] = await hydrateQuestionSessions(sql, row ? [row] : [], userId, names, true);
+    res.json({ session });
+  })
+);
+
+// ── 3. Daily Challenge Overview (Many Swipeable Cards + 3/Day Challenge Quota) ──
 questionsRouter.get(
   '/overview',
   handler(async (req, res) => {
     const userId = me(req);
     const todayIst = istYmd(new Date());
 
-    // Fast read check before opening a write tx so repeated refreshes don't burn Neon compute
     const m = await requireMembership(userId);
-    const [dailyCountRow, staleRow] = await Promise.all([
-      sql`
-        SELECT count(*)::int AS cnt FROM couple_question_sessions
-        WHERE workspace_id = ${m.workspaceId} AND allocated_date_ist = ${todayIst}::date AND source = 'daily'`,
-      sql`
-        SELECT 1 FROM couple_question_sessions
-        WHERE workspace_id = ${m.workspaceId} AND status = 'partial' AND expires_at < now()
-        LIMIT 1`,
-    ]);
+    const staleRow = await sql`
+      SELECT 1 FROM couple_question_sessions
+      WHERE workspace_id = ${m.workspaceId} AND status = 'partial' AND expires_at < now()
+      LIMIT 1`;
 
-    if (Number(dailyCountRow[0]?.cnt ?? 0) < DAILY_LIMIT || staleRow.length > 0) {
-      await tx(async (q) => {
-        await expireStaleSessionsForWorkspace(q, m.workspaceId);
-        await allocateDaily3IfNeeded(q, m.workspaceId, todayIst);
-      });
+    if (staleRow.length > 0) {
+      await tx((q) => expireStaleSessionsForWorkspace(q, m.workspaceId));
     }
 
-    const [{ bankVersion }, memberNames, usageRows, streak, dailyRows, pendingRows, exploreRows, completedRows] =
-      await Promise.all([
-        getBankVersionAndCounts(sql),
-        resolveMemberProfiles(sql, m.workspaceId),
-        sql`
-          SELECT answered_count::int AS cnt FROM daily_question_usage
-          WHERE workspace_id = ${m.workspaceId} AND user_id = ${userId} AND date_ist = ${todayIst}::date`,
-        loadStreakDoc(sql, m.workspaceId, todayIst),
-        sql`
-          SELECT cs.*, qn.prompt, qn.question_type, qn.collection_slug, qn.subcategory_slug, qn.intimacy_level,
-                 qc.title AS collection_title, qs.title AS subcategory_title
-          FROM couple_question_sessions cs
-          JOIN questions qn ON qn.id = cs.question_id
-          JOIN question_collections qc ON qc.slug = qn.collection_slug
-          JOIN question_subcategories qs ON qs.slug = qn.subcategory_slug
-          WHERE cs.workspace_id = ${m.workspaceId}
-            AND cs.source = 'daily'
-            AND cs.allocated_date_ist = ${todayIst}::date
-            AND cs.status <> 'expired'
-          ORDER BY cs.slot_number ASC`,
-        // Partner already answered and viewer has NOT yet answered (never shows completed ones!)
-        sql`
-          SELECT cs.*, qn.prompt, qn.question_type, qn.collection_slug, qn.subcategory_slug, qn.intimacy_level,
-                 qc.title AS collection_title, qs.title AS subcategory_title
-          FROM couple_question_sessions cs
-          JOIN questions qn ON qn.id = cs.question_id
-          JOIN question_collections qc ON qc.slug = qn.collection_slug
-          JOIN question_subcategories qs ON qs.slug = qn.subcategory_slug
-          WHERE cs.workspace_id = ${m.workspaceId}
-            AND cs.status = 'partial'
-            AND cs.first_answered_by IS NOT NULL
-            AND cs.first_answered_by <> ${userId}
-          ORDER BY cs.first_answered_at DESC
-          LIMIT 25`,
-        // Active Explore sessions or prior-day pending sessions viewer has NOT finished yet
-        sql`
-          SELECT cs.*, qn.prompt, qn.question_type, qn.collection_slug, qn.subcategory_slug, qn.intimacy_level,
-                 qc.title AS collection_title, qs.title AS subcategory_title
-          FROM couple_question_sessions cs
-          JOIN questions qn ON qn.id = cs.question_id
-          JOIN question_collections qc ON qc.slug = qn.collection_slug
-          JOIN question_subcategories qs ON qs.slug = qn.subcategory_slug
-          WHERE cs.workspace_id = ${m.workspaceId}
-            AND cs.status IN ('available', 'partial')
-            AND (cs.source = 'explore' OR (cs.source = 'daily' AND cs.allocated_date_ist < ${todayIst}::date))
-          ORDER BY cs.updated_at DESC
-          LIMIT 20`,
-        sql`
-          SELECT cs.*, qn.prompt, qn.question_type, qn.collection_slug, qn.subcategory_slug, qn.intimacy_level,
-                 qc.title AS collection_title, qs.title AS subcategory_title
-          FROM couple_question_sessions cs
-          JOIN questions qn ON qn.id = cs.question_id
-          JOIN question_collections qc ON qc.slug = qn.collection_slug
-          JOIN question_subcategories qs ON qs.slug = qn.subcategory_slug
-          WHERE cs.workspace_id = ${m.workspaceId}
-            AND cs.status = 'completed'
-          ORDER BY cs.completed_at DESC
-          LIMIT 8`,
-      ]);
+    const [
+      { bankVersion },
+      memberNames,
+      usageRows,
+      streak,
+      challengePool,
+      dailyRows,
+      pendingRows,
+      exploreRows,
+      completedRows,
+    ] = await Promise.all([
+      getBankVersionAndCounts(sql),
+      resolveMemberProfiles(sql, m.workspaceId),
+      sql`
+        SELECT answered_count::int AS cnt FROM daily_question_usage
+        WHERE workspace_id = ${m.workspaceId} AND user_id = ${userId} AND date_ist = ${todayIst}::date`,
+      loadStreakDoc(sql, m.workspaceId, todayIst),
+      loadDailyChallengePool(sql, m.workspaceId, todayIst, 18),
+      sql`
+        SELECT cs.*, qn.prompt, qn.question_type, qn.collection_slug, qn.subcategory_slug, qn.intimacy_level,
+               qc.title AS collection_title, qs.title AS subcategory_title
+        FROM couple_question_sessions cs
+        JOIN questions qn ON qn.id = cs.question_id
+        JOIN question_collections qc ON qc.slug = qn.collection_slug
+        JOIN question_subcategories qs ON qs.slug = qn.subcategory_slug
+        WHERE cs.workspace_id = ${m.workspaceId}
+          AND cs.source = 'daily'
+          AND cs.allocated_date_ist = ${todayIst}::date
+          AND cs.status IN ('available', 'partial')
+        ORDER BY cs.created_at ASC`,
+      // Partner already answered and viewer has NOT yet answered (shown first in Challenge!)
+      sql`
+        SELECT cs.*, qn.prompt, qn.question_type, qn.collection_slug, qn.subcategory_slug, qn.intimacy_level,
+               qc.title AS collection_title, qs.title AS subcategory_title
+        FROM couple_question_sessions cs
+        JOIN questions qn ON qn.id = cs.question_id
+        JOIN question_collections qc ON qc.slug = qn.collection_slug
+        JOIN question_subcategories qs ON qs.slug = qn.subcategory_slug
+        WHERE cs.workspace_id = ${m.workspaceId}
+          AND cs.status = 'partial'
+          AND cs.first_answered_by IS NOT NULL
+          AND cs.first_answered_by <> ${userId}
+        ORDER BY cs.first_answered_at DESC
+        LIMIT 25`,
+      // Active Explore sessions or prior-day carryover sessions
+      sql`
+        SELECT cs.*, qn.prompt, qn.question_type, qn.collection_slug, qn.subcategory_slug, qn.intimacy_level,
+               qc.title AS collection_title, qs.title AS subcategory_title
+        FROM couple_question_sessions cs
+        JOIN questions qn ON qn.id = cs.question_id
+        JOIN question_collections qc ON qc.slug = qn.collection_slug
+        JOIN question_subcategories qs ON qs.slug = qn.subcategory_slug
+        WHERE cs.workspace_id = ${m.workspaceId}
+          AND cs.status IN ('available', 'partial')
+          AND (cs.source = 'explore' OR (cs.source = 'daily' AND cs.allocated_date_ist < ${todayIst}::date))
+        ORDER BY cs.updated_at DESC
+        LIMIT 20`,
+      sql`
+        SELECT cs.*, qn.prompt, qn.question_type, qn.collection_slug, qn.subcategory_slug, qn.intimacy_level,
+               qc.title AS collection_title, qs.title AS subcategory_title
+        FROM couple_question_sessions cs
+        JOIN questions qn ON qn.id = cs.question_id
+        JOIN question_collections qc ON qc.slug = qn.collection_slug
+        JOIN question_subcategories qs ON qs.slug = qn.subcategory_slug
+        WHERE cs.workspace_id = ${m.workspaceId}
+          AND cs.status = 'completed'
+        ORDER BY cs.completed_at DESC
+        LIMIT 8`,
+    ]);
 
-    // Filter out completed items cleanly from Daily 3 active list (Prompt rule: completed items vanish from active queue)
     const activeDailyRows = dailyRows.filter((r) => r.status !== 'completed');
 
-    // Batch-hydrate all returned sessions with privacy guard (overview NEVER reveals partner's partial answer text)
+    // Batch-hydrate with privacy guard (overview NEVER leaks partner's partial answer text)
     const allRows = [...activeDailyRows, ...pendingRows, ...exploreRows, ...completedRows];
     const uniqueById = Array.from(new Map(allRows.map((r) => [r.id as string, r])).values());
     const hydrated = await hydrateQuestionSessions(sql, uniqueById, userId, memberNames, false);
@@ -819,12 +830,14 @@ questionsRouter.get(
       dailyQuota: { used, limit: DAILY_LIMIT, remaining: Math.max(0, DAILY_LIMIT - used) },
       streak,
       daily3: activeDailyRows.map((r) => byId.get(r.id as string)!).filter(Boolean),
+      challengePool,
       pendingFromPartner: pendingRows.map((r) => byId.get(r.id as string)!).filter(Boolean),
       exploreActive: exploreRows
         .filter((r) => r.first_answered_by === null || r.first_answered_by === userId)
         .map((r) => byId.get(r.id as string)!)
         .filter(Boolean),
-      recentCompleted: completedRows.map((r) => byId.get(r.id as string)!).filter(Boolean),
+      recentCompleted: completedRows.map((r) => byId.get(r.id as string)!)
+        .filter(Boolean),
       bankVersion,
     };
 
@@ -1003,7 +1016,7 @@ async function handleAnswerMutation(req: Request, mode: 'create' | 'edit') {
         if (!quotaUpdated[0]) {
           throw new HttpError(
             429,
-            'You have answered all 3 of today’s Daily 3 questions. Explore collections or wait for 12:00 AM IST.',
+            'You’ve completed today’s 3-answer Daily Challenge. Play any themed deck or wait for 12:00 AM IST.',
             'daily_quota_reached'
           );
         }

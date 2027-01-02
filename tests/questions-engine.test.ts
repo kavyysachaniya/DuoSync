@@ -105,26 +105,34 @@ describe('Questions & Connection v5.0.0 Engine', () => {
     }
   });
 
-  it('allocates exactly 3 Daily 3 questions without race duplicates and reveals answers asynchronously with edit locks', async () => {
+  it('provides a multi-question Daily Challenge pool with race-free start and reveals answers asynchronously with edit locks', async () => {
     const { a, b } = await pairedCouple(
       srv.base,
       { email: 'qdaily-a@example.com', name: 'Kavy', gender: 'male' },
       { email: 'qdaily-b@example.com', name: 'Sneha', gender: 'female' }
     );
 
-    // Concurrent Daily 3 allocation test
+    // Concurrent Daily Challenge overview loads & race-free challenge start
     const [o1, o2] = await Promise.all([a.get('/api/questions/overview'), b.get('/api/questions/overview')]);
     assert.equal(o1.status, 200);
     assert.equal(o2.status, 200);
-    assert.equal(o1.body.overview.daily3.length, 3);
-    assert.equal(o2.body.overview.daily3.length, 3);
-
-    const ids1 = o1.body.overview.daily3.map((s: any) => s.id).sort();
-    const ids2 = o2.body.overview.daily3.map((s: any) => s.id).sort();
-    assert.deepEqual(ids1, ids2);
+    assert.ok(o1.body.overview.challengePool.length >= 15, 'Should return many balanced prompts for Daily Challenge');
+    assert.deepEqual(
+      o1.body.overview.challengePool.map((q: any) => q.id),
+      o2.body.overview.challengePool.map((q: any) => q.id)
+    );
     assert.equal(o1.body.overview.dailyQuota.remaining, 3);
 
-    // Pick a text question (or start an Explore text question if none is text — ensure we have one of each)
+    const firstQId = o1.body.overview.challengePool[0].id;
+    const [startA, startB] = await Promise.all([
+      a.post('/api/questions/challenge/start', { questionId: firstQId }),
+      b.post('/api/questions/challenge/start', { questionId: firstQId }),
+    ]);
+    assert.equal(startA.status, 200);
+    assert.equal(startB.status, 200);
+    assert.equal(startA.body.session.id, startB.body.session.id);
+
+    // Pick a text question to exercise reveal + edit lock + completion
     const exploreText = await a.get('/api/questions/explore?questionType=text&collection=love-romance');
     const sessionRes = await a.post('/api/questions/explore/start', { questionId: exploreText.body.questions[0].id });
     assert.equal(sessionRes.status, 200);
@@ -171,7 +179,7 @@ describe('Questions & Connection v5.0.0 Engine', () => {
     assert.equal(hist.body.sessions[0].id, sid);
   });
 
-  it('enforces 3/day Daily 3 quota independently while keeping Explore and prior-day carryovers quota-free', async () => {
+  it('enforces 3/day Daily Challenge quota independently across many questions while keeping Explore and carryovers quota-free', async () => {
     const { a, b } = await pairedCouple(
       srv.base,
       { email: 'quota-a@example.com', name: 'Aarav', gender: 'male' },
@@ -179,14 +187,12 @@ describe('Questions & Connection v5.0.0 Engine', () => {
     );
 
     const overA = await a.get('/api/questions/overview');
-    const dailySessions = overA.body.overview.daily3;
-    assert.equal(dailySessions.length, 3);
+    const pool = overA.body.overview.challengePool;
+    assert.ok(pool.length >= 15);
 
-    // Answer all 3 daily questions cleanly (matching their questionType)
     const meA = await a.get('/api/auth/me');
     const partnerAUserId = meA.body.me.user.id as string;
 
-    // Seed a Drive photo buffer in case one of Daily 3 is a photo prompt
     const fakeId = 'qdrv-seed-photo';
     driveFiles.set(fakeId, {
       id: fakeId,
@@ -196,7 +202,6 @@ describe('Questions & Connection v5.0.0 Engine', () => {
       trashed: false,
       body: solidPng(1, 1, [244, 160, 193]),
     });
-    // Connect Drive cleanly in DB for this workspace
     const wsRow = await srv.pg.query<{ workspace_id: string }>(
       `SELECT workspace_id FROM workspace_members WHERE user_id = $1`,
       [partnerAUserId]
@@ -214,7 +219,12 @@ describe('Questions & Connection v5.0.0 Engine', () => {
       [encryptRefreshToken('rt-quota'), wsId]
     );
 
-    for (const s of dailySessions) {
+    // Pick 3 chosen prompts from the larger pool and answer them inside Daily Challenge
+    const pickedThree = pool.slice(0, 3);
+    for (const qItem of pickedThree) {
+      const started = await a.post('/api/questions/challenge/start', { questionId: qItem.id });
+      assert.equal(started.status, 200);
+      const s = started.body.session;
       const payload =
         s.questionType === 'wml'
           ? { selectedPartnerId: partnerAUserId, answerText: 'Definitely me' }
@@ -224,6 +234,19 @@ describe('Questions & Connection v5.0.0 Engine', () => {
       const r = await a.post(`/api/questions/sessions/${s.id}/answer`, payload);
       assert.equal(r.status, 200);
     }
+
+    // 4th Daily Challenge answer hits 429 limit
+    const fourthStart = await a.post('/api/questions/challenge/start', { questionId: pool[3].id });
+    assert.equal(fourthStart.status, 200);
+    const s4 = fourthStart.body.session;
+    const fourthRes = await a.post(`/api/questions/sessions/${s4.id}/answer`, {
+      ...(s4.questionType === 'wml'
+        ? { selectedPartnerId: partnerAUserId }
+        : s4.questionType === 'photo'
+          ? { driveFileId: fakeId, fileName: 'daily.png', mimeType: 'image/png', byteSize: 67 }
+          : { answerText: 'Fourth attempt' }),
+    });
+    assert.equal(fourthRes.status, 429);
 
     const afterA = await a.get('/api/questions/overview');
     assert.equal(afterA.body.overview.dailyQuota.used, 3);

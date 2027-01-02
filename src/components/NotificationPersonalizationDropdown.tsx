@@ -533,7 +533,7 @@ export const NotificationPersonalizationDropdown: React.FC<Props> = ({
                     <span className="flex items-center gap-2.5 min-w-0">
                       <MessageCircleQuestion className="w-4 h-4 text-accent-400 shrink-0" />
                       <span className="min-w-0">
-                        <span className="block text-xs font-medium text-white">Questions &amp; Daily 3 Alerts</span>
+                        <span className="block text-xs font-medium text-white">Us &amp; Daily Challenge</span>
                         <span className="block text-[11px] text-zinc-400">Partner replies &amp; expiry reminders</span>
                       </span>
                     </span>

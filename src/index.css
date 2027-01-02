@@ -68,6 +68,12 @@
     --font-mono: 'Lora', Georgia, serif;
     --display-tracking: -0.01em;
   }
+  :root[data-font='candle'] {
+    --font-display: 'Fraunces', Georgia, serif;
+    --font-sans: 'Fraunces', 'DM Sans', Georgia, serif;
+    --font-mono: 'JetBrains Mono', monospace;
+    --display-tracking: -0.02em;
+  }
 
   html {
     font-family: var(--font-sans);

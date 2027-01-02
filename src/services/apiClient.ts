@@ -1145,6 +1145,8 @@ export const api = {
     },
     startExplore: (questionId: string) =>
       request<{ session: QuestionSessionDoc }>('POST', '/api/questions/explore/start', { questionId }),
+    startChallenge: (questionId: string) =>
+      request<{ session: QuestionSessionDoc }>('POST', '/api/questions/challenge/start', { questionId }),
     overview: () => request<{ overview: QuestionsOverviewDoc }>('GET', '/api/questions/overview'),
     getSession: (sessionId: string) =>
       request<{ session: QuestionSessionDoc }>('GET', `/api/questions/sessions/${sessionId}`),

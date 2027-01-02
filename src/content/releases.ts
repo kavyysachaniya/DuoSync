@@ -8,6 +8,15 @@ export interface ReleaseHighlight {
 
 export const RELEASE_HIGHLIGHTS: ReleaseHighlight[] = [
   {
+    version: '5.0.3',
+    title: 'Daily Challenge Pool, Fixed Swipe Physics & Warm Serif Font',
+    changes: [
+      'Replaced the fixed Daily 3 queue with a multi-card Start Daily Challenge stack (18+ balanced prompts where answering any 3 fulfills your daily goal and partner-answered cards appear first).',
+      'Fixed card swipe physics with isolated per-card MotionValues so dismissed cards animate cleanly off-screen without freezing or pulling half-cut off the edge.',
+      'Switched the entire Us module and card stack back to DuoSync’s dark surfaces and adaptive pink/blue accents, and added Warm Serif (Fraunces) as an optional font while keeping each user’s selected font by default.',
+    ],
+  },
+  {
     version: '5.0.2',
     title: 'Candle-Style Us Decks & Jewel-Toned Swipe Cards',
     changes: [

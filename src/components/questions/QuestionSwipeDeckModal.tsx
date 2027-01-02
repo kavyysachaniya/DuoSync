@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { AnimatePresence, motion, useMotionValue, useTransform, type PanInfo } from 'motion/react';
+import { AnimatePresence, animate, motion, useMotionValue, useTransform, type PanInfo } from 'motion/react';
 import {
   Camera,
   Check,
@@ -37,41 +37,6 @@ export interface DeckCardItem {
   sourceBadge: string;
 }
 
-export interface CandlePalette {
-  cardBg: string;
-  stageBg: string;
-  badgeText: string;
-}
-
-export function getCandlePalette(slug: string, intimacyLabel?: string | null): CandlePalette {
-  if (slug === 'intimacy-desire') {
-    if (intimacyLabel === 'Spicy') {
-      return { cardBg: 'bg-[#7A182B]', stageBg: 'bg-[#17060A]', badgeText: 'Hot & Spicy' };
-    }
-    if (intimacyLabel === 'Deep Intimacy') {
-      return { cardBg: 'bg-[#9E175E]', stageBg: 'bg-[#180511]', badgeText: 'Deep Intimacy' };
-    }
-    if (intimacyLabel === 'Romantic') {
-      return { cardBg: 'bg-[#B81D66]', stageBg: 'bg-[#1A0611]', badgeText: 'Romantic' };
-    }
-    return { cardBg: 'bg-[#8E1572]', stageBg: 'bg-[#150513]', badgeText: 'Soft Intimacy' };
-  }
-  switch (slug) {
-    case 'love-romance':
-      return { cardBg: 'bg-[#DF247C]', stageBg: 'bg-[#1B0511]', badgeText: 'Love & Romance' };
-    case 'deep-talks':
-      return { cardBg: 'bg-[#117A54]', stageBg: 'bg-[#051811]', badgeText: 'Deep Talks' };
-    case 'fun-playful':
-      return { cardBg: 'bg-[#6F16A8]', stageBg: 'bg-[#12061D]', badgeText: 'Fun' };
-    case 'our-memories':
-      return { cardBg: 'bg-[#1E4B80]', stageBg: 'bg-[#07111E]', badgeText: 'Our Memories' };
-    case 'future-together':
-      return { cardBg: 'bg-[#E26A1B]', stageBg: 'bg-[#190B04]', badgeText: 'Future Together' };
-    default:
-      return { cardBg: 'bg-[#0F767E]', stageBg: 'bg-[#051518]', badgeText: 'Everyday Us' };
-  }
-}
-
 interface PendingPhoto {
   driveFileId: string;
   fileName: string;
@@ -86,6 +51,8 @@ interface PendingPhoto {
 interface Props {
   open: boolean;
   title?: string;
+  mode?: 'challenge' | 'explore';
+  dailyQuota?: { used: number; limit: number; remaining: number };
   cards: DeckCardItem[];
   initialKey?: string | null;
   selfUserId: string;
@@ -103,12 +70,194 @@ interface Props {
   onOpenSettings: () => void;
 }
 
-const SWIPE_THRESHOLD = 90;
-const VELOCITY_THRESHOLD = 480;
+const SWIPE_THRESHOLD = 85;
+const VELOCITY_THRESHOLD = 420;
+
+interface StackCardProps {
+  card: DeckCardItem;
+  stackPos: number; // 0 = front, 1 = second, 2 = third
+  isFront: boolean;
+  canDrag: boolean;
+  reduced: boolean;
+  selfName: string;
+  hydratedSession: QuestionSessionDoc | null;
+  loadingCardSession: boolean;
+  onDismiss: (dir: -1 | 1) => void;
+}
+
+const SwipeStackCard: React.FC<StackCardProps> = ({
+  card,
+  stackPos,
+  isFront,
+  canDrag,
+  reduced,
+  selfName,
+  hydratedSession,
+  loadingCardSession,
+  onDismiss,
+}) => {
+  // Isolated MotionValue per card so outgoing exit animations NEVER collide with incoming card state
+  const x = useMotionValue(0);
+  const rotate = useTransform(x, [-220, 0, 220], [-9, 0, 9]);
+  const skipOpacity = useTransform(x, [-100, -28, 28, 100], [1, 0, 0, 1]);
+
+  useEffect(() => {
+    if (!isFront) x.set(0);
+  }, [isFront, x]);
+
+  const handleDragEnd = (_e: MouseEvent | TouchEvent | PointerEvent, info: PanInfo) => {
+    if (!isFront || !canDrag) return;
+    const hitOffset = Math.abs(info.offset.x) > SWIPE_THRESHOLD;
+    const hitVelocity = Math.abs(info.velocity.x) > VELOCITY_THRESHOLD;
+    if (hitOffset || hitVelocity) {
+      const dir: -1 | 1 = info.offset.x !== 0 ? (info.offset.x > 0 ? 1 : -1) : info.velocity.x > 0 ? 1 : -1;
+      onDismiss(dir);
+    } else {
+      animate(x, 0, { type: 'spring', stiffness: 440, damping: 32 });
+    }
+  };
+
+  const partnerAnswer = isFront ? hydratedSession?.partnerAnswer ?? null : null;
+  const myAnswer = isFront ? hydratedSession?.myAnswer ?? null : null;
+
+  const targetScale = stackPos === 0 ? 1 : stackPos === 1 ? 0.95 : 0.9;
+  const targetY = stackPos === 0 ? 0 : stackPos === 1 ? 12 : 24;
+  const targetOpacity = stackPos === 0 ? 1 : stackPos === 1 ? 0.72 : 0.42;
+
+  return (
+    <motion.div
+      drag={canDrag && !reduced ? 'x' : false}
+      dragMomentum={false}
+      onDragEnd={handleDragEnd}
+      onPointerCancel={() => {
+        if (isFront) animate(x, 0, { type: 'spring', stiffness: 440, damping: 32 });
+      }}
+      variants={{
+        exit: (dir: -1 | 1) =>
+          reduced
+            ? { opacity: 0, transition: { duration: 0.14 } }
+            : {
+                x: (dir || 1) * 420,
+                rotate: (dir || 1) * 14,
+                opacity: 0,
+                transition: { duration: 0.24, ease: [0.22, 1, 0.36, 1] },
+              },
+      }}
+      initial={reduced ? { opacity: 0 } : { scale: 0.92, y: 18, opacity: 0 }}
+      animate={{
+        scale: targetScale,
+        y: targetY,
+        opacity: targetOpacity,
+      }}
+      exit="exit"
+      transition={{ type: 'spring', stiffness: 360, damping: 30 }}
+      style={{
+        x,
+        rotate,
+        zIndex: 10 - stackPos,
+        touchAction: canDrag ? 'none' : 'pan-y',
+      }}
+      className={`absolute inset-0 rounded-[28px] bg-[#0D0D14] border border-white/[0.11] shadow-2xl shadow-black/80 overflow-hidden flex flex-col justify-between p-6 sm:p-7 select-none ${
+        isFront ? 'cursor-grab active:cursor-grabbing' : 'pointer-events-none'
+      }`}
+    >
+      {/* Subtle DuoSync edge sheen */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-x-0 top-0 h-28 bg-gradient-to-b from-white/[0.04] to-transparent"
+      />
+
+      {/* Live IGNORE badge while swiping left or right */}
+      {isFront && (
+        <motion.div
+          style={{ opacity: skipOpacity }}
+          className="pointer-events-none absolute top-5 right-5 z-20 px-3 py-1 rounded-full bg-black/85 border border-white/25 text-[11px] font-bold tracking-wider uppercase text-zinc-200"
+        >
+          Skip
+        </motion.div>
+      )}
+
+      {/* Main Prompt & Reveal Area */}
+      <div className="relative z-10 flex-1 min-h-0 overflow-y-auto no-scrollbar space-y-4">
+        <div className="flex items-center justify-between gap-2">
+          <span className="px-2.5 py-0.5 rounded-full bg-white/[0.06] border border-white/[0.08] text-[11px] font-medium text-zinc-300">
+            {card.collectionTitle}
+          </span>
+          {card.intimacyLabel && (
+            <span className="px-2.5 py-0.5 rounded-full bg-accent-500/15 border border-accent-500/30 text-[11px] font-semibold text-accent-300">
+              {card.intimacyLabel}
+            </span>
+          )}
+        </div>
+
+        <h2 className="text-[22px] sm:text-[26px] font-bold leading-[1.24] tracking-[-0.018em] text-white font-[family-name:var(--font-display)] text-pretty">
+          {card.prompt}
+        </h2>
+
+        {isFront && loadingCardSession && (
+          <div className="flex items-center gap-2 text-xs text-zinc-400">
+            <Loader2 className="w-3.5 h-3.5 animate-spin text-accent-400" />
+            <span>Syncing…</span>
+          </div>
+        )}
+
+        {partnerAnswer && (
+          <div className="rounded-2xl bg-accent-500/[0.09] border border-accent-500/30 p-3.5 space-y-2">
+            <span className="text-[11px] font-semibold text-accent-300 block">
+              {partnerAnswer.userName} answered ❤️
+            </span>
+            {partnerAnswer.selectedPartnerName && (
+              <p className="text-sm font-semibold text-white">Picked {partnerAnswer.selectedPartnerName}</p>
+            )}
+            {partnerAnswer.hasPhoto && (
+              <QuestionPhotoImg
+                answerId={partnerAnswer.id}
+                thumbnailUrl={partnerAnswer.thumbnailUrl}
+                className="w-full max-h-36 object-cover rounded-xl"
+              />
+            )}
+            {partnerAnswer.answerText && (
+              <p className="text-sm text-zinc-100 leading-snug whitespace-pre-wrap">
+                {partnerAnswer.answerText}
+              </p>
+            )}
+          </div>
+        )}
+
+        {myAnswer && (
+          <div className="rounded-2xl bg-white/[0.04] border border-white/[0.09] p-3 space-y-1.5">
+            <span className="text-[11px] font-semibold text-zinc-400 block">{selfName} (You)</span>
+            {myAnswer.selectedPartnerName && (
+              <p className="text-sm font-semibold text-white">Picked {myAnswer.selectedPartnerName}</p>
+            )}
+            {myAnswer.hasPhoto && (
+              <QuestionPhotoImg
+                answerId={myAnswer.id}
+                thumbnailUrl={myAnswer.thumbnailUrl}
+                className="w-full max-h-32 object-cover rounded-xl"
+              />
+            )}
+            {myAnswer.answerText && (
+              <p className="text-sm text-zinc-200 whitespace-pre-wrap">{myAnswer.answerText}</p>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* Bottom Subcategory Footer */}
+      <div className="relative z-10 flex items-center justify-between gap-2 pt-3 border-t border-white/[0.06]">
+        <span className="text-xs font-medium text-zinc-400">{card.subcategoryTitle}</span>
+        <span className="text-[11px] text-zinc-500">{card.sourceBadge}</span>
+      </div>
+    </motion.div>
+  );
+};
 
 export const QuestionSwipeDeckModal: React.FC<Props> = ({
   open,
-  title = 'Question Deck',
+  title = 'Daily Challenge',
+  mode = 'challenge',
+  dailyQuota,
   cards,
   initialKey = null,
   selfUserId,
@@ -149,11 +298,6 @@ export const QuestionSwipeDeckModal: React.FC<Props> = ({
   const cameraRef = useRef<HTMLInputElement>(null);
   const abortRef = useRef<AbortController | null>(null);
 
-  const dragX = useMotionValue(0);
-  const rotate = useTransform(dragX, [-220, 0, 220], [-10, 0, 10]);
-  const ignoreOpacity = useTransform(dragX, [-110, -35, 35, 110], [1, 0, 0, 1]);
-  const backScale = useTransform(dragX, [-180, 0, 180], [1, 0.95, 1]);
-
   useEffect(() => {
     if (!open) {
       abortRef.current?.abort();
@@ -165,7 +309,6 @@ export const QuestionSwipeDeckModal: React.FC<Props> = ({
       setUploadError(null);
       if (uploadedPhoto?.previewUrl) URL.revokeObjectURL(uploadedPhoto.previewUrl);
       setUploadedPhoto(null);
-      dragX.set(0);
       return;
     }
     setDeck(cards);
@@ -173,18 +316,15 @@ export const QuestionSwipeDeckModal: React.FC<Props> = ({
     setIdx(startIdx);
     setSkippedStack([]);
     setInputFocused(false);
-    dragX.set(0);
   }, [open, initialKey]);
 
   const currentCard = deck[idx] ?? null;
-  const nextCard = deck[idx + 1] ?? null;
 
   useEffect(() => {
     if (!open || !currentCard) {
       setHydratedSession(null);
       return;
     }
-    dragX.set(0);
     setInputFocused(false);
     setUploadError(null);
     setUploadProgress(null);
@@ -233,21 +373,12 @@ export const QuestionSwipeDeckModal: React.FC<Props> = ({
     return () => window.removeEventListener('keydown', onKey);
   }, [open, onClose]);
 
-  const performIgnore = (direction: -1 | 1 = -1) => {
+  const performDismiss = (direction: -1 | 1) => {
     if (!currentCard || submitting) return;
     setExitDir(direction);
     setSkippedStack((prev) => [...prev, { card: currentCard, index: idx }]);
     onIgnoreCard(currentCard.key);
     setIdx((i) => i + 1);
-  };
-
-  const handleDragEnd = (_e: MouseEvent | TouchEvent | PointerEvent, info: PanInfo) => {
-    if (inputFocused) return;
-    const offset = info.offset.x;
-    const velocity = info.velocity.x;
-    if (Math.abs(offset) > SWIPE_THRESHOLD || Math.abs(velocity) > VELOCITY_THRESHOLD) {
-      performIgnore(offset >= 0 ? 1 : -1);
-    }
   };
 
   const handleUndo = () => {
@@ -262,7 +393,10 @@ export const QuestionSwipeDeckModal: React.FC<Props> = ({
     if (hydratedSession) return hydratedSession;
     if (currentCard?.session) return currentCard.session;
     if (currentCard?.catalog) {
-      const res = await api.questions.startExplore(currentCard.catalog.id);
+      const res =
+        mode === 'challenge'
+          ? await api.questions.startChallenge(currentCard.catalog.id)
+          : await api.questions.startExplore(currentCard.catalog.id);
       setHydratedSession(res.session);
       setDeck((prev) =>
         prev.map((c, i) => (i === idx ? { ...c, kind: 'session', session: res.session } : c))
@@ -374,15 +508,12 @@ export const QuestionSwipeDeckModal: React.FC<Props> = ({
     }
   };
 
-  const partnerAnswer = hydratedSession?.partnerAnswer ?? null;
   const myAnswer = hydratedSession?.myAnswer ?? null;
   const isCompleted = hydratedSession?.status === 'completed';
-  const palette = currentCard
-    ? getCandlePalette(currentCard.collectionSlug, currentCard.intimacyLabel)
-    : { cardBg: 'bg-[#1E4B80]', stageBg: 'bg-[#07111E]', badgeText: title };
-  const nextPalette = nextCard
-    ? getCandlePalette(nextCard.collectionSlug, nextCard.intimacyLabel)
-    : null;
+  const visibleStack = deck.slice(idx, idx + 3);
+  const stackRenderOrder = visibleStack
+    .map((card, i) => ({ card, stackPos: i }))
+    .reverse();
 
   if (typeof document === 'undefined') return null;
 
@@ -391,7 +522,7 @@ export const QuestionSwipeDeckModal: React.FC<Props> = ({
       {open && (
         <motion.div
           key="question-swipe-deck-modal"
-          className={`fixed inset-0 z-[72] flex flex-col transition-colors duration-300 ${palette.stageBg}`}
+          className="fixed inset-0 z-[72] flex flex-col bg-black/95 backdrop-blur-md overflow-hidden"
           style={{
             paddingTop: 'env(safe-area-inset-top, 0px)',
             paddingBottom: 'env(safe-area-inset-bottom, 0px)',
@@ -404,42 +535,53 @@ export const QuestionSwipeDeckModal: React.FC<Props> = ({
           aria-modal="true"
           aria-label={title}
         >
-          {/* Minimal Candle Top Bar: Close (left), Undo (right) */}
+          {/* Header Bar */}
           <div className="shrink-0 h-14 px-4 flex items-center justify-between gap-3">
             <button
               type="button"
               onClick={onClose}
               aria-label="Close cards"
-              className="w-10 h-10 -ml-1 rounded-full flex items-center justify-center text-white/90 hover:bg-white/10 transition-colors cursor-pointer"
+              className="w-10 h-10 -ml-1 rounded-full flex items-center justify-center text-zinc-200 hover:bg-white/10 transition-colors cursor-pointer"
             >
               <X className="w-5 h-5" />
             </button>
 
-            <span className="text-xs font-medium text-white/60">
-              {currentCard ? `${idx + 1} / ${deck.length}` : ''}
-            </span>
+            <div className="text-center min-w-0">
+              <p className="text-xs font-semibold text-white truncate">{title}</p>
+              {mode === 'challenge' && dailyQuota ? (
+                <p className="text-[11px] text-accent-300 font-medium">
+                  {dailyQuota.used} / {dailyQuota.limit} answered today
+                </p>
+              ) : (
+                <p className="text-[11px] text-zinc-400">
+                  {currentCard ? `${idx + 1} of ${deck.length}` : 'Complete'}
+                </p>
+              )}
+            </div>
 
             <button
               type="button"
               onClick={handleUndo}
               disabled={skippedStack.length === 0}
               aria-label="Undo last skip"
-              title="Bring back ignored card"
-              className="w-10 h-10 -mr-1 rounded-full flex items-center justify-center text-white/90 hover:bg-white/10 disabled:opacity-30 transition-colors cursor-pointer disabled:cursor-default"
+              title="Bring back skipped card"
+              className="w-10 h-10 -mr-1 rounded-full flex items-center justify-center text-zinc-200 hover:bg-white/10 disabled:opacity-30 transition-colors cursor-pointer disabled:cursor-default"
             >
               <RotateCcw className="w-5 h-5" />
             </button>
           </div>
 
-          {/* Centered Tall Jewel-Toned Candle Card */}
-          <div className="flex-1 min-h-0 flex flex-col items-center justify-center px-5 pb-2">
+          {/* Center Fixed-Height Layered Card Stack (prevents pulled/cut card glitches) */}
+          <div className="flex-1 min-h-0 flex flex-col items-center justify-center px-5 py-2">
             {!currentCard ? (
-              <div className="w-full max-w-[360px] rounded-[28px] bg-white/[0.06] border border-white/10 p-8 text-center space-y-4">
-                <Sparkles className="w-8 h-8 text-[#8BB8FF] mx-auto" />
+              <div className="w-full max-w-[356px] rounded-[28px] bg-[#0D0D14] border border-white/[0.1] p-8 text-center space-y-4">
+                <Sparkles className="w-8 h-8 text-accent-400 mx-auto" />
                 <div className="space-y-1.5">
-                  <h3 className="font-serif text-2xl font-bold text-white">You’re caught up</h3>
-                  <p className="text-xs text-white/70 leading-relaxed">
-                    Swipe-ignored cards can be restored with Undo, or pick another colorful deck.
+                  <h3 className="text-xl font-bold text-white font-[family-name:var(--font-display)]">
+                    You’re caught up
+                  </h3>
+                  <p className="text-xs text-zinc-400 leading-relaxed">
+                    Swipe-skipped prompts can be brought back with Undo, or browse another deck.
                   </p>
                 </div>
                 <div className="flex items-center justify-center gap-2 pt-2">
@@ -454,134 +596,34 @@ export const QuestionSwipeDeckModal: React.FC<Props> = ({
                 </div>
               </div>
             ) : (
-              <div className="relative w-full max-w-[360px]">
-                {/* Underlying card peek */}
-                {nextCard && nextPalette && (
-                  <motion.div
-                    aria-hidden="true"
-                    style={{ scale: backScale }}
-                    className={`pointer-events-none absolute inset-0 translate-y-2.5 rounded-[28px] opacity-65 ${nextPalette.cardBg}`}
-                  />
-                )}
-
-                <AnimatePresence mode="wait" initial={false}>
-                  <motion.div
-                    key={currentCard.key}
-                    drag={inputFocused || reduced ? false : 'x'}
-                    dragConstraints={{ left: 0, right: 0 }}
-                    dragElastic={0.85}
-                    onDragEnd={handleDragEnd}
-                    style={inputFocused ? undefined : { x: dragX, rotate }}
-                    initial={reduced ? { opacity: 0 } : { opacity: 0, scale: 0.94, y: 12 }}
-                    animate={{ opacity: 1, scale: 1, y: 0 }}
-                    exit={
-                      reduced
-                        ? { opacity: 0 }
-                        : { opacity: 0, x: exitDir * 320, rotate: exitDir * 12, transition: { duration: 0.18 } }
-                    }
-                    transition={spring.swipe}
-                    className={`relative w-full min-h-[395px] sm:min-h-[430px] rounded-[28px] ${palette.cardBg} shadow-2xl shadow-black/70 p-7 flex flex-col justify-between gap-4 select-none touch-pan-y`}
-                  >
-                    {/* Live "IGNORE" stamp while dragging */}
-                    <motion.div
-                      style={{ opacity: ignoreOpacity }}
-                      className="pointer-events-none absolute top-5 right-5 px-3 py-1 rounded-full bg-black/55 border border-white/30 text-[11px] font-bold tracking-wider uppercase text-white"
-                    >
-                      Ignore
-                    </motion.div>
-
-                    {/* Top-left large bold editorial prompt */}
-                    <div className="space-y-4">
-                      <h2
-                        className="text-[26px] sm:text-[30px] font-bold leading-[1.2] tracking-[-0.015em] text-white text-pretty"
-                        style={{ fontFamily: 'Georgia, "Times New Roman", serif' }}
-                      >
-                        {currentCard.prompt}
-                      </h2>
-
-                      {loadingCardSession && (
-                        <div className="flex items-center gap-2 text-xs text-white/75">
-                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                          <span>Loading…</span>
-                        </div>
-                      )}
-
-                      {/* Partner 1 Answer Reveal when waiting on Partner 2 or completed */}
-                      {partnerAnswer && (
-                        <div className="rounded-2xl bg-black/30 backdrop-blur-sm border border-white/15 p-3.5 space-y-2">
-                          <span className="text-[11px] font-semibold text-white/85 block">
-                            {partnerAnswer.userName} answered ❤️
-                          </span>
-                          {partnerAnswer.selectedPartnerName && (
-                            <p className="text-sm font-semibold text-white">
-                              Picked {partnerAnswer.selectedPartnerName}
-                            </p>
-                          )}
-                          {partnerAnswer.hasPhoto && (
-                            <QuestionPhotoImg
-                              answerId={partnerAnswer.id}
-                              thumbnailUrl={partnerAnswer.thumbnailUrl}
-                              className="w-full max-h-36 object-cover rounded-xl"
-                            />
-                          )}
-                          {partnerAnswer.answerText && (
-                            <p className="text-sm text-white leading-snug whitespace-pre-wrap">
-                              {partnerAnswer.answerText}
-                            </p>
-                          )}
-                        </div>
-                      )}
-
-                      {/* My Answer card if already submitted */}
-                      {myAnswer && !inputFocused && (
-                        <div className="rounded-2xl bg-black/25 border border-white/15 p-3 space-y-1.5">
-                          <span className="text-[11px] font-semibold text-white/75 block">
-                            {selfName} (You)
-                          </span>
-                          {myAnswer.selectedPartnerName && (
-                            <p className="text-sm font-semibold text-white">
-                              Picked {myAnswer.selectedPartnerName}
-                            </p>
-                          )}
-                          {myAnswer.hasPhoto && (
-                            <QuestionPhotoImg
-                              answerId={myAnswer.id}
-                              thumbnailUrl={myAnswer.thumbnailUrl}
-                              className="w-full max-h-32 object-cover rounded-xl"
-                            />
-                          )}
-                          {myAnswer.answerText && (
-                            <p className="text-sm text-white/95 whitespace-pre-wrap">{myAnswer.answerText}</p>
-                          )}
-                        </div>
-                      )}
-                    </div>
-
-                    {/* Bottom-left clean serif subcategory label */}
-                    <div className="flex items-center justify-between gap-2 pt-2">
-                      <span
-                        className="text-sm font-medium text-white/90"
-                        style={{ fontFamily: 'Georgia, "Times New Roman", serif' }}
-                      >
-                        {currentCard.subcategoryTitle}
-                      </span>
-                      {currentCard.sourceBadge === 'Daily 3' && (
-                        <span className="text-[11px] font-medium text-white/70">Daily 3</span>
-                      )}
-                    </div>
-                  </motion.div>
+              <div className="relative w-full max-w-[356px] h-[390px] sm:h-[425px]">
+                <AnimatePresence initial={false} custom={exitDir}>
+                  {stackRenderOrder.map(({ card, stackPos }) => (
+                    <SwipeStackCard
+                      key={card.key}
+                      card={card}
+                      stackPos={stackPos}
+                      isFront={stackPos === 0}
+                      canDrag={stackPos === 0 && !inputFocused && !submitting}
+                      reduced={reduced}
+                      selfName={selfName}
+                      hydratedSession={hydratedSession}
+                      loadingCardSession={loadingCardSession}
+                      onDismiss={performDismiss}
+                    />
+                  ))}
                 </AnimatePresence>
               </div>
             )}
           </div>
 
-          {/* Candle Bottom Interaction Zone (BELOW the card) */}
+          {/* Bottom Composer Area below the Card */}
           {currentCard && (
-            <div className="shrink-0 w-full max-w-[390px] mx-auto px-5 pb-6 pt-2">
+            <div className="shrink-0 w-full max-w-[380px] mx-auto px-5 pb-6 pt-3">
               {isCompleted ? (
-                <div className="flex items-center justify-between gap-3 rounded-2xl bg-white/[0.06] border border-white/10 px-4 py-3">
+                <div className="flex items-center justify-between gap-3 rounded-2xl bg-[#0D0D14] border border-white/[0.1] px-4 py-3">
                   <span className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-300">
-                    <Lock className="w-3.5 h-3.5" /> Both answered
+                    <Lock className="w-3.5 h-3.5" /> Unlocked
                   </span>
                   <div className="flex items-center gap-2">
                     {hydratedSession?.chatThreadId && (
@@ -599,7 +641,7 @@ export const QuestionSwipeDeckModal: React.FC<Props> = ({
                     )}
                     <button
                       type="button"
-                      onClick={() => setIdx((i) => i + 1)}
+                      onClick={() => performDismiss(1)}
                       className="px-3.5 py-1.5 rounded-full bg-white/10 text-white text-xs font-semibold cursor-pointer"
                     >
                       Next
@@ -607,8 +649,7 @@ export const QuestionSwipeDeckModal: React.FC<Props> = ({
                   </div>
                 </div>
               ) : currentCard.questionType === 'wml' ? (
-                /* Twin circular partner photos below Who's More Likely cards (Candle style) */
-                <div className="space-y-3">
+                <div className="space-y-2.5">
                   <div className="flex items-center justify-around py-1">
                     {[
                       { id: selfUserId, name: selfName, photo: selfPhotoUrl },
@@ -626,12 +667,12 @@ export const QuestionSwipeDeckModal: React.FC<Props> = ({
                             setSelectedPartnerId(p.id);
                             void submitAnswerPayload(p.id);
                           }}
-                          className="group flex flex-col items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                          className="flex flex-col items-center gap-1.5 cursor-pointer disabled:opacity-60"
                         >
                           <span
                             className={`relative rounded-full p-1 transition-all ${
                               picked
-                                ? 'ring-2 ring-white bg-white/15 scale-105'
+                                ? 'ring-2 ring-accent-400 bg-accent-500/20 scale-105'
                                 : 'ring-1 ring-white/20 hover:ring-white/60 hover:scale-105'
                             }`}
                           >
@@ -642,17 +683,16 @@ export const QuestionSwipeDeckModal: React.FC<Props> = ({
                               </span>
                             )}
                           </span>
-                          <span className="text-xs font-medium text-white/85">{p.name}</span>
+                          <span className="text-xs font-medium text-zinc-200">{p.name}</span>
                         </button>
                       );
                     })}
                   </div>
-                  <p className="text-center text-[11px] text-white/45">
-                    Tap a face to pick · Swipe card to ignore
+                  <p className="text-center text-[11px] text-zinc-500">
+                    Tap a face to pick · Swipe card to skip
                   </p>
                 </div>
               ) : (
-                /* Direct "Write answer..." bar (plus Camera/Gallery) below Text/Photo cards */
                 <form
                   onSubmit={(e) => {
                     e.preventDefault();
@@ -683,13 +723,13 @@ export const QuestionSwipeDeckModal: React.FC<Props> = ({
                   />
 
                   {uploadProgress !== null && (
-                    <div className="h-1.5 rounded-full bg-white/15 overflow-hidden">
-                      <div className="h-full bg-white transition-all" style={{ width: `${uploadProgress}%` }} />
+                    <div className="h-1.5 rounded-full bg-white/10 overflow-hidden">
+                      <div className="h-full bg-accent-400 transition-all" style={{ width: `${uploadProgress}%` }} />
                     </div>
                   )}
 
                   {uploadError && (
-                    <div className="text-xs text-rose-200 flex items-center justify-between gap-2 bg-black/40 rounded-xl px-3 py-2">
+                    <div className="text-xs text-rose-300 flex items-center justify-between gap-2 bg-[#0D0D14] border border-rose-500/25 rounded-xl px-3 py-2">
                       <span>{uploadError}</span>
                       {!driveConnected && (
                         <button type="button" onClick={onOpenSettings} className="underline text-white cursor-pointer">
@@ -704,7 +744,7 @@ export const QuestionSwipeDeckModal: React.FC<Props> = ({
                       <img
                         src={uploadedPhoto.previewUrl}
                         alt="Attached photo"
-                        className="h-16 w-16 rounded-xl object-cover border border-white/25"
+                        className="h-16 w-16 rounded-xl object-cover border border-white/20"
                       />
                       <button
                         type="button"
@@ -719,7 +759,7 @@ export const QuestionSwipeDeckModal: React.FC<Props> = ({
                     </div>
                   )}
 
-                  <div className="flex items-center gap-2 rounded-2xl bg-white/[0.07] border border-white/[0.12] px-3 py-1.5 focus-within:border-white/35">
+                  <div className="flex items-center gap-2 rounded-2xl bg-[#0D0D14] border border-white/[0.11] px-3 py-1.5 focus-within:border-accent-400/50">
                     <input
                       type="text"
                       value={answerText}
@@ -731,18 +771,18 @@ export const QuestionSwipeDeckModal: React.FC<Props> = ({
                         currentCard.questionType === 'photo'
                           ? uploadedPhoto
                             ? 'Add caption (optional)…'
-                            : 'Tap camera or gallery for photo…'
+                            : 'Tap camera or gallery…'
                           : myAnswer
                             ? 'Edit your answer…'
                             : 'Write answer…'
                       }
-                      className="flex-1 bg-transparent py-2 text-sm text-white placeholder:text-white/50 focus:outline-none min-w-0"
+                      className="flex-1 bg-transparent py-2 text-sm text-white placeholder:text-zinc-500 focus:outline-none min-w-0"
                     />
                     <button
                       type="button"
                       onClick={() => galleryRef.current?.click()}
                       aria-label="Choose photo from gallery"
-                      className="w-8 h-8 rounded-xl flex items-center justify-center text-white/75 hover:text-white hover:bg-white/10 cursor-pointer shrink-0"
+                      className="w-8 h-8 rounded-xl flex items-center justify-center text-zinc-400 hover:text-white hover:bg-white/[0.08] cursor-pointer shrink-0"
                     >
                       <ImagePlus className="w-4 h-4" />
                     </button>
@@ -750,7 +790,7 @@ export const QuestionSwipeDeckModal: React.FC<Props> = ({
                       type="button"
                       onClick={() => cameraRef.current?.click()}
                       aria-label="Take photo"
-                      className="w-8 h-8 rounded-xl flex items-center justify-center text-white/75 hover:text-white hover:bg-white/10 cursor-pointer shrink-0"
+                      className="w-8 h-8 rounded-xl flex items-center justify-center text-zinc-400 hover:text-white hover:bg-white/[0.08] cursor-pointer shrink-0"
                     >
                       <Camera className="w-4 h-4" />
                     </button>
@@ -781,14 +821,17 @@ export const QuestionSwipeDeckModal: React.FC<Props> = ({
 
 export function buildDeckCards(
   pendingFromPartner: QuestionSessionDoc[],
-  daily3: QuestionSessionDoc[],
+  activeTodaySessions: QuestionSessionDoc[],
   exploreActive: QuestionSessionDoc[],
   extraCatalog: QuestionCatalogItem[],
-  ignoredKeys: Set<string>
+  ignoredKeys: Set<string>,
+  opts?: { sourceBadgeFallback?: string; maxCards?: number }
 ): DeckCardItem[] {
   const seenSessionIds = new Set<string>();
   const seenQuestionIds = new Set<string>();
   const items: DeckCardItem[] = [];
+  const cap = opts?.maxCards ?? 24;
+  const fallbackBadge = opts?.sourceBadgeFallback ?? 'Daily Challenge';
 
   const pushSession = (s: QuestionSessionDoc, sourceBadge: string) => {
     if (seenSessionIds.has(s.id) || s.status === 'completed' || s.status === 'expired') return;
@@ -811,7 +854,7 @@ export function buildDeckCards(
   };
 
   pendingFromPartner.forEach((s) => pushSession(s, 'Waiting on You'));
-  daily3.forEach((s) => pushSession(s, 'Daily 3'));
+  activeTodaySessions.forEach((s) => pushSession(s, 'Daily Challenge'));
   exploreActive.forEach((s) => pushSession(s, s.source === 'daily' ? 'Carryover' : 'Open'));
 
   for (const cat of extraCatalog) {
@@ -831,9 +874,9 @@ export function buildDeckCards(
       collectionTitle: colTitle,
       subcategoryTitle: subTitle,
       intimacyLabel: cat.intimacyLevel ? INTIMACY_LEVEL_META[cat.intimacyLevel]?.label ?? null : null,
-      sourceBadge: 'Explore Deck',
+      sourceBadge: fallbackBadge,
     });
-    if (items.length >= 24) break;
+    if (items.length >= cap) break;
   }
 
   return items;
