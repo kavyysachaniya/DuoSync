@@ -300,7 +300,7 @@ export async function cleanupWorkspaceDriveDuplicates(
 
     // 1. Collect all currently active/referenced Drive file & folder IDs from Neon DB
     const [memRows, memPhotoRows, ideaRows, liveMediaRows, allMediaRows, partnerFolders] = await Promise.all([
-      sql`SELECT id, drive_folder_id FROM date_memories WHERE workspace_id = ${workspaceId}`,
+      sql`SELECT id, drive_folder_id, safe_drive_folder_id FROM date_memories WHERE workspace_id = ${workspaceId}`,
       sql`SELECT id, memory_id, drive_file_id, thumb_media_id, sort_order, created_at
           FROM date_memory_photos WHERE workspace_id = ${workspaceId}
           ORDER BY created_at ASC, sort_order ASC`,
@@ -345,6 +345,7 @@ export async function cleanupWorkspaceDriveDuplicates(
     }
     for (const mr of memRows) {
       if (mr.drive_folder_id) canonicalFolderSet.add(String(mr.drive_folder_id));
+      if (mr.safe_drive_folder_id) canonicalFolderSet.add(String(mr.safe_drive_folder_id));
     }
     for (const ir of ideaRows) {
       if (ir.ref_drive_folder_id) canonicalFolderSet.add(String(ir.ref_drive_folder_id));
@@ -561,6 +562,7 @@ export async function cleanupWorkspaceDriveDuplicates(
         if (keeperId) {
           dupPhotoIds.push(pr.id as string);
           await q`UPDATE date_memories SET cover_photo_id = ${keeperId} WHERE id = ${pr.memory_id} AND cover_photo_id = ${pr.id}`;
+          await q`UPDATE date_memories SET safe_cover_photo_id = ${keeperId} WHERE id = ${pr.memory_id} AND safe_cover_photo_id = ${pr.id}`;
         } else {
           seenMemFile.set(key, pr.id as string);
         }

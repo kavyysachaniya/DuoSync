@@ -20,10 +20,18 @@ interface MemoryLightboxProps {
   safeToken?: string;
   onClose: () => void;
   onSetCover: (photoId: string) => void;
-  onDeletePhoto: (photoId: string, permanent?: boolean) => void;
+  onDeletePhoto: (photoId: string, permanent?: boolean) => Promise<boolean | void> | boolean | void;
+  onPhotoReplaced?: (photoId: string) => void;
   onBundleChange?: (bundle: DatesBundle) => void;
   onSafeMemoriesChange?: (memories: DateMemoryDoc[]) => void;
   onMoveOutOfSafe?: (photoId: string) => Promise<void> | void;
+}
+
+interface EditTargetState {
+  id: string;
+  fileName: string;
+  mimeType: string;
+  blob: Blob;
 }
 
 export const MemoryLightbox: React.FC<MemoryLightboxProps> = ({
@@ -36,14 +44,17 @@ export const MemoryLightbox: React.FC<MemoryLightboxProps> = ({
   onClose,
   onSetCover,
   onDeletePhoto,
+  onPhotoReplaced,
   onBundleChange,
   onSafeMemoriesChange,
   onMoveOutOfSafe,
 }) => {
   const toast = useToast();
   const [index, setIndex] = useState(initialIndex);
+  const [activePhotoId, setActivePhotoId] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
-  const [editSource, setEditSource] = useState<Blob | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [editTarget, setEditTarget] = useState<EditTargetState | null>(null);
   const [loadingEdit, setLoadingEdit] = useState(false);
   const [savingEdit, setSavingEdit] = useState(false);
   const [captionEditing, setCaptionEditing] = useState(false);
@@ -54,45 +65,78 @@ export const MemoryLightbox: React.FC<MemoryLightboxProps> = ({
   const wasOpenRef = useRef(false);
   const dragX = useMotionValue(0);
 
-  useBackLayer(open, onClose, !editSource && !captionEditing);
+  useBackLayer(open, onClose, !editTarget && !captionEditing && !deleting);
 
   useEffect(() => {
-    if (open && !wasOpenRef.current) {
-      setIndex(Math.min(Math.max(0, initialIndex), Math.max(0, photos.length - 1)));
+    if (!open) {
+      setActivePhotoId(null);
+      setEditTarget(null);
+      setDeleting(false);
       setConfirmDelete(false);
       setCaptionEditing(false);
-    } else if (open) {
-      setIndex((prev) => Math.min(prev, Math.max(0, photos.length - 1)));
+      wasOpenRef.current = false;
+      return;
+    }
+
+    if (!wasOpenRef.current) {
+      const nextIdx = Math.min(Math.max(0, initialIndex), Math.max(0, photos.length - 1));
+      setIndex(nextIdx);
+      setActivePhotoId(photos[nextIdx]?.id ?? null);
+      setConfirmDelete(false);
+      setCaptionEditing(false);
+      setDeleting(false);
+      setEditTarget(null);
+    } else if (activePhotoId) {
+      const matched = photos.findIndex((p) => p.id === activePhotoId);
+      if (matched >= 0) {
+        if (matched !== index) setIndex(matched);
+      } else {
+        const clamped = Math.min(index, Math.max(0, photos.length - 1));
+        setIndex(clamped);
+        setActivePhotoId(photos[clamped]?.id ?? null);
+      }
+    } else {
+      const clamped = Math.min(index, Math.max(0, photos.length - 1));
+      setIndex(clamped);
+      setActivePhotoId(photos[clamped]?.id ?? null);
     }
     wasOpenRef.current = open;
-  }, [open, initialIndex, photos.length]);
+  }, [open, initialIndex, photos, activePhotoId, index]);
 
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
-      if (editSource) return;
+      if (editTarget || deleting) return;
       if (captionEditing) {
         if (e.key === 'Escape') setCaptionEditing(false);
         return;
       }
       if (e.key === 'Escape') onClose();
       if (e.key === 'ArrowRight') {
+        const nextIdx = Math.min(photos.length - 1, index + 1);
         setConfirmDelete(false);
-        setIndex((i) => Math.min(photos.length - 1, i + 1));
+        setIndex(nextIdx);
+        setActivePhotoId(photos[nextIdx]?.id ?? null);
       }
       if (e.key === 'ArrowLeft') {
+        const prevIdx = Math.max(0, index - 1);
         setConfirmDelete(false);
-        setIndex((i) => Math.max(0, i - 1));
+        setIndex(prevIdx);
+        setActivePhotoId(photos[prevIdx]?.id ?? null);
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [open, captionEditing, photos.length, onClose]);
+  }, [open, editTarget, deleting, captionEditing, photos, index, onClose]);
 
-  const current = photos[index];
+  const matchedIndex = activePhotoId ? photos.findIndex((p) => p.id === activePhotoId) : -1;
+  const effectiveIndex = matchedIndex >= 0 ? matchedIndex : Math.min(Math.max(0, index), Math.max(0, photos.length - 1));
+  const current = photos[effectiveIndex];
+
   useEffect(() => {
     setCaptionDraft(current?.caption || '');
     setCaptionEditing(false);
+    setConfirmDelete(false);
   }, [current?.id, current?.caption]);
   if (typeof document === 'undefined') return null;
 
@@ -110,16 +154,18 @@ export const MemoryLightbox: React.FC<MemoryLightboxProps> = ({
           className="fixed inset-0 z-[90] bg-black/95 backdrop-blur-xl flex flex-col select-none"
           style={{ paddingTop: 'var(--sat)', paddingBottom: 'var(--sab)' }}
           onTouchStart={(e) => {
+            if (deleting || editTarget) return;
             touchStartX.current = e.touches[0]?.clientX ?? null;
             touchStartY.current = e.touches[0]?.clientY ?? null;
           }}
           onTouchMove={(e) => {
+            if (deleting || editTarget) return;
             const startX = touchStartX.current;
             const curX = e.touches[0]?.clientX;
             if (startX == null || curX == null) return;
             const dx = curX - startX;
-            const atStart = index === 0 && dx > 0;
-            const atEnd = index === photos.length - 1 && dx < 0;
+            const atStart = effectiveIndex === 0 && dx > 0;
+            const atEnd = effectiveIndex === photos.length - 1 && dx < 0;
             const edgeDismiss = startX <= 28 && dx > 0;
             dragX.set(edgeDismiss ? dx * 0.7 : atStart || atEnd ? rubberBandOffset(dx, 32) : dx * 0.45);
           }}
@@ -131,25 +177,29 @@ export const MemoryLightbox: React.FC<MemoryLightboxProps> = ({
             touchStartX.current = null;
             touchStartY.current = null;
             animate(dragX, 0, spring.swipe);
-            if (startX == null || endX == null) return;
+            if (deleting || editTarget || startX == null || endX == null) return;
             const dx = endX - startX;
             const dy = startY != null && endY != null ? endY - startY : 0;
             // Left-edge swipe back, first-photo right-swipe back, or downward swipe back
             if (
               (startX <= 28 && dx > 76 && Math.abs(dx) > Math.abs(dy) * 1.2) ||
-              (index === 0 && dx > 86 && Math.abs(dx) > Math.abs(dy) * 1.35) ||
+              (effectiveIndex === 0 && dx > 86 && Math.abs(dx) > Math.abs(dy) * 1.35) ||
               (dy > 96 && Math.abs(dy) > Math.abs(dx) * 1.35)
             ) {
               onClose();
               return;
             }
-            if (dx < -48 && index < photos.length - 1) {
+            if (dx < -48 && effectiveIndex < photos.length - 1) {
+              const nextIdx = effectiveIndex + 1;
               setConfirmDelete(false);
-              setIndex((i) => i + 1);
+              setIndex(nextIdx);
+              setActivePhotoId(photos[nextIdx]?.id ?? null);
             }
-            if (dx > 48 && index > 0) {
+            if (dx > 48 && effectiveIndex > 0) {
+              const prevIdx = effectiveIndex - 1;
               setConfirmDelete(false);
-              setIndex((i) => i - 1);
+              setIndex(prevIdx);
+              setActivePhotoId(photos[prevIdx]?.id ?? null);
             }
           }}
         >
@@ -164,7 +214,7 @@ export const MemoryLightbox: React.FC<MemoryLightboxProps> = ({
             </button>
             <div className="text-center min-w-0">
               <span className="text-xs font-mono text-zinc-300 block">
-                {index + 1} / {photos.length}
+                {effectiveIndex + 1} / {photos.length}
               </span>
               {current.uploadedByName && (
                 <span className="text-[11px] text-zinc-400 truncate block">
@@ -191,15 +241,18 @@ export const MemoryLightbox: React.FC<MemoryLightboxProps> = ({
           </header>
 
           <div className="relative flex-1 min-h-0 flex items-center justify-center px-3 sm:px-12">
-            {index > 0 && (
+            {effectiveIndex > 0 && (
               <button
                 type="button"
+                disabled={deleting}
                 onClick={() => {
+                  const prevIdx = Math.max(0, effectiveIndex - 1);
                   setConfirmDelete(false);
-                  setIndex((i) => i - 1);
+                  setIndex(prevIdx);
+                  setActivePhotoId(photos[prevIdx]?.id ?? null);
                 }}
                 aria-label="Previous photo"
-                className="hidden sm:flex absolute left-4 z-10 w-10 h-10 rounded-full bg-white/[0.08] hover:bg-white/[0.16] text-white items-center justify-center cursor-pointer"
+                className="hidden sm:flex absolute left-4 z-10 w-10 h-10 rounded-full bg-white/[0.08] hover:bg-white/[0.16] text-white items-center justify-center cursor-pointer disabled:opacity-40"
               >
                 <ChevronLeft className="w-5 h-5" />
               </button>
@@ -224,15 +277,18 @@ export const MemoryLightbox: React.FC<MemoryLightboxProps> = ({
               />
             </motion.div>
 
-            {index < photos.length - 1 && (
+            {effectiveIndex < photos.length - 1 && (
               <button
                 type="button"
+                disabled={deleting}
                 onClick={() => {
+                  const nextIdx = Math.min(photos.length - 1, effectiveIndex + 1);
                   setConfirmDelete(false);
-                  setIndex((i) => i + 1);
+                  setIndex(nextIdx);
+                  setActivePhotoId(photos[nextIdx]?.id ?? null);
                 }}
                 aria-label="Next photo"
-                className="hidden sm:flex absolute right-4 z-10 w-10 h-10 rounded-full bg-white/[0.08] hover:bg-white/[0.16] text-white items-center justify-center cursor-pointer"
+                className="hidden sm:flex absolute right-4 z-10 w-10 h-10 rounded-full bg-white/[0.08] hover:bg-white/[0.16] text-white items-center justify-center cursor-pointer disabled:opacity-40"
               >
                 <ChevronRight className="w-5 h-5" />
               </button>
@@ -307,12 +363,13 @@ export const MemoryLightbox: React.FC<MemoryLightboxProps> = ({
             {onBundleChange && (
               <button
                 type="button"
-                disabled={loadingEdit}
+                disabled={loadingEdit || deleting}
                 onClick={async () => {
+                  const target = { id: current.id, fileName: current.fileName, mimeType: current.mimeType, version: current.version };
                   setLoadingEdit(true);
                   try {
-                    const blob = await api.dates.fetchOriginalBlob(current.id, current.version, safeToken);
-                    setEditSource(blob);
+                    const blob = await api.dates.fetchOriginalBlob(target.id, target.version, safeToken);
+                    setEditTarget({ id: target.id, fileName: target.fileName, mimeType: target.mimeType, blob });
                   } catch (err) {
                     toast(err instanceof Error ? err.message : 'Could not load original photo.', 'error');
                   } finally {
@@ -329,13 +386,24 @@ export const MemoryLightbox: React.FC<MemoryLightboxProps> = ({
             {onMoveOutOfSafe && (
               <button
                 type="button"
+                disabled={deleting}
                 onClick={async () => {
                   const pid = current.id;
-                  await onMoveOutOfSafe(pid);
-                  if (photos.length <= 1) onClose();
-                  else setIndex((i) => Math.max(0, i - 1));
+                  const fallbackPhoto = photos[effectiveIndex + 1] ?? photos[effectiveIndex - 1] ?? null;
+                  setDeleting(true);
+                  try {
+                    await onMoveOutOfSafe(pid);
+                    if (photos.length <= 1 || !fallbackPhoto) {
+                      onClose();
+                    } else {
+                      setActivePhotoId(fallbackPhoto.id);
+                      setIndex((i) => Math.max(0, Math.min(i, photos.length - 2)));
+                    }
+                  } finally {
+                    setDeleting(false);
+                  }
                 }}
-                className="h-10 px-4 rounded-full text-xs font-semibold flex items-center gap-1.5 border bg-white text-zinc-950 hover:bg-zinc-200 border-white cursor-pointer"
+                className="h-10 px-4 rounded-full text-xs font-semibold flex items-center gap-1.5 border bg-white text-zinc-950 hover:bg-zinc-200 border-white cursor-pointer disabled:opacity-50"
               >
                 <FolderOutput className="w-3.5 h-3.5" />
                 <span>Move to Album</span>
@@ -345,8 +413,8 @@ export const MemoryLightbox: React.FC<MemoryLightboxProps> = ({
             <button
               type="button"
               onClick={() => onSetCover(current.id)}
-              disabled={coverPhotoId === current.id}
-              className={`min-h-[44px] px-4 rounded-full text-xs font-semibold flex items-center gap-1.5 border transition-all cursor-pointer active:scale-95 ${
+              disabled={coverPhotoId === current.id || deleting}
+              className={`min-h-[44px] px-4 rounded-full text-xs font-semibold flex items-center gap-1.5 border transition-all cursor-pointer active:scale-95 disabled:opacity-50 ${
                 coverPhotoId === current.id
                   ? 'bg-accent-500/20 border-accent-400/45 text-accent-200 cursor-default'
                   : 'bg-white/[0.07] hover:bg-white/[0.14] border-white/10 text-zinc-100'
@@ -362,23 +430,36 @@ export const MemoryLightbox: React.FC<MemoryLightboxProps> = ({
               <div className="flex items-center justify-center gap-1.5">
                 <button
                   type="button"
+                  disabled={deleting}
                   onClick={() => setConfirmDelete(false)}
-                  className="h-10 px-3 rounded-full bg-white/[0.08] hover:bg-white/[0.15] border border-white/10 text-xs font-semibold text-zinc-200 cursor-pointer shrink-0"
+                  className="h-10 px-3 rounded-full bg-white/[0.08] hover:bg-white/[0.15] border border-white/10 text-xs font-semibold text-zinc-200 cursor-pointer shrink-0 disabled:opacity-50"
                 >
                   Cancel
                 </button>
                 <button
                   type="button"
-                  onClick={() => {
+                  disabled={deleting}
+                  onClick={async () => {
                     const id = current.id;
-                    setConfirmDelete(false);
-                    onDeletePhoto(id, false);
-                    if (photos.length <= 1) onClose();
-                    else setIndex((i) => Math.max(0, i - 1));
+                    const fallbackPhoto = photos[effectiveIndex + 1] ?? photos[effectiveIndex - 1] ?? null;
+                    setDeleting(true);
+                    try {
+                      const ok = await onDeletePhoto(id, false);
+                      if (ok !== false) {
+                        setConfirmDelete(false);
+                        if (photos.length <= 1 || !fallbackPhoto) onClose();
+                        else {
+                          setActivePhotoId(fallbackPhoto.id);
+                          setIndex((i) => Math.max(0, Math.min(i, photos.length - 2)));
+                        }
+                      }
+                    } finally {
+                      setDeleting(false);
+                    }
                   }}
-                  className="h-10 px-3.5 rounded-full bg-white/[0.08] hover:bg-white/[0.15] border border-white/10 text-xs font-semibold text-zinc-200 whitespace-nowrap cursor-pointer"
+                  className="h-10 px-3.5 rounded-full bg-white/[0.08] hover:bg-white/[0.15] border border-white/10 text-xs font-semibold text-zinc-200 whitespace-nowrap cursor-pointer disabled:opacity-50"
                 >
-                  Trash
+                  {deleting ? 'Removing…' : 'Trash'}
                 </button>
                 <HoldToConfirmButton
                   size="sm"
@@ -388,20 +469,34 @@ export const MemoryLightbox: React.FC<MemoryLightboxProps> = ({
                   label="Delete Permanently"
                   holdMessage="Hold to Delete Photo Permanently"
                   holdingLabel="Deleting…"
-                  onConfirm={() => {
+                  loading={deleting}
+                  disabled={deleting}
+                  onConfirm={async () => {
                     const id = current.id;
-                    setConfirmDelete(false);
-                    onDeletePhoto(id, true);
-                    if (photos.length <= 1) onClose();
-                    else setIndex((i) => Math.max(0, i - 1));
+                    const fallbackPhoto = photos[effectiveIndex + 1] ?? photos[effectiveIndex - 1] ?? null;
+                    setDeleting(true);
+                    try {
+                      const ok = await onDeletePhoto(id, true);
+                      if (ok !== false) {
+                        setConfirmDelete(false);
+                        if (photos.length <= 1 || !fallbackPhoto) onClose();
+                        else {
+                          setActivePhotoId(fallbackPhoto.id);
+                          setIndex((i) => Math.max(0, Math.min(i, photos.length - 2)));
+                        }
+                      }
+                    } finally {
+                      setDeleting(false);
+                    }
                   }}
                 />
               </div>
             ) : (
               <button
                 type="button"
+                disabled={deleting}
                 onClick={() => setConfirmDelete(true)}
-                className="h-10 px-4 rounded-full bg-white/[0.07] hover:bg-rose-500/20 border border-white/10 hover:border-rose-400/40 text-xs font-semibold text-rose-300 flex items-center gap-1.5 cursor-pointer"
+                className="h-10 px-4 rounded-full bg-white/[0.07] hover:bg-rose-500/20 border border-white/10 hover:border-rose-400/40 text-xs font-semibold text-rose-300 flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
               >
                 <Trash2 className="w-3.5 h-3.5" />
                 <span>Delete</span>
@@ -410,19 +505,22 @@ export const MemoryLightbox: React.FC<MemoryLightboxProps> = ({
           </footer>
 
           <PhotoEditorSheet
-            open={Boolean(editSource)}
-            source={editSource}
-            sourceName={current.fileName}
-            sourceMimeType={current.mimeType}
+            open={Boolean(editTarget)}
+            source={editTarget?.blob ?? null}
+            sourceName={editTarget?.fileName}
+            sourceMimeType={editTarget?.mimeType}
             saving={savingEdit}
-            onCancel={() => setEditSource(null)}
+            onCancel={() => {
+              if (!savingEdit) setEditTarget(null);
+            }}
             onSave={async (result) => {
-              if (!onBundleChange) return;
+              if (!onBundleChange || !editTarget) return;
+              const targetId = editTarget.id;
               setSavingEdit(true);
               try {
                 const next = await api.dates.replacePhotoInDrive(
                   result.blob,
-                  { targetType: 'memory', targetId: current.id },
+                  { targetType: 'memory', targetId },
                   {
                     mimeType: result.mimeType,
                     width: result.width,
@@ -434,8 +532,9 @@ export const MemoryLightbox: React.FC<MemoryLightboxProps> = ({
                   safeToken,
                   onSafeMemoriesChange
                 );
+                onPhotoReplaced?.(targetId);
                 onBundleChange(next);
-                setEditSource(null);
+                setEditTarget(null);
                 toast('Photo updated in Google Drive');
               } catch (err) {
                 toast(err instanceof Error ? err.message : 'Could not update photo in Drive.', 'error');

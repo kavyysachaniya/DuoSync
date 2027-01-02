@@ -8,6 +8,15 @@ export interface ReleaseHighlight {
 
 export const RELEASE_HIGHLIGHTS: ReleaseHighlight[] = [
   {
+    version: '4.4.9',
+    title: 'Safe Toolbar Layout & Photo Edit/Delete Precision',
+    changes: [
+      'Simplified the Memories Safe header to show only the Safe lock emblem, title, counts, and Close button, and placed Add, Search, Sort (Newest/Oldest/Title), Year Filter, and Lock in a dedicated bar directly underneath.',
+      'Pinned exact photo IDs inside the lightbox and editor so editing, cropping, moving, or deleting a sorted or Safe photo always targets that exact photo rather than shifting onto a neighboring image or saving to another slot.',
+      'Awaited photo deletion before updating gallery state, cleared stale browser/dimension caches on repeat edits, and added Safe folder/cover preservation to Drive duplicate cleanup.',
+    ],
+  },
+  {
     version: '4.4.8',
     title: 'Secret Safe Mobile Opening & Modal Layer Fixes',
     changes: [

@@ -38,6 +38,7 @@ export const DrivePhotoImg: React.FC<DrivePhotoImgProps> = ({
     }
     let cancelled = false;
     let createdUrl: string | null = null;
+    setBlobUrl(null);
     setLoadingOriginal(true);
     api.dates
       .fetchOriginalBlob(photoId, version, safeToken)

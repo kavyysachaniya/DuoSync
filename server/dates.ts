@@ -1761,7 +1761,9 @@ datesRouter.delete(
       const drv = driveDriver();
       const op =
         permanent && drv.deleteItemPermanently
-          ? drv.deleteItemPermanently(session.accessToken, outcome.driveFileId)
+          ? drv.deleteItemPermanently(session.accessToken, outcome.driveFileId).catch(() =>
+              drv.trashItem(session.accessToken, outcome.driveFileId)
+            )
           : drv.trashItem(session.accessToken, outcome.driveFileId);
       await op.catch((err) => {
         console.error('[dates] Drive remove photo failed softly:', err);

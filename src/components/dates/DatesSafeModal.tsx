@@ -17,9 +17,18 @@ import type {
 import { useBackLayer } from '../../design/backStack';
 import { useScrollLock } from '../../design/hooks';
 import { Button, Sheet, useToast } from '../ui';
+import { InlineSortButton, type SortOption } from '../shared/SortableControls';
 import { MemoriesGrid } from './MemoriesGrid';
 import { MemoryDetailSheet } from './MemoryDetailSheet';
 import type { DateFitBuilderConfig } from './DateFitPickerSheet';
+
+type SafeMemorySortKey = 'newest' | 'oldest' | 'title';
+
+const SAFE_MEMORY_SORT_OPTIONS: ReadonlyArray<SortOption<SafeMemorySortKey>> = [
+  { id: 'newest', label: 'Newest First' },
+  { id: 'oldest', label: 'Oldest First' },
+  { id: 'title', label: 'Title A–Z' },
+];
 
 interface DatesSafeModalProps {
   open: boolean;
@@ -74,6 +83,7 @@ export const DatesSafeModal: React.FC<DatesSafeModalProps> = ({
 
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
+  const [memorySort, setMemorySort] = useState<SafeMemorySortKey>('newest');
   const [yearFilter, setYearFilter] = useState<string>('all');
   const [filterOpen, setFilterOpen] = useState(false);
 
@@ -327,6 +337,18 @@ export const DatesSafeModal: React.FC<DatesSafeModalProps> = ({
     [memories]
   );
 
+  const sortedMemories = useMemo(() => {
+    const arr = [...memories];
+    if (memorySort === 'oldest') {
+      arr.sort((a, b) => a.memoryDate.localeCompare(b.memoryDate) || a.createdAt.localeCompare(b.createdAt));
+    } else if (memorySort === 'title') {
+      arr.sort((a, b) => a.title.localeCompare(b.title) || b.memoryDate.localeCompare(a.memoryDate));
+    } else {
+      arr.sort((a, b) => b.memoryDate.localeCompare(a.memoryDate) || b.createdAt.localeCompare(a.createdAt));
+    }
+    return arr;
+  }, [memories, memorySort]);
+
   if (typeof document === 'undefined') return null;
 
   const isConfirmStep = configured === false && setupFirstPin !== null;
@@ -345,9 +367,9 @@ export const DatesSafeModal: React.FC<DatesSafeModalProps> = ({
           aria-modal="true"
           aria-label="Private Safe"
         >
-          {/* Header matching Dates Memories */}
-          <header className="shrink-0 h-14 px-4 border-b border-white/[0.08] bg-black/90 backdrop-blur-xl flex items-center justify-between gap-2 pt-[env(safe-area-inset-top,0px)]">
-            <div className="flex items-center gap-2.5 min-w-0">
+          {/* Clean Safe Header: Safe icon + title + counts on left, Close (X) on right */}
+          <header className="shrink-0 min-h-[3.5rem] px-4 border-b border-white/[0.08] bg-black/90 backdrop-blur-xl flex items-center justify-between gap-2 pt-[env(safe-area-inset-top,0px)]">
+            <div className="flex items-center gap-2.5 min-w-0 py-2">
               <span className="w-8 h-8 rounded-full bg-white/[0.07] border border-white/10 flex items-center justify-center text-accent-300 shrink-0">
                 <Lock className="w-4 h-4" />
               </span>
@@ -362,72 +384,103 @@ export const DatesSafeModal: React.FC<DatesSafeModalProps> = ({
               </div>
             </div>
 
-            <div className="flex items-center gap-1.5 shrink-0">
-              {safeToken && (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSelectedMemoryId(null);
-                      setMemorySheetOpen(true);
-                    }}
-                    aria-label="Add Safe Memory"
-                    title="Add Safe Memory"
-                    className="w-9 h-9 rounded-full bg-white text-zinc-950 hover:bg-zinc-200 flex items-center justify-center transition-transform active:scale-95 cursor-pointer"
-                  >
-                    <Plus className="w-4 h-4" strokeWidth={2.5} />
-                  </button>
-                  {memories.length > 0 && (
-                    <>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (searchOpen) setSearchQuery('');
-                          setSearchOpen((v) => !v);
-                        }}
-                        aria-label="Search hidden memories"
-                        className={`w-9 h-9 rounded-full border flex items-center justify-center cursor-pointer ${
-                          searchOpen
-                            ? 'bg-white text-zinc-950 border-white'
-                            : 'bg-white/[0.07] hover:bg-white/[0.14] border-white/10 text-zinc-200'
-                        }`}
-                      >
-                        <Search className="w-4 h-4" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setFilterOpen(true)}
-                        aria-label="Filter hidden memories by year"
-                        className={`w-9 h-9 rounded-full border flex items-center justify-center cursor-pointer ${
-                          yearFilter !== 'all'
-                            ? 'bg-white text-zinc-950 border-white'
-                            : 'bg-white/[0.07] hover:bg-white/[0.14] border-white/10 text-zinc-200'
-                        }`}
-                      >
-                        <SlidersHorizontal className="w-4 h-4" />
-                      </button>
-                    </>
-                  )}
+            <button
+              type="button"
+              onClick={handleCloseAndLock}
+              aria-label="Close Safe"
+              className="w-10 h-10 rounded-full bg-white/[0.07] hover:bg-white/[0.14] border border-white/10 text-zinc-200 flex items-center justify-center shrink-0 cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </header>
+
+          {/* Safe Actions, Search, Sort & Filter Toolbar */}
+          {safeToken && (
+            <div className="shrink-0 px-3.5 sm:px-6 py-2.5 border-b border-white/[0.08] bg-black/80 backdrop-blur-xl">
+              <div className="max-w-4xl mx-auto space-y-2.5">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedMemoryId(null);
+                        setMemorySheetOpen(true);
+                      }}
+                      aria-label="Add Safe Memory"
+                      className="h-9 px-3.5 rounded-full bg-white text-zinc-950 hover:bg-zinc-200 text-xs font-bold inline-flex items-center gap-1.5 transition-transform active:scale-95 cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5" strokeWidth={2.5} />
+                      <span>Add</span>
+                    </button>
+
+                    {memories.length > 0 && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (searchOpen) setSearchQuery('');
+                            setSearchOpen((v) => !v);
+                          }}
+                          aria-label="Search hidden memories"
+                          className={`w-9 h-9 rounded-full border flex items-center justify-center cursor-pointer transition-colors ${
+                            searchOpen
+                              ? 'bg-white text-zinc-950 border-white'
+                              : 'bg-white/[0.07] hover:bg-white/[0.14] border-white/10 text-zinc-200'
+                          }`}
+                        >
+                          <Search className="w-4 h-4" />
+                        </button>
+
+                        <InlineSortButton
+                          options={SAFE_MEMORY_SORT_OPTIONS}
+                          sortKey={memorySort}
+                          onChangeSort={(k) => setMemorySort(k as SafeMemorySortKey)}
+                          itemCount={sortedMemories.length}
+                        />
+
+                        <button
+                          type="button"
+                          onClick={() => setFilterOpen(true)}
+                          aria-label="Filter hidden memories by year"
+                          className={`h-9 px-3 rounded-full border inline-flex items-center gap-1.5 text-xs font-semibold cursor-pointer transition-colors ${
+                            yearFilter !== 'all'
+                              ? 'bg-white text-zinc-950 border-white'
+                              : 'bg-white/[0.07] hover:bg-white/[0.14] border-white/10 text-zinc-200'
+                          }`}
+                        >
+                          <SlidersHorizontal className="w-3.5 h-3.5" />
+                          <span>{yearFilter === 'all' ? 'Filter' : yearFilter}</span>
+                        </button>
+                      </>
+                    )}
+                  </div>
+
                   <button
                     type="button"
                     onClick={handleCloseAndLock}
-                    className="h-9 px-3 rounded-full bg-white/[0.07] hover:bg-white/[0.14] border border-white/10 text-xs font-semibold text-zinc-200 inline-flex items-center gap-1.5 cursor-pointer"
+                    className="h-9 px-3 rounded-full bg-white/[0.07] hover:bg-white/[0.14] border border-white/10 text-xs font-semibold text-zinc-200 inline-flex items-center gap-1.5 cursor-pointer shrink-0"
                   >
                     <Lock className="w-3.5 h-3.5" />
                     <span>Lock</span>
                   </button>
-                </>
-              )}
-              <button
-                type="button"
-                onClick={handleCloseAndLock}
-                aria-label="Close Safe"
-                className="w-10 h-10 rounded-full bg-white/[0.07] hover:bg-white/[0.14] text-zinc-200 flex items-center justify-center cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
+                </div>
+
+                {searchOpen && memories.length > 0 && (
+                  <div className="relative">
+                    <Search className="w-3.5 h-3.5 text-zinc-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      type="search"
+                      autoFocus
+                      value={searchQuery}
+                      onChange={(e) => setSearchQuery(e.target.value)}
+                      placeholder="Search safe memories, venues, notes..."
+                      className="w-full h-10 rounded-full bg-[#0A0A0F] border border-white/12 pl-9 pr-4 text-xs text-white placeholder:text-zinc-500 focus:outline-none focus:border-white/30"
+                    />
+                  </div>
+                )}
+              </div>
             </div>
-          </header>
+          )}
 
           {/* Body */}
           <div className="flex-1 min-h-0 overflow-y-auto px-3.5 sm:px-6 py-5 pb-[max(2rem,env(safe-area-inset-bottom,0px))]">
@@ -571,24 +624,11 @@ export const DatesSafeModal: React.FC<DatesSafeModalProps> = ({
             ) : (
               /* Exact MemoriesGrid Bento Layout inside Safe */
               <div className="max-w-4xl mx-auto space-y-4">
-                {searchOpen && (
-                  <div className="relative">
-                    <Search className="w-3.5 h-3.5 text-zinc-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                    <input
-                      type="search"
-                      autoFocus
-                      value={searchQuery}
-                      onChange={(e) => setSearchQuery(e.target.value)}
-                      placeholder="Search safe memories, venues, notes..."
-                      className="w-full h-10 rounded-full bg-[#0A0A0F] border border-white/12 pl-9 pr-4 text-xs text-white placeholder:text-zinc-500 focus:outline-none focus:border-white/30"
-                    />
-                  </div>
-                )}
-
                 <MemoriesGrid
-                  memories={memories}
+                  memories={sortedMemories}
                   searchQuery={searchQuery}
                   yearFilter={yearFilter}
+                  sortOrder={memorySort}
                   safeToken={safeToken}
                   emptyTitle="Your Safe is empty"
                   emptyDescription="Long-press any photo inside a Memory, or add photos directly here."

@@ -11,6 +11,7 @@ interface MemoriesGridProps {
   memories: DateMemoryDoc[];
   searchQuery: string;
   yearFilter: string;
+  sortOrder?: 'newest' | 'oldest' | 'title';
   safeToken?: string;
   emptyTitle?: string;
   emptyDescription?: string;
@@ -23,6 +24,7 @@ export const MemoriesGrid: React.FC<MemoriesGridProps> = ({
   memories,
   searchQuery,
   yearFilter,
+  sortOrder = 'newest',
   safeToken,
   emptyTitle = 'No memories saved yet',
   emptyDescription = 'Add photos, where you went, and any notes you want to keep private together.',
@@ -56,8 +58,12 @@ export const MemoriesGrid: React.FC<MemoriesGridProps> = ({
       list.push(m);
       map.set(yr, list);
     }
-    return Array.from(map.entries()).sort((a, b) => b[0].localeCompare(a[0]));
-  }, [filtered]);
+    const entries = Array.from(map.entries());
+    if (sortOrder === 'oldest') {
+      return entries.sort((a, b) => a[0].localeCompare(b[0]));
+    }
+    return entries.sort((a, b) => b[0].localeCompare(a[0]));
+  }, [filtered, sortOrder]);
 
   if (memories.length === 0) {
     return (

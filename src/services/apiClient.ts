@@ -64,12 +64,20 @@ async function raw(
   body?: unknown,
   token?: string | null,
   signal?: AbortSignal,
-  extraHeaders?: Record<string, string>
+  extraHeaders?: Record<string, string>,
+  cacheMode?: RequestCache
 ): Promise<Response> {
   const headers: Record<string, string> = { 'X-DuoSync-Client': 'web', ...extraHeaders };
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   if (token) headers.Authorization = `Bearer ${token}`;
-  return fetch(url, { method, headers, credentials: 'same-origin', signal, body: body === undefined ? undefined : JSON.stringify(body) });
+  return fetch(url, {
+    method,
+    headers,
+    credentials: 'same-origin',
+    signal,
+    cache: cacheMode,
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
 }
 
 // ── Renewing the session ───────────────────────────────────────────────────
@@ -167,7 +175,8 @@ async function authorizedRaw(
   method: string,
   url: string,
   body?: unknown,
-  extraHeaders?: Record<string, string>
+  extraHeaders?: Record<string, string>,
+  cacheMode?: RequestCache
 ): Promise<Response> {
   if (!accessToken) {
     const { outcome } = await refreshSession();
@@ -178,7 +187,7 @@ async function authorizedRaw(
     }
   }
   const sent = accessToken;
-  let res = await raw(method, url, body, sent, undefined, extraHeaders);
+  let res = await raw(method, url, body, sent, undefined, extraHeaders, cacheMode);
   if (res.status === 401) {
     const code = (await res.clone().json().catch(() => null))?.code;
     // A wrong password typed into a confirmation field says nothing about the session: show it, stay signed in.
@@ -187,7 +196,7 @@ async function authorizedRaw(
       // If the token was already renewed while this request was on its way, it only needs sending again.
       const { outcome } = accessToken && accessToken !== sent ? { outcome: 'ok' as const } : await refreshSession();
       if (outcome === 'unavailable') throw unreachable();
-      if (outcome === 'ok') res = await raw(method, url, body, accessToken, undefined, extraHeaders);
+      if (outcome === 'ok') res = await raw(method, url, body, accessToken, undefined, extraHeaders, cacheMode);
     }
     if (res.status === 401) {
       accessToken = null;
@@ -774,7 +783,8 @@ export const api = {
         'GET',
         `/api/dates/photos/${photoId}/original${qs}`,
         undefined,
-        safeToken ? { 'X-Safe-Token': safeToken } : undefined
+        safeToken ? { 'X-Safe-Token': safeToken } : undefined,
+        'no-store'
       );
       if (!res.ok) throw new ApiError('Could not load original photo.', res.status);
       return res.blob();

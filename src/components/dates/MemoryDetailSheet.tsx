@@ -462,13 +462,21 @@ export const MemoryDetailSheet: React.FC<MemoryDetailSheetProps> = ({
     }
   };
 
-  const handleDeletePhoto = async (photoId: string, permanent = false) => {
+  const handleDeletePhoto = async (photoId: string, permanent = false): Promise<boolean> => {
     try {
       const next = await api.dates.deletePhoto(photoId, permanent, safeToken, onSafeMemoriesChange);
+      setMeasuredDims((prev) => {
+        if (!prev[photoId]) return prev;
+        const copy = { ...prev };
+        delete copy[photoId];
+        return copy;
+      });
       onBundleChange(next);
       toast(permanent ? 'Photo deleted permanently' : 'Photo moved to Drive Trash');
+      return true;
     } catch (err) {
       toast(err instanceof Error ? err.message : 'Could not delete photo.', 'error');
+      return false;
     }
   };
 
@@ -1376,7 +1384,15 @@ export const MemoryDetailSheet: React.FC<MemoryDetailSheetProps> = ({
         safeToken={safeToken}
         onClose={() => setLightboxIdx(null)}
         onSetCover={(pid) => void handleSetCover(pid)}
-        onDeletePhoto={(pid, permanent) => void handleDeletePhoto(pid, permanent)}
+        onDeletePhoto={(pid, permanent) => handleDeletePhoto(pid, permanent)}
+        onPhotoReplaced={(pid) =>
+          setMeasuredDims((prev) => {
+            if (!prev[pid]) return prev;
+            const copy = { ...prev };
+            delete copy[pid];
+            return copy;
+          })
+        }
         onBundleChange={onBundleChange}
         onSafeMemoriesChange={onSafeMemoriesChange}
         onMoveOutOfSafe={
