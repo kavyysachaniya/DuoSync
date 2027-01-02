@@ -13,11 +13,13 @@ export function InlineSortButton<K extends string>({
   sortKey,
   onChangeSort,
   itemCount,
+  triggerClassName = '',
 }: {
   options: ReadonlyArray<SortOption<K>>;
   sortKey: K;
   onChangeSort: (key: K) => void;
   itemCount: number;
+  triggerClassName?: string;
 }) {
   if (itemCount === 0) return null;
   const activeLabel = options.find((o) => o.id === sortKey)?.label ?? options[0]?.label ?? 'Sort';
@@ -39,9 +41,11 @@ export function InlineSortButton<K extends string>({
       textColor="#f4f4f5"
       className="shrink-0"
       triggerClassName={
-        !isCustom
-          ? '!bg-accent-500/20 !text-accent-300 !border-accent-500/40'
-          : '!bg-white/[0.04] !text-white/70 hover:!text-white hover:!bg-white/[0.08] !border-white/[0.08]'
+        `${
+          !isCustom
+            ? '!bg-accent-500/20 !text-accent-300 !border-accent-500/40'
+            : '!bg-white/[0.04] !text-white/70 hover:!text-white hover:!bg-white/[0.08] !border-white/[0.08]'
+        } ${triggerClassName}`.trim()
       }
       iconTrigger={
         <>

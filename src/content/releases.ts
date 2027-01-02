@@ -8,6 +8,14 @@ export interface ReleaseHighlight {
 
 export const RELEASE_HIGHLIGHTS: ReleaseHighlight[] = [
   {
+    version: '4.5.4',
+    title: 'Safe Header Add Placement, SVG Strip & Biometric First',
+    changes: [
+      'Moved the Safe Add (+) button into the top header directly beside the Close button, leaving the lower strip clean with Biometrics on the far left and icon-only Search, Sort, Filter, and Lock on the right.',
+      'Defaulted Secret Safe to trigger Face ID / Fingerprint first automatically on enrolled devices, with silent fallback to the 4-digit passcode keypad.',
+    ],
+  },
+  {
     version: '4.5.3',
     title: 'Reliable 24-Hour Completed Date Expiry',
     changes: [

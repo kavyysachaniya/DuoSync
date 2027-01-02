@@ -104,6 +104,7 @@ export const DatesSafeModal: React.FC<DatesSafeModalProps> = ({
   const submitTimerRef = useRef<number | null>(null);
   const suspendLockUntilRef = useRef<number>(0);
   const lastVerifiedPinRef = useRef<string | null>(null);
+  const bioAutoTriedRef = useRef(false);
 
   const suspendAutoLockBriefly = useCallback((ms = 45_000) => {
     suspendLockUntilRef.current = Date.now() + ms;
@@ -140,6 +141,7 @@ export const DatesSafeModal: React.FC<DatesSafeModalProps> = ({
     setSelectedMemoryId(null);
     setBioBusy(false);
     lastVerifiedPinRef.current = null;
+    bioAutoTriedRef.current = false;
   }, [clearSubmitTimer]);
 
   const handleCloseAndLock = useCallback(() => {
@@ -244,6 +246,60 @@ export const DatesSafeModal: React.FC<DatesSafeModalProps> = ({
       /* ignore */
     }
   }, []);
+
+  const triggerBiometricUnlock = useCallback(
+    async (silentOnCancel = false) => {
+      if (!currentUserId || busy || bioBusy || safeToken || configured !== true) return;
+      setBioBusy(true);
+      setError(null);
+      suspendAutoLockBriefly(60_000);
+      try {
+        const pinFromBio = await verifySafeBiometric(currentUserId);
+        if (!mountedRef.current) return;
+        const res = await api.dates.safeUnlock(pinFromBio);
+        if (!mountedRef.current) return;
+        lastVerifiedPinRef.current = pinFromBio;
+        setSafeToken(res.safeToken);
+        setMemories(res.memories ?? []);
+        setPin('');
+      } catch (err) {
+        if (!mountedRef.current) return;
+        const msg = err instanceof Error ? err.message : 'Biometric unlock failed.';
+        if (msg.toLowerCase().includes('incorrect safe password')) {
+          await clearBiometricEnrollment(currentUserId);
+          setBioEnrolled(false);
+          triggerShake('Passcode changed — enter your new 4-digit PIN.');
+        } else if (!silentOnCancel) {
+          setError(msg);
+        }
+      } finally {
+        suspendLockUntilRef.current = 0;
+        if (mountedRef.current) setBioBusy(false);
+      }
+    },
+    [currentUserId, busy, bioBusy, safeToken, configured, suspendAutoLockBriefly, triggerShake]
+  );
+
+  // Default to Face ID / Fingerprint first when opening Safe on an enrolled device
+  useEffect(() => {
+    if (!open) {
+      bioAutoTriedRef.current = false;
+      return;
+    }
+    if (
+      !checking &&
+      !safeToken &&
+      configured === true &&
+      bioSupported &&
+      bioEnrolled &&
+      !bioAutoTriedRef.current &&
+      !busy &&
+      !bioBusy
+    ) {
+      bioAutoTriedRef.current = true;
+      void triggerBiometricUnlock(true);
+    }
+  }, [open, checking, safeToken, configured, bioSupported, bioEnrolled, busy, bioBusy, triggerBiometricUnlock]);
 
   const submitPin = useCallback(
     async (entered: string) => {
@@ -393,7 +449,7 @@ export const DatesSafeModal: React.FC<DatesSafeModalProps> = ({
           aria-modal="true"
           aria-label="Private Safe"
         >
-          {/* Clean Safe Header: Safe icon + title + counts on left, Close (X) on right */}
+          {/* Clean Safe Header: Safe icon + title + counts on left; Add (+) beside Close (X) on right */}
           <header className="shrink-0 min-h-[3.5rem] px-4 border-b border-white/[0.08] bg-black/90 backdrop-blur-xl flex items-center justify-between gap-2 pt-[env(safe-area-inset-top,0px)]">
             <div className="flex items-center gap-2.5 min-w-0 py-2">
               <span className="w-8 h-8 rounded-full bg-white/[0.07] border border-white/10 flex items-center justify-center text-accent-300 shrink-0">
@@ -410,78 +466,40 @@ export const DatesSafeModal: React.FC<DatesSafeModalProps> = ({
               </div>
             </div>
 
-            <button
-              type="button"
-              onClick={handleCloseAndLock}
-              aria-label="Close Safe"
-              className="w-10 h-10 rounded-full bg-white/[0.07] hover:bg-white/[0.14] border border-white/10 text-zinc-200 flex items-center justify-center shrink-0 cursor-pointer"
-            >
-              <X className="w-4 h-4" />
-            </button>
+            <div className="flex items-center gap-1.5 shrink-0">
+              {safeToken && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedMemoryId(null);
+                    setMemorySheetOpen(true);
+                  }}
+                  aria-label="Add Safe Memory"
+                  title="Add Safe Memory"
+                  className="w-10 h-10 rounded-full bg-white text-zinc-950 hover:bg-zinc-200 flex items-center justify-center transition-transform active:scale-95 cursor-pointer"
+                >
+                  <Plus className="w-4 h-4" strokeWidth={2.5} />
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={handleCloseAndLock}
+                aria-label="Close Safe"
+                className="w-10 h-10 rounded-full bg-white/[0.07] hover:bg-white/[0.14] border border-white/10 text-zinc-200 flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
           </header>
 
-          {/* Safe Actions, Search, Sort & Filter Toolbar */}
+          {/* Safe Toolbar Strip: Biometric on far left; Search, Sort, Filter (SVG icons) + Lock on far right */}
           {safeToken && (
             <div className="shrink-0 px-3.5 sm:px-6 py-2.5 border-b border-white/[0.08] bg-black/80 backdrop-blur-xl">
               <div className="max-w-4xl mx-auto space-y-2.5">
-                <div className="flex items-center justify-between gap-2 flex-wrap">
-                  <div className="flex items-center gap-1.5 flex-wrap">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSelectedMemoryId(null);
-                        setMemorySheetOpen(true);
-                      }}
-                      aria-label="Add Safe Memory"
-                      className="h-9 px-3.5 rounded-full bg-white text-zinc-950 hover:bg-zinc-200 text-xs font-bold inline-flex items-center gap-1.5 transition-transform active:scale-95 cursor-pointer"
-                    >
-                      <Plus className="w-3.5 h-3.5" strokeWidth={2.5} />
-                      <span>Add</span>
-                    </button>
-
-                    {memories.length > 0 && (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            if (searchOpen) setSearchQuery('');
-                            setSearchOpen((v) => !v);
-                          }}
-                          aria-label="Search hidden memories"
-                          className={`w-9 h-9 rounded-full border flex items-center justify-center cursor-pointer transition-colors ${
-                            searchOpen
-                              ? 'bg-white text-zinc-950 border-white'
-                              : 'bg-white/[0.07] hover:bg-white/[0.14] border-white/10 text-zinc-200'
-                          }`}
-                        >
-                          <Search className="w-4 h-4" />
-                        </button>
-
-                        <InlineSortButton
-                          options={SAFE_MEMORY_SORT_OPTIONS}
-                          sortKey={memorySort}
-                          onChangeSort={(k) => setMemorySort(k as SafeMemorySortKey)}
-                          itemCount={sortedMemories.length}
-                        />
-
-                        <button
-                          type="button"
-                          onClick={() => setFilterOpen(true)}
-                          aria-label="Filter hidden memories by year"
-                          className={`h-9 px-3 rounded-full border inline-flex items-center gap-1.5 text-xs font-semibold cursor-pointer transition-colors ${
-                            yearFilter !== 'all'
-                              ? 'bg-white text-zinc-950 border-white'
-                              : 'bg-white/[0.07] hover:bg-white/[0.14] border-white/10 text-zinc-200'
-                          }`}
-                        >
-                          <SlidersHorizontal className="w-3.5 h-3.5" />
-                          <span>{yearFilter === 'all' ? 'Filter' : yearFilter}</span>
-                        </button>
-                      </>
-                    )}
-                  </div>
-
-                  <div className="flex items-center gap-1.5 shrink-0">
+                <div className="flex items-center justify-between gap-2">
+                  {/* Leftmost: Biometric Quick-Unlock */}
+                  <div className="flex items-center shrink-0">
                     {bioSupported && (bioEnrolled || Boolean(lastVerifiedPinRef.current)) && (
                       <button
                         type="button"
@@ -508,7 +526,7 @@ export const DatesSafeModal: React.FC<DatesSafeModalProps> = ({
                             });
                             if (!mountedRef.current) return;
                             setBioEnrolled(true);
-                            toast('Face ID / Fingerprint unlock enabled on this device');
+                            toast('Face ID / Fingerprint unlock enabled as default on this device');
                           } catch (err) {
                             if (mountedRef.current) {
                               toast(err instanceof Error ? err.message : 'Could not enable biometrics.', 'error');
@@ -519,20 +537,74 @@ export const DatesSafeModal: React.FC<DatesSafeModalProps> = ({
                           }
                         }}
                         aria-label={bioEnrolled ? 'Disable biometric unlock' : 'Enable biometric unlock'}
-                        className={`h-9 px-3 rounded-full border text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors disabled:opacity-50 ${
+                        title={bioEnrolled ? 'Face ID / Fingerprint enabled (tap to disable)' : 'Enable Face ID / Fingerprint unlock'}
+                        className={`relative w-9 h-9 rounded-full border flex items-center justify-center cursor-pointer transition-colors disabled:opacity-50 ${
                           bioEnrolled
-                            ? 'bg-accent-500/15 border-accent-400/40 text-accent-200 hover:bg-accent-500/25'
+                            ? 'bg-accent-500/20 border-accent-400/45 text-accent-300 hover:bg-accent-500/30'
                             : 'bg-white/[0.07] border-white/10 text-zinc-200 hover:bg-white/[0.14]'
                         }`}
                       >
-                        <Fingerprint className="w-3.5 h-3.5" />
-                        <span>{bioEnrolled ? 'Biometric On' : 'Face / Touch ID'}</span>
+                        <Fingerprint className="w-4 h-4" />
+                        {bioEnrolled && (
+                          <span className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-accent-400" />
+                        )}
                       </button>
+                    )}
+                  </div>
+
+                  {/* Right side: SVG-only Search, Sort, Filter + Lock on rightmost */}
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {memories.length > 0 && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (searchOpen) setSearchQuery('');
+                            setSearchOpen((v) => !v);
+                          }}
+                          aria-label="Search hidden memories"
+                          title="Search"
+                          className={`w-9 h-9 rounded-full border flex items-center justify-center cursor-pointer transition-colors ${
+                            searchOpen
+                              ? 'bg-white text-zinc-950 border-white'
+                              : 'bg-white/[0.07] hover:bg-white/[0.14] border-white/10 text-zinc-200'
+                          }`}
+                        >
+                          <Search className="w-4 h-4" />
+                        </button>
+
+                        <InlineSortButton
+                          options={SAFE_MEMORY_SORT_OPTIONS}
+                          sortKey={memorySort}
+                          onChangeSort={(k) => setMemorySort(k as SafeMemorySortKey)}
+                          itemCount={sortedMemories.length}
+                          triggerClassName="!w-9 !h-9 !rounded-full"
+                        />
+
+                        <button
+                          type="button"
+                          onClick={() => setFilterOpen(true)}
+                          aria-label="Filter hidden memories by year"
+                          title={yearFilter === 'all' ? 'Filter by year' : `Filtered: ${yearFilter}`}
+                          className={`relative w-9 h-9 rounded-full border flex items-center justify-center cursor-pointer transition-colors ${
+                            yearFilter !== 'all'
+                              ? 'bg-white text-zinc-950 border-white'
+                              : 'bg-white/[0.07] hover:bg-white/[0.14] border-white/10 text-zinc-200'
+                          }`}
+                        >
+                          <SlidersHorizontal className="w-4 h-4" />
+                          {yearFilter !== 'all' && (
+                            <span className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-zinc-950" />
+                          )}
+                        </button>
+                      </>
                     )}
 
                     <button
                       type="button"
                       onClick={handleCloseAndLock}
+                      aria-label="Lock Safe"
+                      title="Lock Safe"
                       className="h-9 px-3 rounded-full bg-white/[0.07] hover:bg-white/[0.14] border border-white/10 text-xs font-semibold text-zinc-200 inline-flex items-center gap-1.5 cursor-pointer shrink-0"
                     >
                       <Lock className="w-3.5 h-3.5" />
@@ -672,6 +744,17 @@ export const DatesSafeModal: React.FC<DatesSafeModalProps> = ({
                         <RotateCcw className="w-4 h-4" />
                         <span className="text-[10px]">Reset</span>
                       </button>
+                    ) : configured === true && bioSupported && bioEnrolled ? (
+                      <button
+                        type="button"
+                        disabled={busy || bioBusy}
+                        onClick={() => void triggerBiometricUnlock(false)}
+                        aria-label="Unlock with Face ID or Fingerprint"
+                        title="Unlock with Face ID / Fingerprint"
+                        className="w-[72px] h-[72px] mx-auto rounded-full bg-white/[0.06] hover:bg-white/[0.12] active:bg-white/[0.22] border border-white/[0.09] text-accent-300 flex items-center justify-center transition-all active:scale-90 select-none touch-manipulation cursor-pointer disabled:opacity-40"
+                      >
+                        <Fingerprint className="w-6 h-6" strokeWidth={1.7} />
+                      </button>
                     ) : (
                       <div aria-hidden="true" className="w-[72px] h-[72px]" />
                     )}
@@ -700,35 +783,7 @@ export const DatesSafeModal: React.FC<DatesSafeModalProps> = ({
                     <button
                       type="button"
                       disabled={busy || bioBusy}
-                      onClick={async () => {
-                        setBioBusy(true);
-                        setError(null);
-                        suspendAutoLockBriefly(60_000);
-                        try {
-                          const pinFromBio = await verifySafeBiometric(currentUserId);
-                          if (!mountedRef.current) return;
-                          await api.dates.safeUnlock(pinFromBio).then((res) => {
-                            if (!mountedRef.current) return;
-                            lastVerifiedPinRef.current = pinFromBio;
-                            setSafeToken(res.safeToken);
-                            setMemories(res.memories ?? []);
-                            setPin('');
-                          });
-                        } catch (err) {
-                          if (!mountedRef.current) return;
-                          const msg = err instanceof Error ? err.message : 'Biometric unlock failed.';
-                          if (msg.toLowerCase().includes('incorrect safe password')) {
-                            await clearBiometricEnrollment(currentUserId);
-                            setBioEnrolled(false);
-                            triggerShake('Passcode changed — enter your new 4-digit PIN.');
-                          } else {
-                            setError(msg);
-                          }
-                        } finally {
-                          suspendLockUntilRef.current = 0;
-                          if (mountedRef.current) setBioBusy(false);
-                        }
-                      }}
+                      onClick={() => void triggerBiometricUnlock(false)}
                       className="mt-5 h-10 px-4 rounded-full bg-white/[0.07] hover:bg-white/[0.14] border border-white/12 text-xs font-semibold text-zinc-100 inline-flex items-center gap-2 cursor-pointer transition-colors disabled:opacity-50"
                     >
                       <Fingerprint className="w-4 h-4 text-accent-300" />
