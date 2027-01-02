@@ -29,7 +29,7 @@ function mem(id: string, memoryDate: string, title = 'Date'): DateMemoryDoc {
   };
 }
 
-function up(id: string, plannedDate: string, title = 'Plan'): UpcomingDateDoc {
+function up(id: string, plannedDate: string, title = 'Plan', status: UpcomingDateDoc['status'] = 'confirmed'): UpcomingDateDoc {
   return {
     id,
     workspaceId: 'w1',
@@ -39,7 +39,7 @@ function up(id: string, plannedDate: string, title = 'Plan'): UpcomingDateDoc {
     plannedTime: null,
     venue: 'Park',
     description: '',
-    status: 'confirmed',
+    status,
     remindDayBefore: true,
     remindSameDay: true,
     isSurprise: false,
@@ -93,13 +93,17 @@ describe('dates throwbacks & unified calendar', () => {
       todayDate: '2027-02-14',
       anniversaryDate: '2025-01-31',
       memories: [mem('m1', '2027-02-14', 'Valentines')],
-      upcoming: [up('u1', '2027-02-20', 'Dinner')],
+      upcoming: [
+        up('u1', '2027-02-20', 'Dinner', 'confirmed'),
+        up('uDone', '2027-02-14', 'Completed Valentines', 'completed'),
+      ],
     });
 
     const feb14 = cells.find((c) => c.ymd === '2027-02-14')!;
     assert.equal(feb14.isToday, true);
     assert.equal(feb14.inCurrentMonth, true);
     assert.equal(feb14.memories.length, 1);
+    assert.equal(feb14.upcoming.length, 0);
 
     const feb20 = cells.find((c) => c.ymd === '2027-02-20')!;
     assert.equal(feb20.upcoming.length, 1);

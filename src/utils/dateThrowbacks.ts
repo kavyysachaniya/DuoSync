@@ -110,7 +110,7 @@ export function getMonthCalendarCells(opts: {
 
   const upByDate = new Map<string, UpcomingDateDoc[]>();
   for (const u of upcoming) {
-    if (!isValidYmd(u.plannedDate)) continue;
+    if (u.status === 'completed' || !isValidYmd(u.plannedDate)) continue;
     const list = upByDate.get(u.plannedDate);
     if (list) list.push(u);
     else upByDate.set(u.plannedDate, [u]);

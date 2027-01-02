@@ -8,6 +8,13 @@ export interface ReleaseHighlight {
 
 export const RELEASE_HIGHLIGHTS: ReleaseHighlight[] = [
   {
+    version: '4.5.2',
+    title: 'Calendar Completed Date Fix',
+    changes: [
+      'Excluded completed dates from the Upcoming indicator dot and planned counter inside the Our Month Couple Calendar.',
+    ],
+  },
+  {
     version: '4.5.1',
     title: 'Secret Safe Private Notes & Biometric Quick-Unlock',
     changes: [

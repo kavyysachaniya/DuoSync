@@ -95,7 +95,7 @@ export const CoupleCalendarModal: React.FC<CoupleCalendarModalProps> = ({
     for (const c of cells) {
       if (!c.inCurrentMonth) continue;
       memCount += c.memories.length;
-      upCount += c.upcoming.length;
+      upCount += c.upcoming.filter((u) => u.status !== 'completed').length;
     }
     return { memCount, upCount };
   }, [cells]);
@@ -157,7 +157,7 @@ export const CoupleCalendarModal: React.FC<CoupleCalendarModalProps> = ({
             {cells.map((cell) => {
               const isSelected = selectedCell?.ymd === cell.ymd;
               const hasMem = cell.memories.length > 0;
-              const hasUp = cell.upcoming.length > 0;
+              const hasUp = cell.upcoming.some((u) => u.status !== 'completed');
               const hasAnniv = cell.anniversaryKind !== null;
 
               return (
