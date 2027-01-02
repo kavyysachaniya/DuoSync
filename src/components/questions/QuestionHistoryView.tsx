@@ -1,264 +1,300 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import { ChevronRight, Loader2, MessageCircle, Search, X } from 'lucide-react';
-import { QUESTION_COLLECTIONS } from '../../../shared/questions';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { ChevronRight, Loader2, MessageCircle } from 'lucide-react';
 import { api } from '../../services/apiClient';
-import type { QuestionSessionDoc, QuestionType } from '../../types';
+import type { QuestionSessionDoc } from '../../types';
 import { Button } from '../ui';
+import { QuestionPhotoImg } from './QuestionPhotoImg';
+import { getQuestionCardTheme } from './questionTheme';
 
 interface Props {
+  currentUserId: string;
+  todayIst?: string;
   onOpenSession: (session: QuestionSessionDoc) => void;
   onOpenChatThread: (threadId: string) => void;
   refreshToken: number;
 }
 
-const TYPE_FILTERS: Array<{ id: QuestionType | 'all'; label: string }> = [
-  { id: 'all', label: 'All Types' },
-  { id: 'text', label: 'Text' },
-  { id: 'wml', label: 'Who’s More Likely' },
-  { id: 'photo', label: 'Photo' },
-];
+const istYmdFormatter = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'Asia/Kolkata',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+});
+
+const istTimeFormatter = new Intl.DateTimeFormat('en-IN', {
+  timeZone: 'Asia/Kolkata',
+  hour: 'numeric',
+  minute: '2-digit',
+  hour12: true,
+});
+
+function toIstYmd(isoTs: string | null | undefined): string {
+  if (!isoTs) return '';
+  try {
+    return istYmdFormatter.format(new Date(isoTs));
+  } catch {
+    return '';
+  }
+}
+
+function formatDayHeading(dayKey: string, todayKey: string): string {
+  if (!dayKey) return 'Earlier';
+  if (dayKey === todayKey) return 'Today';
+  const [ty, tm, td] = todayKey.split('-').map(Number);
+  if (ty && tm && td) {
+    const yesterday = new Date(Date.UTC(ty, tm - 1, td - 1)).toISOString().slice(0, 10);
+    if (dayKey === yesterday) return 'Yesterday';
+  }
+  const [y, m, d] = dayKey.split('-').map(Number);
+  if (!y || !m || !d) return dayKey;
+  const dt = new Date(Date.UTC(y, m - 1, d, 12, 0, 0));
+  const sameYear = String(y) === todayKey.slice(0, 4);
+  return new Intl.DateTimeFormat('en-US', {
+    timeZone: 'UTC',
+    weekday: 'short',
+    month: 'short',
+    day: 'numeric',
+    ...(sameYear ? {} : { year: 'numeric' }),
+  }).format(dt);
+}
+
+function formatClock(isoTs: string): string {
+  try {
+    return istTimeFormatter.format(new Date(isoTs));
+  } catch {
+    return '';
+  }
+}
 
 export const QuestionHistoryView: React.FC<Props> = ({
+  currentUserId,
+  todayIst,
   onOpenSession,
   onOpenChatThread,
   refreshToken,
 }) => {
-  const [searchInput, setSearchInput] = useState('');
-  const [searchQuery, setSearchQuery] = useState('');
-  const [collection, setCollection] = useState<string>('all');
-  const [questionType, setQuestionType] = useState<QuestionType | 'all'>('all');
-  const [fromDate, setFromDate] = useState('');
-  const [toDate, setToDate] = useState('');
   const [items, setItems] = useState<QuestionSessionDoc[]>([]);
-  const [total, setTotal] = useState(0);
   const [hasMore, setHasMore] = useState(false);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
 
-  useEffect(() => {
-    const t = window.setTimeout(() => setSearchQuery(searchInput.trim()), 280);
-    return () => window.clearTimeout(t);
-  }, [searchInput]);
-
-  const fetchPage = useCallback(
-    async (offset: number, append: boolean) => {
-      if (append) setLoadingMore(true);
-      else setLoading(true);
-      try {
-        const res = await api.questions.history({
-          collection: collection === 'all' ? undefined : collection,
-          questionType: questionType === 'all' ? undefined : questionType,
-          search: searchQuery || undefined,
-          fromDate: fromDate || undefined,
-          toDate: toDate || undefined,
-          limit: 20,
-          offset,
-        });
-        setItems((prev) => (append ? [...prev, ...res.sessions] : res.sessions));
-        setTotal(res.total);
-        setHasMore(res.hasMore);
-      } finally {
-        setLoading(false);
-        setLoadingMore(false);
-      }
-    },
-    [collection, questionType, searchQuery, fromDate, toDate]
+  const effectiveTodayIst = useMemo(
+    () => todayIst || istYmdFormatter.format(new Date()),
+    [todayIst]
   );
+
+  const fetchPage = useCallback(async (offset: number, append: boolean) => {
+    if (append) setLoadingMore(true);
+    else setLoading(true);
+    try {
+      const res = await api.questions.history({
+        limit: 50,
+        offset,
+      });
+      setItems((prev) => (append ? [...prev, ...res.sessions] : res.sessions));
+      setHasMore(res.hasMore);
+    } finally {
+      setLoading(false);
+      setLoadingMore(false);
+    }
+  }, []);
 
   useEffect(() => {
     void fetchPage(0, false);
   }, [fetchPage, refreshToken]);
 
-  return (
-    <div className="space-y-4">
-      {/* Search + Collection + Type Filters */}
-      <div className="rounded-3xl bg-[#0A0A0F] border border-white/[0.08] p-3.5 space-y-3">
-        <div className="flex flex-col sm:flex-row gap-2.5">
-          <div className="relative flex-1">
-            <Search className="w-4 h-4 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2" />
-            <input
-              type="search"
-              value={searchInput}
-              onChange={(e) => setSearchInput(e.target.value)}
-              placeholder="Search completed questions or answers…"
-              className="w-full h-10 rounded-2xl bg-black/60 border border-white/[0.08] pl-9 pr-8 text-sm text-white placeholder:text-zinc-500 focus:outline-none focus:border-accent-400/50"
-            />
-            {searchInput && (
-              <button
-                type="button"
-                onClick={() => setSearchInput('')}
-                aria-label="Clear search"
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-white cursor-pointer"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            )}
-          </div>
-          <select
-            aria-label="Filter by collection"
-            value={collection}
-            onChange={(e) => setCollection(e.target.value)}
-            className="h-10 rounded-2xl bg-black/60 border border-white/[0.08] px-3 text-xs font-medium text-zinc-200 focus:outline-none focus:border-accent-400/50"
-          >
-            <option value="all">All Collections</option>
-            {QUESTION_COLLECTIONS.map((c) => (
-              <option key={c.slug} value={c.slug}>
-                {c.title}
-              </option>
-            ))}
-          </select>
-        </div>
+  const dayGroups = useMemo(() => {
+    const groups: Array<{ dayKey: string; label: string; sessions: QuestionSessionDoc[] }> = [];
+    const byKey = new Map<string, QuestionSessionDoc[]>();
+    for (const sess of items) {
+      const dayKey = toIstYmd(sess.completedAt || sess.updatedAt || sess.createdAt);
+      const list = byKey.get(dayKey);
+      if (list) {
+        list.push(sess);
+      } else {
+        const nextList = [sess];
+        byKey.set(dayKey, nextList);
+        groups.push({
+          dayKey,
+          label: formatDayHeading(dayKey, effectiveTodayIst),
+          sessions: nextList,
+        });
+      }
+    }
+    return groups;
+  }, [items, effectiveTodayIst]);
 
-        <div className="flex flex-wrap items-center gap-2">
-          <label className="flex items-center gap-1.5 text-[11px] text-zinc-400">
-            <span>From</span>
-            <input
-              type="date"
-              aria-label="From date"
-              value={fromDate}
-              onChange={(e) => setFromDate(e.target.value)}
-              className="h-8 rounded-xl bg-black/60 border border-white/[0.08] px-2.5 text-xs text-zinc-200 focus:outline-none focus:border-accent-400/50 [color-scheme:dark]"
-            />
-          </label>
-          <label className="flex items-center gap-1.5 text-[11px] text-zinc-400">
-            <span>To</span>
-            <input
-              type="date"
-              aria-label="To date"
-              value={toDate}
-              onChange={(e) => setToDate(e.target.value)}
-              className="h-8 rounded-xl bg-black/60 border border-white/[0.08] px-2.5 text-xs text-zinc-200 focus:outline-none focus:border-accent-400/50 [color-scheme:dark]"
-            />
-          </label>
-          {(fromDate || toDate) && (
-            <button
-              type="button"
-              onClick={() => {
-                setFromDate('');
-                setToDate('');
-              }}
-              className="text-[11px] font-medium text-accent-300 hover:text-accent-200 cursor-pointer"
-            >
-              Clear dates
-            </button>
-          )}
-        </div>
-
-        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-          {TYPE_FILTERS.map((tf) => {
-            const active = questionType === tf.id;
-            return (
-              <button
-                key={tf.id}
-                type="button"
-                onClick={() => setQuestionType(tf.id)}
-                className={`min-h-[32px] px-3 rounded-full text-xs font-medium whitespace-nowrap transition-colors cursor-pointer ${
-                  active
-                    ? 'bg-white text-zinc-950 font-semibold'
-                    : 'bg-white/[0.05] text-zinc-400 hover:text-white hover:bg-white/[0.09]'
-                }`}
-              >
-                {tf.label}
-              </button>
-            );
-          })}
-          {!loading && (
-            <span className="ml-auto text-[11px] text-zinc-500 whitespace-nowrap pl-2">
-              {total} {total === 1 ? 'memory' : 'memories'}
-            </span>
-          )}
-        </div>
+  if (loading) {
+    return (
+      <div className="py-14 flex justify-center">
+        <Loader2 className="w-6 h-6 text-accent-400 animate-spin" />
       </div>
+    );
+  }
 
-      {/* History List */}
-      {loading ? (
-        <div className="py-12 flex justify-center">
-          <Loader2 className="w-6 h-6 text-accent-400 animate-spin" />
-        </div>
-      ) : items.length === 0 ? (
-        <div className="rounded-3xl bg-[#0A0A0F] border border-white/[0.07] p-8 text-center space-y-1.5">
-          <p className="text-sm font-semibold text-white">No completed questions yet</p>
-          <p className="text-xs text-zinc-400">
-            Once both of you answer a question, it unlocks permanently here and in Chat.
-          </p>
-        </div>
-      ) : (
-        <div className="space-y-3">
-          {items.map((sess) => (
-            <div
-              key={sess.id}
-              className="rounded-3xl bg-[#0A0A0F] border border-white/[0.08] p-4 space-y-3 hover:border-white/15 transition-colors"
-            >
-              <div className="flex items-start justify-between gap-3">
-                <button
-                  type="button"
-                  onClick={() => onOpenSession(sess)}
-                  className="text-left min-w-0 flex-1 space-y-1 cursor-pointer"
-                >
-                  <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-zinc-400">
-                    <span className="text-accent-300 font-medium">{sess.collectionTitle}</span>
-                    <span>·</span>
-                    <span>{sess.subcategoryTitle}</span>
-                  </div>
-                  <p className="text-base font-semibold text-white leading-snug">{sess.prompt}</p>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onOpenSession(sess)}
-                  aria-label="Open completed question"
-                  className="w-8 h-8 rounded-full bg-white/[0.05] hover:bg-white/[0.1] flex items-center justify-center text-zinc-300 shrink-0 cursor-pointer"
-                >
-                  <ChevronRight className="w-4 h-4" />
-                </button>
-              </div>
+  if (items.length === 0) {
+    return (
+      <div className="rounded-3xl bg-[#0A0A0F] border border-white/[0.08] p-8 text-center space-y-1.5">
+        <p className="text-sm font-semibold text-white">No question chats yet</p>
+        <p className="text-xs text-zinc-400">
+          Answer prompts together and every question with its chat history will appear here day by day.
+        </p>
+      </div>
+    );
+  }
 
-              {(sess.myAnswer || sess.partnerAnswer) && (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  {[sess.myAnswer, sess.partnerAnswer].filter(Boolean).map((ans) => (
-                    <div
-                      key={ans!.id}
-                      className="rounded-2xl bg-black/50 border border-white/[0.06] px-3 py-2 text-xs space-y-0.5"
+  return (
+    <div className="space-y-6">
+      {dayGroups.map((group) => (
+        <section key={group.dayKey || 'earlier'} className="space-y-3">
+          {/* Day Section Header */}
+          <div className="flex items-center justify-between px-1">
+            <h2 className="text-xs font-bold uppercase tracking-[0.14em] text-zinc-400">
+              {group.label}
+            </h2>
+            <span className="text-[11px] text-zinc-500">
+              {group.sessions.length} {group.sessions.length === 1 ? 'question' : 'questions'}
+            </span>
+          </div>
+
+          <div className="space-y-3">
+            {group.sessions.map((sess) => {
+              const theme = getQuestionCardTheme(sess.collectionSlug, sess.intimacyLevel);
+              const allMessages = sess.chatMessages ?? [];
+              // Follow-up conversation replies sent after the initial 2 seeded Q&A answer messages
+              const followUpMessages = allMessages.length > 2 ? allMessages.slice(2) : [];
+
+              return (
+                <article
+                  key={sess.id}
+                  className="rounded-3xl bg-[#0A0A0F] border border-white/[0.08] p-4 space-y-3"
+                >
+                  {/* Prompt Header */}
+                  <div className="flex items-start justify-between gap-3">
+                    <button
+                      type="button"
+                      onClick={() => onOpenSession(sess)}
+                      className="text-left min-w-0 flex-1 space-y-1 cursor-pointer"
                     >
-                      <span className="font-semibold text-zinc-300">{ans!.userName}</span>
-                      <p className="text-zinc-400 line-clamp-2">
-                        {ans!.selectedPartnerName
-                          ? `Picked: ${ans!.selectedPartnerName}${ans!.answerText ? ` — ${ans!.answerText}` : ''}`
-                          : ans!.hasPhoto && !ans!.answerText
-                            ? '📷 Shared a photo answer'
-                            : ans!.answerText}
+                      <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-zinc-400">
+                        <span
+                          aria-hidden="true"
+                          className="w-2 h-2 rounded-full shrink-0"
+                          style={{ backgroundColor: theme.cardHex }}
+                        />
+                        <span className="font-medium text-zinc-200">{sess.collectionTitle}</span>
+                        <span>·</span>
+                        <span>{sess.subcategoryTitle}</span>
+                      </div>
+                      <p className="text-[15px] sm:text-base font-bold text-white leading-snug font-[family-name:var(--font-display)]">
+                        {sess.prompt}
                       </p>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => onOpenSession(sess)}
+                      aria-label="Open question details"
+                      className="w-8 h-8 rounded-full bg-white/[0.05] hover:bg-white/[0.1] flex items-center justify-center text-zinc-300 shrink-0 cursor-pointer"
+                    >
+                      <ChevronRight className="w-4 h-4" />
+                    </button>
+                  </div>
+
+                  {/* Both Partners' Answers */}
+                  {(sess.myAnswer || sess.partnerAnswer) && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      {[sess.myAnswer, sess.partnerAnswer].filter(Boolean).map((ans) => (
+                        <div
+                          key={ans!.id}
+                          className="rounded-2xl bg-black/55 border border-white/[0.07] px-3 py-2.5 text-xs space-y-1.5"
+                        >
+                          <span className="font-semibold text-zinc-300 block">{ans!.userName}</span>
+                          {ans!.hasPhoto && (
+                            <QuestionPhotoImg
+                              answerId={ans!.id}
+                              thumbnailUrl={ans!.thumbnailUrl}
+                              className="w-full max-h-32 object-cover rounded-xl"
+                            />
+                          )}
+                          {(ans!.selectedPartnerName || ans!.answerText) && (
+                            <p className="text-zinc-200 leading-snug whitespace-pre-wrap">
+                              {ans!.selectedPartnerName
+                                ? `Picked ${ans!.selectedPartnerName}${ans!.answerText ? ` — ${ans!.answerText}` : ''}`
+                                : ans!.answerText}
+                            </p>
+                          )}
+                        </div>
+                      ))}
                     </div>
-                  ))}
-                </div>
-              )}
+                  )}
 
-              {sess.chatThreadId && (
-                <div className="flex justify-end">
-                  <button
-                    type="button"
-                    onClick={() => onOpenChatThread(sess.chatThreadId!)}
-                    className="inline-flex items-center gap-1.5 rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 px-3 py-1 text-xs font-medium text-zinc-200 cursor-pointer"
-                  >
-                    <MessageCircle className="w-3.5 h-3.5 text-accent-300" />
-                    <span>Open Chat</span>
-                  </button>
-                </div>
-              )}
-            </div>
-          ))}
+                  {/* Inline Chat History */}
+                  <div className="rounded-2xl bg-black/45 border border-white/[0.06] p-3 space-y-2.5">
+                    {followUpMessages.length > 0 ? (
+                      <div className="space-y-2">
+                        {followUpMessages.map((msg) => {
+                          const mine = msg.senderId === currentUserId;
+                          return (
+                            <div
+                              key={msg.id}
+                              className={`flex flex-col ${mine ? 'items-end' : 'items-start'}`}
+                            >
+                              <div
+                                className={`max-w-[88%] rounded-2xl px-3 py-2 text-xs leading-snug border ${
+                                  mine
+                                    ? 'bg-accent-500/15 border-accent-500/30 text-white'
+                                    : 'bg-white/[0.05] border-white/[0.08] text-zinc-100'
+                                }`}
+                              >
+                                <div className="flex items-center justify-between gap-2 text-[10px] text-zinc-400 mb-0.5">
+                                  <span className="font-semibold text-zinc-300">{msg.senderName}</span>
+                                  <span>{formatClock(msg.createdAt)}</span>
+                                </div>
+                                <p className="whitespace-pre-wrap break-words">{msg.body}</p>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      <p className="text-[11px] text-zinc-500">
+                        {allMessages.length > 0
+                          ? 'Answers saved to chat · No follow-up messages yet'
+                          : 'Chat thread ready'}
+                      </p>
+                    )}
 
-          {hasMore && (
-            <div className="pt-2 flex justify-center">
-              <Button
-                variant="secondary"
-                size="sm"
-                disabled={loadingMore}
-                onClick={() => void fetchPage(items.length, true)}
-              >
-                {loadingMore ? 'Loading…' : 'Load more'}
-              </Button>
-            </div>
-          )}
+                    {sess.chatThreadId && (
+                      <div className="flex justify-end pt-0.5">
+                        <button
+                          type="button"
+                          onClick={() => onOpenChatThread(sess.chatThreadId!)}
+                          className="inline-flex items-center gap-1.5 rounded-full bg-white/[0.07] hover:bg-white/[0.13] border border-white/10 px-3 py-1.5 text-xs font-semibold text-white cursor-pointer"
+                        >
+                          <MessageCircle className="w-3.5 h-3.5 text-accent-300" />
+                          <span>{followUpMessages.length > 0 ? 'Continue Chat' : 'Open Chat'}</span>
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        </section>
+      ))}
+
+      {hasMore && (
+        <div className="pt-2 flex justify-center">
+          <Button
+            variant="secondary"
+            size="sm"
+            disabled={loadingMore}
+            onClick={() => void fetchPage(items.length, true)}
+          >
+            {loadingMore ? 'Loading…' : 'Load more'}
+          </Button>
         </div>
       )}
     </div>

@@ -6,6 +6,7 @@ import {
   Coffee,
   Compass,
   Flame,
+  Gamepad2,
   Heart,
   Layers,
   Loader2,
@@ -33,7 +34,7 @@ import {
 import { StreakDetailModal } from './StreakDetailModal';
 import { getQuestionCardTheme } from './questionTheme';
 
-type QuestionsSubTab = 'today' | 'history';
+type QuestionsSubTab = 'today' | 'chats' | 'games';
 
 interface Props {
   currentUserId: string;
@@ -273,7 +274,7 @@ export const QuestionsDashboard: React.FC<Props> = ({
   useEffect(() => {
     if (!requestedNav) return;
     if (requestedNav.tab) {
-      setSubTab(requestedNav.tab === 'history' ? 'history' : 'today');
+      setSubTab(requestedNav.tab === 'history' ? 'chats' : 'today');
     }
     if (requestedNav.sessionId) {
       setActiveSession(null);
@@ -367,18 +368,18 @@ export const QuestionsDashboard: React.FC<Props> = ({
         </button>
       </div>
 
-      {/* Sub-view Pill Switcher: Today | History */}
-      <div className="relative p-1 rounded-full bg-[#0A0A0F] border border-white/[0.09] grid grid-cols-2 items-center max-w-xs">
+      {/* Sub-view Pill Switcher: Today | Chats | Games */}
+      <div className="relative p-1 rounded-full bg-[#0A0A0F] border border-white/[0.09] grid grid-cols-3 items-center max-w-md">
         <motion.div
           initial={false}
           className="absolute top-1 bottom-1 rounded-full bg-white shadow-sm pointer-events-none"
-          style={{ width: 'calc((100% - 8px) / 2)', left: '4px' }}
+          style={{ width: 'calc((100% - 8px) / 3)', left: '4px' }}
           animate={{
-            x: subTab === 'today' ? '0%' : '100%',
+            x: subTab === 'today' ? '0%' : subTab === 'chats' ? '100%' : '200%',
           }}
           transition={spring.pill}
         />
-        {(['today', 'history'] as const).map((tabId) => (
+        {(['today', 'chats', 'games'] as const).map((tabId) => (
           <button
             key={tabId}
             type="button"
@@ -518,10 +519,10 @@ export const QuestionsDashboard: React.FC<Props> = ({
                     <h2 className="text-sm font-bold text-zinc-300">Recently Completed</h2>
                     <button
                       type="button"
-                      onClick={() => setSubTab('history')}
+                      onClick={() => setSubTab('chats')}
                       className="text-xs font-medium text-accent-300 hover:text-accent-200 cursor-pointer"
                     >
-                      History
+                      All Chats
                     </button>
                   </div>
 
@@ -563,13 +564,35 @@ export const QuestionsDashboard: React.FC<Props> = ({
         </div>
       )}
 
-      {/* ── HISTORY TAB ────────────────────────────────────────────────────── */}
-      {subTab === 'history' && (
+      {/* ── CHATS TAB (Day-wise Q&A + Chat History, no filters) ───────────── */}
+      {subTab === 'chats' && (
         <QuestionHistoryView
+          currentUserId={currentUserId}
+          todayIst={overview?.todayIst}
           onOpenSession={handleOpenSession}
           onOpenChatThread={onOpenChatThread}
           refreshToken={historyRefreshToken}
         />
+      )}
+
+      {/* ── GAMES TAB ──────────────────────────────────────────────────────── */}
+      {subTab === 'games' && (
+        <div className="rounded-3xl bg-[#0A0A0F] border border-white/[0.08] p-8 sm:p-10 text-center space-y-4">
+          <div className="w-14 h-14 mx-auto rounded-2xl bg-accent-500/15 border border-accent-500/30 flex items-center justify-center text-accent-300">
+            <Gamepad2 className="w-7 h-7" strokeWidth={1.7} />
+          </div>
+          <div className="space-y-1.5">
+            <span className="inline-block px-3 py-0.5 rounded-full bg-accent-500/15 border border-accent-500/30 text-[11px] font-semibold text-accent-300">
+              Coming soon
+            </span>
+            <h2 className="text-xl font-bold text-white font-[family-name:var(--font-display)]">
+              Games
+            </h2>
+            <p className="text-xs text-zinc-400 max-w-xs mx-auto leading-relaxed">
+              Shared mini-games and playful couple challenges are coming soon.
+            </p>
+          </div>
+        </div>
       )}
 
       {/* Direct Single-Question / Notification Deep-Link Modal */}

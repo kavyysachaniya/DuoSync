@@ -8,6 +8,14 @@ export interface ReleaseHighlight {
 
 export const RELEASE_HIGHLIGHTS: ReleaseHighlight[] = [
   {
+    version: '5.0.6',
+    title: 'Day-Wise Question Chats & Coming Soon Games Tab',
+    changes: [
+      'Replaced the History tab and all filters with a streamlined Chats view grouping every completed question day by day alongside both partner answers and inline chat message history.',
+      'Added a Games tab under Us previewing upcoming shared couple games.',
+    ],
+  },
+  {
     version: '5.0.5',
     title: 'Native PWA Touch Swipe & Card-Only Discovery',
     changes: [

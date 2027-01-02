@@ -1444,7 +1444,7 @@ const historyQuerySchema = z.object({
   search: z.string().trim().max(80).optional(),
   fromDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   toDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
-  limit: z.coerce.number().int().min(1).max(40).default(20),
+  limit: z.coerce.number().int().min(1).max(100).default(50),
   offset: z.coerce.number().int().min(0).max(5000).default(0),
 });
 
@@ -1501,7 +1501,34 @@ questionsRouter.get(
       resolveMemberProfiles(sql, m.workspaceId),
     ]);
 
-    const sessions = await hydrateQuestionSessions(sql, rows, userId, names, true);
+    const baseSessions = await hydrateQuestionSessions(sql, rows, userId, names, true);
+    const threadIds = [...new Set(baseSessions.map((s) => s.chatThreadId).filter((id): id is string => Boolean(id)))];
+    const msgsByThread = new Map<string, Array<{ id: string; senderId: string; senderName: string; body: string; createdAt: string }>>();
+    if (threadIds.length > 0) {
+      const msgRows = await sql`
+        SELECT id, thread_id, sender_id, body, created_at
+        FROM chat_messages
+        WHERE thread_id = ANY(${threadIds}::uuid[])
+        ORDER BY created_at ASC`;
+      for (const mr of msgRows) {
+        const tid = mr.thread_id as string;
+        const sid = mr.sender_id as string;
+        const arr = msgsByThread.get(tid) ?? [];
+        arr.push({
+          id: mr.id as string,
+          senderId: sid,
+          senderName: names.get(sid) || 'Partner',
+          body: String(mr.body || ''),
+          createdAt: iso(mr.created_at)!,
+        });
+        msgsByThread.set(tid, arr);
+      }
+    }
+
+    const sessions = baseSessions.map((s) => ({
+      ...s,
+      chatMessages: s.chatThreadId ? (msgsByThread.get(s.chatThreadId) ?? []) : [],
+    }));
     const total = Number(totalRows[0]?.total ?? 0);
     res.json({
       sessions,

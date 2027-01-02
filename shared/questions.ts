@@ -199,6 +199,14 @@ export interface QuestionAnswerDoc {
   editedAt: string | null;
 }
 
+export interface QuestionChatPreviewMessage {
+  id: string;
+  senderId: string;
+  senderName: string;
+  body: string;
+  createdAt: string;
+}
+
 export interface QuestionSessionDoc {
   id: string;
   workspaceId: string;
@@ -223,6 +231,7 @@ export interface QuestionSessionDoc {
   partnerAnswer: QuestionAnswerDoc | null;
   partnerAnswered: boolean;
   canEditMine: boolean;
+  chatMessages?: QuestionChatPreviewMessage[];
   createdAt: string;
   updatedAt: string;
 }
