@@ -1,6 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import type { DateMemoryDoc, UpcomingDateDoc } from '../shared/dates';
+import { isExpiredCompletedUpcoming } from '../shared/dates';
 import { getMonthCalendarCells, getOnThisDayMemories } from '../src/utils/dateThrowbacks';
 
 function mem(id: string, memoryDate: string, title = 'Date'): DateMemoryDoc {
@@ -112,5 +113,45 @@ describe('dates throwbacks & unified calendar', () => {
     const feb28 = cells.find((c) => c.ymd === '2027-02-28')!;
     assert.equal(feb28.anniversaryKind, 'monthly');
     assert.equal(cells.length % 7, 0);
+  });
+
+  it('uses completedAt (not updatedAt) for 24-hour completed date expiry', () => {
+    const now = Date.parse('2027-01-02T14:00:00Z');
+    // Completed 36h ago, updated 2h ago -> must expire because completedAt >= 24h
+    assert.equal(
+      isExpiredCompletedUpcoming(
+        {
+          status: 'completed',
+          completedAt: '2027-01-01T01:00:00Z',
+          updatedAt: '2027-01-02T12:00:00Z',
+        },
+        now
+      ),
+      true
+    );
+    // Completed 10h ago -> still visible
+    assert.equal(
+      isExpiredCompletedUpcoming(
+        {
+          status: 'completed',
+          completedAt: '2027-01-02T04:00:00Z',
+          updatedAt: '2027-01-02T04:00:00Z',
+        },
+        now
+      ),
+      false
+    );
+    // Non-completed never expires
+    assert.equal(
+      isExpiredCompletedUpcoming(
+        {
+          status: 'confirmed',
+          completedAt: '2026-12-01T00:00:00Z',
+          updatedAt: '2026-12-01T00:00:00Z',
+        },
+        now
+      ),
+      false
+    );
   });
 });

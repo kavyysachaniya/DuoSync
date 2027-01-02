@@ -825,6 +825,7 @@ async function loadDatesBundle(q: Sql, workspaceId: string, viewerUserId?: strin
       linkedMemoryId: (r.linked_memory_id as string | null) ?? null,
       chatThreadId: (r.chat_thread_id as string | null) ?? null,
       customFields: hidden ? [] : normalizeCustomFields(r.custom_fields),
+      completedAt: r.completed_at ? iso(r.completed_at)! : null,
       createdAt: iso(r.created_at)!,
       updatedAt: iso(r.updated_at)!,
     };
@@ -2134,11 +2135,13 @@ datesRouter.post(
       await q`
         INSERT INTO upcoming_dates (
           workspace_id, created_by, title, planned_date, planned_time, venue, description, status,
-          remind_day_before, remind_same_day, is_surprise, checklist, custom_fields
+          completed_at, remind_day_before, remind_same_day, is_surprise, checklist, custom_fields
         )
         VALUES (
           ${m.workspaceId}, ${userId}, ${b.title}, ${b.plannedDate}::date, ${b.plannedTime ?? null},
-          ${b.venue}, ${b.description}, ${b.status}, ${b.remindDayBefore}, ${b.remindSameDay},
+          ${b.venue}, ${b.description}, ${b.status},
+          ${b.status === 'completed' ? new Date().toISOString() : null}::timestamptz,
+          ${b.remindDayBefore}, ${b.remindSameDay},
           ${b.isSurprise}, ${JSON.stringify(b.checklist ?? [])}::jsonb,
           ${JSON.stringify(b.customFields ?? [])}::jsonb
         )`;
@@ -2194,6 +2197,10 @@ datesRouter.patch(
           venue = ${b.venue !== undefined ? b.venue : (prev.venue as string)},
           description = ${b.description !== undefined ? b.description : (prev.description as string)},
           status = ${nextStatus},
+          completed_at = CASE
+            WHEN ${nextStatus} = 'completed' THEN COALESCE(completed_at, now())
+            ELSE NULL
+          END,
           remind_day_before = ${b.remindDayBefore ?? Boolean(prev.remind_day_before)},
           remind_same_day = ${b.remindSameDay ?? Boolean(prev.remind_same_day)},
           is_surprise = ${b.isSurprise ?? Boolean(prev.is_surprise)},
@@ -2739,7 +2746,12 @@ datesRouter.post(
           ${JSON.stringify(normalizeCustomFields(up.custom_fields))}::jsonb
         )
         RETURNING id`;
-      await q`UPDATE upcoming_dates SET status = 'completed', updated_at = now() WHERE id = ${id}`;
+      await q`
+        UPDATE upcoming_dates
+        SET status = 'completed',
+            completed_at = COALESCE(completed_at, now()),
+            updated_at = now()
+        WHERE id = ${id}`;
       await q`
         UPDATE date_checklist_reminders
         SET cancelled_at = now(), updated_at = now()

@@ -8,6 +8,14 @@ export interface ReleaseHighlight {
 
 export const RELEASE_HIGHLIGHTS: ReleaseHighlight[] = [
   {
+    version: '4.5.3',
+    title: 'Reliable 24-Hour Completed Date Expiry',
+    changes: [
+      'Added a dedicated `completed_at` timestamp on upcoming dates so opening chat, updating notes, or converting to a memory no longer resets the 24-hour auto-hide timer.',
+      'Added live visibility/interval checks in Upcoming Dates so completed entries clear on schedule even when the PWA stays open in the background.',
+    ],
+  },
+  {
     version: '4.5.2',
     title: 'Calendar Completed Date Fix',
     changes: [

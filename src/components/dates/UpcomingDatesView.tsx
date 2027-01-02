@@ -147,6 +147,23 @@ export const UpcomingDatesView: React.FC<UpcomingDatesViewProps> = ({
   const [saving, setSaving] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [optimisticPatch, setOptimisticPatch] = useState<Record<string, Partial<UpcomingDateDoc>>>({});
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  const hasCompletedItem = useMemo(() => upcoming.some((d) => d.status === 'completed'), [upcoming]);
+
+  useEffect(() => {
+    setNowMs(Date.now());
+    if (!hasCompletedItem) return;
+    const tick = () => setNowMs(Date.now());
+    const id = window.setInterval(tick, 60_000);
+    const onVis = () => {
+      if (document.visibilityState === 'visible') tick();
+    };
+    document.addEventListener('visibilitychange', onVis);
+    return () => {
+      window.clearInterval(id);
+      document.removeEventListener('visibilitychange', onVis);
+    };
+  }, [hasCompletedItem]);
 
   const [inlineTask, setInlineTask] = useState('');
   const [fitAskTarget, setFitAskTarget] = useState<UpcomingDateDoc | null>(null);
@@ -275,8 +292,8 @@ export const UpcomingDatesView: React.FC<UpcomingDatesViewProps> = ({
   }, [upcoming, selectedId, optimisticPatch]);
 
   const visibleUpcoming = useMemo(
-    () => upcoming.filter((d) => !isExpiredCompletedUpcoming(d)),
-    [upcoming]
+    () => upcoming.filter((d) => !isExpiredCompletedUpcoming(d, nowMs)),
+    [upcoming, nowMs]
   );
 
   const filtered = useMemo(() => {

@@ -427,7 +427,17 @@ describe('Dates section API (v4.0.0)', () => {
     assert.equal(memConv.body.bundle.memories.length, 1);
     assert.equal(memConv.body.bundle.memories[0].title, 'Rooftop Pottery');
     assert.equal(memConv.body.bundle.upcoming[0].status, 'completed');
+    assert.ok(memConv.body.bundle.upcoming[0].completedAt);
     assert.equal(memConv.body.bundle.upcoming[0].linkedMemoryId, memConv.body.memoryId);
+
+    // Subsequent edits / chat creation on a completed date must NOT overwrite completedAt
+    const firstCompletedAt = memConv.body.bundle.upcoming[0].completedAt as string;
+    await new Promise((r) => setTimeout(r, 25));
+    const afterChat = await a.post(`/api/dates/chat/upcoming/${upcoming.id}`, {});
+    assert.equal(afterChat.status, 200);
+    const afterEdit = await b.patch(`/api/dates/upcoming/${upcoming.id}`, { venue: 'Potter Studio Rooftop' });
+    assert.equal(afterEdit.status, 200);
+    assert.equal(afterEdit.body.bundle.upcoming[0].completedAt, firstCompletedAt);
 
     delete process.env.VAPID_PUBLIC_KEY;
     delete process.env.VAPID_PRIVATE_KEY;

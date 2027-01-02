@@ -164,6 +164,7 @@ export interface UpcomingDateDoc {
   linkedMemoryId: string | null;
   chatThreadId: string | null;
   customFields: DateCustomField[];
+  completedAt?: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -464,11 +465,13 @@ export const COMPLETED_UPCOMING_HIDE_MS = 24 * 60 * 60 * 1000;
  * then automatically clear from the Upcoming tab while remaining in Postgres and linked Memories.
  */
 export function isExpiredCompletedUpcoming(
-  item: { status: string; updatedAt?: string | null },
+  item: { status: string; completedAt?: string | null; updatedAt?: string | null },
   nowMs: number = Date.now()
 ): boolean {
-  if (item.status !== 'completed' || !item.updatedAt) return false;
-  const updatedMs = Date.parse(item.updatedAt);
-  if (!Number.isFinite(updatedMs)) return false;
-  return nowMs - updatedMs >= COMPLETED_UPCOMING_HIDE_MS;
+  if (item.status !== 'completed') return false;
+  const stamp = item.completedAt ?? item.updatedAt;
+  if (!stamp) return false;
+  const completedMs = Date.parse(stamp);
+  if (!Number.isFinite(completedMs)) return false;
+  return nowMs - completedMs >= COMPLETED_UPCOMING_HIDE_MS;
 }
