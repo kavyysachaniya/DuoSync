@@ -6,9 +6,11 @@ import {
   Clock,
   Flame,
   Heart,
+  Layers,
   Loader2,
   MessageCircle,
   MessageCircleHeart,
+  RotateCcw,
   Search,
   Sparkles,
   Users,
@@ -29,6 +31,7 @@ import { spring } from '../../design/motion';
 import { useToast } from '../ui';
 import { QuestionHistoryView } from './QuestionHistoryView';
 import { QuestionSessionModal } from './QuestionSessionModal';
+import { QuestionSwipeDeckModal, buildDeckCards } from './QuestionSwipeDeckModal';
 import { StreakDetailModal } from './StreakDetailModal';
 
 type QuestionsSubTab = 'overview' | 'explore' | 'history';
@@ -105,11 +108,101 @@ export const QuestionsDashboard: React.FC<Props> = ({
   const [loadingExplore, setLoadingExplore] = useState(false);
   const [startingQuestionId, setStartingQuestionId] = useState<string | null>(null);
 
-  // Modals
+  // Modals & Swipe Deck state
   const [activeSession, setActiveSession] = useState<QuestionSessionDoc | null>(null);
   const [deepLinkSessionId, setDeepLinkSessionId] = useState<string | null>(null);
   const [sessionModalOpen, setSessionModalOpen] = useState(false);
   const [streakModalOpen, setStreakModalOpen] = useState(false);
+  const [deckOpen, setDeckOpen] = useState(false);
+  const [deckExtras, setDeckExtras] = useState<QuestionCatalogItem[]>([]);
+  const [ignoredKeys, setIgnoredKeys] = useState<Set<string>>(() => new Set());
+
+  // Persist daily skipped keys locally so swiping to ignore tucks cards aside cleanly per IST day
+  useEffect(() => {
+    if (!overview?.todayIst) return;
+    try {
+      const raw = localStorage.getItem(`duosync_q_ignored_${overview.todayIst}`);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) setIgnoredKeys(new Set(parsed.map(String)));
+      } else {
+        setIgnoredKeys(new Set());
+      }
+    } catch {
+      /* ignore */
+    }
+  }, [overview?.todayIst]);
+
+  const persistIgnoredKeys = useCallback(
+    (next: Set<string>) => {
+      if (!overview?.todayIst) return;
+      try {
+        localStorage.setItem(`duosync_q_ignored_${overview.todayIst}`, JSON.stringify([...next]));
+      } catch {
+        /* ignore */
+      }
+    },
+    [overview?.todayIst]
+  );
+
+  const handleIgnoreCard = useCallback(
+    (key: string) => {
+      setIgnoredKeys((prev) => {
+        const next = new Set(prev);
+        next.add(key);
+        persistIgnoredKeys(next);
+        return next;
+      });
+    },
+    [persistIgnoredKeys]
+  );
+
+  const handleUndoIgnore = useCallback(
+    (key: string) => {
+      setIgnoredKeys((prev) => {
+        const next = new Set(prev);
+        next.delete(key);
+        persistIgnoredKeys(next);
+        return next;
+      });
+    },
+    [persistIgnoredKeys]
+  );
+
+  const resetIgnoredCards = useCallback(() => {
+    const empty = new Set<string>();
+    setIgnoredKeys(empty);
+    persistIgnoredKeys(empty);
+  }, [persistIgnoredKeys]);
+
+  // Fetch extra curated prompts across collections so the swipe deck goes beyond just Daily 3
+  useEffect(() => {
+    let cancelled = false;
+    api.questions
+      .explore()
+      .then((res) => {
+        if (!cancelled) {
+          // Mix a balanced selection across collections cleanly
+          const picked: QuestionCatalogItem[] = [];
+          const perCol = new Map<string, number>();
+          for (const item of res.questions) {
+            const cnt = perCol.get(item.collectionSlug) ?? 0;
+            if (cnt < 2) {
+              picked.push(item);
+              perCol.set(item.collectionSlug, cnt + 1);
+            }
+            if (picked.length >= 14) break;
+          }
+          setDeckExtras(picked);
+        }
+      })
+      .catch(() => {
+        /* Overview sessions remain available cleanly even if extra fetch skips */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const loadOverview = useCallback(async (silent = false) => {
     if (!silent) setLoadingOverview(true);
@@ -225,6 +318,16 @@ export const QuestionsDashboard: React.FC<Props> = ({
   };
 
   const streakCount = overview?.streak.currentStreak ?? 0;
+  const deckCards = useMemo(() => {
+    if (!overview) return [];
+    return buildDeckCards(
+      overview.pendingFromPartner,
+      overview.daily3,
+      overview.exploreActive,
+      deckExtras,
+      ignoredKeys
+    );
+  }, [overview, deckExtras, ignoredKeys]);
 
   return (
     <section className="space-y-5 pb-6">
@@ -291,42 +394,98 @@ export const QuestionsDashboard: React.FC<Props> = ({
             </div>
           ) : (
             <>
-              {/* 1. Pending From Partner */}
+              {/* 0. Swipeable Deck Launcher Card (Pending + Daily 3 + Open + Explore) */}
+              <div className="space-y-2">
+                <div className="relative mx-auto">
+                  <div
+                    aria-hidden="true"
+                    className="h-3 mx-4 rounded-t-3xl bg-[#0A0A0F]/60 border-x border-t border-white/[0.06]"
+                  />
+                  <div className="rounded-3xl bg-[#0A0A0F] border border-white/[0.11] p-4 sm:p-5 flex items-center justify-between gap-3">
+                    <button
+                      type="button"
+                      onClick={() => setDeckOpen(true)}
+                      className="min-w-0 flex-1 text-left space-y-1.5 cursor-pointer"
+                    >
+                      <div className="flex items-center gap-2">
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#8BB8FF]/[0.14] border border-[#8BB8FF]/25 text-[11px] font-semibold text-[#8BB8FF]">
+                          <Layers className="w-3 h-3" />
+                          Question Deck
+                        </span>
+                        <span className="text-[11px] text-zinc-400">
+                          {deckCards.length} ready
+                        </span>
+                      </div>
+                      <h2 className="text-base sm:text-lg font-semibold text-white leading-snug">
+                        {deckCards.length > 0
+                          ? deckCards[0].prompt
+                          : 'All caught up — tap to review'}
+                      </h2>
+                      <p className="text-xs text-zinc-400">
+                        Open swipeable cards · Swipe to ignore or tap Answer right inside
+                      </p>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setDeckOpen(true)}
+                      className="shrink-0 min-h-[42px] px-4 rounded-2xl bg-[#8BB8FF] hover:bg-[#9ec4ff] text-xs font-bold text-zinc-950 inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                    >
+                      <span>Open Cards</span>
+                      <ChevronRight className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+
+                {ignoredKeys.size > 0 && (
+                  <div className="flex justify-end px-1">
+                    <button
+                      type="button"
+                      onClick={resetIgnoredCards}
+                      className="inline-flex items-center gap-1 text-[11px] text-zinc-400 hover:text-[#8BB8FF] cursor-pointer"
+                    >
+                      <RotateCcw className="w-3 h-3" />
+                      <span>Restore {ignoredKeys.size} skipped</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {/* 1. Pending From Partner (2-Column Grid) */}
               {overview.pendingFromPartner.length > 0 && (
                 <div className="space-y-2.5">
                   <div className="flex items-center justify-between px-1">
                     <div className="flex items-center gap-2">
-                      <span className="w-2 h-2 rounded-full bg-accent-400 animate-pulse" />
+                      <span className="w-2 h-2 rounded-full bg-[#8BB8FF] animate-pulse" />
                       <h2 className="text-sm font-semibold text-white">
                         Waiting for You ({overview.pendingFromPartner.length})
                       </h2>
                     </div>
                     <span className="text-[11px] text-zinc-500">
-                      Won’t use today’s quota
+                      Quota-free
                     </span>
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="grid grid-cols-2 gap-2.5 sm:gap-3">
                     {overview.pendingFromPartner.map((sess) => (
                       <button
                         key={sess.id}
                         type="button"
                         onClick={() => handleOpenSession(sess)}
-                        className="text-left rounded-3xl bg-accent-500/[0.09] hover:bg-accent-500/[0.14] border border-accent-400/30 p-4 space-y-2.5 transition-colors cursor-pointer"
+                        className="text-left rounded-3xl bg-[#8BB8FF]/[0.08] hover:bg-[#8BB8FF]/[0.13] border border-[#8BB8FF]/30 p-3.5 sm:p-4 flex flex-col justify-between gap-3 transition-colors cursor-pointer"
                       >
-                        <div className="flex items-center justify-between gap-2 text-[11px]">
-                          <span className="font-semibold text-accent-300">
+                        <div className="space-y-1.5">
+                          <span className="text-[10px] sm:text-[11px] font-semibold text-[#8BB8FF] block truncate">
                             {partnerName || 'Partner'} answered ❤️
                           </span>
-                          <span className="text-zinc-400">{sess.collectionTitle}</span>
+                          <p className="text-xs sm:text-sm font-semibold text-white leading-snug line-clamp-3">
+                            {sess.prompt}
+                          </p>
                         </div>
-                        <p className="text-base font-semibold text-white leading-snug line-clamp-2">
-                          {sess.prompt}
-                        </p>
-                        <div className="flex items-center justify-between pt-1">
-                          {questionTypeChip(sess.questionType)}
-                          <span className="inline-flex items-center gap-1 rounded-full bg-white text-zinc-950 px-3 py-1 text-xs font-semibold">
-                            Reveal &amp; Reply
+                        <div className="flex items-center justify-between gap-1.5 pt-2 border-t border-white/[0.08]">
+                          <span className="text-[10px] text-zinc-400 truncate">{sess.collectionTitle}</span>
+                          <span className="shrink-0 inline-flex items-center rounded-full bg-white text-zinc-950 px-2 py-0.5 text-[10px] font-bold">
+                            Reply
                           </span>
                         </div>
                       </button>
@@ -335,33 +494,30 @@ export const QuestionsDashboard: React.FC<Props> = ({
                 </div>
               )}
 
-              {/* 2. Daily 3 Deck */}
+              {/* 2. Daily 3 Deck (2-Column Grid) */}
               <div className="space-y-3">
                 <div className="flex items-center justify-between gap-2 px-1">
                   <div>
                     <h2 className="text-base font-semibold text-white">Daily 3</h2>
                     <p className="text-[11px] text-zinc-400">
-                      Refreshes daily at 12:00 AM IST
+                      Refreshes at 12:00 AM IST
                     </p>
                   </div>
                   <div className="px-3 py-1 rounded-full bg-[#0A0A0F] border border-white/10 text-xs font-medium text-zinc-200">
-                    {overview.dailyQuota.remaining} of {overview.dailyQuota.limit} left today
+                    {overview.dailyQuota.remaining} of {overview.dailyQuota.limit} left
                   </div>
                 </div>
 
                 {overview.daily3.length === 0 ? (
                   <div className="rounded-3xl bg-[#0A0A0F] border border-white/[0.08] p-6 text-center space-y-1.5">
-                    <Sparkles className="w-5 h-5 text-accent-400 mx-auto" />
+                    <Sparkles className="w-5 h-5 text-[#8BB8FF] mx-auto" />
                     <p className="text-sm font-semibold text-white">All Daily 3 answered together!</p>
                     <p className="text-xs text-zinc-400">
-                      Explore collections anytime below — Explore questions don’t count toward your daily limit.
+                      Open the Deck above or explore collections below anytime — Explore never uses daily quota.
                     </p>
                   </div>
                 ) : (
-                  <div
-                    data-carousel="true"
-                    className="flex sm:grid sm:grid-cols-3 gap-3 overflow-x-auto snap-x snap-mandatory pb-1 no-scrollbar -mx-3 px-3 sm:mx-0 sm:px-0"
-                  >
+                  <div className="grid grid-cols-2 gap-2.5 sm:gap-3">
                     {overview.daily3.map((sess) => {
                       const answeredByMe = Boolean(sess.myAnswer);
                       const partnerWaiting = sess.partnerAnswered && !sess.myAnswer;
@@ -370,38 +526,38 @@ export const QuestionsDashboard: React.FC<Props> = ({
                           key={sess.id}
                           type="button"
                           onClick={() => handleOpenSession(sess)}
-                          className="snap-center shrink-0 w-[84%] sm:w-auto text-left rounded-3xl bg-[#0A0A0F] hover:bg-white/[0.05] border border-white/[0.09] p-4 flex flex-col justify-between gap-4 transition-colors cursor-pointer min-h-[192px]"
+                          className="text-left rounded-3xl bg-[#0A0A0F] hover:bg-white/[0.05] border border-white/[0.09] p-3.5 sm:p-4 flex flex-col justify-between gap-3 transition-colors cursor-pointer min-h-[156px]"
                         >
-                          <div className="space-y-2.5">
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="px-2.5 py-0.5 rounded-full bg-white/[0.06] text-[11px] font-medium text-zinc-300 truncate">
+                          <div className="space-y-2">
+                            <div className="flex items-center justify-between gap-1.5">
+                              <span className="px-2 py-0.5 rounded-full bg-white/[0.06] text-[10px] font-medium text-zinc-300 truncate">
                                 {sess.collectionTitle}
                               </span>
                               {sess.slotNumber && (
-                                <span className="text-[11px] text-zinc-500 shrink-0">
+                                <span className="text-[10px] text-zinc-500 shrink-0">
                                   #{sess.slotNumber}
                                 </span>
                               )}
                             </div>
-                            <p className="text-base font-semibold text-white leading-snug line-clamp-3">
+                            <p className="text-xs sm:text-sm font-semibold text-white leading-snug line-clamp-3">
                               {sess.prompt}
                             </p>
                           </div>
 
-                          <div className="flex items-center justify-between gap-2 pt-2 border-t border-white/[0.06]">
+                          <div className="flex items-center justify-between gap-1.5 pt-2 border-t border-white/[0.06]">
                             {questionTypeChip(sess.questionType)}
                             {answeredByMe ? (
-                              <span className="inline-flex items-center gap-1 text-[11px] font-medium text-amber-300">
+                              <span className="inline-flex items-center gap-1 text-[10px] font-medium text-amber-300 shrink-0">
                                 <Clock className="w-3 h-3" />
-                                Waiting on partner
+                                Waiting
                               </span>
                             ) : partnerWaiting ? (
-                              <span className="inline-flex items-center gap-1 rounded-full bg-accent-500 text-zinc-950 px-2.5 py-0.5 text-[11px] font-bold">
-                                Partner answered
+                              <span className="inline-flex items-center rounded-full bg-[#8BB8FF] text-zinc-950 px-2 py-0.5 text-[10px] font-bold shrink-0">
+                                Reply
                               </span>
                             ) : (
-                              <span className="inline-flex items-center gap-1 text-xs font-semibold text-white">
-                                Answer <ChevronRight className="w-3.5 h-3.5" />
+                              <span className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-white shrink-0">
+                                Answer <ChevronRight className="w-3 h-3" />
                               </span>
                             )}
                           </div>
@@ -412,65 +568,70 @@ export const QuestionsDashboard: React.FC<Props> = ({
                 )}
               </div>
 
-              {/* 2b. Active Explore / Prior-day waiting items */}
+              {/* 2b. Active Explore / Prior-day waiting items (2-Column Grid) */}
               {overview.exploreActive.length > 0 && (
                 <div className="space-y-2.5">
-                  <h2 className="text-sm font-semibold text-zinc-300 px-1">Your Open Questions</h2>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <h2 className="text-sm font-semibold text-zinc-300 px-1">Open Questions</h2>
+                  <div className="grid grid-cols-2 gap-2.5 sm:gap-3">
                     {overview.exploreActive.map((sess) => (
                       <button
                         key={sess.id}
                         type="button"
                         onClick={() => handleOpenSession(sess)}
-                        className="text-left rounded-2xl bg-[#0A0A0F] hover:bg-white/[0.05] border border-white/[0.08] p-3.5 flex items-center justify-between gap-3 cursor-pointer"
+                        className="text-left rounded-3xl bg-[#0A0A0F] hover:bg-white/[0.05] border border-white/[0.08] p-3.5 flex flex-col justify-between gap-2.5 cursor-pointer"
                       >
-                        <div className="min-w-0 space-y-1">
-                          <span className="text-[11px] text-accent-300 font-medium block">
-                            {sess.collectionTitle} · {sess.source === 'daily' ? 'Carryover' : 'Explore'}
+                        <div className="space-y-1.5">
+                          <span className="text-[10px] text-[#8BB8FF] font-medium block truncate">
+                            {sess.collectionTitle}
                           </span>
-                          <p className="text-sm font-medium text-white truncate">{sess.prompt}</p>
+                          <p className="text-xs sm:text-sm font-medium text-white leading-snug line-clamp-3">
+                            {sess.prompt}
+                          </p>
                         </div>
-                        <ChevronRight className="w-4 h-4 text-zinc-500 shrink-0" />
+                        <div className="flex items-center justify-between text-[10px] text-zinc-400 pt-1.5 border-t border-white/[0.05]">
+                          <span>{sess.source === 'daily' ? 'Carryover' : 'Explore'}</span>
+                          <ChevronRight className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
+                        </div>
                       </button>
                     ))}
                   </div>
                 </div>
               )}
 
-              {/* 3. Explore Collections Showcase */}
+              {/* 3. Explore Collections Showcase (2-Column Grid) */}
               <div className="space-y-3">
                 <div className="flex items-center justify-between px-1">
                   <h2 className="text-base font-semibold text-white">Explore Collections</h2>
                   <button
                     type="button"
                     onClick={() => setSubTab('explore')}
-                    className="text-xs font-medium text-accent-300 hover:text-accent-200 cursor-pointer"
+                    className="text-xs font-medium text-[#8BB8FF] hover:text-white cursor-pointer"
                   >
                     Browse all
                   </button>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="grid grid-cols-2 gap-2.5 sm:gap-3">
                   {QUESTION_COLLECTIONS.map((col) => (
                     <div
                       key={col.slug}
-                      className={`rounded-3xl border p-4 space-y-2.5 ${
+                      className={`rounded-3xl border p-3.5 sm:p-4 space-y-2.5 ${
                         col.isIntimacy
-                          ? 'bg-rose-500/[0.06] border-rose-400/25 sm:col-span-2'
+                          ? 'bg-rose-500/[0.06] border-rose-400/25 col-span-2'
                           : 'bg-[#0A0A0F] border-white/[0.08]'
                       }`}
                     >
                       <button
                         type="button"
                         onClick={() => jumpToCollection(col.slug)}
-                        className="w-full text-left flex items-start justify-between gap-3 cursor-pointer"
+                        className="w-full text-left flex items-start justify-between gap-2 cursor-pointer"
                       >
                         <div className="min-w-0">
-                          <div className="flex items-center gap-2">
+                          <div className="flex items-center gap-1.5">
                             {col.isIntimacy && <Heart className="w-4 h-4 text-rose-400 shrink-0" />}
-                            <h3 className="text-sm font-semibold text-white">{col.title}</h3>
+                            <h3 className="text-xs sm:text-sm font-semibold text-white leading-snug">{col.title}</h3>
                           </div>
-                          <p className="mt-0.5 text-xs text-zinc-400 line-clamp-2">{col.subtitle}</p>
+                          <p className="mt-0.5 text-[11px] sm:text-xs text-zinc-400 line-clamp-2">{col.subtitle}</p>
                         </div>
                         <ChevronRight className="w-4 h-4 text-zinc-500 shrink-0 mt-0.5" />
                       </button>
@@ -676,7 +837,7 @@ export const QuestionsDashboard: React.FC<Props> = ({
               No questions match your current filter.
             </div>
           ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="grid grid-cols-2 gap-2.5 sm:gap-3">
               {exploreQuestions.map((qItem) => {
                 const subTitle =
                   QUESTION_SUBCATEGORIES.find((s) => s.slug === qItem.subcategorySlug)?.title ?? '';
@@ -747,6 +908,23 @@ export const QuestionsDashboard: React.FC<Props> = ({
           setSessionModalOpen(false);
           setDeepLinkSessionId(null);
         }}
+        onSessionUpdated={handleSessionUpdated}
+        onOpenChatThread={onOpenChatThread}
+        onOpenSettings={onOpenSettings}
+      />
+
+      {/* Swipeable Multi-Question Deck Modal */}
+      <QuestionSwipeDeckModal
+        open={deckOpen}
+        cards={deckCards}
+        selfUserId={currentUserId}
+        selfName={selfName}
+        partnerUserId={partnerId}
+        partnerName={partnerName}
+        driveConnected={driveConnected}
+        onClose={() => setDeckOpen(false)}
+        onIgnoreCard={handleIgnoreCard}
+        onUndoIgnore={handleUndoIgnore}
         onSessionUpdated={handleSessionUpdated}
         onOpenChatThread={onOpenChatThread}
         onOpenSettings={onOpenSettings}
