@@ -2,10 +2,11 @@
 // (ScreenHeader, full-width segmented pill + circular "+", TodayRow Anniversary/Search/Filter).
 import React, { useEffect, useMemo, useState } from 'react';
 import { motion } from 'motion/react';
-import { CalendarClock, Check, Cloud, Heart, MessageCircle, Plus, Shuffle, X } from 'lucide-react';
+import { Calendar, CalendarClock, Check, ChevronRight, Cloud, Heart, MessageCircle, Plus, Shuffle, Sparkles, X } from 'lucide-react';
 import { api } from '../../services/apiClient';
 import { spring } from '../../design/motion';
 import { useBackLayer } from '../../design/backStack';
+import { getOnThisDayMemories } from '../../utils/dateThrowbacks';
 import {
   DATE_VIBE_TAGS,
   computeRelationshipMilestones,
@@ -31,6 +32,8 @@ import type { DateFitBuilderConfig } from './DateFitPickerSheet';
 import { DateIdeasView } from './DateIdeasView';
 import { DateRequestModal } from './DateRequestModal';
 import { AnniversarySheet } from './AnniversarySheet';
+import { CoupleCalendarModal } from './CoupleCalendarModal';
+import { DrivePhotoImg } from './DrivePhotoImg';
 import { collectMergedVibeTags } from './bentoLayout';
 
 const SUB_TAB_STORAGE_KEY = 'duosync_dates_active_tab';
@@ -127,6 +130,8 @@ export const DatesDashboard: React.FC<DatesDashboardProps> = ({
   });
 
   const [anniversaryOpen, setAnniversaryOpen] = useState(false);
+  const [calendarOpen, setCalendarOpen] = useState(false);
+  const [throwbackCollapsed, setThrowbackCollapsed] = useState(false);
   const [memorySheetOpen, setMemorySheetOpen] = useState(false);
   const [selectedMemoryId, setSelectedMemoryId] = useState<string | null>(null);
   const [counterRequest, setCounterRequest] = useState<DateIdeaRequestDoc | null>(null);
@@ -166,6 +171,11 @@ export const DatesDashboard: React.FC<DatesDashboardProps> = ({
     const set = new Set((bundle?.memories ?? []).map((m) => m.memoryDate.slice(0, 4)));
     return Array.from(set).sort((a, b) => b.localeCompare(a));
   }, [bundle?.memories]);
+
+  const onThisDayMatches = useMemo(
+    () => getOnThisDayMemories(bundle?.memories ?? [], todayDate),
+    [bundle?.memories, todayDate]
+  );
 
   const handleContextAdd = () => {
     if (subTab === 'memories') {
@@ -355,21 +365,32 @@ export const DatesDashboard: React.FC<DatesDashboardProps> = ({
         </button>
       </div>
 
-      {/* 3. TODAYROW: Together Anniversary Pill + Search + Filter (+ Random Idea on Ideas) */}
+      {/* 3. TODAYROW: Together Anniversary Pill + Calendar + Search + Filter (+ Random Idea on Ideas) */}
       <TodayRow
         title="Together"
         leftAction={
-          <button
-            type="button"
-            onClick={() => setAnniversaryOpen(true)}
-            className="hit-44 inline-flex items-center gap-1.5 sm:gap-2 h-9 px-3 sm:px-3.5 max-w-full overflow-hidden rounded-full bg-[#0A0A0F] hover:bg-white/[0.08] border border-white/12 text-xs font-semibold text-white transition-colors active:scale-95 cursor-pointer"
-            title="View & edit couple anniversary milestones"
-          >
-            <Heart className="w-3.5 h-3.5 text-accent-400 shrink-0" />
-            <span className="truncate">
-              {milestoneInfo ? `Together · ${milestoneInfo.label}` : 'Set Anniversary'}
-            </span>
-          </button>
+          <div className="flex items-center gap-1.5 min-w-0">
+            <button
+              type="button"
+              onClick={() => setAnniversaryOpen(true)}
+              className="hit-44 inline-flex items-center gap-1.5 sm:gap-2 h-9 px-3 sm:px-3.5 max-w-full overflow-hidden rounded-full bg-[#0A0A0F] hover:bg-white/[0.08] border border-white/12 text-xs font-semibold text-white transition-colors active:scale-95 cursor-pointer"
+              title="View & edit couple anniversary milestones"
+            >
+              <Heart className="w-3.5 h-3.5 text-accent-400 shrink-0" />
+              <span className="truncate">
+                {milestoneInfo ? `Together · ${milestoneInfo.label}` : 'Set Anniversary'}
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setCalendarOpen(true)}
+              aria-label="Open monthly couple calendar"
+              title="Our Month Calendar"
+              className="hit-44 w-9 h-9 rounded-full bg-[#0A0A0F] hover:bg-white/[0.08] border border-white/12 text-zinc-200 hover:text-white flex items-center justify-center shrink-0 transition-colors active:scale-95 cursor-pointer"
+            >
+              <Calendar className="w-3.5 h-3.5" />
+            </button>
+          </div>
         }
         statusText={statusText}
         showSearchFilter
@@ -530,6 +551,84 @@ export const DatesDashboard: React.FC<DatesDashboardProps> = ({
       )}
 
       {/* Active Sub-View */}
+      {subTab === 'memories' &&
+        onThisDayMatches.length > 0 &&
+        !searchQuery.trim() &&
+        yearFilter === 'all' &&
+        !throwbackCollapsed && (
+          <div className="rounded-[24px] bg-[#0A0A0F] border border-accent-400/25 p-3.5 sm:p-4 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <span className="w-7 h-7 rounded-[10px] bg-accent-500/15 border border-accent-400/35 text-accent-300 flex items-center justify-center">
+                  <Sparkles className="w-3.5 h-3.5" />
+                </span>
+                <div>
+                  <p className="text-[11px] font-semibold uppercase tracking-wider text-accent-300">
+                    On This Day
+                  </p>
+                  <p className="text-xs text-zinc-400">
+                    {onThisDayMatches.length === 1
+                      ? 'A memory from this exact date'
+                      : `${onThisDayMatches.length} memories from this date`}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setThrowbackCollapsed(true)}
+                aria-label="Hide On This Day"
+                className="w-7 h-7 rounded-full bg-white/[0.05] hover:bg-white/[0.1] text-zinc-400 hover:text-white flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              {onThisDayMatches.map(({ memory: tm, badge }) => {
+                const cover = tm.photos.find((p) => p.id === tm.coverPhotoId) ?? tm.photos[0] ?? null;
+                return (
+                  <button
+                    key={tm.id}
+                    type="button"
+                    onClick={() => {
+                      setSelectedMemoryId(tm.id);
+                      setMemorySheetOpen(true);
+                    }}
+                    className="w-full text-left rounded-[16px] bg-white/[0.035] hover:bg-white/[0.07] border border-white/[0.08] p-2.5 flex items-center gap-3 cursor-pointer transition-colors"
+                  >
+                    {cover ? (
+                      <div className="w-12 h-12 rounded-[10px] overflow-hidden bg-zinc-900 shrink-0">
+                        <DrivePhotoImg
+                          photoId={cover.id}
+                          thumbnailUrl={cover.thumbnailUrl}
+                          version={cover.version}
+                          alt={tm.title}
+                          className="w-full h-full object-cover"
+                        />
+                      </div>
+                    ) : (
+                      <div className="w-12 h-12 rounded-[10px] bg-accent-500/15 border border-accent-400/25 text-accent-300 flex items-center justify-center shrink-0">
+                        <Sparkles className="w-4 h-4" />
+                      </div>
+                    )}
+                    <div className="min-w-0 flex-1 space-y-0.5">
+                      <span className="inline-block text-[10px] font-semibold text-accent-300">
+                        {badge}
+                      </span>
+                      <p className="text-sm font-semibold text-white truncate">{tm.title}</p>
+                      <p className="text-[11px] text-zinc-400 truncate">
+                        {formatShortDateLabel(tm.memoryDate)}
+                        {tm.venue ? ` · ${tm.venue}` : ''}
+                      </p>
+                    </div>
+                    <ChevronRight className="w-4 h-4 text-zinc-500 shrink-0" />
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
       {subTab === 'memories' && (
         <MemoriesGrid
           memories={data.memories}
@@ -620,6 +719,29 @@ export const DatesDashboard: React.FC<DatesDashboardProps> = ({
         anniversaryDate={anniversaryDate}
         todayDate={todayDate}
         onSave={onSaveAnniversaryDate}
+      />
+
+      <CoupleCalendarModal
+        open={calendarOpen}
+        onClose={() => setCalendarOpen(false)}
+        todayDate={todayDate}
+        anniversaryDate={anniversaryDate}
+        memories={data.memories}
+        upcoming={data.upcoming}
+        onOpenMemory={handleOpenMemoryById}
+        onOpenUpcoming={(uid) => {
+          setSubTab('upcoming');
+          setOpenUpcomingToken({ id: uid, token: Date.now() });
+        }}
+        onPlanDateOnDay={() => {
+          setSubTab('upcoming');
+          setUpcomingCreateToken((n) => n + 1);
+        }}
+        onAddMemoryOnDay={() => {
+          setSubTab('memories');
+          setSelectedMemoryId(null);
+          setMemorySheetOpen(true);
+        }}
       />
 
       {/* Context Filter Sheet */}

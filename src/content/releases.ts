@@ -8,6 +8,14 @@ export interface ReleaseHighlight {
 
 export const RELEASE_HIGHLIGHTS: ReleaseHighlight[] = [
   {
+    version: '4.5.0',
+    title: 'Our Month Couple Calendar & On This Day Throwbacks',
+    changes: [
+      'Added a unified Couple Monthly Calendar ("Our Month") right next to the Together counter in Dates, showing Upcoming Dates, Memories, and Anniversary milestones with tap-through agenda details.',
+      'Added an automatic "On This Day" throwback banner at the top of Memories whenever a past memory matches today’s yearly or 1/3/6-month milestone.',
+    ],
+  },
+  {
     version: '4.4.9',
     title: 'Safe Toolbar Layout & Photo Edit/Delete Precision',
     changes: [
