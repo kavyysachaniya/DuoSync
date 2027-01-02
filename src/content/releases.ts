@@ -8,6 +8,15 @@ export interface ReleaseHighlight {
 
 export const RELEASE_HIGHLIGHTS: ReleaseHighlight[] = [
   {
+    version: '5.0.4',
+    title: 'DuoSync Pastel Candle Cards & Reliable Pointer Swipe',
+    changes: [
+      'Styled Themed Decks and the swipeable question card stack in Candle’s matte stacked layout using DuoSync’s existing Health, Cycle & Accent pastel shades (Pink, Sky Blue, Sleep Lilac, Steps Mint, Water Yellow, Cycle Teal & Coral Rose) with crisp dark ink.',
+      'Rebuilt card swiping on direct window pointer events (pointermove/up/cancel with clean horizontal lock and zero Reduced Motion block) so cards swipe reliably left or right across mobile touch and desktop with zero 1-frame flicker.',
+      'Removed the Active Prompts grid from the Us overview while keeping partner-waiting prompts at the front of Start Daily Challenge.',
+    ],
+  },
+  {
     version: '5.0.3',
     title: 'Daily Challenge Pool, Fixed Swipe Physics & Warm Serif Font',
     changes: [

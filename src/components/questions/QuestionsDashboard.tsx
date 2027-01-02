@@ -3,7 +3,6 @@ import { motion } from 'motion/react';
 import {
   Camera,
   ChevronRight,
-  Clock,
   Coffee,
   Compass,
   Flame,
@@ -39,6 +38,7 @@ import {
   type DeckCardItem,
 } from './QuestionSwipeDeckModal';
 import { StreakDetailModal } from './StreakDetailModal';
+import { getQuestionCardTheme } from './questionTheme';
 
 type QuestionsSubTab = 'today' | 'explore' | 'history';
 
@@ -441,18 +441,6 @@ export const QuestionsDashboard: React.FC<Props> = ({
 
   const activeModalDeck = customDeckCards ?? challengeCards;
 
-  const activeSessionsList = useMemo(() => {
-    if (!overview) return [];
-    const seen = new Set<string>();
-    const list: QuestionSessionDoc[] = [];
-    for (const s of [...overview.pendingFromPartner, ...overview.daily3, ...overview.exploreActive]) {
-      if (seen.has(s.id)) continue;
-      seen.add(s.id);
-      list.push(s);
-    }
-    return list;
-  }, [overview]);
-
   return (
     <section className="space-y-5 pb-6">
       {/* Header Row */}
@@ -522,10 +510,17 @@ export const QuestionsDashboard: React.FC<Props> = ({
                 <div className="rounded-3xl bg-[#0A0A0F] border border-white/[0.1] p-4 sm:p-5 space-y-4">
                   <div className="flex items-start justify-between gap-3">
                     <div className="space-y-1">
-                      <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.14em] text-accent-300">
-                        <Layers className="w-3.5 h-3.5" />
-                        Daily Challenge
-                      </span>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.14em] text-accent-300">
+                          <Layers className="w-3.5 h-3.5" />
+                          Daily Challenge
+                        </span>
+                        {overview.pendingFromPartner.length > 0 && (
+                          <span className="px-2 py-0.5 rounded-full bg-accent-500/15 border border-accent-500/35 text-[10px] font-semibold text-accent-300">
+                            {overview.pendingFromPartner.length} from {partnerName || 'Partner'} waiting ❤️
+                          </span>
+                        )}
+                      </div>
                       <h2 className="text-lg sm:text-xl font-bold text-white font-[family-name:var(--font-display)]">
                         {overview.dailyQuota.remaining === 0
                           ? 'Daily Challenge Complete'
@@ -534,7 +529,7 @@ export const QuestionsDashboard: React.FC<Props> = ({
                       <p className="text-xs text-zinc-400">
                         {overview.dailyQuota.remaining === 0
                           ? 'Play any themed deck below anytime — or explore all collections.'
-                          : `${challengeCards.length} cards ready · Swipe to skip, tap below a card to answer`}
+                          : `${challengeCards.length} cards ready · Swipe to skip, answer below each card`}
                       </p>
                     </div>
                   </div>
@@ -565,72 +560,7 @@ export const QuestionsDashboard: React.FC<Props> = ({
                 )}
               </div>
 
-              {/* Waiting on You & Active In-Progress Cards (2-Col Grid) */}
-              {activeSessionsList.length > 0 && (
-                <div className="space-y-2.5">
-                  <div className="flex items-center justify-between px-1">
-                    <h2 className="text-sm font-bold text-white">Active Prompts</h2>
-                    <span className="text-[11px] text-zinc-500">Tap to reveal &amp; reply</span>
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-3">
-                    {activeSessionsList.map((sess) => {
-                      const answeredByMe = Boolean(sess.myAnswer);
-                      const partnerWaiting = sess.partnerAnswered && !sess.myAnswer;
-                      return (
-                        <button
-                          key={sess.id}
-                          type="button"
-                          onClick={() => openDailyChallenge(sess.id)}
-                          className={`text-left rounded-[22px] p-4 min-h-[154px] flex flex-col justify-between gap-3 transition-colors cursor-pointer border ${
-                            partnerWaiting
-                              ? 'bg-accent-500/[0.08] hover:bg-accent-500/[0.13] border-accent-500/35'
-                              : 'bg-[#0A0A0F] hover:bg-white/[0.04] border-white/[0.08]'
-                          }`}
-                        >
-                          <div className="flex items-center justify-between gap-1.5">
-                            <span
-                              className={`w-7 h-7 rounded-xl flex items-center justify-center ${
-                                partnerWaiting
-                                  ? 'bg-accent-500/20 text-accent-300'
-                                  : 'bg-white/[0.06] text-zinc-300'
-                              }`}
-                            >
-                              {collectionGlyph(sess.collectionSlug, 'w-4 h-4')}
-                            </span>
-                            {partnerWaiting ? (
-                              <span className="px-2 py-0.5 rounded-full bg-white text-zinc-950 text-[10px] font-bold">
-                                Reply
-                              </span>
-                            ) : answeredByMe ? (
-                              <span className="inline-flex items-center gap-1 text-[10px] text-zinc-400 font-medium">
-                                <Clock className="w-3 h-3" /> Waiting
-                              </span>
-                            ) : (
-                              <ChevronRight className="w-3.5 h-3.5 text-zinc-500" />
-                            )}
-                          </div>
-
-                          <div className="space-y-1">
-                            <span
-                              className={`text-[10px] font-medium block truncate ${
-                                partnerWaiting ? 'text-accent-300' : 'text-zinc-400'
-                              }`}
-                            >
-                              {partnerWaiting ? `${partnerName || 'Partner'} answered ❤️` : sess.subcategoryTitle}
-                            </span>
-                            <p className="text-xs sm:text-sm font-semibold text-white leading-snug line-clamp-3 font-[family-name:var(--font-display)]">
-                              {sess.prompt}
-                            </p>
-                          </div>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
-
-              {/* Themed Decks (2-Col Dark DuoSync Grid) */}
+              {/* Themed Decks (2-Col Candle Cards using DuoSync Health/Cycle Pastels) */}
               <div className="space-y-3">
                 <div className="flex items-center justify-between px-1">
                   <div>
@@ -650,16 +580,18 @@ export const QuestionsDashboard: React.FC<Props> = ({
                 <div className="grid grid-cols-2 gap-3">
                   {THEMED_DECK_TILES.map((tile) => {
                     const busy = launchingTileId === tile.id;
+                    const theme = getQuestionCardTheme(tile.collectionSlug, tile.intimacyLevel);
                     return (
                       <button
                         key={tile.id}
                         type="button"
                         disabled={Boolean(launchingTileId)}
                         onClick={() => void openDeckTile(tile)}
-                        className="text-left rounded-[22px] bg-[#0A0A0F] hover:bg-white/[0.04] border border-white/[0.08] hover:border-white/[0.15] p-4 min-h-[158px] flex flex-col justify-between gap-3 transition-colors active:scale-[0.98] cursor-pointer disabled:opacity-70"
+                        style={{ backgroundColor: theme.cardHex, color: theme.inkHex }}
+                        className="relative text-left rounded-[22px] border border-black/10 p-4 min-h-[158px] flex flex-col justify-between gap-3 transition-transform active:scale-[0.98] hover:brightness-[1.03] shadow-lg shadow-black/40 overflow-hidden cursor-pointer disabled:opacity-70"
                       >
                         <div className="flex items-center justify-between gap-2">
-                          <span className="w-8 h-8 rounded-2xl bg-white/[0.05] border border-white/[0.07] flex items-center justify-center text-accent-300">
+                          <span className="w-8 h-8 rounded-2xl bg-black/10 border border-black/10 flex items-center justify-center text-zinc-950">
                             {busy ? (
                               <Loader2 className="w-4 h-4 animate-spin" />
                             ) : (
@@ -667,19 +599,19 @@ export const QuestionsDashboard: React.FC<Props> = ({
                             )}
                           </span>
                           {tile.badge ? (
-                            <span className="px-2 py-0.5 rounded-full bg-accent-500/15 border border-accent-500/25 text-[10px] font-semibold text-accent-300">
+                            <span className="px-2 py-0.5 rounded-full bg-zinc-950 text-[10px] font-semibold text-white">
                               {tile.badge}
                             </span>
                           ) : (
-                            <ChevronRight className="w-4 h-4 text-zinc-500 shrink-0" />
+                            <ChevronRight className="w-4 h-4 text-zinc-900/70 shrink-0" />
                           )}
                         </div>
 
                         <div className="space-y-1">
-                          <span className="text-[11px] font-medium text-zinc-400 block truncate">
+                          <span className="text-[11px] font-semibold text-zinc-900/75 block truncate">
                             {tile.kicker}
                           </span>
-                          <p className="text-sm sm:text-[15px] font-semibold text-white leading-snug font-[family-name:var(--font-display)]">
+                          <p className="text-sm sm:text-[15px] font-bold text-zinc-950 leading-snug font-[family-name:var(--font-display)]">
                             {tile.hook}
                           </p>
                         </div>

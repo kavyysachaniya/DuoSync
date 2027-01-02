@@ -1,6 +1,6 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { AnimatePresence, animate, motion, useMotionValue, useTransform, type PanInfo } from 'motion/react';
+import { AnimatePresence, animate, motion, useMotionValue, useTransform, type MotionValue } from 'motion/react';
 import {
   Camera,
   Check,
@@ -17,11 +17,12 @@ import { INTIMACY_LEVEL_META, QUESTION_COLLECTIONS, QUESTION_SUBCATEGORIES } fro
 import { ApiError, api } from '../../services/apiClient';
 import { useBackLayer } from '../../design/backStack';
 import { useReduced, useScrollLock } from '../../design/hooks';
-import { backdrop, spring } from '../../design/motion';
+import { backdrop } from '../../design/motion';
 import type { QuestionCatalogItem, QuestionSessionDoc, QuestionType } from '../../types';
 import { UserAvatar } from '../UserAvatar';
 import { Button, useToast } from '../ui';
 import { QuestionPhotoImg } from './QuestionPhotoImg';
+import { getQuestionCardTheme } from './questionTheme';
 
 export interface DeckCardItem {
   key: string;
@@ -70,8 +71,9 @@ interface Props {
   onOpenSettings: () => void;
 }
 
-const SWIPE_THRESHOLD = 85;
-const VELOCITY_THRESHOLD = 420;
+const HYST_PX = 6;
+const SWIPE_OFFSET_PX = 76;
+const SWIPE_VELOCITY_PX_S = 320;
 
 interface StackCardProps {
   card: DeckCardItem;
@@ -82,7 +84,16 @@ interface StackCardProps {
   selfName: string;
   hydratedSession: QuestionSessionDoc | null;
   loadingCardSession: boolean;
+  dragProgress: MotionValue<number>;
   onDismiss: (dir: -1 | 1) => void;
+}
+
+interface PointerGrip {
+  pointerId: number;
+  x0: number;
+  y0: number;
+  locked: 'x' | 'y' | null;
+  samples: Array<[number, number]>;
 }
 
 const SwipeStackCard: React.FC<StackCardProps> = ({
@@ -94,84 +105,229 @@ const SwipeStackCard: React.FC<StackCardProps> = ({
   selfName,
   hydratedSession,
   loadingCardSession,
+  dragProgress,
   onDismiss,
 }) => {
-  // Isolated MotionValue per card so outgoing exit animations NEVER collide with incoming card state
+  const theme = getQuestionCardTheme(card.collectionSlug, card.intimacyLabel);
   const x = useMotionValue(0);
   const rotate = useTransform(x, [-220, 0, 220], [-9, 0, 9]);
-  const skipOpacity = useTransform(x, [-100, -28, 28, 100], [1, 0, 0, 1]);
+  const cardFade = useTransform(x, [-420, -240, 0, 240, 420], [0.15, 0.92, 1, 0.92, 0.15]);
+  const skipOpacity = useTransform(x, [-95, -24, 24, 95], [1, 0, 0, 1]);
 
-  useEffect(() => {
-    if (!isFront) x.set(0);
-  }, [isFront, x]);
+  // Smooth real-time forward promotion for the card directly behind the front card
+  const behindScale = useTransform(dragProgress, [0, 150], [0.94, 1]);
+  const behindY = useTransform(dragProgress, [0, 150], [14, 0]);
+  const behindOpacity = useTransform(dragProgress, [0, 150], [0.88, 1]);
 
-  const handleDragEnd = (_e: MouseEvent | TouchEvent | PointerEvent, info: PanInfo) => {
-    if (!isFront || !canDrag) return;
-    const hitOffset = Math.abs(info.offset.x) > SWIPE_THRESHOLD;
-    const hitVelocity = Math.abs(info.velocity.x) > VELOCITY_THRESHOLD;
-    if (hitOffset || hitVelocity) {
-      const dir: -1 | 1 = info.offset.x !== 0 ? (info.offset.x > 0 ? 1 : -1) : info.velocity.x > 0 ? 1 : -1;
-      onDismiss(dir);
-    } else {
-      animate(x, 0, { type: 'spring', stiffness: 440, damping: 32 });
-    }
-  };
+  const cardRef = useRef<HTMLDivElement>(null);
+  const gripRef = useRef<PointerGrip | null>(null);
+  const dismissingRef = useRef(false);
+  const unwatchRef = useRef<(() => void) | null>(null);
+  const [dragging, setDragging] = useState(false);
 
   const partnerAnswer = isFront ? hydratedSession?.partnerAnswer ?? null : null;
   const myAnswer = isFront ? hydratedSession?.myAnswer ?? null : null;
+  const hasAnswers = Boolean(partnerAnswer || myAnswer);
 
-  const targetScale = stackPos === 0 ? 1 : stackPos === 1 ? 0.95 : 0.9;
-  const targetY = stackPos === 0 ? 0 : stackPos === 1 ? 12 : 24;
-  const targetOpacity = stackPos === 0 ? 1 : stackPos === 1 ? 0.72 : 0.42;
+  const detachWindow = () => {
+    unwatchRef.current?.();
+    unwatchRef.current = null;
+  };
+
+  useEffect(() => {
+    if (!isFront) {
+      x.set(0);
+      setDragging(false);
+      dismissingRef.current = false;
+    }
+  }, [isFront, x]);
+
+  useEffect(
+    () => () => {
+      detachWindow();
+    },
+    []
+  );
+
+  const flyOutAndDismiss = async (dir: -1 | 1) => {
+    if (dismissingRef.current) return;
+    dismissingRef.current = true;
+    setDragging(false);
+    try {
+      await Promise.all([
+        animate(x, dir * 460, {
+          duration: reduced ? 0.08 : 0.21,
+          ease: [0.22, 1, 0.36, 1],
+        }),
+        animate(dragProgress, 150, {
+          duration: reduced ? 0.08 : 0.18,
+          ease: [0.22, 1, 0.36, 1],
+        }),
+      ]);
+    } finally {
+      onDismiss(dir);
+    }
+  };
+
+  const snapHome = () => {
+    setDragging(false);
+    animate(x, 0, { type: 'spring', stiffness: 460, damping: 32 });
+    animate(dragProgress, 0, { type: 'spring', stiffness: 460, damping: 32 });
+  };
+
+  const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!isFront || !canDrag || dismissingRef.current || gripRef.current) return;
+    if (e.button !== 0) return;
+    const target = e.target as HTMLElement | null;
+    if (target?.closest('button, a, input, textarea, [data-no-swipe]')) return;
+
+    x.stop();
+    const grip: PointerGrip = {
+      pointerId: e.pointerId,
+      x0: e.clientX,
+      y0: e.clientY,
+      locked: null,
+      samples: [[performance.now(), 0]],
+    };
+    gripRef.current = grip;
+
+    const onMove = (ev: PointerEvent) => {
+      const g = gripRef.current;
+      if (!g || ev.pointerId !== g.pointerId) return;
+      const dx = ev.clientX - g.x0;
+      const dy = ev.clientY - g.y0;
+
+      if (g.locked === null) {
+        if (Math.abs(dx) < HYST_PX && Math.abs(dy) < HYST_PX) return;
+        if (!hasAnswers || Math.abs(dx) >= Math.abs(dy) * 0.85) {
+          g.locked = 'x';
+          setDragging(true);
+          try {
+            cardRef.current?.setPointerCapture(g.pointerId);
+          } catch {
+            /* optional */
+          }
+        } else {
+          g.locked = 'y';
+          return;
+        }
+      }
+
+      if (g.locked === 'x') {
+        const clampedDx = dx - Math.sign(dx) * HYST_PX;
+        x.set(clampedDx);
+        dragProgress.set(Math.min(150, Math.abs(clampedDx)));
+        const now = performance.now();
+        g.samples.push([now, clampedDx]);
+        if (g.samples.length > 5) g.samples.shift();
+      }
+    };
+
+    const onEnd = (ev: PointerEvent) => {
+      const g = gripRef.current;
+      if (!g || ev.pointerId !== g.pointerId) return;
+      gripRef.current = null;
+      detachWindow();
+      try {
+        cardRef.current?.releasePointerCapture(g.pointerId);
+      } catch {
+        /* optional */
+      }
+
+      if (ev.type === 'pointercancel' || g.locked !== 'x') {
+        if (g.locked === 'x') snapHome();
+        return;
+      }
+
+      const offset = x.get();
+      let vx = 0;
+      if (g.samples.length >= 2) {
+        const first = g.samples[0];
+        const last = g.samples[g.samples.length - 1];
+        const dt = Math.max(16, last[0] - first[0]);
+        vx = ((last[1] - first[1]) / dt) * 1000;
+      }
+
+      const shouldDismiss =
+        Math.abs(offset) >= SWIPE_OFFSET_PX ||
+        (Math.abs(offset) >= 24 && Math.abs(vx) >= SWIPE_VELOCITY_PX_S);
+
+      if (shouldDismiss) {
+        const dir: -1 | 1 = offset !== 0 ? (offset > 0 ? 1 : -1) : vx >= 0 ? 1 : -1;
+        void flyOutAndDismiss(dir);
+      } else {
+        snapHome();
+      }
+    };
+
+    window.addEventListener('pointermove', onMove, { passive: true });
+    window.addEventListener('pointerup', onEnd);
+    window.addEventListener('pointercancel', onEnd);
+    unwatchRef.current = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onEnd);
+      window.removeEventListener('pointercancel', onEnd);
+    };
+  };
+
+  const staticScale = stackPos === 0 ? 1 : stackPos === 1 ? 0.94 : 0.88;
+  const staticY = stackPos === 0 ? 0 : stackPos === 1 ? 14 : 26;
 
   return (
     <motion.div
-      drag={canDrag && !reduced ? 'x' : false}
-      dragMomentum={false}
-      onDragEnd={handleDragEnd}
-      onPointerCancel={() => {
-        if (isFront) animate(x, 0, { type: 'spring', stiffness: 440, damping: 32 });
-      }}
-      variants={{
-        exit: (dir: -1 | 1) =>
-          reduced
-            ? { opacity: 0, transition: { duration: 0.14 } }
-            : {
-                x: (dir || 1) * 420,
-                rotate: (dir || 1) * 14,
-                opacity: 0,
-                transition: { duration: 0.24, ease: [0.22, 1, 0.36, 1] },
-              },
-      }}
-      initial={reduced ? { opacity: 0 } : { scale: 0.92, y: 18, opacity: 0 }}
-      animate={{
-        scale: targetScale,
-        y: targetY,
-        opacity: targetOpacity,
-      }}
-      exit="exit"
+      ref={cardRef}
+      onPointerDown={handlePointerDown}
+      initial={reduced ? { opacity: 0 } : { scale: staticScale, y: staticY + 12 }}
+      animate={
+        isFront
+          ? { scale: 1, y: 0 }
+          : stackPos === 1
+            ? undefined
+            : { scale: 0.88, y: 26, opacity: 0.68 }
+      }
       transition={{ type: 'spring', stiffness: 360, damping: 30 }}
       style={{
-        x,
-        rotate,
+        backgroundColor: theme.cardHex,
+        color: theme.inkHex,
         zIndex: 10 - stackPos,
-        touchAction: canDrag ? 'none' : 'pan-y',
+        touchAction: hasAnswers ? 'pan-y' : 'none',
+        ...(isFront
+          ? {
+              x,
+              rotate,
+              opacity: cardFade,
+            }
+          : stackPos === 1
+            ? {
+                scale: behindScale,
+                y: behindY,
+                opacity: behindOpacity,
+              }
+            : {}),
       }}
-      className={`absolute inset-0 rounded-[28px] bg-[#0D0D14] border border-white/[0.11] shadow-2xl shadow-black/80 overflow-hidden flex flex-col justify-between p-6 sm:p-7 select-none ${
-        isFront ? 'cursor-grab active:cursor-grabbing' : 'pointer-events-none'
+      className={`absolute inset-0 rounded-[28px] shadow-2xl shadow-black/75 border border-black/10 overflow-hidden flex flex-col justify-between p-6 sm:p-7 select-none ${
+        isFront ? (dragging ? 'cursor-grabbing' : 'cursor-grab') : 'pointer-events-none'
       }`}
     >
-      {/* Subtle DuoSync edge sheen */}
+      {/* Subtle scrim on stacked background cards so foreground pastel pops cleanly */}
+      {stackPos > 0 && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 bg-black/25 z-20"
+        />
+      )}
+
+      {/* Subtle Candle top-edge matte highlight */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 top-0 h-28 bg-gradient-to-b from-white/[0.04] to-transparent"
+        className="pointer-events-none absolute inset-x-0 top-0 h-28 bg-gradient-to-b from-white/25 to-transparent"
       />
 
-      {/* Live IGNORE badge while swiping left or right */}
+      {/* Live SKIP stamp while swiping left or right */}
       {isFront && (
         <motion.div
           style={{ opacity: skipOpacity }}
-          className="pointer-events-none absolute top-5 right-5 z-20 px-3 py-1 rounded-full bg-black/85 border border-white/25 text-[11px] font-bold tracking-wider uppercase text-zinc-200"
+          className="pointer-events-none absolute top-5 right-5 z-30 px-3 py-1 rounded-full bg-zinc-950/90 border border-white/15 text-[11px] font-bold tracking-wider uppercase text-white shadow-md"
         >
           Skip
         </motion.div>
@@ -180,29 +336,29 @@ const SwipeStackCard: React.FC<StackCardProps> = ({
       {/* Main Prompt & Reveal Area */}
       <div className="relative z-10 flex-1 min-h-0 overflow-y-auto no-scrollbar space-y-4">
         <div className="flex items-center justify-between gap-2">
-          <span className="px-2.5 py-0.5 rounded-full bg-white/[0.06] border border-white/[0.08] text-[11px] font-medium text-zinc-300">
+          <span className="px-2.5 py-0.5 rounded-full bg-black/10 border border-black/10 text-[11px] font-semibold text-zinc-950">
             {card.collectionTitle}
           </span>
           {card.intimacyLabel && (
-            <span className="px-2.5 py-0.5 rounded-full bg-accent-500/15 border border-accent-500/30 text-[11px] font-semibold text-accent-300">
+            <span className="px-2.5 py-0.5 rounded-full bg-zinc-950 text-[11px] font-semibold text-white">
               {card.intimacyLabel}
             </span>
           )}
         </div>
 
-        <h2 className="text-[22px] sm:text-[26px] font-bold leading-[1.24] tracking-[-0.018em] text-white font-[family-name:var(--font-display)] text-pretty">
+        <h2 className="text-[23px] sm:text-[26px] font-bold leading-[1.22] tracking-[-0.02em] text-zinc-950 font-[family-name:var(--font-display)] text-pretty">
           {card.prompt}
         </h2>
 
         {isFront && loadingCardSession && (
-          <div className="flex items-center gap-2 text-xs text-zinc-400">
-            <Loader2 className="w-3.5 h-3.5 animate-spin text-accent-400" />
+          <div className="flex items-center gap-2 text-xs text-zinc-900/75 font-medium">
+            <Loader2 className="w-3.5 h-3.5 animate-spin" />
             <span>Syncing…</span>
           </div>
         )}
 
         {partnerAnswer && (
-          <div className="rounded-2xl bg-accent-500/[0.09] border border-accent-500/30 p-3.5 space-y-2">
+          <div className="rounded-2xl bg-zinc-950/90 border border-black/20 p-3.5 space-y-2 shadow-sm">
             <span className="text-[11px] font-semibold text-accent-300 block">
               {partnerAnswer.userName} answered ❤️
             </span>
@@ -225,8 +381,8 @@ const SwipeStackCard: React.FC<StackCardProps> = ({
         )}
 
         {myAnswer && (
-          <div className="rounded-2xl bg-white/[0.04] border border-white/[0.09] p-3 space-y-1.5">
-            <span className="text-[11px] font-semibold text-zinc-400 block">{selfName} (You)</span>
+          <div className="rounded-2xl bg-zinc-950/75 border border-black/15 p-3 space-y-1.5">
+            <span className="text-[11px] font-semibold text-zinc-300 block">{selfName} (You)</span>
             {myAnswer.selectedPartnerName && (
               <p className="text-sm font-semibold text-white">Picked {myAnswer.selectedPartnerName}</p>
             )}
@@ -238,16 +394,16 @@ const SwipeStackCard: React.FC<StackCardProps> = ({
               />
             )}
             {myAnswer.answerText && (
-              <p className="text-sm text-zinc-200 whitespace-pre-wrap">{myAnswer.answerText}</p>
+              <p className="text-sm text-zinc-100 whitespace-pre-wrap">{myAnswer.answerText}</p>
             )}
           </div>
         )}
       </div>
 
       {/* Bottom Subcategory Footer */}
-      <div className="relative z-10 flex items-center justify-between gap-2 pt-3 border-t border-white/[0.06]">
-        <span className="text-xs font-medium text-zinc-400">{card.subcategoryTitle}</span>
-        <span className="text-[11px] text-zinc-500">{card.sourceBadge}</span>
+      <div className="relative z-10 flex items-center justify-between gap-2 pt-3 border-t border-black/10">
+        <span className="text-xs font-semibold text-zinc-900/75">{card.subcategoryTitle}</span>
+        <span className="text-[11px] font-medium text-zinc-900/60">{card.sourceBadge}</span>
       </div>
     </motion.div>
   );
@@ -282,7 +438,7 @@ export const QuestionSwipeDeckModal: React.FC<Props> = ({
   const [deck, setDeck] = useState<DeckCardItem[]>([]);
   const [idx, setIdx] = useState(0);
   const [skippedStack, setSkippedStack] = useState<Array<{ card: DeckCardItem; index: number }>>([]);
-  const [exitDir, setExitDir] = useState<-1 | 1>(1);
+  const dragProgress = useMotionValue(0);
 
   const [inputFocused, setInputFocused] = useState(false);
   const [hydratedSession, setHydratedSession] = useState<QuestionSessionDoc | null>(null);
@@ -301,6 +457,7 @@ export const QuestionSwipeDeckModal: React.FC<Props> = ({
   useEffect(() => {
     if (!open) {
       abortRef.current?.abort();
+      dragProgress.set(0);
       setInputFocused(false);
       setHydratedSession(null);
       setAnswerText('');
@@ -311,6 +468,7 @@ export const QuestionSwipeDeckModal: React.FC<Props> = ({
       setUploadedPhoto(null);
       return;
     }
+    dragProgress.set(0);
     setDeck(cards);
     const startIdx = initialKey ? Math.max(0, cards.findIndex((c) => c.key === initialKey)) : 0;
     setIdx(startIdx);
@@ -373,9 +531,12 @@ export const QuestionSwipeDeckModal: React.FC<Props> = ({
     return () => window.removeEventListener('keydown', onKey);
   }, [open, onClose]);
 
-  const performDismiss = (direction: -1 | 1) => {
+  useLayoutEffect(() => {
+    dragProgress.set(0);
+  }, [idx, dragProgress]);
+
+  const performDismiss = (_direction: -1 | 1) => {
     if (!currentCard || submitting) return;
-    setExitDir(direction);
     setSkippedStack((prev) => [...prev, { card: currentCard, index: idx }]);
     onIgnoreCard(currentCard.key);
     setIdx((i) => i + 1);
@@ -384,6 +545,7 @@ export const QuestionSwipeDeckModal: React.FC<Props> = ({
   const handleUndo = () => {
     const last = skippedStack.at(-1);
     if (!last) return;
+    dragProgress.set(0);
     setSkippedStack((prev) => prev.slice(0, -1));
     onUndoIgnore(last.card.key);
     setIdx(last.index);
@@ -515,6 +677,10 @@ export const QuestionSwipeDeckModal: React.FC<Props> = ({
     .map((card, i) => ({ card, stackPos: i }))
     .reverse();
 
+  const frontTheme = currentCard
+    ? getQuestionCardTheme(currentCard.collectionSlug, currentCard.intimacyLabel)
+    : null;
+
   if (typeof document === 'undefined') return null;
 
   return createPortal(
@@ -522,8 +688,9 @@ export const QuestionSwipeDeckModal: React.FC<Props> = ({
       {open && (
         <motion.div
           key="question-swipe-deck-modal"
-          className="fixed inset-0 z-[72] flex flex-col bg-black/95 backdrop-blur-md overflow-hidden"
+          className="fixed inset-0 z-[72] flex flex-col backdrop-blur-md overflow-hidden transition-colors duration-300"
           style={{
+            backgroundColor: frontTheme?.stageHex ?? '#050508',
             paddingTop: 'env(safe-area-inset-top, 0px)',
             paddingBottom: 'env(safe-area-inset-bottom, 0px)',
           }}
@@ -571,7 +738,7 @@ export const QuestionSwipeDeckModal: React.FC<Props> = ({
             </button>
           </div>
 
-          {/* Center Fixed-Height Layered Card Stack (prevents pulled/cut card glitches) */}
+          {/* Center Fixed-Height Layered Card Stack (Candle style with DuoSync pastels) */}
           <div className="flex-1 min-h-0 flex flex-col items-center justify-center px-5 py-2">
             {!currentCard ? (
               <div className="w-full max-w-[356px] rounded-[28px] bg-[#0D0D14] border border-white/[0.1] p-8 text-center space-y-4">
@@ -597,22 +764,21 @@ export const QuestionSwipeDeckModal: React.FC<Props> = ({
               </div>
             ) : (
               <div className="relative w-full max-w-[356px] h-[390px] sm:h-[425px]">
-                <AnimatePresence initial={false} custom={exitDir}>
-                  {stackRenderOrder.map(({ card, stackPos }) => (
-                    <SwipeStackCard
-                      key={card.key}
-                      card={card}
-                      stackPos={stackPos}
-                      isFront={stackPos === 0}
-                      canDrag={stackPos === 0 && !inputFocused && !submitting}
-                      reduced={reduced}
-                      selfName={selfName}
-                      hydratedSession={hydratedSession}
-                      loadingCardSession={loadingCardSession}
-                      onDismiss={performDismiss}
-                    />
-                  ))}
-                </AnimatePresence>
+                {stackRenderOrder.map(({ card, stackPos }) => (
+                  <SwipeStackCard
+                    key={card.key}
+                    card={card}
+                    stackPos={stackPos}
+                    isFront={stackPos === 0}
+                    canDrag={stackPos === 0 && !inputFocused && !submitting}
+                    reduced={reduced}
+                    selfName={selfName}
+                    hydratedSession={hydratedSession}
+                    loadingCardSession={loadingCardSession}
+                    dragProgress={dragProgress}
+                    onDismiss={performDismiss}
+                  />
+                ))}
               </div>
             )}
           </div>
