@@ -12,18 +12,11 @@ import {
   MessageCircle,
   MessageCircleHeart,
   RotateCcw,
-  Search,
   Sparkles,
-  Users,
-  X,
 } from 'lucide-react';
 import {
-  INTIMACY_LEVELS,
-  INTIMACY_LEVEL_META,
   QUESTION_COLLECTIONS,
-  QUESTION_SUBCATEGORIES,
   type IntimacyLevel,
-  type QuestionCatalogItem,
   type QuestionSessionDoc,
   type QuestionsOverviewDoc,
 } from '../../../shared/questions';
@@ -40,7 +33,7 @@ import {
 import { StreakDetailModal } from './StreakDetailModal';
 import { getQuestionCardTheme } from './questionTheme';
 
-type QuestionsSubTab = 'today' | 'explore' | 'history';
+type QuestionsSubTab = 'today' | 'history';
 
 interface Props {
   currentUserId: string;
@@ -161,31 +154,6 @@ function collectionGlyph(slug: string, className = 'w-5 h-5') {
   }
 }
 
-function questionTypeChip(type: 'text' | 'wml' | 'photo') {
-  if (type === 'wml') {
-    return (
-      <span className="inline-flex items-center gap-1 text-[10px] sm:text-[11px] text-accent-300">
-        <Users className="w-3 h-3" />
-        More Likely
-      </span>
-    );
-  }
-  if (type === 'photo') {
-    return (
-      <span className="inline-flex items-center gap-1 text-[10px] sm:text-[11px] text-zinc-300">
-        <Camera className="w-3 h-3" />
-        Photo
-      </span>
-    );
-  }
-  return (
-    <span className="inline-flex items-center gap-1 text-[10px] sm:text-[11px] text-zinc-400">
-      <MessageCircleHeart className="w-3 h-3" />
-      Question
-    </span>
-  );
-}
-
 export const QuestionsDashboard: React.FC<Props> = ({
   currentUserId,
   selfName,
@@ -206,15 +174,6 @@ export const QuestionsDashboard: React.FC<Props> = ({
   const [overview, setOverview] = useState<QuestionsOverviewDoc | null>(null);
   const [loadingOverview, setLoadingOverview] = useState(true);
   const [historyRefreshToken, setHistoryRefreshToken] = useState(0);
-
-  const [exploreCollection, setExploreCollection] = useState<string>('love-romance');
-  const [exploreIntimacy, setExploreIntimacy] = useState<IntimacyLevel | 'all'>('all');
-  const [exploreSubcategory, setExploreSubcategory] = useState<string>('all');
-  const [exploreSearchInput, setExploreSearchInput] = useState('');
-  const [exploreSearch, setExploreSearch] = useState('');
-  const [exploreQuestions, setExploreQuestions] = useState<QuestionCatalogItem[]>([]);
-  const [loadingExplore, setLoadingExplore] = useState(false);
-  const [startingQuestionId, setStartingQuestionId] = useState<string | null>(null);
 
   const [activeSession, setActiveSession] = useState<QuestionSessionDoc | null>(null);
   const [deepLinkSessionId, setDeepLinkSessionId] = useState<string | null>(null);
@@ -314,7 +273,7 @@ export const QuestionsDashboard: React.FC<Props> = ({
   useEffect(() => {
     if (!requestedNav) return;
     if (requestedNav.tab) {
-      setSubTab(requestedNav.tab === 'overview' ? 'today' : requestedNav.tab);
+      setSubTab(requestedNav.tab === 'history' ? 'history' : 'today');
     }
     if (requestedNav.sessionId) {
       setActiveSession(null);
@@ -323,69 +282,10 @@ export const QuestionsDashboard: React.FC<Props> = ({
     }
   }, [requestedNav]);
 
-  useEffect(() => {
-    const t = window.setTimeout(() => setExploreSearch(exploreSearchInput.trim()), 260);
-    return () => window.clearTimeout(t);
-  }, [exploreSearchInput]);
-
-  useEffect(() => {
-    if (subTab !== 'explore') return;
-    let cancelled = false;
-    setLoadingExplore(true);
-    api.questions
-      .explore({
-        collection: exploreCollection,
-        subcategory: exploreSubcategory === 'all' ? undefined : exploreSubcategory,
-        intimacyLevel:
-          exploreCollection === 'intimacy-desire' && exploreIntimacy !== 'all'
-            ? exploreIntimacy
-            : undefined,
-        search: exploreSearch || undefined,
-      })
-      .then((res) => {
-        if (!cancelled) setExploreQuestions(res.questions);
-      })
-      .catch((err) => {
-        if (!cancelled) toast(err instanceof Error ? err.message : 'Could not load questions.', 'error');
-      })
-      .finally(() => {
-        if (!cancelled) setLoadingExplore(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [subTab, exploreCollection, exploreSubcategory, exploreIntimacy, exploreSearch, toast]);
-
-  const subcategoriesForExplore = useMemo(() => {
-    return QUESTION_SUBCATEGORIES.filter((s) => {
-      if (s.collectionSlug !== exploreCollection) return false;
-      if (exploreCollection === 'intimacy-desire' && exploreIntimacy !== 'all') {
-        return s.intimacyLevel === exploreIntimacy;
-      }
-      return true;
-    });
-  }, [exploreCollection, exploreIntimacy]);
-
   const handleOpenSession = (session: QuestionSessionDoc) => {
     setDeepLinkSessionId(null);
     setActiveSession(session);
     setSessionModalOpen(true);
-  };
-
-  const handleStartExploreQuestion = async (item: QuestionCatalogItem) => {
-    setStartingQuestionId(item.id);
-    try {
-      const res = item.activeSessionId
-        ? await api.questions.getSession(item.activeSessionId)
-        : await api.questions.startExplore(item.id);
-      setDeepLinkSessionId(null);
-      setActiveSession(res.session);
-      setSessionModalOpen(true);
-    } catch (err) {
-      toast(err instanceof Error ? err.message : 'Could not open question.', 'error');
-    } finally {
-      setStartingQuestionId(null);
-    }
   };
 
   const handleSessionUpdated = (updated: QuestionSessionDoc) => {
@@ -467,18 +367,18 @@ export const QuestionsDashboard: React.FC<Props> = ({
         </button>
       </div>
 
-      {/* Sub-view Pill Switcher: Today | Explore | History */}
-      <div className="relative p-1 rounded-full bg-[#0A0A0F] border border-white/[0.09] grid grid-cols-3 items-center max-w-md">
+      {/* Sub-view Pill Switcher: Today | History */}
+      <div className="relative p-1 rounded-full bg-[#0A0A0F] border border-white/[0.09] grid grid-cols-2 items-center max-w-xs">
         <motion.div
           initial={false}
           className="absolute top-1 bottom-1 rounded-full bg-white shadow-sm pointer-events-none"
-          style={{ width: 'calc((100% - 8px) / 3)', left: '4px' }}
+          style={{ width: 'calc((100% - 8px) / 2)', left: '4px' }}
           animate={{
-            x: subTab === 'today' ? '0%' : subTab === 'explore' ? '100%' : '200%',
+            x: subTab === 'today' ? '0%' : '100%',
           }}
           transition={spring.pill}
         />
-        {(['today', 'explore', 'history'] as const).map((tabId) => (
+        {(['today', 'history'] as const).map((tabId) => (
           <button
             key={tabId}
             type="button"
@@ -528,7 +428,7 @@ export const QuestionsDashboard: React.FC<Props> = ({
                       </h2>
                       <p className="text-xs text-zinc-400">
                         {overview.dailyQuota.remaining === 0
-                          ? 'Play any themed deck below anytime — or explore all collections.'
+                          ? 'Play any themed deck below anytime.'
                           : `${challengeCards.length} cards ready · Swipe to skip, answer below each card`}
                       </p>
                     </div>
@@ -562,19 +462,9 @@ export const QuestionsDashboard: React.FC<Props> = ({
 
               {/* Themed Decks (2-Col Candle Cards using DuoSync Health/Cycle Pastels) */}
               <div className="space-y-3">
-                <div className="flex items-center justify-between px-1">
-                  <div>
-                    <h2 className="text-base font-bold text-white">Themed Decks</h2>
-                    <p className="text-[11px] text-zinc-400">Unlimited play across all moods</p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setSubTab('explore')}
-                    className="text-xs font-semibold text-accent-300 hover:text-accent-200 inline-flex items-center gap-0.5 cursor-pointer"
-                  >
-                    <span>Browse all</span>
-                    <ChevronRight className="w-3.5 h-3.5" />
-                  </button>
+                <div className="px-1">
+                  <h2 className="text-base font-bold text-white">Themed Decks</h2>
+                  <p className="text-[11px] text-zinc-400">Unlimited play across all moods · Swipe to discover prompts</p>
                 </div>
 
                 <div className="grid grid-cols-2 gap-3">
@@ -669,186 +559,6 @@ export const QuestionsDashboard: React.FC<Props> = ({
                 </div>
               )}
             </>
-          )}
-        </div>
-      )}
-
-      {/* ── EXPLORE TAB ────────────────────────────────────────────────────── */}
-      {subTab === 'explore' && (
-        <div className="space-y-4">
-          <div className="space-y-3">
-            <div className="relative">
-              <Search className="w-4 h-4 text-zinc-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
-              <input
-                type="search"
-                value={exploreSearchInput}
-                onChange={(e) => setExploreSearchInput(e.target.value)}
-                placeholder="Search prompts in this collection…"
-                className="w-full h-11 rounded-2xl bg-[#0A0A0F] border border-white/[0.09] pl-10 pr-9 text-sm text-white placeholder:text-zinc-500 focus:outline-none focus:border-accent-400/50"
-              />
-              {exploreSearchInput && (
-                <button
-                  type="button"
-                  onClick={() => setExploreSearchInput('')}
-                  aria-label="Clear search"
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-white cursor-pointer"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              )}
-            </div>
-
-            <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5">
-              {QUESTION_COLLECTIONS.map((c) => {
-                const active = exploreCollection === c.slug;
-                return (
-                  <button
-                    key={c.slug}
-                    type="button"
-                    onClick={() => {
-                      setExploreCollection(c.slug);
-                      setExploreIntimacy('all');
-                      setExploreSubcategory('all');
-                    }}
-                    className={`min-h-[36px] px-3.5 rounded-full text-xs font-semibold whitespace-nowrap border transition-colors cursor-pointer ${
-                      active
-                        ? 'bg-white text-zinc-950 border-white'
-                        : 'bg-[#0A0A0F] text-zinc-300 border-white/[0.08] hover:border-white/20'
-                    }`}
-                  >
-                    {c.title}
-                  </button>
-                );
-              })}
-            </div>
-
-            {exploreCollection === 'intimacy-desire' && (
-              <div className="rounded-2xl bg-accent-500/[0.07] border border-accent-500/20 p-3 space-y-2">
-                <p className="text-[11px] font-medium text-accent-200">
-                  All four levels are open — explore freely in any order.
-                </p>
-                <div className="flex flex-wrap gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setExploreIntimacy('all');
-                      setExploreSubcategory('all');
-                    }}
-                    className={`min-h-[30px] px-3 rounded-full text-xs font-medium cursor-pointer ${
-                      exploreIntimacy === 'all'
-                        ? 'bg-white text-zinc-950 font-semibold'
-                        : 'bg-white/[0.06] text-zinc-200 hover:bg-white/[0.1]'
-                    }`}
-                  >
-                    All Levels
-                  </button>
-                  {INTIMACY_LEVELS.map((lvl) => (
-                    <button
-                      key={lvl}
-                      type="button"
-                      onClick={() => {
-                        setExploreIntimacy(lvl);
-                        setExploreSubcategory('all');
-                      }}
-                      className={`min-h-[30px] px-3 rounded-full text-xs font-medium cursor-pointer ${
-                        exploreIntimacy === lvl
-                          ? 'bg-white text-zinc-950 font-semibold'
-                          : 'bg-white/[0.06] text-zinc-200 hover:bg-white/[0.1]'
-                      }`}
-                    >
-                      {INTIMACY_LEVEL_META[lvl].label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-              <button
-                type="button"
-                onClick={() => setExploreSubcategory('all')}
-                className={`min-h-[30px] px-3 rounded-full text-[11px] font-medium whitespace-nowrap cursor-pointer ${
-                  exploreSubcategory === 'all'
-                    ? 'bg-accent-500/20 text-accent-200 border border-accent-400/40'
-                    : 'bg-white/[0.04] text-zinc-400 hover:text-zinc-200'
-                }`}
-              >
-                All Topics
-              </button>
-              {subcategoriesForExplore.map((s) => (
-                <button
-                  key={s.slug}
-                  type="button"
-                  onClick={() => setExploreSubcategory(s.slug)}
-                  className={`min-h-[30px] px-3 rounded-full text-[11px] font-medium whitespace-nowrap cursor-pointer ${
-                    exploreSubcategory === s.slug
-                      ? 'bg-accent-500/20 text-accent-200 border border-accent-400/40'
-                      : 'bg-white/[0.04] text-zinc-400 hover:text-zinc-200'
-                  }`}
-                >
-                  {s.title}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {loadingExplore ? (
-            <div className="py-12 flex justify-center">
-              <Loader2 className="w-6 h-6 text-accent-400 animate-spin" />
-            </div>
-          ) : exploreQuestions.length === 0 ? (
-            <div className="rounded-3xl bg-[#0A0A0F] border border-white/[0.08] p-8 text-center text-sm text-zinc-400">
-              No questions match your current filter.
-            </div>
-          ) : (
-            <div className="grid grid-cols-2 gap-3">
-              {exploreQuestions.map((qItem) => {
-                const subTitle =
-                  QUESTION_SUBCATEGORIES.find((s) => s.slug === qItem.subcategorySlug)?.title ?? '';
-                const busy = startingQuestionId === qItem.id;
-                return (
-                  <button
-                    key={qItem.id}
-                    type="button"
-                    disabled={busy}
-                    onClick={() => void handleStartExploreQuestion(qItem)}
-                    className="text-left rounded-[22px] bg-[#0A0A0F] hover:bg-white/[0.04] border border-white/[0.08] p-3.5 sm:p-4 flex flex-col justify-between gap-3 transition-colors cursor-pointer disabled:opacity-60"
-                  >
-                    <div className="space-y-2">
-                      <div className="flex items-center justify-between gap-1.5">
-                        <span className="text-[10px] sm:text-[11px] font-medium text-accent-300 truncate">
-                          {subTitle}
-                        </span>
-                        {qItem.intimacyLevel && (
-                          <span className="px-2 py-0.5 rounded-full bg-accent-500/15 text-[10px] font-medium text-accent-200 shrink-0">
-                            {INTIMACY_LEVEL_META[qItem.intimacyLevel].label}
-                          </span>
-                        )}
-                      </div>
-                      <p className="text-xs sm:text-sm font-semibold text-white leading-snug line-clamp-3 font-[family-name:var(--font-display)]">
-                        {qItem.prompt}
-                      </p>
-                    </div>
-
-                    <div className="flex items-center justify-between gap-1.5 pt-2 border-t border-white/[0.05]">
-                      {questionTypeChip(qItem.questionType)}
-                      <span className="text-[11px] font-semibold text-zinc-200 inline-flex items-center gap-0.5 shrink-0">
-                        {busy ? (
-                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                        ) : qItem.activeSessionId ? (
-                          'Resume'
-                        ) : qItem.answeredCount && qItem.answeredCount > 0 ? (
-                          `${qItem.answeredCount}×`
-                        ) : (
-                          'Ask'
-                        )}
-                        <ChevronRight className="w-3 h-3" />
-                      </span>
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
           )}
         </div>
       )}

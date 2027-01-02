@@ -71,9 +71,9 @@ interface Props {
   onOpenSettings: () => void;
 }
 
-const HYST_PX = 6;
-const SWIPE_OFFSET_PX = 76;
-const SWIPE_VELOCITY_PX_S = 320;
+const HYST_PX = 5;
+const SWIPE_OFFSET_PX = 64;
+const SWIPE_VELOCITY_PX_S = 260;
 
 interface StackCardProps {
   card: DeckCardItem;
@@ -88,8 +88,8 @@ interface StackCardProps {
   onDismiss: (dir: -1 | 1) => void;
 }
 
-interface PointerGrip {
-  pointerId: number;
+interface ActiveDrag {
+  id: number;
   x0: number;
   y0: number;
   locked: 'x' | 'y' | null;
@@ -110,49 +110,38 @@ const SwipeStackCard: React.FC<StackCardProps> = ({
 }) => {
   const theme = getQuestionCardTheme(card.collectionSlug, card.intimacyLabel);
   const x = useMotionValue(0);
-  const rotate = useTransform(x, [-220, 0, 220], [-9, 0, 9]);
+  const cardTransform = useTransform(
+    x,
+    (v) => `translate3d(${v}px, 0, 0) rotate(${Math.max(-12, Math.min(12, (v / 220) * 8.5))}deg)`
+  );
   const cardFade = useTransform(x, [-420, -240, 0, 240, 420], [0.15, 0.92, 1, 0.92, 0.15]);
-  const skipOpacity = useTransform(x, [-95, -24, 24, 95], [1, 0, 0, 1]);
+  const skipOpacity = useTransform(x, [-95, -22, 22, 95], [1, 0, 0, 1]);
 
   // Smooth real-time forward promotion for the card directly behind the front card
   const behindScale = useTransform(dragProgress, [0, 150], [0.94, 1]);
   const behindY = useTransform(dragProgress, [0, 150], [14, 0]);
   const behindOpacity = useTransform(dragProgress, [0, 150], [0.88, 1]);
 
-  const cardRef = useRef<HTMLDivElement>(null);
-  const gripRef = useRef<PointerGrip | null>(null);
+  const dragRef = useRef<HTMLDivElement>(null);
   const dismissingRef = useRef(false);
-  const unwatchRef = useRef<(() => void) | null>(null);
-  const [dragging, setDragging] = useState(false);
+  const lastTouchAtRef = useRef(0);
+  const onDismissRef = useRef(onDismiss);
+  onDismissRef.current = onDismiss;
 
   const partnerAnswer = isFront ? hydratedSession?.partnerAnswer ?? null : null;
   const myAnswer = isFront ? hydratedSession?.myAnswer ?? null : null;
   const hasAnswers = Boolean(partnerAnswer || myAnswer);
 
-  const detachWindow = () => {
-    unwatchRef.current?.();
-    unwatchRef.current = null;
-  };
-
   useEffect(() => {
     if (!isFront) {
       x.set(0);
-      setDragging(false);
       dismissingRef.current = false;
     }
   }, [isFront, x]);
 
-  useEffect(
-    () => () => {
-      detachWindow();
-    },
-    []
-  );
-
   const flyOutAndDismiss = async (dir: -1 | 1) => {
     if (dismissingRef.current) return;
     dismissingRef.current = true;
-    setDragging(false);
     try {
       await Promise.all([
         animate(x, dir * 460, {
@@ -165,93 +154,70 @@ const SwipeStackCard: React.FC<StackCardProps> = ({
         }),
       ]);
     } finally {
-      onDismiss(dir);
+      onDismissRef.current(dir);
     }
   };
 
   const snapHome = () => {
-    setDragging(false);
     animate(x, 0, { type: 'spring', stiffness: 460, damping: 32 });
     animate(dragProgress, 0, { type: 'spring', stiffness: 460, damping: 32 });
   };
 
-  const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!isFront || !canDrag || dismissingRef.current || gripRef.current) return;
-    if (e.button !== 0) return;
-    const target = e.target as HTMLElement | null;
-    if (target?.closest('button, a, input, textarea, [data-no-swipe]')) return;
+  // Native non-passive touch listeners + desktop mouse listeners so Android/iOS PWAs NEVER hijack card swipes
+  useEffect(() => {
+    const el = dragRef.current;
+    if (!el || !isFront || !canDrag) return;
 
-    x.stop();
-    const grip: PointerGrip = {
-      pointerId: e.pointerId,
-      x0: e.clientX,
-      y0: e.clientY,
-      locked: null,
-      samples: [[performance.now(), 0]],
-    };
-    gripRef.current = grip;
+    let touchDrag: ActiveDrag | null = null;
+    let mouseDrag: ActiveDrag | null = null;
 
-    const onMove = (ev: PointerEvent) => {
-      const g = gripRef.current;
-      if (!g || ev.pointerId !== g.pointerId) return;
-      const dx = ev.clientX - g.x0;
-      const dy = ev.clientY - g.y0;
+    const isInteractiveTarget = (target: EventTarget | null) =>
+      target instanceof HTMLElement &&
+      Boolean(target.closest('button, a, input, textarea, [data-no-swipe]'));
 
-      if (g.locked === null) {
-        if (Math.abs(dx) < HYST_PX && Math.abs(dy) < HYST_PX) return;
-        if (!hasAnswers || Math.abs(dx) >= Math.abs(dy) * 0.85) {
-          g.locked = 'x';
-          setDragging(true);
-          try {
-            cardRef.current?.setPointerCapture(g.pointerId);
-          } catch {
-            /* optional */
-          }
+    const updateMove = (grip: ActiveDrag, clientX: number, clientY: number) => {
+      const dx = clientX - grip.x0;
+      const dy = clientY - grip.y0;
+      if (grip.locked === null) {
+        if (Math.abs(dx) < HYST_PX && Math.abs(dy) < HYST_PX) return false;
+        if (!hasAnswers || Math.abs(dx) >= Math.abs(dy) * 0.75) {
+          grip.locked = 'x';
         } else {
-          g.locked = 'y';
-          return;
+          grip.locked = 'y';
+          return false;
         }
       }
-
-      if (g.locked === 'x') {
-        const clampedDx = dx - Math.sign(dx) * HYST_PX;
-        x.set(clampedDx);
-        dragProgress.set(Math.min(150, Math.abs(clampedDx)));
-        const now = performance.now();
-        g.samples.push([now, clampedDx]);
-        if (g.samples.length > 5) g.samples.shift();
-      }
+      if (grip.locked !== 'x') return false;
+      const clampedDx = dx - Math.sign(dx) * HYST_PX;
+      x.set(clampedDx);
+      dragProgress.set(Math.min(150, Math.abs(clampedDx)));
+      const now = performance.now();
+      grip.samples.push([now, clampedDx]);
+      if (grip.samples.length > 5) grip.samples.shift();
+      return true;
     };
 
-    const onEnd = (ev: PointerEvent) => {
-      const g = gripRef.current;
-      if (!g || ev.pointerId !== g.pointerId) return;
-      gripRef.current = null;
-      detachWindow();
-      try {
-        cardRef.current?.releasePointerCapture(g.pointerId);
-      } catch {
-        /* optional */
-      }
-
-      if (ev.type === 'pointercancel' || g.locked !== 'x') {
-        if (g.locked === 'x') snapHome();
+    const finishDrag = (grip: ActiveDrag, cancelled: boolean) => {
+      if (grip.locked !== 'x') return;
+      const offset = x.get();
+      if (cancelled) {
+        if (Math.abs(offset) >= 75) {
+          void flyOutAndDismiss(offset > 0 ? 1 : -1);
+        } else {
+          snapHome();
+        }
         return;
       }
-
-      const offset = x.get();
       let vx = 0;
-      if (g.samples.length >= 2) {
-        const first = g.samples[0];
-        const last = g.samples[g.samples.length - 1];
+      if (grip.samples.length >= 2) {
+        const first = grip.samples[0];
+        const last = grip.samples[grip.samples.length - 1];
         const dt = Math.max(16, last[0] - first[0]);
         vx = ((last[1] - first[1]) / dt) * 1000;
       }
-
       const shouldDismiss =
         Math.abs(offset) >= SWIPE_OFFSET_PX ||
-        (Math.abs(offset) >= 24 && Math.abs(vx) >= SWIPE_VELOCITY_PX_S);
-
+        (Math.abs(offset) >= 20 && Math.abs(vx) >= SWIPE_VELOCITY_PX_S);
       if (shouldDismiss) {
         const dir: -1 | 1 = offset !== 0 ? (offset > 0 ? 1 : -1) : vx >= 0 ? 1 : -1;
         void flyOutAndDismiss(dir);
@@ -260,151 +226,228 @@ const SwipeStackCard: React.FC<StackCardProps> = ({
       }
     };
 
-    window.addEventListener('pointermove', onMove, { passive: true });
-    window.addEventListener('pointerup', onEnd);
-    window.addEventListener('pointercancel', onEnd);
-    unwatchRef.current = () => {
-      window.removeEventListener('pointermove', onMove);
-      window.removeEventListener('pointerup', onEnd);
-      window.removeEventListener('pointercancel', onEnd);
+    const onTouchStart = (e: TouchEvent) => {
+      if (dismissingRef.current || e.touches.length !== 1) return;
+      if (isInteractiveTarget(e.target)) return;
+      lastTouchAtRef.current = performance.now();
+      x.stop();
+      const t = e.touches[0];
+      touchDrag = {
+        id: t.identifier,
+        x0: t.clientX,
+        y0: t.clientY,
+        locked: null,
+        samples: [[performance.now(), 0]],
+      };
     };
-  };
+
+    const onTouchMove = (e: TouchEvent) => {
+      if (!touchDrag || dismissingRef.current) return;
+      const t = Array.from(e.touches).find((item) => item.identifier === touchDrag!.id);
+      if (!t) return;
+      const movedX = updateMove(touchDrag, t.clientX, t.clientY);
+      if (movedX && e.cancelable) {
+        e.preventDefault();
+      }
+    };
+
+    const onTouchEnd = (e: TouchEvent) => {
+      if (!touchDrag) return;
+      const ended = Array.from(e.changedTouches).some((item) => item.identifier === touchDrag!.id);
+      if (!ended) return;
+      const grip = touchDrag;
+      touchDrag = null;
+      finishDrag(grip, e.type === 'touchcancel');
+    };
+
+    const onMouseMove = (e: MouseEvent) => {
+      if (!mouseDrag || dismissingRef.current) return;
+      updateMove(mouseDrag, e.clientX, e.clientY);
+    };
+
+    const onMouseUp = () => {
+      window.removeEventListener('mousemove', onMouseMove);
+      window.removeEventListener('mouseup', onMouseUp);
+      if (!mouseDrag) return;
+      const grip = mouseDrag;
+      mouseDrag = null;
+      finishDrag(grip, false);
+    };
+
+    const onMouseDown = (e: MouseEvent) => {
+      if (e.button !== 0 || dismissingRef.current) return;
+      if (performance.now() - lastTouchAtRef.current < 700) return;
+      if (isInteractiveTarget(e.target)) return;
+      x.stop();
+      mouseDrag = {
+        id: 0,
+        x0: e.clientX,
+        y0: e.clientY,
+        locked: null,
+        samples: [[performance.now(), 0]],
+      };
+      window.addEventListener('mousemove', onMouseMove);
+      window.addEventListener('mouseup', onMouseUp);
+    };
+
+    el.addEventListener('touchstart', onTouchStart, { passive: true });
+    el.addEventListener('touchmove', onTouchMove, { passive: false });
+    el.addEventListener('touchend', onTouchEnd, { passive: true });
+    el.addEventListener('touchcancel', onTouchEnd, { passive: true });
+    el.addEventListener('mousedown', onMouseDown);
+
+    return () => {
+      el.removeEventListener('touchstart', onTouchStart);
+      el.removeEventListener('touchmove', onTouchMove);
+      el.removeEventListener('touchend', onTouchEnd);
+      el.removeEventListener('touchcancel', onTouchEnd);
+      el.removeEventListener('mousedown', onMouseDown);
+      window.removeEventListener('mousemove', onMouseMove);
+      window.removeEventListener('mouseup', onMouseUp);
+    };
+  }, [isFront, canDrag, hasAnswers, x, dragProgress]);
 
   const staticScale = stackPos === 0 ? 1 : stackPos === 1 ? 0.94 : 0.88;
   const staticY = stackPos === 0 ? 0 : stackPos === 1 ? 14 : 26;
 
   return (
     <motion.div
-      ref={cardRef}
-      onPointerDown={handlePointerDown}
-      initial={reduced ? { opacity: 0 } : { scale: staticScale, y: staticY + 12 }}
+      initial={reduced ? { opacity: 0 } : { scale: staticScale, y: staticY + 12, opacity: 0 }}
       animate={
         isFront
-          ? { scale: 1, y: 0 }
+          ? { scale: 1, y: 0, opacity: 1 }
           : stackPos === 1
             ? undefined
             : { scale: 0.88, y: 26, opacity: 0.68 }
       }
       transition={{ type: 'spring', stiffness: 360, damping: 30 }}
       style={{
-        backgroundColor: theme.cardHex,
-        color: theme.inkHex,
         zIndex: 10 - stackPos,
-        touchAction: hasAnswers ? 'pan-y' : 'none',
-        ...(isFront
+        ...(stackPos === 1
           ? {
-              x,
-              rotate,
-              opacity: cardFade,
+              scale: behindScale,
+              y: behindY,
+              opacity: behindOpacity,
             }
-          : stackPos === 1
-            ? {
-                scale: behindScale,
-                y: behindY,
-                opacity: behindOpacity,
-              }
-            : {}),
+          : {}),
       }}
-      className={`absolute inset-0 rounded-[28px] shadow-2xl shadow-black/75 border border-black/10 overflow-hidden flex flex-col justify-between p-6 sm:p-7 select-none ${
-        isFront ? (dragging ? 'cursor-grabbing' : 'cursor-grab') : 'pointer-events-none'
-      }`}
+      className={`absolute inset-0 ${isFront ? '' : 'pointer-events-none'}`}
     >
-      {/* Subtle scrim on stacked background cards so foreground pastel pops cleanly */}
-      {stackPos > 0 && (
+      <motion.div
+        ref={dragRef}
+        style={{
+          backgroundColor: theme.cardHex,
+          color: theme.inkHex,
+          touchAction: hasAnswers ? 'pan-y' : 'none',
+          ...(isFront ? { transform: cardTransform, opacity: cardFade } : {}),
+        }}
+        className={`chat-no-select relative w-full h-full rounded-[28px] shadow-2xl shadow-black/75 border border-black/10 overflow-hidden flex flex-col justify-between p-6 sm:p-7 select-none ${
+          isFront ? 'cursor-grab active:cursor-grabbing' : ''
+        }`}
+      >
+        {/* Subtle scrim on stacked background cards so foreground pastel pops cleanly */}
+        {stackPos > 0 && (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 bg-black/25 z-20"
+          />
+        )}
+
+        {/* Subtle Candle top-edge matte highlight */}
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-0 bg-black/25 z-20"
+          className="pointer-events-none absolute inset-x-0 top-0 h-28 bg-gradient-to-b from-white/25 to-transparent"
         />
-      )}
 
-      {/* Subtle Candle top-edge matte highlight */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 top-0 h-28 bg-gradient-to-b from-white/25 to-transparent"
-      />
+        {/* Live SKIP stamp while swiping left or right */}
+        {isFront && (
+          <motion.div
+            style={{ opacity: skipOpacity }}
+            className="pointer-events-none absolute top-5 right-5 z-30 px-3 py-1 rounded-full bg-zinc-950/90 border border-white/15 text-[11px] font-bold tracking-wider uppercase text-white shadow-md"
+          >
+            Skip
+          </motion.div>
+        )}
 
-      {/* Live SKIP stamp while swiping left or right */}
-      {isFront && (
-        <motion.div
-          style={{ opacity: skipOpacity }}
-          className="pointer-events-none absolute top-5 right-5 z-30 px-3 py-1 rounded-full bg-zinc-950/90 border border-white/15 text-[11px] font-bold tracking-wider uppercase text-white shadow-md"
+        {/* Main Prompt & Reveal Area */}
+        <div
+          className={`relative z-10 flex-1 min-h-0 space-y-4 ${
+            hasAnswers
+              ? 'overflow-y-auto overscroll-contain touch-pan-y no-scrollbar'
+              : 'overflow-hidden touch-none'
+          }`}
         >
-          Skip
-        </motion.div>
-      )}
-
-      {/* Main Prompt & Reveal Area */}
-      <div className="relative z-10 flex-1 min-h-0 overflow-y-auto no-scrollbar space-y-4">
-        <div className="flex items-center justify-between gap-2">
-          <span className="px-2.5 py-0.5 rounded-full bg-black/10 border border-black/10 text-[11px] font-semibold text-zinc-950">
-            {card.collectionTitle}
-          </span>
-          {card.intimacyLabel && (
-            <span className="px-2.5 py-0.5 rounded-full bg-zinc-950 text-[11px] font-semibold text-white">
-              {card.intimacyLabel}
+          <div className="flex items-center justify-between gap-2">
+            <span className="px-2.5 py-0.5 rounded-full bg-black/10 border border-black/10 text-[11px] font-semibold text-zinc-950">
+              {card.collectionTitle}
             </span>
+            {card.intimacyLabel && (
+              <span className="px-2.5 py-0.5 rounded-full bg-zinc-950 text-[11px] font-semibold text-white">
+                {card.intimacyLabel}
+              </span>
+            )}
+          </div>
+
+          <h2 className="text-[23px] sm:text-[26px] font-bold leading-[1.22] tracking-[-0.02em] text-zinc-950 font-[family-name:var(--font-display)] text-pretty">
+            {card.prompt}
+          </h2>
+
+          {isFront && loadingCardSession && (
+            <div className="flex items-center gap-2 text-xs text-zinc-900/75 font-medium">
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              <span>Syncing…</span>
+            </div>
+          )}
+
+          {partnerAnswer && (
+            <div className="rounded-2xl bg-zinc-950/90 border border-black/20 p-3.5 space-y-2 shadow-sm">
+              <span className="text-[11px] font-semibold text-accent-300 block">
+                {partnerAnswer.userName} answered ❤️
+              </span>
+              {partnerAnswer.selectedPartnerName && (
+                <p className="text-sm font-semibold text-white">Picked {partnerAnswer.selectedPartnerName}</p>
+              )}
+              {partnerAnswer.hasPhoto && (
+                <QuestionPhotoImg
+                  answerId={partnerAnswer.id}
+                  thumbnailUrl={partnerAnswer.thumbnailUrl}
+                  className="w-full max-h-36 object-cover rounded-xl"
+                />
+              )}
+              {partnerAnswer.answerText && (
+                <p className="text-sm text-zinc-100 leading-snug whitespace-pre-wrap">
+                  {partnerAnswer.answerText}
+                </p>
+              )}
+            </div>
+          )}
+
+          {myAnswer && (
+            <div className="rounded-2xl bg-zinc-950/75 border border-black/15 p-3 space-y-1.5">
+              <span className="text-[11px] font-semibold text-zinc-300 block">{selfName} (You)</span>
+              {myAnswer.selectedPartnerName && (
+                <p className="text-sm font-semibold text-white">Picked {myAnswer.selectedPartnerName}</p>
+              )}
+              {myAnswer.hasPhoto && (
+                <QuestionPhotoImg
+                  answerId={myAnswer.id}
+                  thumbnailUrl={myAnswer.thumbnailUrl}
+                  className="w-full max-h-32 object-cover rounded-xl"
+                />
+              )}
+              {myAnswer.answerText && (
+                <p className="text-sm text-zinc-100 whitespace-pre-wrap">{myAnswer.answerText}</p>
+              )}
+            </div>
           )}
         </div>
 
-        <h2 className="text-[23px] sm:text-[26px] font-bold leading-[1.22] tracking-[-0.02em] text-zinc-950 font-[family-name:var(--font-display)] text-pretty">
-          {card.prompt}
-        </h2>
-
-        {isFront && loadingCardSession && (
-          <div className="flex items-center gap-2 text-xs text-zinc-900/75 font-medium">
-            <Loader2 className="w-3.5 h-3.5 animate-spin" />
-            <span>Syncing…</span>
-          </div>
-        )}
-
-        {partnerAnswer && (
-          <div className="rounded-2xl bg-zinc-950/90 border border-black/20 p-3.5 space-y-2 shadow-sm">
-            <span className="text-[11px] font-semibold text-accent-300 block">
-              {partnerAnswer.userName} answered ❤️
-            </span>
-            {partnerAnswer.selectedPartnerName && (
-              <p className="text-sm font-semibold text-white">Picked {partnerAnswer.selectedPartnerName}</p>
-            )}
-            {partnerAnswer.hasPhoto && (
-              <QuestionPhotoImg
-                answerId={partnerAnswer.id}
-                thumbnailUrl={partnerAnswer.thumbnailUrl}
-                className="w-full max-h-36 object-cover rounded-xl"
-              />
-            )}
-            {partnerAnswer.answerText && (
-              <p className="text-sm text-zinc-100 leading-snug whitespace-pre-wrap">
-                {partnerAnswer.answerText}
-              </p>
-            )}
-          </div>
-        )}
-
-        {myAnswer && (
-          <div className="rounded-2xl bg-zinc-950/75 border border-black/15 p-3 space-y-1.5">
-            <span className="text-[11px] font-semibold text-zinc-300 block">{selfName} (You)</span>
-            {myAnswer.selectedPartnerName && (
-              <p className="text-sm font-semibold text-white">Picked {myAnswer.selectedPartnerName}</p>
-            )}
-            {myAnswer.hasPhoto && (
-              <QuestionPhotoImg
-                answerId={myAnswer.id}
-                thumbnailUrl={myAnswer.thumbnailUrl}
-                className="w-full max-h-32 object-cover rounded-xl"
-              />
-            )}
-            {myAnswer.answerText && (
-              <p className="text-sm text-zinc-100 whitespace-pre-wrap">{myAnswer.answerText}</p>
-            )}
-          </div>
-        )}
-      </div>
-
-      {/* Bottom Subcategory Footer */}
-      <div className="relative z-10 flex items-center justify-between gap-2 pt-3 border-t border-black/10">
-        <span className="text-xs font-semibold text-zinc-900/75">{card.subcategoryTitle}</span>
-        <span className="text-[11px] font-medium text-zinc-900/60">{card.sourceBadge}</span>
-      </div>
+        {/* Bottom Subcategory Footer */}
+        <div className="relative z-10 flex items-center justify-between gap-2 pt-3 border-t border-black/10">
+          <span className="text-xs font-semibold text-zinc-900/75">{card.subcategoryTitle}</span>
+          <span className="text-[11px] font-medium text-zinc-900/60">{card.sourceBadge}</span>
+        </div>
+      </motion.div>
     </motion.div>
   );
 };

@@ -8,6 +8,14 @@ export interface ReleaseHighlight {
 
 export const RELEASE_HIGHLIGHTS: ReleaseHighlight[] = [
   {
+    version: '5.0.5',
+    title: 'Native PWA Touch Swipe & Card-Only Discovery',
+    changes: [
+      'Rebuilt QuestionSwipeDeckModal card dragging with native non-passive touchmove listeners separated cleanly from outer stack depth transitions so mobile PWAs (Android & iOS) never cancel or hijack card swipes.',
+      'Removed the Explore question-list tab so no prompt is revealed before swiping into Daily Challenge or one of the 10 pastel Themed Decks.',
+    ],
+  },
+  {
     version: '5.0.4',
     title: 'DuoSync Pastel Candle Cards & Reliable Pointer Swipe',
     changes: [
