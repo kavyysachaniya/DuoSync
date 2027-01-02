@@ -10,7 +10,6 @@ import {
   Loader2,
   Mail,
   MessageCircle,
-  MessageCircleQuestion,
   Shirt,
   Sparkles,
 } from 'lucide-react';
@@ -527,26 +526,8 @@ export const NotificationPersonalizationDropdown: React.FC<Props> = ({
                   )}
                 </div>
 
-                {/* 6. Questions, Fits & Chat */}
+                {/* 6. Fits & Chat */}
                 <div className="rounded-2xl bg-[#0E0E16] border border-white/[0.08] divide-y divide-white/[0.06]">
-                  <div className="flex items-center justify-between gap-3 px-3.5 py-2.5">
-                    <span className="flex items-center gap-2.5 min-w-0">
-                      <MessageCircleQuestion className="w-4 h-4 text-accent-400 shrink-0" />
-                      <span className="min-w-0">
-                        <span className="block text-xs font-medium text-white">Us &amp; Daily Challenge</span>
-                        <span className="block text-[11px] text-zinc-400">Partner replies &amp; expiry reminders</span>
-                      </span>
-                    </span>
-                    <SquishSwitch
-                      ariaLabel="Questions push alerts"
-                      checked={prefs.questionPushAlerts !== false}
-                      disabled={savingKey === 'questionPushAlerts'}
-                      width={46}
-                      height={26}
-                      radius={13}
-                      onChange={(next) => void savePrefPatch('questionPushAlerts', { questionPushAlerts: next })}
-                    />
-                  </div>
                   <div className="flex items-center justify-between gap-3 px-3.5 py-2.5">
                     <span className="flex items-center gap-2.5 min-w-0">
                       <Shirt className="w-4 h-4 text-zinc-200 shrink-0" />

@@ -120,7 +120,7 @@ pushRouter.post(
 async function preferencesRow(userId: string) {
   const [row] = await sql`
     SELECT vitals_enabled, email_enabled, date_email_alerts, vitals_time, timezone,
-           date_push_alerts, fit_push_alerts, skin_push_alerts, question_push_alerts,
+           date_push_alerts, fit_push_alerts, skin_push_alerts,
            partner_cycle_alerts, partner_cycle_email_alerts, chat_notifications_enabled
     FROM reminder_preferences
     WHERE user_id = ${userId}`;
@@ -142,7 +142,6 @@ function toCategoryPreferences(row: Awaited<ReturnType<typeof preferencesRow>>) 
     datePushAlerts: row ? row.date_push_alerts !== false : true,
     fitPushAlerts: row ? row.fit_push_alerts !== false : true,
     skinPushAlerts: row ? row.skin_push_alerts !== false : true,
-    questionPushAlerts: row ? row.question_push_alerts !== false : true,
     partnerCycleAlerts: Boolean(row?.partner_cycle_alerts),
     partnerCycleEmailAlerts: Boolean(row?.partner_cycle_email_alerts),
     chatNotificationsEnabled: row ? row.chat_notifications_enabled !== false : true,
@@ -195,7 +194,6 @@ pushRouter.put(
         datePushAlerts: z.boolean().optional(),
         fitPushAlerts: z.boolean().optional(),
         skinPushAlerts: z.boolean().optional(),
-        questionPushAlerts: z.boolean().optional(),
         partnerCycleAlerts: z.boolean().optional(),
         partnerCycleEmailAlerts: z.boolean().optional(),
         chatNotificationsEnabled: z.boolean().optional(),
@@ -216,7 +214,6 @@ pushRouter.put(
       datePushAlerts: b.datePushAlerts ?? currentCats.datePushAlerts,
       fitPushAlerts: b.fitPushAlerts ?? currentCats.fitPushAlerts,
       skinPushAlerts: b.skinPushAlerts ?? currentCats.skinPushAlerts,
-      questionPushAlerts: b.questionPushAlerts ?? currentCats.questionPushAlerts,
       partnerCycleAlerts: b.partnerCycleAlerts ?? currentCats.partnerCycleAlerts,
       partnerCycleEmailAlerts: b.partnerCycleEmailAlerts ?? currentCats.partnerCycleEmailAlerts,
       chatNotificationsEnabled: b.chatNotificationsEnabled ?? currentCats.chatNotificationsEnabled,
@@ -236,13 +233,13 @@ pushRouter.put(
     await sql`
       INSERT INTO reminder_preferences (
         user_id, vitals_enabled, email_enabled, date_email_alerts, vitals_time, timezone, last_vitals_sent_on,
-        date_push_alerts, fit_push_alerts, skin_push_alerts, question_push_alerts, partner_cycle_alerts, partner_cycle_email_alerts,
+        date_push_alerts, fit_push_alerts, skin_push_alerts, partner_cycle_alerts, partner_cycle_email_alerts,
         chat_notifications_enabled
       )
       VALUES (
         ${userId}, ${next.enabled}, ${next.emailEnabled}, ${next.dateEmailsEnabled},
         ${next.time}, ${next.zone}, ${switched ? passed : null},
-        ${next.datePushAlerts}, ${next.fitPushAlerts}, ${next.skinPushAlerts}, ${next.questionPushAlerts},
+        ${next.datePushAlerts}, ${next.fitPushAlerts}, ${next.skinPushAlerts},
         ${next.partnerCycleAlerts}, ${next.partnerCycleEmailAlerts}, ${next.chatNotificationsEnabled}
       )
       ON CONFLICT (user_id) DO UPDATE SET vitals_enabled = excluded.vitals_enabled,
@@ -253,7 +250,6 @@ pushRouter.put(
         date_push_alerts = excluded.date_push_alerts,
         fit_push_alerts = excluded.fit_push_alerts,
         skin_push_alerts = excluded.skin_push_alerts,
-        question_push_alerts = excluded.question_push_alerts,
         partner_cycle_alerts = excluded.partner_cycle_alerts,
         partner_cycle_email_alerts = excluded.partner_cycle_email_alerts,
         chat_notifications_enabled = excluded.chat_notifications_enabled,

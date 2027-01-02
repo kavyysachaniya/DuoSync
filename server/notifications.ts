@@ -14,9 +14,17 @@ notificationsRouter.use(requireAuth);
 
 const me = (req: unknown) => auth(req as AuthenticatedRequest).userId;
 
-// Archive column (archived_at) is guaranteed by migration 0023_notification_archive.sql; avoid runtime DDL per cold start.
+let archiveColumnReady: Promise<void> | null = null;
 export async function ensureNotificationArchiveColumn(): Promise<void> {
-  return undefined;
+  if (!archiveColumnReady) {
+    archiveColumnReady = sql`ALTER TABLE notifications ADD COLUMN IF NOT EXISTS archived_at TIMESTAMPTZ`
+      .then(() => undefined)
+      .catch((err) => {
+        archiveColumnReady = null;
+        throw err;
+      });
+  }
+  return archiveColumnReady;
 }
 
 // ── Message selection ──────────────────────────────────────────────────────
@@ -888,7 +896,7 @@ notificationsRouter.post(
 );
 
 const createThreadSchema = z.object({
-  topicType: z.enum(['care_checkin', 'general', 'date_request', 'question_session']).default('general'),
+  topicType: z.enum(['care_checkin', 'general', 'date_request']).default('general'),
   title: z.string().trim().max(120).optional(),
   contextRef: z.string().trim().max(80).optional(),
   seedMessage: z.string().trim().max(500).optional(),
@@ -1047,21 +1055,18 @@ notificationsRouter.get(
       ) latest
       ORDER BY latest.created_at ASC`;
 
-    // On silent background polls (?poll=1), avoid writing on every tick unless unread alerts actually exist.
-    const isPoll = req.query.poll === '1';
+    // Clear unread badge and mark caller present inside this thread
     const cleared = await sql`
       UPDATE notifications SET read_at = now()
       WHERE recipient_id = ${userId} AND thread_id = ${id} AND read_at IS NULL
       RETURNING id`;
-    if (!isPoll || cleared.length > 0) {
-      await sql`
-        INSERT INTO reminder_preferences (user_id, active_thread_id, active_thread_seen_at)
-        VALUES (${userId}, ${id}, now())
-        ON CONFLICT (user_id) DO UPDATE SET
-          active_thread_id = ${id},
-          active_thread_seen_at = now(),
-          updated_at = now()`;
-    }
+    await sql`
+      INSERT INTO reminder_preferences (user_id, active_thread_id, active_thread_seen_at)
+      VALUES (${userId}, ${id}, now())
+      ON CONFLICT (user_id) DO UPDATE SET
+        active_thread_id = ${id},
+        active_thread_seen_at = now(),
+        updated_at = now()`;
     if (cleared.length > 0) await bumpUser(sql, userId);
 
     res.json({

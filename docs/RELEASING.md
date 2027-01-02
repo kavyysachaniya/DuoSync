@@ -9,8 +9,7 @@
 
 Sequence (`shared/version.ts`):
 - `3.x` legacy series: `3.1.0 → 3.1.1 → … → 3.9.9`
-- `4.x` Dates series: `3.9.9 → 4.0.0 → 4.0.1 → … → 4.9.9`
-- `5.x` Questions & Connection series: `4.9.9 → 5.0.0 → 5.0.1 → … → 5.9.9`
+- `4.x` Dates & active series: `3.9.9 → 4.0.0 → 4.0.1 → … → 4.0.9 → 4.1.0 → … → 4.9.9`
 
 Each bump advances patch `0–9` and then rolls to the next minor (`4.0.9 → 4.1.0`).
 Every production push/deployment to `main` is a **release** and must bump the version once with `npm run release` before committing and pushing. Local development saves, tests, and local builds never change it.

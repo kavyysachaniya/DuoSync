@@ -30,7 +30,6 @@ function safePath(url) {
     /^\/\?open=health(&(who=(self|partner)|cycle=1))*$/i,
     /^\/\?open=skin(&routine=(day|night))?$/i,
     /^\/\?open=dates(&sub=(memories|upcoming|ideas))?(&upcomingId=[0-9a-f-]{36})?(&check=[A-Za-z0-9_%-]{1,128})?$/i,
-    /^\/\?open=(questions|us)(&(session=[0-9a-f-]{36}|tab=(overview|explore|history)))*$/i,
   ];
   return patterns.some((re) => re.test(url)) ? url : '/';
 }

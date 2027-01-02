@@ -22,20 +22,7 @@ export type ProductOwnerSlot = 'self' | 'partner' | 'shared';
 export type CareSegment = 'skincare' | 'haircare' | 'bodycare';
 export type UnitStatus = 'sealed' | 'in_use' | 'finished' | 'discarded';
 export type RoutineTime = 'am' | 'pm' | 'both' | 'weekly';
-export type TopNavSection = 'health' | 'skin' | 'wardrobe' | 'dates' | 'questions';
-export type {
-  IntimacyLevel,
-  QuestionAnswerDoc,
-  QuestionCatalogItem,
-  QuestionCollectionMeta,
-  QuestionSessionDoc,
-  QuestionSessionSource,
-  QuestionSessionStatus,
-  QuestionStreakDoc,
-  QuestionSubcategoryMeta,
-  QuestionType,
-  QuestionsOverviewDoc,
-} from '../shared/questions';
+export type TopNavSection = 'health' | 'skin' | 'wardrobe' | 'dates';
 export type {
   DatesSubTab,
   DateCustomField,
@@ -422,11 +409,7 @@ export type NotificationType =
   | 'date_request'
   | 'date_request_reply'
   | 'date_reminder'
-  | 'date_fit_request'
-  | 'question_answered'
-  | 'question_completed'
-  | 'question_daily_ready'
-  | 'question_expiring';
+  | 'date_fit_request';
 
 export type SuggestionResponse = 'love' | 'maybe_later' | 'not_this_one' | 'remind_me';
 
@@ -443,7 +426,6 @@ export interface ReminderPreferences {
   datePushAlerts?: boolean;
   fitPushAlerts?: boolean;
   skinPushAlerts?: boolean;
-  questionPushAlerts?: boolean;
   partnerCycleAlerts?: boolean;
   partnerCycleEmailAlerts?: boolean;
   chatNotificationsEnabled?: boolean;
@@ -491,8 +473,7 @@ export type ChatTopicType =
   | 'date_request'
   | 'upcoming_date'
   | 'date_memory'
-  | 'date_idea'
-  | 'question_session';
+  | 'date_idea';
 
 export interface ChatThreadSummary {
   id: string;

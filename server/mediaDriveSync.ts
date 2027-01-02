@@ -278,7 +278,7 @@ export async function cleanupWorkspaceDriveDuplicates(
   const permanent = opts.permanent !== false;
   return withWorkspaceDriveLock(`cleanup:${workspaceId}`, async () => {
     const [driveRow] = await sql`
-      SELECT root_folder_id, ideas_folder_id, questions_folder_id, year_folder_ids, structured_folder_ids, pending_migration
+      SELECT root_folder_id, ideas_folder_id, year_folder_ids, structured_folder_ids, pending_migration
       FROM workspace_google_drive
       WHERE workspace_id = ${workspaceId}`;
     if (!driveRow) {
@@ -299,16 +299,12 @@ export async function cleanupWorkspaceDriveDuplicates(
     };
 
     // 1. Collect all currently active/referenced Drive file & folder IDs from Neon DB
-    const [memRows, memPhotoRows, ideaRows, qSessionRows, qAnswerRows, liveMediaRows, allMediaRows, partnerFolders] = await Promise.all([
+    const [memRows, memPhotoRows, ideaRows, liveMediaRows, allMediaRows, partnerFolders] = await Promise.all([
       sql`SELECT id, drive_folder_id, safe_drive_folder_id FROM date_memories WHERE workspace_id = ${workspaceId}`,
       sql`SELECT id, memory_id, drive_file_id, thumb_media_id, sort_order, created_at
           FROM date_memory_photos WHERE workspace_id = ${workspaceId}
           ORDER BY created_at ASC, sort_order ASC`,
       sql`SELECT id, ref_drive_folder_id, ref_drive_file_id FROM date_ideas WHERE workspace_id = ${workspaceId}`,
-      sql`SELECT id, drive_folder_id FROM couple_question_sessions WHERE workspace_id = ${workspaceId} AND drive_folder_id IS NOT NULL`,
-      sql`SELECT qa.id, qa.drive_file_id FROM couple_question_answers qa
-          JOIN couple_question_sessions qs ON qs.id = qa.session_id
-          WHERE qs.workspace_id = ${workspaceId} AND qa.drive_file_id IS NOT NULL`,
       sql`
         SELECT DISTINCT m.id, m.drive_file_id, m.drive_folder_id
         FROM media_objects m
@@ -326,7 +322,6 @@ export async function cleanupWorkspaceDriveDuplicates(
             OR m.id IN (SELECT avatar_media_id FROM user_profiles WHERE avatar_media_id IS NOT NULL)
             OR m.id IN (SELECT thumb_media_id FROM date_memory_photos WHERE thumb_media_id IS NOT NULL)
             OR m.id IN (SELECT ref_thumb_media_id FROM date_ideas WHERE ref_thumb_media_id IS NOT NULL)
-            OR m.id IN (SELECT thumb_media_id FROM couple_question_answers WHERE thumb_media_id IS NOT NULL)
           )`,
       sql`
         SELECT m.id, m.drive_file_id, m.drive_folder_id
@@ -342,7 +337,6 @@ export async function cleanupWorkspaceDriveDuplicates(
     const myPartnerNames = new Set<string>([...partnerFolders.values()].map((n) => n.trim().toLowerCase()));
     if (driveRow.root_folder_id) canonicalFolderSet.add(String(driveRow.root_folder_id));
     if (driveRow.ideas_folder_id) canonicalFolderSet.add(String(driveRow.ideas_folder_id));
-    if (driveRow.questions_folder_id) canonicalFolderSet.add(String(driveRow.questions_folder_id));
     for (const fid of Object.values((driveRow.year_folder_ids as Record<string, string>) || {})) {
       if (fid) canonicalFolderSet.add(String(fid));
     }
@@ -356,12 +350,6 @@ export async function cleanupWorkspaceDriveDuplicates(
     for (const ir of ideaRows) {
       if (ir.ref_drive_folder_id) canonicalFolderSet.add(String(ir.ref_drive_folder_id));
       if (ir.ref_drive_file_id) liveDateFileIds.add(String(ir.ref_drive_file_id));
-    }
-    for (const qr of qSessionRows) {
-      if (qr.drive_folder_id) canonicalFolderSet.add(String(qr.drive_folder_id));
-    }
-    for (const qans of qAnswerRows) {
-      if (qans.drive_file_id) liveDateFileIds.add(String(qans.drive_file_id));
     }
     for (const pr of memPhotoRows) {
       if (pr.drive_file_id) liveDateFileIds.add(String(pr.drive_file_id));
@@ -533,7 +521,6 @@ export async function cleanupWorkspaceDriveDuplicates(
         for (const [oldFid, newFid] of folderRemap.entries()) {
           await q`UPDATE date_memories SET drive_folder_id = ${newFid}, updated_at = now() WHERE workspace_id = ${workspaceId} AND drive_folder_id = ${oldFid}`;
           await q`UPDATE date_ideas SET ref_drive_folder_id = ${newFid}, updated_at = now() WHERE workspace_id = ${workspaceId} AND ref_drive_folder_id = ${oldFid}`;
-          await q`UPDATE couple_question_sessions SET drive_folder_id = ${newFid}, updated_at = now() WHERE workspace_id = ${workspaceId} AND drive_folder_id = ${oldFid}`;
           await q`UPDATE media_objects SET drive_folder_id = ${newFid} WHERE drive_folder_id = ${oldFid}`;
         }
         const updatedStruct: Record<string, string> = {};
@@ -546,12 +533,10 @@ export async function cleanupWorkspaceDriveDuplicates(
         }
         const newRoot = driveRow.root_folder_id ? folderRemap.get(String(driveRow.root_folder_id)) ?? String(driveRow.root_folder_id) : null;
         const newIdeas = driveRow.ideas_folder_id ? folderRemap.get(String(driveRow.ideas_folder_id)) ?? String(driveRow.ideas_folder_id) : null;
-        const newQuestions = driveRow.questions_folder_id ? folderRemap.get(String(driveRow.questions_folder_id)) ?? String(driveRow.questions_folder_id) : null;
         await q`
           UPDATE workspace_google_drive
           SET root_folder_id = coalesce(${newRoot}, root_folder_id),
               ideas_folder_id = ${newIdeas},
-              questions_folder_id = ${newQuestions},
               year_folder_ids = ${JSON.stringify(updatedYears)}::jsonb,
               structured_folder_ids = ${JSON.stringify(updatedStruct)}::jsonb,
               updated_at = now()
@@ -561,7 +546,6 @@ export async function cleanupWorkspaceDriveDuplicates(
       for (const [oldFileId, keptFileId] of fileRemap.entries()) {
         await q`UPDATE date_memory_photos SET drive_file_id = ${keptFileId}, updated_at = now() WHERE workspace_id = ${workspaceId} AND drive_file_id = ${oldFileId}`;
         await q`UPDATE date_ideas SET ref_drive_file_id = ${keptFileId}, updated_at = now() WHERE workspace_id = ${workspaceId} AND ref_drive_file_id = ${oldFileId}`;
-        await q`UPDATE couple_question_answers SET drive_file_id = ${keptFileId} WHERE drive_file_id = ${oldFileId}`;
         await q`UPDATE media_objects SET drive_file_id = ${keptFileId} WHERE drive_file_id = ${oldFileId}`;
       }
 

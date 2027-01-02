@@ -11,7 +11,6 @@ import { adminRouter } from './admin.js';
 import { pushRouter } from './push.js';
 import { cronRouter } from './cron.js';
 import { datesRouter } from './dates.js';
-import { questionsRouter } from './questions.js';
 import { HttpError } from './security.js';
 
 const app = express();
@@ -27,8 +26,6 @@ const LARGE_JSON_PATHS = new Set([
   '/dates/photos/upload-complete',
   '/api/dates/photos/replace-complete',
   '/dates/photos/replace-complete',
-  '/api/questions/photos/upload-complete',
-  '/questions/photos/upload-complete',
 ]);
 app.use((req: Request, res: Response, next: NextFunction) => {
   if (LARGE_JSON_PATHS.has(req.path)) {
@@ -80,7 +77,6 @@ mount('admin', adminRouter);
 mount('push', pushRouter);
 mount('cron', cronRouter);
 mount('dates', datesRouter);
-mount('questions', questionsRouter);
 
 app.get(['/api', '/api/index'], (_req, res) => {
   res.json({ app: 'DuoSync API', status: 'online', version: pkg.version });

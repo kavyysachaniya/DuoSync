@@ -8,67 +8,6 @@ export interface ReleaseHighlight {
 
 export const RELEASE_HIGHLIGHTS: ReleaseHighlight[] = [
   {
-    version: '5.0.6',
-    title: 'Day-Wise Question Chats & Coming Soon Games Tab',
-    changes: [
-      'Replaced the History tab and all filters with a streamlined Chats view grouping every completed question day by day alongside both partner answers and inline chat message history.',
-      'Added a Games tab under Us previewing upcoming shared couple games.',
-    ],
-  },
-  {
-    version: '5.0.5',
-    title: 'Native PWA Touch Swipe & Card-Only Discovery',
-    changes: [
-      'Rebuilt QuestionSwipeDeckModal card dragging with native non-passive touchmove listeners separated cleanly from outer stack depth transitions so mobile PWAs (Android & iOS) never cancel or hijack card swipes.',
-      'Removed the Explore question-list tab so no prompt is revealed before swiping into Daily Challenge or one of the 10 pastel Themed Decks.',
-    ],
-  },
-  {
-    version: '5.0.4',
-    title: 'DuoSync Pastel Candle Cards & Reliable Pointer Swipe',
-    changes: [
-      'Styled Themed Decks and the swipeable question card stack in Candle’s matte stacked layout using DuoSync’s existing Health, Cycle & Accent pastel shades (Pink, Sky Blue, Sleep Lilac, Steps Mint, Water Yellow, Cycle Teal & Coral Rose) with crisp dark ink.',
-      'Rebuilt card swiping on direct window pointer events (pointermove/up/cancel with clean horizontal lock and zero Reduced Motion block) so cards swipe reliably left or right across mobile touch and desktop with zero 1-frame flicker.',
-      'Removed the Active Prompts grid from the Us overview while keeping partner-waiting prompts at the front of Start Daily Challenge.',
-    ],
-  },
-  {
-    version: '5.0.3',
-    title: 'Daily Challenge Pool, Fixed Swipe Physics & Warm Serif Font',
-    changes: [
-      'Replaced the fixed Daily 3 queue with a multi-card Start Daily Challenge stack (18+ balanced prompts where answering any 3 fulfills your daily goal and partner-answered cards appear first).',
-      'Fixed card swipe physics with isolated per-card MotionValues so dismissed cards animate cleanly off-screen without freezing or pulling half-cut off the edge.',
-      'Switched the entire Us module and card stack back to DuoSync’s dark surfaces and adaptive pink/blue accents, and added Warm Serif (Fraunces) as an optional font while keeping each user’s selected font by default.',
-    ],
-  },
-  {
-    version: '5.0.2',
-    title: 'Candle-Style Us Decks & Jewel-Toned Swipe Cards',
-    changes: [
-      'Redesigned the Us home view with a serif us. header, amber Start Daily Challenge pill, 2-column Today tiles, and 10 vibrant 2-column themed Decks covering all collections and Intimacy levels.',
-      'Redesigned the swipeable Question Card Stack with bold serif prompts on full jewel-toned cards, clean top-left prompts, bottom subcategory labels, direct "Write answer..." bar for Text/Photo prompts, and twin circular partner photos for Who’s More Likely.',
-    ],
-  },
-  {
-    version: '5.0.1',
-    title: 'Us Tab, 2-Column Layout & Swipeable Question Deck',
-    changes: [
-      'Updated the 5-tab navigation bar (Health · Skin · Fits · Dates · Us) with matched outline SVGs and pastel-blue active state.',
-      'Switched the Us overview and explore question cards to a responsive 2-column grid with a swipeable Question Deck (swipe left or right to ignore, tap Answer inline) covering Waiting, Daily 3, and Explore prompts.',
-      'Added From/To date filters in Question History, direct Chat opening from completed question notifications, and inline photo previews inside Question chat threads.',
-    ],
-  },
-  {
-    version: '5.0.0',
-    title: 'The Connection Update — Questions, Daily 3 & Streaks',
-    changes: [
-      'Added a dedicated 5th Questions navigation tab featuring Daily 3 shared prompts (refreshing at 12:00 AM IST), Explore across 7 curated collections (483 questions), and searchable Question History.',
-      'Unlocked all 4 Intimacy & Desire levels (Soft, Romantic, Spicy, Deep Intimacy) immediately alongside Text, Who’s More Likely, and Google Drive Photo prompts.',
-      'Added asynchronous partner reveal-on-open, pre-completion answer editing, automatic Chat conversation creation upon completion, privacy-safe push notifications with a dedicated toggle, and IST streaks with 1/month auto-recovery.',
-      'Hardened Neon serverless performance by tuning WS connection pools, eliminating runtime DDL queries, skipping redundant silent-poll writes, and widening background polling intervals.',
-    ],
-  },
-  {
     version: '4.5.4',
     title: 'Safe Header Add Placement, SVG Strip & Biometric First',
     changes: [
