@@ -66,19 +66,20 @@ export interface PushOutcome {
 }
 
 export interface PushSendOptions {
-  category?: 'dates' | 'fits' | 'skin';
+  category?: 'dates' | 'fits' | 'skin' | 'questions';
 }
 
 export async function isPushCategoryEnabled(userId: string, category?: PushSendOptions['category']): Promise<boolean> {
   if (!category) return true;
   try {
     const [pref] = await sql`
-      SELECT date_push_alerts, fit_push_alerts, skin_push_alerts
+      SELECT date_push_alerts, fit_push_alerts, skin_push_alerts, question_push_alerts
       FROM reminder_preferences
       WHERE user_id = ${userId}`;
     if (!pref) return true;
     if (category === 'dates') return pref.date_push_alerts !== false;
     if (category === 'fits') return pref.fit_push_alerts !== false;
+    if (category === 'questions') return pref.question_push_alerts !== false;
     return pref.skin_push_alerts !== false;
   } catch {
     return true;

@@ -33,13 +33,14 @@ import { InstallPrompt } from './components/InstallPrompt';
 import { useAccent } from './design/accent';
 import { useReduced, useToday } from './design/hooks';
 import { disablePush, syncPush } from './services/push';
-import { ShampooBottleNavIcon, CollaredShirtNavIcon } from './components/SkinIcons';
+import { ShampooBottleNavIcon, CollaredShirtNavIcon, QuestionsNavIcon } from './components/SkinIcons';
 import { ToastProvider, useToast } from './components/ui';
 
 const HealthDashboard = lazyWithRetry(() => import('./components/HealthDashboard').then((m) => ({ default: React.memo(m.HealthDashboard) })));
 const SkinDashboard = lazyWithRetry(() => import('./components/SkinDashboard').then((m) => ({ default: React.memo(m.SkinDashboard) })));
 const WardrobeDashboard = lazyWithRetry(() => import('./components/WardrobeDashboard').then((m) => ({ default: React.memo(m.WardrobeDashboard) })));
 const DatesDashboard = lazyWithRetry(() => import('./components/dates/DatesDashboard').then((m) => ({ default: React.memo(m.DatesDashboard) })));
+const QuestionsDashboard = lazyWithRetry(() => import('./components/questions/QuestionsDashboard').then((m) => ({ default: React.memo(m.QuestionsDashboard) })));
 const DatesSafeModal = lazyWithRetry(() => import('./components/dates/DatesSafeModal').then((m) => ({ default: m.DatesSafeModal })));
 const AccountModal = lazyWithRetry(() => import('./components/AccountModal').then((m) => ({ default: m.AccountModal })));
 const OnboardingFlow = lazyWithRetry(() => import('./components/OnboardingFlow').then((m) => ({ default: m.OnboardingFlow })));
@@ -437,7 +438,7 @@ function Shell({ me, setMe, onSignedOut, toastError, toastInfo }: ShellProps) {
   const [activeSection, setActiveSection] = useState<TopNavSection>(() => {
     try {
       const saved = localStorage.getItem('duosync_active_section');
-      if (saved === 'health' || saved === 'skin' || saved === 'wardrobe' || saved === 'dates') return saved;
+      if (saved === 'health' || saved === 'skin' || saved === 'wardrobe' || saved === 'dates' || saved === 'questions') return saved;
     } catch {
       /* ignore */
     }
@@ -478,6 +479,11 @@ function Shell({ me, setMe, onSignedOut, toastError, toastInfo }: ShellProps) {
     tab: 'memories' | 'upcoming' | 'ideas';
     upcomingId?: string | null;
     checkItemId?: string | null;
+    token: number;
+  } | null>(null);
+  const [questionsNavRequest, setQuestionsNavRequest] = useState<{
+    sessionId?: string | null;
+    tab?: 'overview' | 'explore' | 'history';
     token: number;
   } | null>(null);
   const [pendingDateStyle, setPendingDateStyle] = useState<{
@@ -545,12 +551,20 @@ function Shell({ me, setMe, onSignedOut, toastError, toastInfo }: ShellProps) {
         return 0;
       }
     })(),
+    questions: (() => {
+      try {
+        return Number(sessionStorage.getItem('duosync_scroll_questions')) || 0;
+      } catch {
+        return 0;
+      }
+    })(),
   });
   const [visitedSections, setVisitedSections] = useState<Record<TopNavSection, boolean>>(() => ({
     health: activeSection === 'health',
     skin: activeSection === 'skin',
     wardrobe: activeSection === 'wardrobe',
     dates: activeSection === 'dates',
+    questions: activeSection === 'questions',
   }));
   const datesState = useDates(me, snapshot?.version, visitedSections.dates || activeSection === 'dates', toastError);
 
@@ -647,6 +661,7 @@ function Shell({ me, setMe, onSignedOut, toastError, toastInfo }: ShellProps) {
       void import('./components/SkinDashboard');
       void import('./components/WardrobeDashboard');
       void import('./components/dates/DatesDashboard');
+      void import('./components/questions/QuestionsDashboard');
     };
     const w = window as unknown as {
       requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
@@ -725,7 +740,11 @@ function Shell({ me, setMe, onSignedOut, toastError, toastInfo }: ShellProps) {
         toastError('Could not connect Google Drive. Please try again.');
       }
       const effectiveTarget =
-        target === 'notifications' || target === 'health' || target === 'skin' || target === 'dates'
+        target === 'notifications' ||
+        target === 'health' ||
+        target === 'skin' ||
+        target === 'dates' ||
+        target === 'questions'
           ? target
           : driveStatus
           ? 'dates'
@@ -778,6 +797,26 @@ function Shell({ me, setMe, onSignedOut, toastError, toastInfo }: ShellProps) {
         }
         setVisitedSections((prev) => (prev.dates ? prev : { ...prev, dates: true }));
         setActiveSection('dates');
+      } else if (effectiveTarget === 'questions') {
+        const sessionParam = parsedUrl.searchParams.get('session');
+        const tabParam = parsedUrl.searchParams.get('tab');
+        if (
+          sessionParam ||
+          tabParam === 'overview' ||
+          tabParam === 'explore' ||
+          tabParam === 'history'
+        ) {
+          setQuestionsNavRequest({
+            sessionId: sessionParam || null,
+            tab:
+              tabParam === 'overview' || tabParam === 'explore' || tabParam === 'history'
+                ? tabParam
+                : 'overview',
+            token: Date.now(),
+          });
+        }
+        setVisitedSections((prev) => (prev.questions ? prev : { ...prev, questions: true }));
+        setActiveSection('questions');
       }
     };
     const qs = new URLSearchParams(window.location.search);
@@ -1097,13 +1136,13 @@ function Shell({ me, setMe, onSignedOut, toastError, toastInfo }: ShellProps) {
         {/* Top Navbar Pill: Hidden on mobile, visible on tablet/desktop */}
         <nav
           aria-label="Primary View Switcher"
-          className="hidden sm:grid grid-cols-4 relative items-center p-1 rounded-full bg-[#0A0A0F] border border-white/10 overflow-hidden"
+          className="hidden sm:grid grid-cols-5 relative items-center p-1 rounded-full bg-[#0A0A0F] border border-white/10 overflow-hidden"
         >
           <motion.div
             initial={false}
             className="absolute top-1 bottom-1 rounded-full bg-white shadow-sm pointer-events-none"
             style={{
-              width: 'calc((100% - 8px) / 4)',
+              width: 'calc((100% - 8px) / 5)',
               left: '4px',
             }}
             animate={{
@@ -1114,7 +1153,9 @@ function Shell({ me, setMe, onSignedOut, toastError, toastInfo }: ShellProps) {
                     ? '100%'
                     : activeSection === 'wardrobe'
                       ? '200%'
-                      : '300%',
+                      : activeSection === 'dates'
+                        ? '300%'
+                        : '400%',
             }}
             transition={spring.pill}
           />
@@ -1176,11 +1217,22 @@ function Shell({ me, setMe, onSignedOut, toastError, toastInfo }: ShellProps) {
             <Heart className="w-3.5 h-3.5" strokeWidth={1.7} />
             <span>Dates</span>
           </button>
+
+          <button
+            type="button"
+            onClick={() => selectSection('questions')}
+            className={`relative min-h-[34px] sm:min-h-[36px] px-3 sm:px-4 py-1 rounded-full text-xs font-semibold transition-colors whitespace-nowrap flex items-center justify-center gap-1.5 z-10 ${
+              activeSection === 'questions' ? 'text-zinc-950 font-bold' : 'text-white/60 hover:text-white'
+            }`}
+          >
+            <QuestionsNavIcon className="w-3.5 h-3.5" />
+            <span>Questions</span>
+          </button>
         </nav>
 
-        {/* Partner Switcher (hidden cleanly on Shared Dates tab) & Actions */}
+        {/* Partner Switcher (hidden cleanly on Shared Couple tabs: Dates & Questions) & Actions */}
         <div className="flex items-center gap-1 sm:gap-2 shrink-0">
-          {activeSection !== 'dates' && (
+          {activeSection !== 'dates' && activeSection !== 'questions' && (
             <div className="relative grid grid-cols-2 items-center p-0.5 rounded-full bg-[#0A0A0F] border border-white/10 overflow-hidden">
               <motion.div
                 initial={false}
@@ -1427,21 +1479,49 @@ function Shell({ me, setMe, onSignedOut, toastError, toastInfo }: ShellProps) {
             </AppErrorBoundary>
           </div>
         )}
+
+        {visitedSections.questions && (
+          <div className={activeSection === 'questions' ? 'block' : 'hidden'}>
+            <AppErrorBoundary key="boundary-questions" onRetry={() => selectSection('questions')}>
+              <Suspense fallback={<DashboardFallback section="questions" />}>
+                <QuestionsDashboard
+                  currentUserId={me.user.id}
+                  selfName={selfProfile.name}
+                  partnerId={me.partner?.userId ?? null}
+                  partnerName={partnerProfile?.name ?? me.partner?.displayName ?? null}
+                  driveConnected={datesState.bundle?.drive?.status === 'connected'}
+                  isActive={activeSection === 'questions'}
+                  syncVersion={snapshot?.version}
+                  requestedNav={questionsNavRequest}
+                  onOpenChatThread={(threadId) => {
+                    setInboxDeepLinkThreadId(threadId);
+                    setInboxMounted(true);
+                    setInboxOpen(true);
+                  }}
+                  onOpenSettings={() => {
+                    setAccountMounted(true);
+                    setIsAccountModalOpen(true);
+                  }}
+                />
+              </Suspense>
+            </AppErrorBoundary>
+          </div>
+        )}
       </main>
 
       {/* Top & bottom gradient scrims without stacked backdrop-filter + mask-image (prevents Android PWA resume blackouts) */}
       <div className="fixed top-0 inset-x-0 h-20 bg-gradient-to-b from-black via-black/80 to-transparent pointer-events-none z-30" aria-hidden="true" />
       <div className="fixed bottom-0 inset-x-0 h-28 bg-gradient-to-t from-black via-black/90 to-transparent pointer-events-none z-30" aria-hidden="true" />
 
-      {/* Mobile-Only Floating Bottom Navbar Pill [ Health | Skin | Fits | Dates ] */}
-      <div className="sm:hidden fixed bottom-[max(0.75rem,env(safe-area-inset-bottom,0px))] inset-x-0 mx-auto w-[min(94%,390px)] z-40">
-        <div className="relative bg-[#0A0A0F]/95 backdrop-blur-2xl border border-white/12 shadow-2xl shadow-black rounded-full p-1.5 grid grid-cols-4 items-center overflow-hidden">
+      {/* Mobile-Only Floating Bottom Navbar Pill [ Health | Skin | Fits | Dates | Questions ] */}
+      <div className="sm:hidden fixed bottom-[max(0.75rem,env(safe-area-inset-bottom,0px))] inset-x-0 mx-auto w-[min(96%,430px)] z-40">
+        <div className="relative bg-[#0A0A0F]/95 backdrop-blur-2xl border border-white/12 shadow-2xl shadow-black rounded-full p-1.5 grid grid-cols-5 items-center overflow-hidden">
           {/* Smooth hardware-accelerated horizontal sliding indicator (purely horizontal, zero vertical bounce) */}
           <motion.div
             initial={false}
             className="absolute top-1.5 bottom-1.5 rounded-full bg-white shadow-md pointer-events-none"
             style={{
-              width: 'calc((100% - 12px) / 4)',
+              width: 'calc((100% - 12px) / 5)',
               left: '6px',
             }}
             animate={{
@@ -1452,7 +1532,9 @@ function Shell({ me, setMe, onSignedOut, toastError, toastInfo }: ShellProps) {
                     ? '100%'
                     : activeSection === 'wardrobe'
                       ? '200%'
-                      : '300%',
+                      : activeSection === 'dates'
+                        ? '300%'
+                        : '400%',
             }}
             transition={spring.pill}
           />
@@ -1460,34 +1542,34 @@ function Shell({ me, setMe, onSignedOut, toastError, toastInfo }: ShellProps) {
           <button
             type="button"
             onClick={() => selectSection('health')}
-            className={`relative min-h-[46px] rounded-full text-xs font-semibold flex items-center justify-center gap-1 transition-colors z-10 ${
+            className={`relative min-h-[46px] rounded-full text-xs font-semibold flex flex-col items-center justify-center gap-0.5 transition-colors z-10 ${
               activeSection === 'health' ? 'text-zinc-950 font-bold' : 'text-white/60 hover:text-white'
             }`}
           >
-            <Activity className="w-3.5 h-3.5 shrink-0" strokeWidth={1.6} />
-            <span className="text-[11px]">Health</span>
+            <Activity className="w-4 h-4 shrink-0" strokeWidth={1.6} />
+            <span className="text-[10px] leading-none">Health</span>
           </button>
 
           <button
             type="button"
             onClick={() => selectSection('skin')}
-            className={`relative min-h-[46px] rounded-full text-xs font-semibold flex items-center justify-center gap-1 transition-colors z-10 ${
+            className={`relative min-h-[46px] rounded-full text-xs font-semibold flex flex-col items-center justify-center gap-0.5 transition-colors z-10 ${
               activeSection === 'skin' ? 'text-zinc-950 font-bold' : 'text-white/60 hover:text-white'
             }`}
           >
-            <ShampooBottleNavIcon className="w-3.5 h-3.5 shrink-0" />
-            <span className="text-[11px]">Skin</span>
+            <ShampooBottleNavIcon className="w-4 h-4 shrink-0" />
+            <span className="text-[10px] leading-none">Skin</span>
           </button>
 
           <button
             type="button"
             onClick={() => selectSection('wardrobe')}
-            className={`relative min-h-[46px] rounded-full text-xs font-semibold flex items-center justify-center gap-1 transition-colors z-10 ${
+            className={`relative min-h-[46px] rounded-full text-xs font-semibold flex flex-col items-center justify-center gap-0.5 transition-colors z-10 ${
               activeSection === 'wardrobe' ? 'text-zinc-950 font-bold' : 'text-white/60 hover:text-white'
             }`}
           >
-            <CollaredShirtNavIcon className="w-3.5 h-3.5 shrink-0" />
-            <span className="text-[11px]">Fits</span>
+            <CollaredShirtNavIcon className="w-4 h-4 shrink-0" />
+            <span className="text-[10px] leading-none">Fits</span>
           </button>
 
           <button
@@ -1507,12 +1589,23 @@ function Shell({ me, setMe, onSignedOut, toastError, toastInfo }: ShellProps) {
               selectSection('dates');
             }}
             style={{ WebkitTouchCallout: 'none' }}
-            className={`relative min-h-[46px] rounded-full text-xs font-semibold flex items-center justify-center gap-1 transition-colors z-10 select-none touch-none ${
+            className={`relative min-h-[46px] rounded-full text-xs font-semibold flex flex-col items-center justify-center gap-0.5 transition-colors z-10 select-none touch-none ${
               activeSection === 'dates' ? 'text-zinc-950 font-bold' : 'text-white/60 hover:text-white'
             }`}
           >
-            <Heart className="w-3.5 h-3.5 shrink-0" strokeWidth={1.7} />
-            <span className="text-[11px]">Dates</span>
+            <Heart className="w-4 h-4 shrink-0" strokeWidth={1.6} />
+            <span className="text-[10px] leading-none">Dates</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => selectSection('questions')}
+            className={`relative min-h-[46px] rounded-full text-xs font-semibold flex flex-col items-center justify-center gap-0.5 transition-colors z-10 ${
+              activeSection === 'questions' ? 'text-zinc-950 font-bold' : 'text-white/60 hover:text-white'
+            }`}
+          >
+            <QuestionsNavIcon className="w-4 h-4 shrink-0" />
+            <span className="text-[10px] leading-none">Questions</span>
           </button>
         </div>
       </div>
@@ -1619,6 +1712,14 @@ function Shell({ me, setMe, onSignedOut, toastError, toastInfo }: ShellProps) {
                   }));
                 }
                 selectSection('dates');
+              }}
+              onOpenQuestions={(sessionId) => {
+                setQuestionsNavRequest((prev) => ({
+                  sessionId: sessionId ?? null,
+                  tab: 'overview',
+                  token: (prev?.token ?? 0) + 1,
+                }));
+                selectSection('questions');
               }}
               initialThreadId={inboxDeepLinkThreadId}
               initialNotifId={inboxDeepLinkNotifId}

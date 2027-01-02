@@ -8,6 +8,16 @@ export interface ReleaseHighlight {
 
 export const RELEASE_HIGHLIGHTS: ReleaseHighlight[] = [
   {
+    version: '5.0.0',
+    title: 'The Connection Update — Questions, Daily 3 & Streaks',
+    changes: [
+      'Added a dedicated 5th Questions navigation tab featuring Daily 3 shared prompts (refreshing at 12:00 AM IST), Explore across 7 curated collections (483 questions), and searchable Question History.',
+      'Unlocked all 4 Intimacy & Desire levels (Soft, Romantic, Spicy, Deep Intimacy) immediately alongside Text, Who’s More Likely, and Google Drive Photo prompts.',
+      'Added asynchronous partner reveal-on-open, pre-completion answer editing, automatic Chat conversation creation upon completion, privacy-safe push notifications with a dedicated toggle, and IST streaks with 1/month auto-recovery.',
+      'Hardened Neon serverless performance by tuning WS connection pools, eliminating runtime DDL queries, skipping redundant silent-poll writes, and widening background polling intervals.',
+    ],
+  },
+  {
     version: '4.5.4',
     title: 'Safe Header Add Placement, SVG Strip & Biometric First',
     changes: [

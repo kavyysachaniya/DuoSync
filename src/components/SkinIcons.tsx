@@ -112,3 +112,21 @@ export const CollaredShirtNavIcon: React.FC<IconProps> = ({ className = 'w-4 h-4
     <circle cx="12" cy="18.5" r="0.6" fill="currentColor" />
   </svg>
 );
+
+/** Navigation Icon: Minimalist paired question speech card for Questions */
+export const QuestionsNavIcon: React.FC<IconProps> = ({ className = 'w-4 h-4' }) => (
+  <svg
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1.6"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    className={className}
+    aria-hidden="true"
+  >
+    <path d="M5.5 4h11A2.5 2.5 0 0 1 19 6.5v7.5a2.5 2.5 0 0 1-2.5 2.5H10l-4 3.2V16.5H5.5A2.5 2.5 0 0 1 3 14V6.5A2.5 2.5 0 0 1 5.5 4z" />
+    <path d="M9.6 8.6a2.1 2.1 0 0 1 4.1.6c0 1.4-2 1.8-2 3.1" />
+    <circle cx="11.7" cy="14.6" r="0.45" fill="currentColor" />
+  </svg>
+);

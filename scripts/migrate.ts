@@ -4,6 +4,7 @@ import { fileURLToPath } from 'url';
 import '../server/config.js';
 import { closeDatabase, describeDatabaseTarget, execScript, isDatabaseConfigured, sql, tx } from '../server/db.js';
 import { seedMessageTemplates } from '../server/messageTemplates.js';
+import { seedQuestionBank } from '../server/questionBankSeed.js';
 
 const MIGRATIONS_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../neon/migrations');
 
@@ -36,6 +37,7 @@ export async function migrate(log: (m: string) => void = console.log): Promise<s
   }
   await tx(async (q) => {
     await seedMessageTemplates(q);
+    await seedQuestionBank(q);
   });
   log(ran.length ? `Applied ${ran.length} migration(s).` : 'Database is up to date.');
   return ran;

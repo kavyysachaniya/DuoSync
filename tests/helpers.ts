@@ -14,6 +14,7 @@ import { PGlite } from '@electric-sql/pglite';
 
 const { setTestDatabase, tx } = await import('../server/db.js');
 const { seedMessageTemplates } = await import('../server/messageTemplates.js');
+const { seedQuestionBank } = await import('../server/questionBankSeed.js');
 const { memoryOutbox } = await import('../server/email.js');
 const { default: app } = await import('../server/app.js');
 const { setTestStorage } = await import('../server/storage.js');
@@ -42,6 +43,7 @@ export async function startServer() {
   setTestDatabase(pg as any);
   await tx(async (q) => {
     await seedMessageTemplates(q);
+    await seedQuestionBank(q);
   });
   const server = app.listen(0);
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;

@@ -25,8 +25,8 @@ import {
   dashboardLabel,
 } from '../types';
 
-const POLL_MS = 15_000;
-const IDLE_PAUSE_MS = 5 * 60 * 1000;
+const POLL_MS = 45_000;
+const IDLE_PAUSE_MS = 2 * 60 * 1000;
 
 function toView(slot: ProfileSlot, p: MeProfile): PartnerProfileView {
   return {
@@ -126,7 +126,7 @@ export function useWorkspace(me: Me | null, onMeChange: (me: Me) => void, onErro
       const now = Date.now();
       const wasIdle = now - lastActivityAt > IDLE_PAUSE_MS;
       lastActivityAt = now;
-      if (wasIdle && document.visibilityState === 'visible' && now - lastWakeCheck >= 250) {
+      if (wasIdle && document.visibilityState === 'visible' && now - lastWakeCheck >= 2_000) {
         lastWakeCheck = now;
         void check();
       }
@@ -136,7 +136,7 @@ export function useWorkspace(me: Me | null, onMeChange: (me: Me) => void, onErro
       if (document.visibilityState !== 'visible') return;
       const now = Date.now();
       lastActivityAt = now;
-      if (now - lastWakeCheck < 250) return;
+      if (now - lastWakeCheck < 2_000) return;
       lastWakeCheck = now;
       void check();
     };

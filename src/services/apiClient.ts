@@ -36,6 +36,14 @@ import type {
   DatesBundle,
   SafePhotoDoc,
   WorkspaceDriveMigrationInfo,
+  IntimacyLevel,
+  QuestionCatalogItem,
+  QuestionCollectionMeta,
+  QuestionSessionDoc,
+  QuestionStreakDoc,
+  QuestionSubcategoryMeta,
+  QuestionType,
+  QuestionsOverviewDoc,
 } from '../types';
 
 let accessToken: string | null = null;
@@ -499,11 +507,11 @@ export const api = {
       initialMessage: string;
       sourceNotificationId?: string;
     }) => request<{ threadId: string; message: ChatMessageDoc }>('POST', '/api/notifications/threads', d),
-    getThread: (threadId: string) =>
+    getThread: (threadId: string, opts?: { poll?: boolean }) =>
       request<{
         thread: { id: string; topicType: ChatTopicType; title: string; contextRef: string; lastMessageAt: string };
         messages: ChatMessageDoc[];
-      }>('GET', `/api/notifications/threads/${threadId}`),
+      }>('GET', `/api/notifications/threads/${threadId}${opts?.poll ? '?poll=1' : ''}`),
     sendThreadMessage: (threadId: string, body: string, replyToId?: string | null) =>
       request<{ ok: true; message: ChatMessageDoc }>('POST', `/api/notifications/threads/${threadId}/messages`, {
         body,
@@ -553,6 +561,7 @@ export const api = {
           | 'datePushAlerts'
           | 'fitPushAlerts'
           | 'skinPushAlerts'
+          | 'questionPushAlerts'
           | 'partnerCycleAlerts'
           | 'partnerCycleEmailAlerts'
           | 'chatNotificationsEnabled'
@@ -1104,6 +1113,202 @@ export const api = {
     ) => request<{ bundle: DatesBundle }>('POST', `/api/dates/requests/${requestId}/respond`, d).then((r) => r.bundle),
     openRequestChat: (requestId: string) =>
       request<{ threadId: string }>('POST', `/api/dates/requests/${requestId}/chat`, {}),
+  },
+
+  questions: {
+    collections: () =>
+      request<{
+        bankVersion: number;
+        intimacyLevels: Array<{ level: IntimacyLevel; label: string; tagline: string; sortOrder: number }>;
+        collections: Array<
+          QuestionCollectionMeta & {
+            totalQuestions: number;
+            subcategories: Array<QuestionSubcategoryMeta & { questionCount: number }>;
+          }
+        >;
+      }>('GET', '/api/questions/collections'),
+    explore: (params?: {
+      collection?: string;
+      subcategory?: string;
+      intimacyLevel?: IntimacyLevel;
+      questionType?: QuestionType;
+      search?: string;
+    }) => {
+      const qs = new URLSearchParams();
+      if (params?.collection) qs.set('collection', params.collection);
+      if (params?.subcategory) qs.set('subcategory', params.subcategory);
+      if (params?.intimacyLevel) qs.set('intimacyLevel', params.intimacyLevel);
+      if (params?.questionType) qs.set('questionType', params.questionType);
+      if (params?.search) qs.set('search', params.search);
+      const q = qs.toString();
+      return request<{ questions: QuestionCatalogItem[] }>('GET', `/api/questions/explore${q ? `?${q}` : ''}`);
+    },
+    startExplore: (questionId: string) =>
+      request<{ session: QuestionSessionDoc }>('POST', '/api/questions/explore/start', { questionId }),
+    overview: () => request<{ overview: QuestionsOverviewDoc }>('GET', '/api/questions/overview'),
+    getSession: (sessionId: string) =>
+      request<{ session: QuestionSessionDoc }>('GET', `/api/questions/sessions/${sessionId}`),
+    submitAnswer: (
+      sessionId: string,
+      d: {
+        answerText?: string;
+        selectedPartnerId?: string | null;
+        driveFileId?: string | null;
+        fileName?: string;
+        mimeType?: string;
+        byteSize?: number;
+        width?: number | null;
+        height?: number | null;
+        thumbnailData?: string | null;
+      }
+    ) => request<{ session: QuestionSessionDoc }>('POST', `/api/questions/sessions/${sessionId}/answer`, d),
+    editAnswer: (
+      sessionId: string,
+      d: {
+        answerText?: string;
+        selectedPartnerId?: string | null;
+        driveFileId?: string | null;
+        fileName?: string;
+        mimeType?: string;
+        byteSize?: number;
+        width?: number | null;
+        height?: number | null;
+        thumbnailData?: string | null;
+      }
+    ) => request<{ session: QuestionSessionDoc }>('PATCH', `/api/questions/sessions/${sessionId}/answer`, d),
+    uploadPhoto: async (
+      file: File,
+      sessionId: string,
+      onProgress?: (pct: number) => void,
+      signal?: AbortSignal
+    ): Promise<{
+      driveFileId: string;
+      fileName: string;
+      mimeType: string;
+      byteSize: number;
+      width: number | null;
+      height: number | null;
+      thumbnailData: string | null;
+    }> => {
+      if (signal?.aborted) throw new Error('Upload cancelled.');
+      onProgress?.(5);
+      const safeRaster = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif', 'image/gif']);
+      if (file.type && file.type.startsWith('image/') && !safeRaster.has(file.type.toLowerCase())) {
+        throw new Error(`Unsupported image format (${file.type}). Use JPEG, PNG, WebP, or HEIC.`);
+      }
+      const mimeType = file.type && file.type.startsWith('image/') ? file.type : 'image/jpeg';
+      const { thumbnailData, width, height } = await buildClientThumbnail(file);
+      if (signal?.aborted) throw new Error('Upload cancelled.');
+      const { uploadUrl } = await request<{ uploadUrl: string; folderId: string }>(
+        'POST',
+        '/api/questions/photos/upload-init',
+        { sessionId, fileName: file.name || `question-${Date.now()}.jpg`, mimeType }
+      );
+      if (signal?.aborted) throw new Error('Upload cancelled.');
+      onProgress?.(18);
+      const uploaded = await new Promise<{ id: string; size?: string; mimeType?: string }>((resolve, reject) => {
+        const xhr = new XMLHttpRequest();
+        xhr.timeout = 120_000;
+        const onAbortSignal = () => xhr.abort();
+        signal?.addEventListener('abort', onAbortSignal, { once: true });
+        const cleanup = () => signal?.removeEventListener('abort', onAbortSignal);
+        if (signal?.aborted) {
+          cleanup();
+          reject(new Error('Upload cancelled.'));
+          return;
+        }
+        xhr.open('PUT', uploadUrl);
+        xhr.setRequestHeader('Content-Type', mimeType);
+        xhr.upload.onprogress = (ev) => {
+          if (ev.lengthComputable && ev.total > 0) {
+            onProgress?.(Math.min(92, Math.round(18 + (ev.loaded / ev.total) * 74)));
+          }
+        };
+        xhr.onload = () => {
+          cleanup();
+          if (xhr.status >= 200 && xhr.status < 300) {
+            try {
+              const json = JSON.parse(xhr.responseText || '{}');
+              if (!json.id) {
+                reject(new Error('Google Drive did not return a file ID.'));
+                return;
+              }
+              resolve(json);
+            } catch {
+              reject(new Error('Invalid response from Google Drive upload.'));
+            }
+          } else {
+            reject(new Error(`Google Drive upload failed (${xhr.status}).`));
+          }
+        };
+        xhr.onerror = () => {
+          cleanup();
+          reject(new Error('Network error while uploading to Google Drive.'));
+        };
+        xhr.ontimeout = () => {
+          cleanup();
+          reject(new Error('Google Drive upload timed out. Please retry.'));
+        };
+        xhr.onabort = () => {
+          cleanup();
+          reject(new Error('Upload cancelled.'));
+        };
+        xhr.send(file);
+      });
+      if (signal?.aborted) throw new Error('Upload cancelled.');
+      onProgress?.(96);
+      const verified = await request<{
+        photo: {
+          driveFileId: string;
+          fileName: string;
+          mimeType: string;
+          byteSize: number;
+          width: number | null;
+          height: number | null;
+          thumbnailData: string | null;
+        };
+      }>('POST', '/api/questions/photos/upload-complete', {
+        sessionId,
+        driveFileId: uploaded.id,
+        fileName: file.name || `question-${Date.now()}.jpg`,
+        mimeType: mimeType || uploaded.mimeType || 'image/jpeg',
+        byteSize: file.size || Number(uploaded.size || 0),
+        width,
+        height,
+        thumbnailData,
+      });
+      onProgress?.(100);
+      return verified.photo;
+    },
+    fetchOriginalBlob: async (answerId: string) => {
+      const res = await authorizedRaw('GET', `/api/questions/photos/${answerId}/original`, undefined, undefined, 'no-store');
+      if (!res.ok) throw new ApiError('Could not load question photo.', res.status);
+      return res.blob();
+    },
+    history: (params?: {
+      collection?: string;
+      questionType?: QuestionType;
+      search?: string;
+      fromDate?: string;
+      toDate?: string;
+      limit?: number;
+      offset?: number;
+    }) => {
+      const qs = new URLSearchParams();
+      if (params?.collection) qs.set('collection', params.collection);
+      if (params?.questionType) qs.set('questionType', params.questionType);
+      if (params?.search) qs.set('search', params.search);
+      if (params?.fromDate) qs.set('fromDate', params.fromDate);
+      if (params?.toDate) qs.set('toDate', params.toDate);
+      if (params?.limit != null) qs.set('limit', String(params.limit));
+      if (params?.offset != null) qs.set('offset', String(params.offset));
+      const q = qs.toString();
+      return request<{ sessions: QuestionSessionDoc[]; total: number; hasMore: boolean }>(
+        'GET',
+        `/api/questions/history${q ? `?${q}` : ''}`
+      );
+    },
+    streak: () => request<{ streak: QuestionStreakDoc }>('GET', '/api/questions/streak'),
   },
 };
 

@@ -522,11 +522,12 @@ export async function getWorkspaceDriveSession(
   googleEmail: string;
   rootFolderId: string;
   ideasFolderId: string | null;
+  questionsFolderId: string | null;
   yearFolderIds: Record<string, string>;
   structuredFolderIds: Record<string, string>;
 } | null> {
   const [row] = await q`
-    SELECT google_email, encrypted_refresh_token, root_folder_id, ideas_folder_id, year_folder_ids, structured_folder_ids, status
+    SELECT google_email, encrypted_refresh_token, root_folder_id, ideas_folder_id, questions_folder_id, year_folder_ids, structured_folder_ids, status
     FROM workspace_google_drive
     WHERE workspace_id = ${workspaceId}`;
   if (!row || row.status === 'disconnected') return null;
@@ -542,6 +543,7 @@ export async function getWorkspaceDriveSession(
       googleEmail: (row.google_email as string) || '',
       rootFolderId: row.root_folder_id as string,
       ideasFolderId: (row.ideas_folder_id as string | null) ?? null,
+      questionsFolderId: (row.questions_folder_id as string | null) ?? null,
       yearFolderIds: (row.year_folder_ids as Record<string, string>) || {},
       structuredFolderIds: (row.structured_folder_ids as Record<string, string>) || {},
     };
@@ -577,6 +579,7 @@ export async function getWorkspaceDriveSession(
       googleEmail: (row.google_email as string) || '',
       rootFolderId: row.root_folder_id as string,
       ideasFolderId: (row.ideas_folder_id as string | null) ?? null,
+      questionsFolderId: (row.questions_folder_id as string | null) ?? null,
       yearFolderIds: (row.year_folder_ids as Record<string, string>) || {},
       structuredFolderIds: (row.structured_folder_ids as Record<string, string>) || {},
     };
@@ -685,6 +688,52 @@ export async function ensureIdeasFolder(
       SET ideas_folder_id = ${ideasFolderId}, updated_at = now()
       WHERE workspace_id = ${workspaceId}`;
     return { accessToken: session.accessToken, ideasFolderId };
+  });
+}
+
+export async function ensureQuestionsRootFolder(
+  workspaceId: string,
+  q: Sql = sql
+): Promise<{ accessToken: string; questionsFolderId: string; structuredFolderIds: Record<string, string> }> {
+  return withWorkspaceDriveLock(`questions-root:${workspaceId}`, async () => {
+    const session = await getWorkspaceDriveSession(workspaceId, q);
+    if (!session) {
+      throw new HttpError(409, 'Connect your shared Google Drive in Settings first.', 'drive_not_connected');
+    }
+    if (session.questionsFolderId) {
+      return {
+        accessToken: session.accessToken,
+        questionsFolderId: session.questionsFolderId,
+        structuredFolderIds: session.structuredFolderIds,
+      };
+    }
+    const questionsFolderId = await driveDriver().ensureFolder(session.accessToken, 'Questions', session.rootFolderId);
+    await q`
+      UPDATE workspace_google_drive
+      SET questions_folder_id = ${questionsFolderId}, updated_at = now()
+      WHERE workspace_id = ${workspaceId}`;
+    return { accessToken: session.accessToken, questionsFolderId, structuredFolderIds: session.structuredFolderIds };
+  });
+}
+
+export async function ensureQuestionsBranchFolder(
+  workspaceId: string,
+  branch: 'Daily' | 'Explore' | 'Question-Sessions',
+  q: Sql = sql
+): Promise<{ accessToken: string; folderId: string }> {
+  return withWorkspaceDriveLock(`questions-branch:${workspaceId}:${branch}`, async () => {
+    const cacheKey = `questions:${branch.toLowerCase()}`;
+    const { accessToken, questionsFolderId, structuredFolderIds } = await ensureQuestionsRootFolder(workspaceId, q);
+    if (structuredFolderIds[cacheKey]) {
+      return { accessToken, folderId: structuredFolderIds[cacheKey] };
+    }
+    const folderId = await driveDriver().ensureFolder(accessToken, branch, questionsFolderId);
+    await q`
+      UPDATE workspace_google_drive
+      SET structured_folder_ids = coalesce(structured_folder_ids, '{}'::jsonb) || jsonb_build_object(${cacheKey}::text, ${folderId}::text),
+          updated_at = now()
+      WHERE workspace_id = ${workspaceId}`;
+    return { accessToken, folderId };
   });
 }
 

@@ -12,6 +12,7 @@ import { bumpUser } from './membership.js';
 import { createDueOutfitReminders, pushOutfitReminders } from './outfitReminders.js';
 import { sendPush, vapidConfig } from './pushDelivery.js';
 import { sendDueUpcomingDateReminders } from './dateReminders.js';
+import { sendDueQuestionExpiryReminders } from './questions.js';
 import { toCareRoutineSchedule, toCyclePeriod, toCycleSettings, ymd } from './serialize.js';
 import { resolveCareDayPlan } from '../shared/careRoutines.js';
 import { computeCycleSummary } from '../shared/cycle.js';
@@ -452,6 +453,10 @@ export async function runScheduledReminders(now: Date = new Date()) {
     checklistDue: 0,
     checklistSent: 0,
   });
+  const questions = await safeSweep('questions', () => sendDueQuestionExpiryReminders(now), {
+    expired: 0,
+    reminded: 0,
+  });
   // Periodic expired-row cleanup so sessions, email tokens, and rate-limit buckets don't grow unbounded
   await safeSweep(
     'housekeeping',
@@ -465,5 +470,5 @@ export async function runScheduledReminders(now: Date = new Date()) {
     },
     undefined
   );
-  return { vitals, outfitReminders: outfit.length, cycle, care, dates };
+  return { vitals, outfitReminders: outfit.length, cycle, care, dates, questions };
 }

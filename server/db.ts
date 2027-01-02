@@ -51,7 +51,12 @@ function getPool(): Pool {
   if (!pool) {
     const c = connectionString();
     if (!c) throw new Error('DATABASE_URL is not configured.');
-    pool = new Pool({ connectionString: c });
+    pool = new Pool({
+      connectionString: c,
+      max: 3,
+      idleTimeoutMillis: 10_000,
+      connectionTimeoutMillis: 10_000,
+    });
   }
   return pool;
 }

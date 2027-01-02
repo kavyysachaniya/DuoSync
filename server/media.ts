@@ -87,7 +87,7 @@ mediaRouter.get(
 
 mediaRouter.use(requireAuth);
 
-const KINDS = ['profile', 'wardrobe', 'outfit', 'skincare', 'date_thumb'] as const;
+const KINDS = ['profile', 'wardrobe', 'outfit', 'skincare', 'date_thumb', 'question_thumb'] as const;
 
 // ── Helpers used by other routers ──────────────────────────────────────────
 /** A media id may only be attached by the account that uploaded it, and only to the matching kind of record. */
@@ -148,7 +148,9 @@ export async function purgeMedia(ids: (string | null | undefined)[]): Promise<vo
     UNION
     SELECT drive_file_id AS fid FROM date_memory_photos WHERE drive_file_id = ANY(${candidateDriveIds}::text[])
     UNION
-    SELECT ref_drive_file_id AS fid FROM date_ideas WHERE ref_drive_file_id = ANY(${candidateDriveIds}::text[])`;
+    SELECT ref_drive_file_id AS fid FROM date_ideas WHERE ref_drive_file_id = ANY(${candidateDriveIds}::text[])
+    UNION
+    SELECT drive_file_id AS fid FROM couple_question_answers WHERE drive_file_id = ANY(${candidateDriveIds}::text[])`;
   const activeSet = new Set(stillReferenced.map((r) => r.fid as string));
 
   const workspaceCache = new Map<string, string | null>();

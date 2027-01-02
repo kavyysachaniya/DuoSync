@@ -19,6 +19,7 @@ import {
   HeartHandshake,
   MessageCircle,
   MessageCircleHeart,
+  MessageCircleQuestion,
   PackageMinus,
   Palette,
   Plus,
@@ -129,6 +130,7 @@ interface Props {
   onOpenPartnerCycle?: () => void;
   onOpenSkinProduct?: (productId?: string) => void;
   onOpenDates?: (subTab?: 'memories' | 'upcoming' | 'ideas', upcomingId?: string | null) => void;
+  onOpenQuestions?: (sessionId?: string | null) => void;
   initialThreadId?: string | null;
   initialNotifId?: string | null;
   onClearDeepLink?: () => void;
@@ -157,6 +159,7 @@ export const NotificationInbox: React.FC<Props> = ({
   onOpenPartnerCycle,
   onOpenSkinProduct,
   onOpenDates,
+  onOpenQuestions,
   initialThreadId = null,
   initialNotifId = null,
   onClearDeepLink,
@@ -304,7 +307,7 @@ export const NotificationInbox: React.FC<Props> = ({
       const seq = ++threadLoadSeqRef.current;
       if (!silent) setThreadLoading(true);
       try {
-        const res = await api.notifications.getThread(threadId);
+        const res = await api.notifications.getThread(threadId, { poll: silent });
         if (activeThreadIdRef.current !== threadId || threadLoadSeqRef.current !== seq) return;
         setThreadMessages(res.messages);
         if (!silent) {
@@ -404,19 +407,19 @@ export const NotificationInbox: React.FC<Props> = ({
       void api.notifications.setChatPresence(null).catch(() => undefined);
       return;
     }
-    const IDLE_MS = 5 * 60 * 1000;
+    const IDLE_MS = 2.5 * 60 * 1000;
     let lastActivityAt = Date.now();
     void api.notifications.setChatPresence(tid).catch(() => undefined);
     const heartbeat = window.setInterval(() => {
       if (document.visibilityState === 'visible' && Date.now() - lastActivityAt <= IDLE_MS) {
         void api.notifications.setChatPresence(tid).catch(() => undefined);
       }
-    }, 25_000);
+    }, 45_000);
     const livePoll = window.setInterval(() => {
       if (document.visibilityState === 'visible' && Date.now() - lastActivityAt <= IDLE_MS) {
         void loadThread(tid, true);
       }
-    }, 2_800);
+    }, 4_500);
     const onActivity = () => {
       const now = Date.now();
       const wasIdle = now - lastActivityAt > IDLE_MS;
@@ -757,6 +760,18 @@ export const NotificationInbox: React.FC<Props> = ({
       onClose();
       const uid = typeof n.payload?.upcomingId === 'string' ? n.payload.upcomingId : null;
       onOpenDates?.('upcoming', uid);
+      return;
+    }
+
+    if (
+      n.type === 'question_answered' ||
+      n.type === 'question_completed' ||
+      n.type === 'question_daily_ready' ||
+      n.type === 'question_expiring'
+    ) {
+      onClose();
+      const sessionId = typeof n.payload?.sessionId === 'string' ? n.payload.sessionId : null;
+      onOpenQuestions?.(sessionId);
     }
   };
   openRowRef.current = openRow;
@@ -1926,8 +1941,17 @@ export const NotificationInbox: React.FC<Props> = ({
                             />
                             <span className="min-w-0 flex-1">
                               <span className="flex items-baseline justify-between gap-2">
-                                <span className="text-sm font-semibold text-white truncate">
-                                  {t.partnerName || t.title}
+                                <span className="text-sm font-semibold text-white truncate flex items-center gap-1.5">
+                                  {t.topicType === 'question_session' ? (
+                                    <>
+                                      <span className="inline-flex items-center px-1.5 py-0.5 rounded-full bg-accent-500/15 text-accent-300 text-[10px] font-medium shrink-0">
+                                        Question
+                                      </span>
+                                      <span className="truncate">{t.title}</span>
+                                    </>
+                                  ) : (
+                                    t.partnerName || t.title
+                                  )}
                                 </span>
                                 <span className="shrink-0 text-xs text-zinc-500">{timeAgo(t.lastMessageAt)}</span>
                               </span>
@@ -2726,7 +2750,7 @@ const Row: React.FC<{
         className="flex w-full min-h-[72px] items-center gap-3 px-2 py-3 text-left active:bg-white/[0.07] cursor-pointer"
       >
         <span className="relative shrink-0">
-          {n.sender && (n.type.startsWith('outfit_') || n.type === 'cycle_care_checkin' || n.type === 'thread_message' || n.type === 'date_request' || n.type === 'date_request_reply' || n.type === 'date_fit_request') ? (
+          {n.sender && (n.type.startsWith('outfit_') || n.type === 'cycle_care_checkin' || n.type === 'thread_message' || n.type === 'date_request' || n.type === 'date_request_reply' || n.type === 'date_fit_request' || n.type === 'question_answered' || n.type === 'question_completed') ? (
             <UserAvatar name={n.sender.displayName} photoUrl={partnerPhotoUrl} size="lg" />
           ) : (
             <span className={`flex h-12 w-12 items-center justify-center rounded-full ${tone}`}>{icon}</span>
@@ -2975,6 +2999,34 @@ function describe(n: ApiNotification): {
             : `${who} asked for a fit for ${p.title || 'your date'}`,
         body: p.action === 'linked' ? `${p.plannedDate || 'Upcoming Date'} · Tap to view` : p.note || [p.plannedDate, p.venue].filter(Boolean).join(' · ') || 'Tap to pick from Fits',
         tone: 'bg-rose-500/15 text-rose-300',
+      };
+    case 'question_answered':
+      return {
+        icon: <MessageCircleQuestion className="h-5 w-5" />,
+        title: p.titleText || `${who} just answered a question ❤️`,
+        body: p.promptPreview ? `View Question · ${p.promptPreview}` : 'Tap to reveal their answer & reply',
+        tone: 'bg-accent-500/15 text-accent-300',
+      };
+    case 'question_completed':
+      return {
+        icon: <MessageCircleQuestion className="h-5 w-5" />,
+        title: p.titleText || `${who} just answered your question ❤️`,
+        body: p.promptPreview ? `Both answers unlocked · ${p.promptPreview}` : 'Tap to view & continue in Chat',
+        tone: 'bg-emerald-500/15 text-emerald-300',
+      };
+    case 'question_daily_ready':
+      return {
+        icon: <MessageCircleQuestion className="h-5 w-5" />,
+        title: 'Today’s Daily 3 questions are ready',
+        body: p.promptPreview || 'Three new prompts picked for you two.',
+        tone: 'bg-accent-500/15 text-accent-300',
+      };
+    case 'question_expiring':
+      return {
+        icon: <AlarmClock className="h-5 w-5" />,
+        title: p.titleText || `${who} is still waiting on your answer`,
+        body: p.promptPreview ? `Reply before it expires · ${p.promptPreview}` : 'Reply within 24 hours',
+        tone: 'bg-amber-500/15 text-amber-300',
       };
     default:
       return { icon: <HeartHandshake className="h-5 w-5" />, title: 'Update', body: '', tone: 'bg-white/10 text-white' };

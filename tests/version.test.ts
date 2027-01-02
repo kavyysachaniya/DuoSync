@@ -27,11 +27,13 @@ describe('release version', () => {
     assert.equal(releases, 89);
   });
 
-  it('transitions into 4.0.0 and rejects anything outside 3.x–4.x series', () => {
+  it('transitions into 4.0.0 and 5.0.0 and rejects anything outside 3.x–5.x series', () => {
     assert.equal(nextVersion('3.9.9'), '4.0.0');
     assert.equal(nextVersion('4.0.0'), '4.0.1');
     assert.equal(nextVersion('4.0.9'), '4.1.0');
-    for (const bad of ['5.0.0', '3.10.0', '4.10.0', '3.1', 'v4.0.0', '2.9.9']) {
+    assert.equal(nextVersion('4.9.9'), '5.0.0');
+    assert.equal(nextVersion('5.0.0'), '5.0.1');
+    for (const bad of ['6.0.0', '3.10.0', '4.10.0', '5.10.0', '3.1', 'v5.0.0', '2.9.9']) {
       assert.throws(() => nextVersion(bad), `${bad} should be rejected`);
     }
   });
