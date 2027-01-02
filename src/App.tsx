@@ -1494,8 +1494,10 @@ function Shell({ me, setMe, onSignedOut, toastError, toastInfo }: ShellProps) {
                 <QuestionsDashboard
                   currentUserId={me.user.id}
                   selfName={selfProfile.name}
+                  selfPhotoUrl={me.profile?.avatarUrl ?? null}
                   partnerId={me.partner?.userId ?? null}
                   partnerName={partnerProfile?.name ?? me.partner?.displayName ?? null}
+                  partnerPhotoUrl={me.partner?.avatarUrl ?? null}
                   driveConnected={datesState.bundle?.drive?.status === 'connected'}
                   isActive={activeSection === 'questions'}
                   syncVersion={snapshot?.version}

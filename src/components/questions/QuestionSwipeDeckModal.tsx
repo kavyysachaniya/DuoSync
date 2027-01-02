@@ -2,7 +2,6 @@ import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion, useMotionValue, useTransform, type PanInfo } from 'motion/react';
 import {
-  ArrowLeft,
   Camera,
   Check,
   ImagePlus,
@@ -12,7 +11,6 @@ import {
   RotateCcw,
   Send,
   Sparkles,
-  UserCheck,
   X,
 } from 'lucide-react';
 import { INTIMACY_LEVEL_META, QUESTION_COLLECTIONS, QUESTION_SUBCATEGORIES } from '../../../shared/questions';
@@ -21,6 +19,7 @@ import { useBackLayer } from '../../design/backStack';
 import { useReduced, useScrollLock } from '../../design/hooks';
 import { backdrop, spring } from '../../design/motion';
 import type { QuestionCatalogItem, QuestionSessionDoc, QuestionType } from '../../types';
+import { UserAvatar } from '../UserAvatar';
 import { Button, useToast } from '../ui';
 import { QuestionPhotoImg } from './QuestionPhotoImg';
 
@@ -38,6 +37,41 @@ export interface DeckCardItem {
   sourceBadge: string;
 }
 
+export interface CandlePalette {
+  cardBg: string;
+  stageBg: string;
+  badgeText: string;
+}
+
+export function getCandlePalette(slug: string, intimacyLabel?: string | null): CandlePalette {
+  if (slug === 'intimacy-desire') {
+    if (intimacyLabel === 'Spicy') {
+      return { cardBg: 'bg-[#7A182B]', stageBg: 'bg-[#17060A]', badgeText: 'Hot & Spicy' };
+    }
+    if (intimacyLabel === 'Deep Intimacy') {
+      return { cardBg: 'bg-[#9E175E]', stageBg: 'bg-[#180511]', badgeText: 'Deep Intimacy' };
+    }
+    if (intimacyLabel === 'Romantic') {
+      return { cardBg: 'bg-[#B81D66]', stageBg: 'bg-[#1A0611]', badgeText: 'Romantic' };
+    }
+    return { cardBg: 'bg-[#8E1572]', stageBg: 'bg-[#150513]', badgeText: 'Soft Intimacy' };
+  }
+  switch (slug) {
+    case 'love-romance':
+      return { cardBg: 'bg-[#DF247C]', stageBg: 'bg-[#1B0511]', badgeText: 'Love & Romance' };
+    case 'deep-talks':
+      return { cardBg: 'bg-[#117A54]', stageBg: 'bg-[#051811]', badgeText: 'Deep Talks' };
+    case 'fun-playful':
+      return { cardBg: 'bg-[#6F16A8]', stageBg: 'bg-[#12061D]', badgeText: 'Fun' };
+    case 'our-memories':
+      return { cardBg: 'bg-[#1E4B80]', stageBg: 'bg-[#07111E]', badgeText: 'Our Memories' };
+    case 'future-together':
+      return { cardBg: 'bg-[#E26A1B]', stageBg: 'bg-[#190B04]', badgeText: 'Future Together' };
+    default:
+      return { cardBg: 'bg-[#0F767E]', stageBg: 'bg-[#051518]', badgeText: 'Everyday Us' };
+  }
+}
+
 interface PendingPhoto {
   driveFileId: string;
   fileName: string;
@@ -51,11 +85,15 @@ interface PendingPhoto {
 
 interface Props {
   open: boolean;
+  title?: string;
   cards: DeckCardItem[];
+  initialKey?: string | null;
   selfUserId: string;
   selfName: string;
+  selfPhotoUrl?: string | null;
   partnerUserId: string | null;
   partnerName: string | null;
+  partnerPhotoUrl?: string | null;
   driveConnected: boolean;
   onClose: () => void;
   onIgnoreCard: (cardKey: string) => void;
@@ -65,16 +103,20 @@ interface Props {
   onOpenSettings: () => void;
 }
 
-const SWIPE_THRESHOLD = 95;
-const VELOCITY_THRESHOLD = 520;
+const SWIPE_THRESHOLD = 90;
+const VELOCITY_THRESHOLD = 480;
 
 export const QuestionSwipeDeckModal: React.FC<Props> = ({
   open,
+  title = 'Question Deck',
   cards,
+  initialKey = null,
   selfUserId,
   selfName,
+  selfPhotoUrl = null,
   partnerUserId,
   partnerName,
+  partnerPhotoUrl = null,
   driveConnected,
   onClose,
   onIgnoreCard,
@@ -93,8 +135,7 @@ export const QuestionSwipeDeckModal: React.FC<Props> = ({
   const [skippedStack, setSkippedStack] = useState<Array<{ card: DeckCardItem; index: number }>>([]);
   const [exitDir, setExitDir] = useState<-1 | 1>(1);
 
-  // Composer / active session state for the front card
-  const [composerOpen, setComposerOpen] = useState(false);
+  const [inputFocused, setInputFocused] = useState(false);
   const [hydratedSession, setHydratedSession] = useState<QuestionSessionDoc | null>(null);
   const [loadingCardSession, setLoadingCardSession] = useState(false);
   const [answerText, setAnswerText] = useState('');
@@ -109,14 +150,14 @@ export const QuestionSwipeDeckModal: React.FC<Props> = ({
   const abortRef = useRef<AbortController | null>(null);
 
   const dragX = useMotionValue(0);
-  const rotate = useTransform(dragX, [-220, 0, 220], [-8, 0, 8]);
+  const rotate = useTransform(dragX, [-220, 0, 220], [-10, 0, 10]);
   const ignoreOpacity = useTransform(dragX, [-110, -35, 35, 110], [1, 0, 0, 1]);
+  const backScale = useTransform(dragX, [-180, 0, 180], [1, 0.95, 1]);
 
-  // Initialize snapshot of deck when modal opens cleanly
   useEffect(() => {
     if (!open) {
       abortRef.current?.abort();
-      setComposerOpen(false);
+      setInputFocused(false);
       setHydratedSession(null);
       setAnswerText('');
       setSelectedPartnerId(null);
@@ -128,23 +169,23 @@ export const QuestionSwipeDeckModal: React.FC<Props> = ({
       return;
     }
     setDeck(cards);
-    setIdx(0);
+    const startIdx = initialKey ? Math.max(0, cards.findIndex((c) => c.key === initialKey)) : 0;
+    setIdx(startIdx);
     setSkippedStack([]);
-    setComposerOpen(false);
+    setInputFocused(false);
     dragX.set(0);
-  }, [open]);
+  }, [open, initialKey]);
 
   const currentCard = deck[idx] ?? null;
   const nextCard = deck[idx + 1] ?? null;
 
-  // Hydrate full session details (reveals Partner 1's answer when opening card #2!)
   useEffect(() => {
     if (!open || !currentCard) {
       setHydratedSession(null);
       return;
     }
     dragX.set(0);
-    setComposerOpen(false);
+    setInputFocused(false);
     setUploadError(null);
     setUploadProgress(null);
     if (uploadedPhoto?.previewUrl) URL.revokeObjectURL(uploadedPhoto.previewUrl);
@@ -167,7 +208,7 @@ export const QuestionSwipeDeckModal: React.FC<Props> = ({
           setSelectedPartnerId(res.session.myAnswer?.selectedPartnerId ?? null);
         })
         .catch(() => {
-          /* keep preview card */
+          /* keep preview */
         })
         .finally(() => {
           if (!cancelled) setLoadingCardSession(false);
@@ -186,17 +227,14 @@ export const QuestionSwipeDeckModal: React.FC<Props> = ({
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        if (composerOpen) setComposerOpen(false);
-        else onClose();
-      }
+      if (e.key === 'Escape') onClose();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [open, composerOpen, onClose]);
+  }, [open, onClose]);
 
   const performIgnore = (direction: -1 | 1 = -1) => {
-    if (!currentCard || composerOpen || submitting) return;
+    if (!currentCard || submitting) return;
     setExitDir(direction);
     setSkippedStack((prev) => [...prev, { card: currentCard, index: idx }]);
     onIgnoreCard(currentCard.key);
@@ -204,7 +242,7 @@ export const QuestionSwipeDeckModal: React.FC<Props> = ({
   };
 
   const handleDragEnd = (_e: MouseEvent | TouchEvent | PointerEvent, info: PanInfo) => {
-    if (composerOpen) return;
+    if (inputFocused) return;
     const offset = info.offset.x;
     const velocity = info.velocity.x;
     if (Math.abs(offset) > SWIPE_THRESHOLD || Math.abs(velocity) > VELOCITY_THRESHOLD) {
@@ -220,7 +258,6 @@ export const QuestionSwipeDeckModal: React.FC<Props> = ({
     setIdx(last.index);
   };
 
-  // Ensure a session exists before uploading a photo or submitting an answer
   const ensureSessionForCurrent = async (): Promise<QuestionSessionDoc> => {
     if (hydratedSession) return hydratedSession;
     if (currentCard?.session) return currentCard.session;
@@ -228,9 +265,7 @@ export const QuestionSwipeDeckModal: React.FC<Props> = ({
       const res = await api.questions.startExplore(currentCard.catalog.id);
       setHydratedSession(res.session);
       setDeck((prev) =>
-        prev.map((c, i) =>
-          i === idx ? { ...c, kind: 'session', session: res.session } : c
-        )
+        prev.map((c, i) => (i === idx ? { ...c, kind: 'session', session: res.session } : c))
       );
       onSessionUpdated(res.session);
       return res.session;
@@ -273,18 +308,19 @@ export const QuestionSwipeDeckModal: React.FC<Props> = ({
     }
   };
 
-  const handleSubmitAnswer = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const submitAnswerPayload = async (overridePartnerPick?: string) => {
     if (!currentCard || submitting) return;
 
     const qType = currentCard.questionType;
     const trimmed = answerText.trim();
+    const partnerPick = overridePartnerPick ?? selectedPartnerId;
+
     if (qType === 'text' && !trimmed) {
-      toast('Write an answer before submitting.', 'error');
+      toast('Write an answer first.', 'error');
       return;
     }
-    if (qType === 'wml' && !selectedPartnerId) {
-      toast('Pick who is more likely first.', 'error');
+    if (qType === 'wml' && !partnerPick) {
+      toast('Tap one of your photos to pick!', 'error');
       return;
     }
     if (qType === 'photo' && !uploadedPhoto && !hydratedSession?.myAnswer?.hasPhoto) {
@@ -297,7 +333,7 @@ export const QuestionSwipeDeckModal: React.FC<Props> = ({
       const sess = await ensureSessionForCurrent();
       const payload = {
         answerText: trimmed,
-        selectedPartnerId: qType === 'wml' ? selectedPartnerId : null,
+        selectedPartnerId: qType === 'wml' ? partnerPick : null,
         ...(uploadedPhoto
           ? {
               driveFileId: uploadedPhoto.driveFileId,
@@ -319,7 +355,7 @@ export const QuestionSwipeDeckModal: React.FC<Props> = ({
       setDeck((prev) =>
         prev.map((c, i) => (i === idx ? { ...c, kind: 'session', session: res.session } : c))
       );
-      setComposerOpen(false);
+      setInputFocused(false);
       if (uploadedPhoto?.previewUrl) URL.revokeObjectURL(uploadedPhoto.previewUrl);
       setUploadedPhoto(null);
       onSessionUpdated(res.session);
@@ -327,8 +363,8 @@ export const QuestionSwipeDeckModal: React.FC<Props> = ({
         res.session.status === 'completed'
           ? 'Unlocked! Both answers saved to Chat.'
           : isEdit
-            ? 'Answer updated.'
-            : 'Answer sent! Your partner was notified.',
+            ? 'Updated!'
+            : 'Sent! Your partner has been notified.',
         'success'
       );
     } catch (err) {
@@ -341,7 +377,12 @@ export const QuestionSwipeDeckModal: React.FC<Props> = ({
   const partnerAnswer = hydratedSession?.partnerAnswer ?? null;
   const myAnswer = hydratedSession?.myAnswer ?? null;
   const isCompleted = hydratedSession?.status === 'completed';
-  const remainingCount = Math.max(0, deck.length - idx);
+  const palette = currentCard
+    ? getCandlePalette(currentCard.collectionSlug, currentCard.intimacyLabel)
+    : { cardBg: 'bg-[#1E4B80]', stageBg: 'bg-[#07111E]', badgeText: title };
+  const nextPalette = nextCard
+    ? getCandlePalette(nextCard.collectionSlug, nextCard.intimacyLabel)
+    : null;
 
   if (typeof document === 'undefined') return null;
 
@@ -350,7 +391,7 @@ export const QuestionSwipeDeckModal: React.FC<Props> = ({
       {open && (
         <motion.div
           key="question-swipe-deck-modal"
-          className="fixed inset-0 z-[72] flex flex-col bg-black/95 backdrop-blur-md"
+          className={`fixed inset-0 z-[72] flex flex-col transition-colors duration-300 ${palette.stageBg}`}
           style={{
             paddingTop: 'env(safe-area-inset-top, 0px)',
             paddingBottom: 'env(safe-area-inset-bottom, 0px)',
@@ -361,55 +402,50 @@ export const QuestionSwipeDeckModal: React.FC<Props> = ({
           transition={backdrop}
           role="dialog"
           aria-modal="true"
-          aria-label="Us Question Deck"
+          aria-label={title}
         >
-          {/* Header */}
-          <div className="shrink-0 h-14 px-4 border-b border-white/[0.08] flex items-center justify-between gap-3">
+          {/* Minimal Candle Top Bar: Close (left), Undo (right) */}
+          <div className="shrink-0 h-14 px-4 flex items-center justify-between gap-3">
             <button
               type="button"
               onClick={onClose}
-              aria-label="Close deck"
-              className="w-10 h-10 -ml-1 rounded-xl bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.08] flex items-center justify-center text-zinc-200 cursor-pointer"
+              aria-label="Close cards"
+              className="w-10 h-10 -ml-1 rounded-full flex items-center justify-center text-white/90 hover:bg-white/10 transition-colors cursor-pointer"
             >
-              <ArrowLeft className="w-4 h-4" />
+              <X className="w-5 h-5" />
             </button>
 
-            <div className="text-center min-w-0">
-              <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-[#8BB8FF]">
-                Question Deck
-              </p>
-              <p className="text-xs font-medium text-zinc-300">
-                {remainingCount > 0 ? `${remainingCount} ${remainingCount === 1 ? 'card' : 'cards'} in stack` : 'Deck complete'}
-              </p>
-            </div>
+            <span className="text-xs font-medium text-white/60">
+              {currentCard ? `${idx + 1} / ${deck.length}` : ''}
+            </span>
 
             <button
               type="button"
               onClick={handleUndo}
               disabled={skippedStack.length === 0}
-              aria-label="Undo last ignore"
-              title="Bring back ignored question"
-              className="w-10 h-10 -mr-1 rounded-xl bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.08] flex items-center justify-center text-zinc-200 disabled:opacity-30 cursor-pointer disabled:cursor-default"
+              aria-label="Undo last skip"
+              title="Bring back ignored card"
+              className="w-10 h-10 -mr-1 rounded-full flex items-center justify-center text-white/90 hover:bg-white/10 disabled:opacity-30 transition-colors cursor-pointer disabled:cursor-default"
             >
-              <RotateCcw className="w-4 h-4" />
+              <RotateCcw className="w-5 h-5" />
             </button>
           </div>
 
-          {/* Center Card Stage */}
-          <div className="flex-1 min-h-0 flex flex-col items-center justify-center px-4 py-4 overflow-y-auto">
+          {/* Centered Tall Jewel-Toned Candle Card */}
+          <div className="flex-1 min-h-0 flex flex-col items-center justify-center px-5 pb-2">
             {!currentCard ? (
-              <div className="w-full max-w-md rounded-3xl bg-[#0A0A0F] border border-white/[0.09] p-7 text-center space-y-4">
-                <Sparkles className="w-7 h-7 text-[#8BB8FF] mx-auto" />
-                <div className="space-y-1">
-                  <h3 className="text-lg font-semibold text-white">You’re caught up!</h3>
-                  <p className="text-xs text-zinc-400 leading-relaxed">
-                    Swipe ignored cards can be restored with Undo, or browse all 7 collections in Explore.
+              <div className="w-full max-w-[360px] rounded-[28px] bg-white/[0.06] border border-white/10 p-8 text-center space-y-4">
+                <Sparkles className="w-8 h-8 text-[#8BB8FF] mx-auto" />
+                <div className="space-y-1.5">
+                  <h3 className="font-serif text-2xl font-bold text-white">You’re caught up</h3>
+                  <p className="text-xs text-white/70 leading-relaxed">
+                    Swipe-ignored cards can be restored with Undo, or pick another colorful deck.
                   </p>
                 </div>
-                <div className="flex items-center justify-center gap-2 pt-1">
+                <div className="flex items-center justify-center gap-2 pt-2">
                   {skippedStack.length > 0 && (
                     <Button variant="secondary" size="sm" onClick={handleUndo}>
-                      Undo Last Skip
+                      Undo Skip
                     </Button>
                   )}
                   <Button variant="primary" size="sm" onClick={onClose}>
@@ -418,321 +454,324 @@ export const QuestionSwipeDeckModal: React.FC<Props> = ({
                 </div>
               </div>
             ) : (
-              <div className="relative w-full max-w-md flex flex-col items-center">
-                {/* Underlying stacked card preview for tactile depth */}
-                {nextCard && !composerOpen && (
-                  <div
+              <div className="relative w-full max-w-[360px]">
+                {/* Underlying card peek */}
+                {nextCard && nextPalette && (
+                  <motion.div
                     aria-hidden="true"
-                    className="w-[92%] h-12 -mb-9 rounded-t-3xl bg-[#0A0A0F]/60 border border-white/[0.06] pointer-events-none"
+                    style={{ scale: backScale }}
+                    className={`pointer-events-none absolute inset-0 translate-y-2.5 rounded-[28px] opacity-65 ${nextPalette.cardBg}`}
                   />
                 )}
 
                 <AnimatePresence mode="wait" initial={false}>
                   <motion.div
                     key={currentCard.key}
-                    drag={composerOpen || reduced ? false : 'x'}
+                    drag={inputFocused || reduced ? false : 'x'}
                     dragConstraints={{ left: 0, right: 0 }}
                     dragElastic={0.85}
                     onDragEnd={handleDragEnd}
-                    style={composerOpen ? undefined : { x: dragX, rotate }}
-                    initial={reduced ? { opacity: 0 } : { opacity: 0, scale: 0.95, y: 14 }}
+                    style={inputFocused ? undefined : { x: dragX, rotate }}
+                    initial={reduced ? { opacity: 0 } : { opacity: 0, scale: 0.94, y: 12 }}
                     animate={{ opacity: 1, scale: 1, y: 0 }}
                     exit={
                       reduced
                         ? { opacity: 0 }
-                        : { opacity: 0, x: exitDir * 280, rotate: exitDir * 10, transition: { duration: 0.2 } }
+                        : { opacity: 0, x: exitDir * 320, rotate: exitDir * 12, transition: { duration: 0.18 } }
                     }
                     transition={spring.swipe}
-                    className="relative w-full rounded-[28px] bg-[#0A0A0F] border border-white/[0.11] shadow-2xl shadow-black p-5 space-y-4 select-none touch-pan-y"
+                    className={`relative w-full min-h-[395px] sm:min-h-[430px] rounded-[28px] ${palette.cardBg} shadow-2xl shadow-black/70 p-7 flex flex-col justify-between gap-4 select-none touch-pan-y`}
                   >
-                    {/* Live "Ignore" badge on horizontal swipe */}
-                    {!composerOpen && (
-                      <motion.div
-                        style={{ opacity: ignoreOpacity }}
-                        className="pointer-events-none absolute top-4 right-4 px-3 py-1 rounded-full bg-zinc-900/95 border border-white/20 text-xs font-semibold text-zinc-200 z-10"
-                      >
-                        Ignore
-                      </motion.div>
-                    )}
+                    {/* Live "IGNORE" stamp while dragging */}
+                    <motion.div
+                      style={{ opacity: ignoreOpacity }}
+                      className="pointer-events-none absolute top-5 right-5 px-3 py-1 rounded-full bg-black/55 border border-white/30 text-[11px] font-bold tracking-wider uppercase text-white"
+                    >
+                      Ignore
+                    </motion.div>
 
-                    {/* Card Badges */}
-                    <div className="flex flex-wrap items-center gap-2 pr-14">
-                      <span className="px-2.5 py-0.5 rounded-full bg-[#8BB8FF]/[0.14] border border-[#8BB8FF]/25 text-[11px] font-semibold text-[#8BB8FF]">
-                        {currentCard.sourceBadge}
-                      </span>
-                      <span className="px-2.5 py-0.5 rounded-full bg-white/[0.06] text-[11px] text-zinc-300">
-                        {currentCard.collectionTitle}
-                      </span>
-                      {currentCard.intimacyLabel && (
-                        <span className="px-2.5 py-0.5 rounded-full bg-rose-500/15 text-[11px] text-rose-200">
-                          {currentCard.intimacyLabel}
-                        </span>
+                    {/* Top-left large bold editorial prompt */}
+                    <div className="space-y-4">
+                      <h2
+                        className="text-[26px] sm:text-[30px] font-bold leading-[1.2] tracking-[-0.015em] text-white text-pretty"
+                        style={{ fontFamily: 'Georgia, "Times New Roman", serif' }}
+                      >
+                        {currentCard.prompt}
+                      </h2>
+
+                      {loadingCardSession && (
+                        <div className="flex items-center gap-2 text-xs text-white/75">
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          <span>Loading…</span>
+                        </div>
+                      )}
+
+                      {/* Partner 1 Answer Reveal when waiting on Partner 2 or completed */}
+                      {partnerAnswer && (
+                        <div className="rounded-2xl bg-black/30 backdrop-blur-sm border border-white/15 p-3.5 space-y-2">
+                          <span className="text-[11px] font-semibold text-white/85 block">
+                            {partnerAnswer.userName} answered ❤️
+                          </span>
+                          {partnerAnswer.selectedPartnerName && (
+                            <p className="text-sm font-semibold text-white">
+                              Picked {partnerAnswer.selectedPartnerName}
+                            </p>
+                          )}
+                          {partnerAnswer.hasPhoto && (
+                            <QuestionPhotoImg
+                              answerId={partnerAnswer.id}
+                              thumbnailUrl={partnerAnswer.thumbnailUrl}
+                              className="w-full max-h-36 object-cover rounded-xl"
+                            />
+                          )}
+                          {partnerAnswer.answerText && (
+                            <p className="text-sm text-white leading-snug whitespace-pre-wrap">
+                              {partnerAnswer.answerText}
+                            </p>
+                          )}
+                        </div>
+                      )}
+
+                      {/* My Answer card if already submitted */}
+                      {myAnswer && !inputFocused && (
+                        <div className="rounded-2xl bg-black/25 border border-white/15 p-3 space-y-1.5">
+                          <span className="text-[11px] font-semibold text-white/75 block">
+                            {selfName} (You)
+                          </span>
+                          {myAnswer.selectedPartnerName && (
+                            <p className="text-sm font-semibold text-white">
+                              Picked {myAnswer.selectedPartnerName}
+                            </p>
+                          )}
+                          {myAnswer.hasPhoto && (
+                            <QuestionPhotoImg
+                              answerId={myAnswer.id}
+                              thumbnailUrl={myAnswer.thumbnailUrl}
+                              className="w-full max-h-32 object-cover rounded-xl"
+                            />
+                          )}
+                          {myAnswer.answerText && (
+                            <p className="text-sm text-white/95 whitespace-pre-wrap">{myAnswer.answerText}</p>
+                          )}
+                        </div>
                       )}
                     </div>
 
-                    {/* Subcategory + Prompt */}
-                    <div className="space-y-1.5">
-                      <p className="text-[11px] font-medium text-zinc-400">{currentCard.subcategoryTitle}</p>
-                      <h2 className="text-xl font-semibold tracking-tight text-white leading-snug text-pretty">
-                        {currentCard.prompt}
-                      </h2>
+                    {/* Bottom-left clean serif subcategory label */}
+                    <div className="flex items-center justify-between gap-2 pt-2">
+                      <span
+                        className="text-sm font-medium text-white/90"
+                        style={{ fontFamily: 'Georgia, "Times New Roman", serif' }}
+                      >
+                        {currentCard.subcategoryTitle}
+                      </span>
+                      {currentCard.sourceBadge === 'Daily 3' && (
+                        <span className="text-[11px] font-medium text-white/70">Daily 3</span>
+                      )}
                     </div>
-
-                    {loadingCardSession && (
-                      <div className="flex items-center gap-2 text-xs text-zinc-400">
-                        <Loader2 className="w-3.5 h-3.5 animate-spin text-[#8BB8FF]" />
-                        <span>Checking partner status…</span>
-                      </div>
-                    )}
-
-                    {/* Revealed Partner Answer */}
-                    {partnerAnswer && (
-                      <div className="rounded-2xl bg-[#8BB8FF]/[0.08] border border-[#8BB8FF]/25 p-3.5 space-y-2">
-                        <span className="text-[11px] font-semibold text-[#8BB8FF] block">
-                          {partnerAnswer.userName} answered ❤️
-                        </span>
-                        {partnerAnswer.selectedPartnerName && (
-                          <div className="inline-flex items-center gap-1.5 rounded-xl bg-white/[0.08] px-2.5 py-1 text-xs font-semibold text-white">
-                            <UserCheck className="w-3.5 h-3.5 text-[#8BB8FF]" />
-                            Picked: {partnerAnswer.selectedPartnerName}
-                          </div>
-                        )}
-                        {partnerAnswer.hasPhoto && (
-                          <QuestionPhotoImg
-                            answerId={partnerAnswer.id}
-                            thumbnailUrl={partnerAnswer.thumbnailUrl}
-                            className="w-full max-h-44 object-cover rounded-xl"
-                          />
-                        )}
-                        {partnerAnswer.answerText && (
-                          <p className="text-sm text-zinc-100 leading-relaxed whitespace-pre-wrap">
-                            {partnerAnswer.answerText}
-                          </p>
-                        )}
-                      </div>
-                    )}
-
-                    {/* My Submitted Answer Preview */}
-                    {myAnswer && !composerOpen && (
-                      <div className="rounded-2xl bg-black/50 border border-white/[0.08] p-3.5 space-y-2">
-                        <span className="text-[11px] font-semibold text-zinc-300 block">
-                          {selfName} (You)
-                        </span>
-                        {myAnswer.selectedPartnerName && (
-                          <p className="text-xs font-semibold text-white">
-                            Picked: {myAnswer.selectedPartnerName}
-                          </p>
-                        )}
-                        {myAnswer.hasPhoto && (
-                          <QuestionPhotoImg
-                            answerId={myAnswer.id}
-                            thumbnailUrl={myAnswer.thumbnailUrl}
-                            className="w-full max-h-44 object-cover rounded-xl"
-                          />
-                        )}
-                        {myAnswer.answerText && (
-                          <p className="text-sm text-zinc-200 whitespace-pre-wrap">{myAnswer.answerText}</p>
-                        )}
-                      </div>
-                    )}
-
-                    {/* Inline Answer Form right inside card */}
-                    {composerOpen && !isCompleted && (
-                      <form onSubmit={handleSubmitAnswer} className="space-y-3 pt-1 border-t border-white/[0.08]">
-                        {currentCard.questionType === 'wml' && (
-                          <div className="grid grid-cols-2 gap-2">
-                            {[
-                              { id: selfUserId, label: selfName },
-                              ...(partnerUserId ? [{ id: partnerUserId, label: partnerName || 'Partner' }] : []),
-                            ].map((opt) => {
-                              const picked = selectedPartnerId === opt.id;
-                              return (
-                                <button
-                                  key={opt.id}
-                                  type="button"
-                                  onClick={() => setSelectedPartnerId(opt.id)}
-                                  className={`min-h-[48px] rounded-2xl border px-3 text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer ${
-                                    picked
-                                      ? 'bg-[#8BB8FF]/20 border-[#8BB8FF] text-white'
-                                      : 'bg-white/[0.04] border-white/[0.08] text-zinc-300'
-                                  }`}
-                                >
-                                  {picked && <Check className="w-3.5 h-3.5 text-[#8BB8FF]" />}
-                                  <span className="truncate">{opt.label}</span>
-                                </button>
-                              );
-                            })}
-                          </div>
-                        )}
-
-                        {(currentCard.questionType === 'photo' || currentCard.questionType === 'text') && (
-                          <div className="space-y-2">
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="text-[11px] font-medium text-zinc-400">
-                                {currentCard.questionType === 'photo' ? 'Photo (Required)' : 'Optional photo'}
-                              </span>
-                              <div className="flex items-center gap-1.5">
-                                <input
-                                  ref={galleryRef}
-                                  type="file"
-                                  accept="image/jpeg,image/png,image/webp,image/heic,image/heif,image/gif"
-                                  className="hidden"
-                                  onChange={(e) => {
-                                    void handlePhotoFile(e.target.files?.[0]);
-                                    e.target.value = '';
-                                  }}
-                                />
-                                <input
-                                  ref={cameraRef}
-                                  type="file"
-                                  accept="image/*"
-                                  capture="environment"
-                                  className="hidden"
-                                  onChange={(e) => {
-                                    void handlePhotoFile(e.target.files?.[0]);
-                                    e.target.value = '';
-                                  }}
-                                />
-                                <button
-                                  type="button"
-                                  onClick={() => galleryRef.current?.click()}
-                                  className="px-2.5 py-1 rounded-full bg-white/[0.06] border border-white/10 text-[11px] text-zinc-200 inline-flex items-center gap-1 cursor-pointer"
-                                >
-                                  <ImagePlus className="w-3 h-3" /> Gallery
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => cameraRef.current?.click()}
-                                  className="px-2.5 py-1 rounded-full bg-white/[0.06] border border-white/10 text-[11px] text-zinc-200 inline-flex items-center gap-1 cursor-pointer"
-                                >
-                                  <Camera className="w-3 h-3" /> Camera
-                                </button>
-                              </div>
-                            </div>
-
-                            {uploadProgress !== null && (
-                              <div className="h-1.5 rounded-full bg-white/10 overflow-hidden">
-                                <div className="h-full bg-[#8BB8FF] transition-all" style={{ width: `${uploadProgress}%` }} />
-                              </div>
-                            )}
-                            {uploadError && (
-                              <div className="text-[11px] text-rose-300 flex items-center justify-between gap-2">
-                                <span>{uploadError}</span>
-                                {!driveConnected && (
-                                  <button type="button" onClick={onOpenSettings} className="underline text-white cursor-pointer">
-                                    Settings
-                                  </button>
-                                )}
-                              </div>
-                            )}
-                            {uploadedPhoto && (
-                              <div className="relative rounded-xl overflow-hidden border border-white/15">
-                                <img src={uploadedPhoto.previewUrl} alt="Upload preview" className="w-full max-h-44 object-cover" />
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    URL.revokeObjectURL(uploadedPhoto.previewUrl);
-                                    setUploadedPhoto(null);
-                                  }}
-                                  className="absolute top-1.5 right-1.5 w-7 h-7 rounded-full bg-black/75 flex items-center justify-center text-white cursor-pointer"
-                                >
-                                  <X className="w-3.5 h-3.5" />
-                                </button>
-                              </div>
-                            )}
-                          </div>
-                        )}
-
-                        <textarea
-                          rows={currentCard.questionType === 'text' ? 3 : 2}
-                          maxLength={currentCard.questionType === 'text' ? 2000 : 500}
-                          value={answerText}
-                          onChange={(e) => setAnswerText(e.target.value)}
-                          placeholder={
-                            currentCard.questionType === 'wml'
-                              ? 'Optional note…'
-                              : currentCard.questionType === 'photo'
-                                ? 'Add a caption…'
-                                : 'Write your answer…'
-                          }
-                          className="w-full rounded-2xl bg-black/70 border border-white/[0.1] px-3 py-2.5 text-sm text-white placeholder:text-zinc-500 focus:outline-none focus:border-[#8BB8FF]/60 resize-none"
-                        />
-
-                        <div className="flex items-center justify-end gap-2">
-                          <Button type="button" variant="secondary" size="sm" onClick={() => setComposerOpen(false)}>
-                            Back
-                          </Button>
-                          <Button type="submit" variant="primary" size="sm" disabled={submitting || uploadProgress !== null}>
-                            {submitting ? (
-                              <Loader2 className="w-3.5 h-3.5 animate-spin mr-1.5" />
-                            ) : (
-                              <Send className="w-3.5 h-3.5 mr-1.5" />
-                            )}
-                            {myAnswer ? 'Save Edit' : 'Send Answer'}
-                          </Button>
-                        </div>
-                      </form>
-                    )}
-
-                    {/* Action Footer when not composing */}
-                    {!composerOpen && (
-                      <div className="pt-2 border-t border-white/[0.06] space-y-2.5">
-                        {isCompleted ? (
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="inline-flex items-center gap-1.5 text-xs text-emerald-300">
-                              <Lock className="w-3.5 h-3.5" /> Completed
-                            </span>
-                            <div className="flex items-center gap-2">
-                              {hydratedSession?.chatThreadId && (
-                                <Button
-                                  size="sm"
-                                  variant="primary"
-                                  onClick={() => {
-                                    onClose();
-                                    onOpenChatThread(hydratedSession.chatThreadId!);
-                                  }}
-                                >
-                                  <MessageCircle className="w-3.5 h-3.5 mr-1.5" />
-                                  Open Chat
-                                </Button>
-                              )}
-                              <Button size="sm" variant="secondary" onClick={() => setIdx((i) => i + 1)}>
-                                Next
-                              </Button>
-                            </div>
-                          </div>
-                        ) : (
-                          <>
-                            <div className="flex items-center gap-2.5">
-                              <button
-                                type="button"
-                                onClick={() => performIgnore(-1)}
-                                className="flex-1 min-h-[44px] rounded-2xl bg-white/[0.05] hover:bg-white/[0.1] border border-white/10 text-xs font-semibold text-zinc-300 flex items-center justify-center gap-1.5 cursor-pointer"
-                              >
-                                <X className="w-4 h-4" />
-                                <span>Ignore</span>
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => setComposerOpen(true)}
-                                className="flex-[1.6] min-h-[44px] rounded-2xl bg-[#8BB8FF] hover:bg-[#9ec4ff] text-xs font-bold text-zinc-950 flex items-center justify-center gap-1.5 cursor-pointer"
-                              >
-                                <Send className="w-3.5 h-3.5" />
-                                <span>{myAnswer ? 'Edit Answer' : 'Answer'}</span>
-                              </button>
-                            </div>
-                            <p className="text-center text-[10px] text-zinc-500">
-                              Swipe left or right to ignore · Tap Answer to reply
-                            </p>
-                          </>
-                        )}
-                      </div>
-                    )}
                   </motion.div>
                 </AnimatePresence>
               </div>
             )}
           </div>
+
+          {/* Candle Bottom Interaction Zone (BELOW the card) */}
+          {currentCard && (
+            <div className="shrink-0 w-full max-w-[390px] mx-auto px-5 pb-6 pt-2">
+              {isCompleted ? (
+                <div className="flex items-center justify-between gap-3 rounded-2xl bg-white/[0.06] border border-white/10 px-4 py-3">
+                  <span className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-300">
+                    <Lock className="w-3.5 h-3.5" /> Both answered
+                  </span>
+                  <div className="flex items-center gap-2">
+                    {hydratedSession?.chatThreadId && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onClose();
+                          onOpenChatThread(hydratedSession.chatThreadId!);
+                        }}
+                        className="px-3.5 py-1.5 rounded-full bg-white text-zinc-950 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <MessageCircle className="w-3.5 h-3.5" />
+                        Open Chat
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setIdx((i) => i + 1)}
+                      className="px-3.5 py-1.5 rounded-full bg-white/10 text-white text-xs font-semibold cursor-pointer"
+                    >
+                      Next
+                    </button>
+                  </div>
+                </div>
+              ) : currentCard.questionType === 'wml' ? (
+                /* Twin circular partner photos below Who's More Likely cards (Candle style) */
+                <div className="space-y-3">
+                  <div className="flex items-center justify-around py-1">
+                    {[
+                      { id: selfUserId, name: selfName, photo: selfPhotoUrl },
+                      ...(partnerUserId
+                        ? [{ id: partnerUserId, name: partnerName || 'Partner', photo: partnerPhotoUrl }]
+                        : []),
+                    ].map((p) => {
+                      const picked = (selectedPartnerId ?? myAnswer?.selectedPartnerId) === p.id;
+                      return (
+                        <button
+                          key={p.id}
+                          type="button"
+                          disabled={submitting}
+                          onClick={() => {
+                            setSelectedPartnerId(p.id);
+                            void submitAnswerPayload(p.id);
+                          }}
+                          className="group flex flex-col items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                        >
+                          <span
+                            className={`relative rounded-full p-1 transition-all ${
+                              picked
+                                ? 'ring-2 ring-white bg-white/15 scale-105'
+                                : 'ring-1 ring-white/20 hover:ring-white/60 hover:scale-105'
+                            }`}
+                          >
+                            <UserAvatar name={p.name} photoUrl={p.photo} size="lg" />
+                            {picked && (
+                              <span className="absolute -bottom-0.5 -right-0.5 w-5 h-5 rounded-full bg-white text-zinc-950 flex items-center justify-center shadow">
+                                <Check className="w-3 h-3 stroke-[3]" />
+                              </span>
+                            )}
+                          </span>
+                          <span className="text-xs font-medium text-white/85">{p.name}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <p className="text-center text-[11px] text-white/45">
+                    Tap a face to pick · Swipe card to ignore
+                  </p>
+                </div>
+              ) : (
+                /* Direct "Write answer..." bar (plus Camera/Gallery) below Text/Photo cards */
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    void submitAnswerPayload();
+                  }}
+                  className="space-y-2.5"
+                >
+                  <input
+                    ref={galleryRef}
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp,image/heic,image/heif,image/gif"
+                    className="hidden"
+                    onChange={(e) => {
+                      void handlePhotoFile(e.target.files?.[0]);
+                      e.target.value = '';
+                    }}
+                  />
+                  <input
+                    ref={cameraRef}
+                    type="file"
+                    accept="image/*"
+                    capture="environment"
+                    className="hidden"
+                    onChange={(e) => {
+                      void handlePhotoFile(e.target.files?.[0]);
+                      e.target.value = '';
+                    }}
+                  />
+
+                  {uploadProgress !== null && (
+                    <div className="h-1.5 rounded-full bg-white/15 overflow-hidden">
+                      <div className="h-full bg-white transition-all" style={{ width: `${uploadProgress}%` }} />
+                    </div>
+                  )}
+
+                  {uploadError && (
+                    <div className="text-xs text-rose-200 flex items-center justify-between gap-2 bg-black/40 rounded-xl px-3 py-2">
+                      <span>{uploadError}</span>
+                      {!driveConnected && (
+                        <button type="button" onClick={onOpenSettings} className="underline text-white cursor-pointer">
+                          Settings
+                        </button>
+                      )}
+                    </div>
+                  )}
+
+                  {uploadedPhoto && (
+                    <div className="relative inline-block">
+                      <img
+                        src={uploadedPhoto.previewUrl}
+                        alt="Attached photo"
+                        className="h-16 w-16 rounded-xl object-cover border border-white/25"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          URL.revokeObjectURL(uploadedPhoto.previewUrl);
+                          setUploadedPhoto(null);
+                        }}
+                        className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-black text-white flex items-center justify-center border border-white/20 cursor-pointer"
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    </div>
+                  )}
+
+                  <div className="flex items-center gap-2 rounded-2xl bg-white/[0.07] border border-white/[0.12] px-3 py-1.5 focus-within:border-white/35">
+                    <input
+                      type="text"
+                      value={answerText}
+                      onFocus={() => setInputFocused(true)}
+                      onBlur={() => setInputFocused(false)}
+                      onChange={(e) => setAnswerText(e.target.value)}
+                      maxLength={currentCard.questionType === 'text' ? 2000 : 500}
+                      placeholder={
+                        currentCard.questionType === 'photo'
+                          ? uploadedPhoto
+                            ? 'Add caption (optional)…'
+                            : 'Tap camera or gallery for photo…'
+                          : myAnswer
+                            ? 'Edit your answer…'
+                            : 'Write answer…'
+                      }
+                      className="flex-1 bg-transparent py-2 text-sm text-white placeholder:text-white/50 focus:outline-none min-w-0"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => galleryRef.current?.click()}
+                      aria-label="Choose photo from gallery"
+                      className="w-8 h-8 rounded-xl flex items-center justify-center text-white/75 hover:text-white hover:bg-white/10 cursor-pointer shrink-0"
+                    >
+                      <ImagePlus className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => cameraRef.current?.click()}
+                      aria-label="Take photo"
+                      className="w-8 h-8 rounded-xl flex items-center justify-center text-white/75 hover:text-white hover:bg-white/10 cursor-pointer shrink-0"
+                    >
+                      <Camera className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={
+                        submitting ||
+                        uploadProgress !== null ||
+                        (currentCard.questionType === 'photo' && !uploadedPhoto && !myAnswer?.hasPhoto) ||
+                        (currentCard.questionType === 'text' && !answerText.trim())
+                      }
+                      aria-label="Send answer"
+                      className="w-9 h-9 rounded-xl bg-white text-zinc-950 flex items-center justify-center disabled:opacity-35 cursor-pointer shrink-0"
+                    >
+                      {submitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
+                    </button>
+                  </div>
+                </form>
+              )}
+            </div>
+          )}
         </motion.div>
       )}
     </AnimatePresence>,
@@ -792,9 +831,9 @@ export function buildDeckCards(
       collectionTitle: colTitle,
       subcategoryTitle: subTitle,
       intimacyLabel: cat.intimacyLevel ? INTIMACY_LEVEL_META[cat.intimacyLevel]?.label ?? null : null,
-      sourceBadge: 'Explore Pick',
+      sourceBadge: 'Explore Deck',
     });
-    if (items.length >= 18) break;
+    if (items.length >= 24) break;
   }
 
   return items;

@@ -8,6 +8,14 @@ export interface ReleaseHighlight {
 
 export const RELEASE_HIGHLIGHTS: ReleaseHighlight[] = [
   {
+    version: '5.0.2',
+    title: 'Candle-Style Us Decks & Jewel-Toned Swipe Cards',
+    changes: [
+      'Redesigned the Us home view with a serif us. header, amber Start Daily Challenge pill, 2-column Today tiles, and 10 vibrant 2-column themed Decks covering all collections and Intimacy levels.',
+      'Redesigned the swipeable Question Card Stack with bold serif prompts on full jewel-toned cards, clean top-left prompts, bottom subcategory labels, direct "Write answer..." bar for Text/Photo prompts, and twin circular partner photos for Who’s More Likely.',
+    ],
+  },
+  {
     version: '5.0.1',
     title: 'Us Tab, 2-Column Layout & Swipeable Question Deck',
     changes: [
