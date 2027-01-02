@@ -89,6 +89,7 @@ describe('Questions Chat Handoff, Push Preferences, Privacy & Expiry', () => {
     const kavyPush = capturedPushes.find((p) => p.endpoint === 'https://fcm.googleapis.com/fcm/send/kavy-test');
     assert.ok(kavyPush);
     assert.match(kavyPush.payload.title, /Sneha just answered your question/);
+    assert.equal(kavyPush.payload.url, `/?open=notifications&thread=${threadId}`);
 
     // Verify Chat thread has both seeded messages cleanly & no duplicate threads
     const threadsRes = await a.get('/api/notifications/threads');

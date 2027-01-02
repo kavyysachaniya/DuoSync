@@ -130,3 +130,91 @@ export const QuestionsNavIcon: React.FC<IconProps> = ({ className = 'w-4 h-4' })
     <circle cx="11.7" cy="14.6" r="0.45" fill="currentColor" />
   </svg>
 );
+
+/** Navigation Icon: Health — rounded card with ECG heartbeat line */
+export const HealthNavIcon: React.FC<IconProps> = ({ className = 'w-4 h-4' }) => (
+  <svg
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1.75"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    className={className}
+    aria-hidden="true"
+  >
+    <rect x="3.5" y="4" width="17" height="16" rx="4" />
+    <path d="M6.5 13h2.2l1.6-4.2 2.4 6.8 1.9-3.4h2.9" />
+  </svg>
+);
+
+/** Navigation Icon: Skin — routine clipboard with pen */
+export const SkinNavIcon: React.FC<IconProps> = ({ className = 'w-4 h-4' }) => (
+  <svg
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1.75"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    className={className}
+    aria-hidden="true"
+  >
+    <path d="M9 4.5h4.5" />
+    <path d="M16.5 11V6.5a2 2 0 0 0-2-2h-7a2 2 0 0 0-2 2v11.5a2 2 0 0 0 2 2h4.5" />
+    <line x1="8.5" y1="9.2" x2="13.5" y2="9.2" />
+    <line x1="8.5" y1="12.8" x2="12" y2="12.8" />
+    <path d="M15.2 19.3l4.1-4.1a1.3 1.3 0 0 1 1.8 1.8l-4.1 4.1-2.3.5.5-2.3z" />
+  </svg>
+);
+
+/** Navigation Icon: Fits — crisp t-shirt silhouette */
+export const FitsNavIcon: React.FC<IconProps> = ({ className = 'w-4 h-4' }) => (
+  <svg
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1.75"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    className={className}
+    aria-hidden="true"
+  >
+    <path d="M8.8 4.5a3.4 3.4 0 0 0 6.4 0l3.9 2.1-1.7 4-2.1-.8V18.8a1.2 1.2 0 0 1-1.2 1.2H9.9a1.2 1.2 0 0 1-1.2-1.2V9.8l-2.1.8-1.7-4 3.9-2.1z" />
+  </svg>
+);
+
+/** Navigation Icon: Dates — crisp heart outline */
+export const DatesNavIcon: React.FC<IconProps> = ({ className = 'w-4 h-4' }) => (
+  <svg
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1.75"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    className={className}
+    aria-hidden="true"
+  >
+    <path d="M12 20s-6.8-4.3-8.6-8.3C2.1 8.5 4.2 5.2 7.6 5.2c1.9 0 3.4 1 4.4 2.4 1-1.4 2.5-2.4 4.4-2.4 3.4 0 5.5 3.3 4.2 6.5C18.8 15.7 12 20 12 20z" />
+  </svg>
+);
+
+/** Navigation Icon: Us — two clasped hands forming a heart silhouette */
+export const UsNavIcon: React.FC<IconProps> = ({ className = 'w-4 h-4' }) => (
+  <svg
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1.75"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    className={className}
+    aria-hidden="true"
+  >
+    <path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z" />
+    <path d="M12 5 9.04 7.96a2.17 2.17 0 0 0 0 3.08c.82.82 2.13.85 3 .07l2.07-1.9a2.82 2.82 0 0 1 3.79 0l2.96 2.66" />
+    <path d="m18 15-2-2" />
+    <path d="m15 18-2-2" />
+  </svg>
+);

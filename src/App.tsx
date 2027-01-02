@@ -1,6 +1,6 @@
 import React, { Suspense, startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { motion, MotionConfig } from 'motion/react';
-import { Activity, AlertCircle, Bell, Heart, RotateCcw } from 'lucide-react';
+import { AlertCircle, Bell, RotateCcw } from 'lucide-react';
 import { AppErrorBoundary } from './components/AppErrorBoundary';
 import { lazyWithRetry } from './utils/lazyWithRetry';
 import {
@@ -33,7 +33,13 @@ import { InstallPrompt } from './components/InstallPrompt';
 import { useAccent } from './design/accent';
 import { useReduced, useToday } from './design/hooks';
 import { disablePush, syncPush } from './services/push';
-import { ShampooBottleNavIcon, CollaredShirtNavIcon, QuestionsNavIcon } from './components/SkinIcons';
+import {
+  DatesNavIcon,
+  FitsNavIcon,
+  HealthNavIcon,
+  SkinNavIcon,
+  UsNavIcon,
+} from './components/SkinIcons';
 import { ToastProvider, useToast } from './components/ui';
 
 const HealthDashboard = lazyWithRetry(() => import('./components/HealthDashboard').then((m) => ({ default: React.memo(m.HealthDashboard) })));
@@ -744,7 +750,8 @@ function Shell({ me, setMe, onSignedOut, toastError, toastInfo }: ShellProps) {
         target === 'health' ||
         target === 'skin' ||
         target === 'dates' ||
-        target === 'questions'
+        target === 'questions' ||
+        target === 'us'
           ? target
           : driveStatus
           ? 'dates'
@@ -797,7 +804,7 @@ function Shell({ me, setMe, onSignedOut, toastError, toastInfo }: ShellProps) {
         }
         setVisitedSections((prev) => (prev.dates ? prev : { ...prev, dates: true }));
         setActiveSection('dates');
-      } else if (effectiveTarget === 'questions') {
+      } else if (effectiveTarget === 'questions' || effectiveTarget === 'us') {
         const sessionParam = parsedUrl.searchParams.get('session');
         const tabParam = parsedUrl.searchParams.get('tab');
         if (
@@ -1140,7 +1147,7 @@ function Shell({ me, setMe, onSignedOut, toastError, toastInfo }: ShellProps) {
         >
           <motion.div
             initial={false}
-            className="absolute top-1 bottom-1 rounded-full bg-white shadow-sm pointer-events-none"
+            className="absolute top-1 bottom-1 rounded-full bg-[#8BB8FF]/[0.14] border border-[#8BB8FF]/25 shadow-sm pointer-events-none"
             style={{
               width: 'calc((100% - 8px) / 5)',
               left: '4px',
@@ -1163,33 +1170,33 @@ function Shell({ me, setMe, onSignedOut, toastError, toastInfo }: ShellProps) {
           <button
             type="button"
             onClick={() => selectSection('health')}
-            className={`relative min-h-[34px] sm:min-h-[36px] px-3 sm:px-4 py-1 rounded-full text-xs font-semibold transition-colors whitespace-nowrap flex items-center justify-center gap-1.5 z-10 ${
-              activeSection === 'health' ? 'text-zinc-950 font-bold' : 'text-white/60 hover:text-white'
+            className={`relative min-h-[34px] sm:min-h-[36px] px-3 sm:px-4 py-1 rounded-full text-xs font-semibold transition-colors whitespace-nowrap flex items-center justify-center gap-1.5 z-10 cursor-pointer ${
+              activeSection === 'health' ? 'text-[#8BB8FF] font-semibold' : 'text-zinc-400 hover:text-white'
             }`}
           >
-            <Activity className="w-3.5 h-3.5" strokeWidth={1.5} />
+            <HealthNavIcon className="w-3.5 h-3.5" />
             <span>Health</span>
           </button>
 
           <button
             type="button"
             onClick={() => selectSection('skin')}
-            className={`relative min-h-[34px] sm:min-h-[36px] px-3 sm:px-4 py-1 rounded-full text-xs font-semibold transition-colors whitespace-nowrap flex items-center justify-center gap-1.5 z-10 ${
-              activeSection === 'skin' ? 'text-zinc-950 font-bold' : 'text-white/60 hover:text-white'
+            className={`relative min-h-[34px] sm:min-h-[36px] px-3 sm:px-4 py-1 rounded-full text-xs font-semibold transition-colors whitespace-nowrap flex items-center justify-center gap-1.5 z-10 cursor-pointer ${
+              activeSection === 'skin' ? 'text-[#8BB8FF] font-semibold' : 'text-zinc-400 hover:text-white'
             }`}
           >
-            <ShampooBottleNavIcon className="w-3.5 h-3.5" />
+            <SkinNavIcon className="w-3.5 h-3.5" />
             <span>Skin</span>
           </button>
 
           <button
             type="button"
             onClick={() => selectSection('wardrobe')}
-            className={`relative min-h-[34px] sm:min-h-[36px] px-3 sm:px-4 py-1 rounded-full text-xs font-semibold transition-colors whitespace-nowrap flex items-center justify-center gap-1.5 z-10 ${
-              activeSection === 'wardrobe' ? 'text-zinc-950 font-bold' : 'text-white/60 hover:text-white'
+            className={`relative min-h-[34px] sm:min-h-[36px] px-3 sm:px-4 py-1 rounded-full text-xs font-semibold transition-colors whitespace-nowrap flex items-center justify-center gap-1.5 z-10 cursor-pointer ${
+              activeSection === 'wardrobe' ? 'text-[#8BB8FF] font-semibold' : 'text-zinc-400 hover:text-white'
             }`}
           >
-            <CollaredShirtNavIcon className="w-3.5 h-3.5" />
+            <FitsNavIcon className="w-3.5 h-3.5" />
             <span>Fits</span>
           </button>
 
@@ -1210,23 +1217,23 @@ function Shell({ me, setMe, onSignedOut, toastError, toastInfo }: ShellProps) {
               selectSection('dates');
             }}
             style={{ WebkitTouchCallout: 'none' }}
-            className={`relative min-h-[34px] sm:min-h-[36px] px-3 sm:px-4 py-1 rounded-full text-xs font-semibold transition-colors whitespace-nowrap flex items-center justify-center gap-1.5 z-10 select-none touch-none ${
-              activeSection === 'dates' ? 'text-zinc-950 font-bold' : 'text-white/60 hover:text-white'
+            className={`relative min-h-[34px] sm:min-h-[36px] px-3 sm:px-4 py-1 rounded-full text-xs font-semibold transition-colors whitespace-nowrap flex items-center justify-center gap-1.5 z-10 select-none touch-none cursor-pointer ${
+              activeSection === 'dates' ? 'text-[#8BB8FF] font-semibold' : 'text-zinc-400 hover:text-white'
             }`}
           >
-            <Heart className="w-3.5 h-3.5" strokeWidth={1.7} />
+            <DatesNavIcon className="w-3.5 h-3.5" />
             <span>Dates</span>
           </button>
 
           <button
             type="button"
             onClick={() => selectSection('questions')}
-            className={`relative min-h-[34px] sm:min-h-[36px] px-3 sm:px-4 py-1 rounded-full text-xs font-semibold transition-colors whitespace-nowrap flex items-center justify-center gap-1.5 z-10 ${
-              activeSection === 'questions' ? 'text-zinc-950 font-bold' : 'text-white/60 hover:text-white'
+            className={`relative min-h-[34px] sm:min-h-[36px] px-3 sm:px-4 py-1 rounded-full text-xs font-semibold transition-colors whitespace-nowrap flex items-center justify-center gap-1.5 z-10 cursor-pointer ${
+              activeSection === 'questions' ? 'text-[#8BB8FF] font-semibold' : 'text-zinc-400 hover:text-white'
             }`}
           >
-            <QuestionsNavIcon className="w-3.5 h-3.5" />
-            <span>Questions</span>
+            <UsNavIcon className="w-3.5 h-3.5" />
+            <span>Us</span>
           </button>
         </nav>
 
@@ -1513,13 +1520,13 @@ function Shell({ me, setMe, onSignedOut, toastError, toastInfo }: ShellProps) {
       <div className="fixed top-0 inset-x-0 h-20 bg-gradient-to-b from-black via-black/80 to-transparent pointer-events-none z-30" aria-hidden="true" />
       <div className="fixed bottom-0 inset-x-0 h-28 bg-gradient-to-t from-black via-black/90 to-transparent pointer-events-none z-30" aria-hidden="true" />
 
-      {/* Mobile-Only Floating Bottom Navbar Pill [ Health | Skin | Fits | Dates | Questions ] */}
-      <div className="sm:hidden fixed bottom-[max(0.75rem,env(safe-area-inset-bottom,0px))] inset-x-0 mx-auto w-[min(96%,430px)] z-40">
-        <div className="relative bg-[#0A0A0F]/95 backdrop-blur-2xl border border-white/12 shadow-2xl shadow-black rounded-full p-1.5 grid grid-cols-5 items-center overflow-hidden">
-          {/* Smooth hardware-accelerated horizontal sliding indicator (purely horizontal, zero vertical bounce) */}
+      {/* Mobile-Only Floating Bottom Navbar Pill [ Health | Skin | Fits | Dates | Us ] */}
+      <div className="sm:hidden fixed bottom-[max(0.75rem,env(safe-area-inset-bottom,0px))] inset-x-0 mx-auto w-[min(95%,420px)] z-40">
+        <div className="relative bg-[#0A0A0F]/95 backdrop-blur-2xl border border-white/10 shadow-2xl shadow-black rounded-[28px] p-1.5 grid grid-cols-5 items-center overflow-hidden">
+          {/* Smooth hardware-accelerated horizontal sliding pastel-blue indicator */}
           <motion.div
             initial={false}
-            className="absolute top-1.5 bottom-1.5 rounded-full bg-white shadow-md pointer-events-none"
+            className="absolute top-1.5 bottom-1.5 rounded-[22px] bg-[#8BB8FF]/[0.12] border border-[#8BB8FF]/20 pointer-events-none"
             style={{
               width: 'calc((100% - 12px) / 5)',
               left: '6px',
@@ -1542,34 +1549,34 @@ function Shell({ me, setMe, onSignedOut, toastError, toastInfo }: ShellProps) {
           <button
             type="button"
             onClick={() => selectSection('health')}
-            className={`relative min-h-[46px] rounded-full text-xs font-semibold flex flex-col items-center justify-center gap-0.5 transition-colors z-10 ${
-              activeSection === 'health' ? 'text-zinc-950 font-bold' : 'text-white/60 hover:text-white'
+            className={`relative min-h-[52px] rounded-[22px] text-xs font-semibold flex flex-col items-center justify-center gap-1.5 transition-colors z-10 ${
+              activeSection === 'health' ? 'text-[#8BB8FF]' : 'text-zinc-400 hover:text-white'
             }`}
           >
-            <Activity className="w-4 h-4 shrink-0" strokeWidth={1.6} />
-            <span className="text-[10px] leading-none">Health</span>
+            <HealthNavIcon className="w-[18px] h-[18px] shrink-0" />
+            <span className="text-[11px] leading-none">Health</span>
           </button>
 
           <button
             type="button"
             onClick={() => selectSection('skin')}
-            className={`relative min-h-[46px] rounded-full text-xs font-semibold flex flex-col items-center justify-center gap-0.5 transition-colors z-10 ${
-              activeSection === 'skin' ? 'text-zinc-950 font-bold' : 'text-white/60 hover:text-white'
+            className={`relative min-h-[52px] rounded-[22px] text-xs font-semibold flex flex-col items-center justify-center gap-1.5 transition-colors z-10 ${
+              activeSection === 'skin' ? 'text-[#8BB8FF]' : 'text-zinc-400 hover:text-white'
             }`}
           >
-            <ShampooBottleNavIcon className="w-4 h-4 shrink-0" />
-            <span className="text-[10px] leading-none">Skin</span>
+            <SkinNavIcon className="w-[18px] h-[18px] shrink-0" />
+            <span className="text-[11px] leading-none">Skin</span>
           </button>
 
           <button
             type="button"
             onClick={() => selectSection('wardrobe')}
-            className={`relative min-h-[46px] rounded-full text-xs font-semibold flex flex-col items-center justify-center gap-0.5 transition-colors z-10 ${
-              activeSection === 'wardrobe' ? 'text-zinc-950 font-bold' : 'text-white/60 hover:text-white'
+            className={`relative min-h-[52px] rounded-[22px] text-xs font-semibold flex flex-col items-center justify-center gap-1.5 transition-colors z-10 ${
+              activeSection === 'wardrobe' ? 'text-[#8BB8FF]' : 'text-zinc-400 hover:text-white'
             }`}
           >
-            <CollaredShirtNavIcon className="w-4 h-4 shrink-0" />
-            <span className="text-[10px] leading-none">Fits</span>
+            <FitsNavIcon className="w-[18px] h-[18px] shrink-0" />
+            <span className="text-[11px] leading-none">Fits</span>
           </button>
 
           <button
@@ -1589,23 +1596,23 @@ function Shell({ me, setMe, onSignedOut, toastError, toastInfo }: ShellProps) {
               selectSection('dates');
             }}
             style={{ WebkitTouchCallout: 'none' }}
-            className={`relative min-h-[46px] rounded-full text-xs font-semibold flex flex-col items-center justify-center gap-0.5 transition-colors z-10 select-none touch-none ${
-              activeSection === 'dates' ? 'text-zinc-950 font-bold' : 'text-white/60 hover:text-white'
+            className={`relative min-h-[52px] rounded-[22px] text-xs font-semibold flex flex-col items-center justify-center gap-1.5 transition-colors z-10 select-none touch-none ${
+              activeSection === 'dates' ? 'text-[#8BB8FF]' : 'text-zinc-400 hover:text-white'
             }`}
           >
-            <Heart className="w-4 h-4 shrink-0" strokeWidth={1.6} />
-            <span className="text-[10px] leading-none">Dates</span>
+            <DatesNavIcon className="w-[18px] h-[18px] shrink-0" />
+            <span className="text-[11px] leading-none">Dates</span>
           </button>
 
           <button
             type="button"
             onClick={() => selectSection('questions')}
-            className={`relative min-h-[46px] rounded-full text-xs font-semibold flex flex-col items-center justify-center gap-0.5 transition-colors z-10 ${
-              activeSection === 'questions' ? 'text-zinc-950 font-bold' : 'text-white/60 hover:text-white'
+            className={`relative min-h-[52px] rounded-[22px] text-xs font-semibold flex flex-col items-center justify-center gap-1.5 transition-colors z-10 ${
+              activeSection === 'questions' ? 'text-[#8BB8FF]' : 'text-zinc-400 hover:text-white'
             }`}
           >
-            <QuestionsNavIcon className="w-4 h-4 shrink-0" />
-            <span className="text-[10px] leading-none">Questions</span>
+            <UsNavIcon className="w-[18px] h-[18px] shrink-0" />
+            <span className="text-[11px] leading-none">Us</span>
           </button>
         </div>
       </div>

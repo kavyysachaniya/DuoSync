@@ -36,6 +36,8 @@ import type {
   ChatMessageDoc,
   ChatThemeId,
   ChatThreadSummary,
+  ChatTopicType,
+  QuestionSessionDoc,
   SuggestionResponse,
 } from '../types';
 import { list as listMotion, spring, tween } from '../design/motion';
@@ -43,6 +45,7 @@ import { useReduced, useScrollLock } from '../design/hooks';
 import { useBackLayer } from '../design/backStack';
 import { UserAvatar } from './UserAvatar';
 import { Badge, Button, FoldSend, type FoldSendHandle, Skeleton, SwipeRow, useToast } from './ui';
+import { QuestionPhotoImg } from './questions/QuestionPhotoImg';
 import { RESPONSE_CHOICES, RESPONSE_SENTENCE, SuggestionDetail } from './SuggestionDetail';
 
 function timeAgo(iso: string): string {
@@ -143,6 +146,8 @@ interface ActiveThreadState {
   title: string;
   partnerName: string;
   partnerPhotoUrl: string | null;
+  topicType?: ChatTopicType;
+  contextRef?: string;
 }
 
 export const NotificationInbox: React.FC<Props> = ({
@@ -180,6 +185,7 @@ export const NotificationInbox: React.FC<Props> = ({
   const [cycleAlertNotif, setCycleAlertNotif] = useState<ApiNotification | null>(null);
   const [careNoteNotif, setCareNoteNotif] = useState<ApiNotification | null>(null);
   const [activeThread, setActiveThread] = useState<ActiveThreadState | null>(null);
+  const [threadQuestionSession, setThreadQuestionSession] = useState<QuestionSessionDoc | null>(null);
   const [threadMessages, setThreadMessages] = useState<ChatMessageDoc[]>([]);
   const [threadLoading, setThreadLoading] = useState(false);
 
@@ -456,6 +462,32 @@ export const NotificationInbox: React.FC<Props> = ({
   }, [open, activeThread?.id, loadThread]);
 
   useEffect(() => {
+    if (!open || !activeThread?.id) {
+      setThreadQuestionSession(null);
+      return;
+    }
+    const matched = threads?.find((t) => t.id === activeThread.id);
+    const topicType = activeThread.topicType ?? matched?.topicType;
+    const contextRef = activeThread.contextRef || matched?.contextRef;
+    if (topicType !== 'question_session' || !contextRef) {
+      setThreadQuestionSession(null);
+      return;
+    }
+    let cancelled = false;
+    api.questions
+      .getSession(contextRef)
+      .then((res) => {
+        if (!cancelled) setThreadQuestionSession(res.session);
+      })
+      .catch(() => {
+        /* Question banner is supplementary; keep chat functional cleanly */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, activeThread?.id, activeThread?.topicType, activeThread?.contextRef, threads]);
+
+  useEffect(() => {
     if (open) {
       void load();
     } else {
@@ -463,6 +495,7 @@ export const NotificationInbox: React.FC<Props> = ({
       setCycleAlertNotif(null);
       setCareNoteNotif(null);
       setActiveThread(null);
+      setThreadQuestionSession(null);
       setThreadMessages([]);
       setReplyTarget(null);
       setThemePickerOpen(false);
@@ -500,6 +533,8 @@ export const NotificationInbox: React.FC<Props> = ({
         title: match?.title || 'Chat',
         partnerName: match?.partnerName || defaultPartnerName || 'Your partner',
         partnerPhotoUrl: match?.partnerPhotoUrl ?? defaultPartnerPhotoUrl,
+        topicType: match?.topicType,
+        contextRef: match?.contextRef,
       });
       void loadThread(initialThreadId);
       onClearDeepLink?.();
@@ -677,12 +712,15 @@ export const NotificationInbox: React.FC<Props> = ({
     setConfirmDeleteOpen(false);
     setCareNoteNotif(null);
     setCycleAlertNotif(null);
+    setThreadQuestionSession(null);
     setThreadMessages([]);
     setActiveThread({
       id: t.id,
       title: t.title || 'Chat',
       partnerName: t.partnerName || defaultPartnerName || 'Your partner',
       partnerPhotoUrl: t.partnerPhotoUrl ?? defaultPartnerPhotoUrl,
+      topicType: t.topicType,
+      contextRef: t.contextRef,
     });
     void loadThread(t.id);
   };
@@ -763,9 +801,39 @@ export const NotificationInbox: React.FC<Props> = ({
       return;
     }
 
+    if (n.type === 'question_completed') {
+      const chatThreadId =
+        n.threadId || (typeof n.payload?.chatThreadId === 'string' ? n.payload.chatThreadId : null);
+      const sessionId = typeof n.payload?.sessionId === 'string' ? n.payload.sessionId : null;
+      if (chatThreadId) {
+        const who = n.sender?.displayName || n.payload?.senderName || defaultPartnerName || 'Your partner';
+        setReplyDraft('');
+        setReplyTarget(null);
+        setThemePickerOpen(false);
+        setConfirmDeleteOpen(false);
+        setCareNoteNotif(null);
+        setCycleAlertNotif(null);
+        setThreadQuestionSession(null);
+        setThreadMessages([]);
+        setTab('chats');
+        setActiveThread({
+          id: chatThreadId,
+          title: typeof n.payload?.promptPreview === 'string' ? n.payload.promptPreview : 'Question Chat',
+          partnerName: who,
+          partnerPhotoUrl: defaultPartnerPhotoUrl,
+          topicType: 'question_session',
+          contextRef: sessionId || undefined,
+        });
+        void loadThread(chatThreadId);
+        return;
+      }
+      onClose();
+      onOpenQuestions?.(sessionId);
+      return;
+    }
+
     if (
       n.type === 'question_answered' ||
-      n.type === 'question_completed' ||
       n.type === 'question_daily_ready' ||
       n.type === 'question_expiring'
     ) {
@@ -1549,6 +1617,45 @@ export const NotificationInbox: React.FC<Props> = ({
               <div className="mx-auto max-w-xl min-h-full flex flex-col">
                 {activeThread ? (
                   <div ref={messagesInnerRef} className="chat-no-select mt-auto flex flex-col gap-2 pb-1">
+                    {threadQuestionSession && (
+                      <div className="mb-2 rounded-2xl bg-[#0A0A0F] border border-white/[0.09] p-3.5 space-y-2.5">
+                        <div className="flex items-center justify-between gap-2 text-[11px] text-zinc-400">
+                          <span className="text-accent-300 font-medium">
+                            {threadQuestionSession.collectionTitle} · {threadQuestionSession.subcategoryTitle}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onClose();
+                              onOpenQuestions?.(threadQuestionSession.id);
+                            }}
+                            className="text-zinc-300 hover:text-white font-medium cursor-pointer"
+                          >
+                            View card
+                          </button>
+                        </div>
+                        <p className="text-sm font-semibold text-white leading-snug">
+                          {threadQuestionSession.prompt}
+                        </p>
+                        {[threadQuestionSession.partnerAnswer, threadQuestionSession.myAnswer].some((a) => a?.hasPhoto) && (
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+                            {[threadQuestionSession.partnerAnswer, threadQuestionSession.myAnswer]
+                              .filter((a): a is NonNullable<typeof a> => Boolean(a?.hasPhoto))
+                              .map((a) => (
+                                <div key={a.id} className="space-y-1">
+                                  <span className="text-[10px] font-semibold text-zinc-400">{a.userName}</span>
+                                  <QuestionPhotoImg
+                                    answerId={a.id}
+                                    thumbnailUrl={a.thumbnailUrl}
+                                    alt={`${a.userName}'s photo answer`}
+                                    className="w-full max-h-48 object-cover rounded-xl"
+                                  />
+                                </div>
+                              ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
                     {threadLoading ? (
                     <div className="space-y-3 py-2" aria-busy="true" aria-label="Loading conversation">
                       <div className="flex justify-start">

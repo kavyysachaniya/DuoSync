@@ -1226,15 +1226,24 @@ async function handleAnswerMutation(req: Request, mode: 'create' | 'edit') {
     }
 
     if (outcome.partnerId && outcome.notifPayload && vapidConfig()) {
+      const completedWithChat =
+        outcome.notifPayload.type === 'question_completed' && Boolean(outcome.chatThreadId);
+      const pushUrl = completedWithChat
+        ? `/?open=notifications&thread=${outcome.chatThreadId}`
+        : `/?open=questions&session=${sessionId}`;
+      const pushAction = completedWithChat
+        ? [{ action: 'open_chat', title: 'Open Chat' }]
+        : [{ action: 'view', title: 'View Question' }];
+
       await sendPush(
         outcome.partnerId,
         {
           title: outcome.notifPayload.title,
           body: outcome.notifPayload.body,
-          url: `/?open=questions&session=${sessionId}`,
+          url: pushUrl,
           tag: outcome.notifPayload.dedupeKey,
           renotify: true,
-          actions: [{ action: 'view', title: 'View Question' }],
+          actions: pushAction,
         },
         { category: 'questions' }
       ).catch(() => undefined);

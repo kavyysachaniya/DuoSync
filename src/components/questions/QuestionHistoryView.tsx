@@ -27,6 +27,8 @@ export const QuestionHistoryView: React.FC<Props> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [collection, setCollection] = useState<string>('all');
   const [questionType, setQuestionType] = useState<QuestionType | 'all'>('all');
+  const [fromDate, setFromDate] = useState('');
+  const [toDate, setToDate] = useState('');
   const [items, setItems] = useState<QuestionSessionDoc[]>([]);
   const [total, setTotal] = useState(0);
   const [hasMore, setHasMore] = useState(false);
@@ -47,6 +49,8 @@ export const QuestionHistoryView: React.FC<Props> = ({
           collection: collection === 'all' ? undefined : collection,
           questionType: questionType === 'all' ? undefined : questionType,
           search: searchQuery || undefined,
+          fromDate: fromDate || undefined,
+          toDate: toDate || undefined,
           limit: 20,
           offset,
         });
@@ -58,7 +62,7 @@ export const QuestionHistoryView: React.FC<Props> = ({
         setLoadingMore(false);
       }
     },
-    [collection, questionType, searchQuery]
+    [collection, questionType, searchQuery, fromDate, toDate]
   );
 
   useEffect(() => {
@@ -103,6 +107,41 @@ export const QuestionHistoryView: React.FC<Props> = ({
               </option>
             ))}
           </select>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <label className="flex items-center gap-1.5 text-[11px] text-zinc-400">
+            <span>From</span>
+            <input
+              type="date"
+              aria-label="From date"
+              value={fromDate}
+              onChange={(e) => setFromDate(e.target.value)}
+              className="h-8 rounded-xl bg-black/60 border border-white/[0.08] px-2.5 text-xs text-zinc-200 focus:outline-none focus:border-accent-400/50 [color-scheme:dark]"
+            />
+          </label>
+          <label className="flex items-center gap-1.5 text-[11px] text-zinc-400">
+            <span>To</span>
+            <input
+              type="date"
+              aria-label="To date"
+              value={toDate}
+              onChange={(e) => setToDate(e.target.value)}
+              className="h-8 rounded-xl bg-black/60 border border-white/[0.08] px-2.5 text-xs text-zinc-200 focus:outline-none focus:border-accent-400/50 [color-scheme:dark]"
+            />
+          </label>
+          {(fromDate || toDate) && (
+            <button
+              type="button"
+              onClick={() => {
+                setFromDate('');
+                setToDate('');
+              }}
+              className="text-[11px] font-medium text-accent-300 hover:text-accent-200 cursor-pointer"
+            >
+              Clear dates
+            </button>
+          )}
         </div>
 
         <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">

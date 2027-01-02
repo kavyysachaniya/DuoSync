@@ -232,11 +232,11 @@ export const QuestionsDashboard: React.FC<Props> = ({
       <div className="flex items-start justify-between gap-3">
         <div>
           <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-zinc-500">
-            Connection Studio
+            Shared Connection
           </p>
-          <h1 className="mt-1 text-2xl sm:text-3xl font-bold tracking-tight text-white">Questions</h1>
+          <h1 className="mt-1 text-2xl sm:text-3xl font-bold tracking-tight text-white">Us</h1>
           <p className="mt-0.5 text-xs sm:text-sm text-zinc-400">
-            Daily 3 prompts, shared collections &amp; deeper talks
+            Daily 3 prompts, shared collections &amp; streaks
           </p>
         </div>
 
