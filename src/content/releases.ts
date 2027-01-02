@@ -8,6 +8,14 @@ export interface ReleaseHighlight {
 
 export const RELEASE_HIGHLIGHTS: ReleaseHighlight[] = [
   {
+    version: '4.5.1',
+    title: 'Secret Safe Private Notes & Biometric Quick-Unlock',
+    changes: [
+      'Added Face ID / Fingerprint device quick-unlock (WebAuthn + non-extractable local encryption) for Secret Safe while preserving the 4-digit passcode and instant background lock.',
+      'Enabled zero-photo Private Notes & Love Letters directly inside Secret Safe (isolated via `is_safe` without touching your public Memories feed or requiring Drive).',
+    ],
+  },
+  {
     version: '4.5.0',
     title: 'Our Month Couple Calendar & On This Day Throwbacks',
     changes: [

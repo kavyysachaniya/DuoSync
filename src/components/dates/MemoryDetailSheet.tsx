@@ -391,12 +391,20 @@ export const MemoryDetailSheet: React.FC<MemoryDetailSheetProps> = ({
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!memory && safeToken) {
-      if (drive.status !== 'connected') {
-        toast('Connect Google Drive in Settings first to add Safe photos.', 'error');
+      const hasNoteContent = Boolean(
+        title.trim() ||
+          venue.trim() ||
+          whereWent.trim() ||
+          description.trim() ||
+          moments.trim() ||
+          customFields.some((f) => f.value.trim().length > 0)
+      );
+      if (draftPhotos.length > 0 && drive.status !== 'connected') {
+        toast('Connect Google Drive in Settings first to attach photos.', 'error');
         return;
       }
-      if (draftPhotos.length === 0) {
-        toast('Attach at least one photo to save a memory inside Safe.', 'error');
+      if (draftPhotos.length === 0 && !hasNoteContent) {
+        toast('Write a note or attach a photo to save inside Safe.', 'error');
         return;
       }
     }
@@ -421,7 +429,11 @@ export const MemoryDetailSheet: React.FC<MemoryDetailSheetProps> = ({
         setEditing(false);
         toast('Memory updated');
       } else {
-        const created = await api.dates.createMemory(payload);
+        const created = await api.dates.createMemory(
+          safeToken ? { ...payload, isSafe: true } : payload,
+          safeToken,
+          onSafeMemoriesChange
+        );
         onBundleChange(created.bundle);
         if (draftPhotos.length > 0) {
           if (drive.status === 'connected') {
@@ -440,7 +452,7 @@ export const MemoryDetailSheet: React.FC<MemoryDetailSheetProps> = ({
             toast('Memory saved — connect Google Drive in Settings to upload photos');
           }
         } else {
-          toast('Memory saved');
+          toast(safeToken ? 'Private Safe note saved' : 'Memory saved');
         }
         onClose();
       }
@@ -507,7 +519,9 @@ export const MemoryDetailSheet: React.FC<MemoryDetailSheetProps> = ({
           ? [formatShortDateLabel(memory.memoryDate), memory.memoryTime ? formatTime12h(memory.memoryTime) : '', memory.venue]
               .filter(Boolean)
               .join(' · ')
-          : 'Photos stay private in Google Drive'
+          : safeToken
+            ? 'Locked private note or Drive Safe photos'
+            : 'Photos stay private in Google Drive'
       }
       headerAction={
         memory && !editing ? (

@@ -5,8 +5,15 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'motion/react';
-import { Delete, KeyRound, Loader2, Lock, Plus, RotateCcw, Search, SlidersHorizontal, X } from 'lucide-react';
+import { Delete, Fingerprint, KeyRound, Loader2, Lock, Plus, RotateCcw, Search, SlidersHorizontal, X } from 'lucide-react';
 import { api } from '../../services/apiClient';
+import {
+  clearBiometricEnrollment,
+  enrollSafeBiometric,
+  hasBiometricEnrollment,
+  isBiometricSupported,
+  verifySafeBiometric,
+} from '../../utils/safeBiometrics';
 import type {
   DateMemoryDoc,
   DatesBundle,
@@ -89,10 +96,14 @@ export const DatesSafeModal: React.FC<DatesSafeModalProps> = ({
 
   const [memorySheetOpen, setMemorySheetOpen] = useState(false);
   const [selectedMemoryId, setSelectedMemoryId] = useState<string | null>(null);
+  const [bioSupported, setBioSupported] = useState(false);
+  const [bioEnrolled, setBioEnrolled] = useState(false);
+  const [bioBusy, setBioBusy] = useState(false);
 
   const mountedRef = useRef(true);
   const submitTimerRef = useRef<number | null>(null);
   const suspendLockUntilRef = useRef<number>(0);
+  const lastVerifiedPinRef = useRef<string | null>(null);
 
   const suspendAutoLockBriefly = useCallback((ms = 45_000) => {
     suspendLockUntilRef.current = Date.now() + ms;
@@ -127,6 +138,8 @@ export const DatesSafeModal: React.FC<DatesSafeModalProps> = ({
     setFilterOpen(false);
     setMemorySheetOpen(false);
     setSelectedMemoryId(null);
+    setBioBusy(false);
+    lastVerifiedPinRef.current = null;
   }, [clearSubmitTimer]);
 
   const handleCloseAndLock = useCallback(() => {
@@ -199,7 +212,18 @@ export const DatesSafeModal: React.FC<DatesSafeModalProps> = ({
       });
   }, []);
 
-  // Query configured state on each open; clear everything when closed
+  useEffect(() => {
+    if (!open || !currentUserId) return;
+    let active = true;
+    void Promise.all([isBiometricSupported(), hasBiometricEnrollment(currentUserId)]).then(([sup, enr]) => {
+      if (!active || !mountedRef.current) return;
+      setBioSupported(sup);
+      setBioEnrolled(enr);
+    });
+    return () => {
+      active = false;
+    };
+  }, [open, currentUserId]);
   useEffect(() => {
     if (!open) {
       suspendLockUntilRef.current = 0;
@@ -240,6 +264,7 @@ export const DatesSafeModal: React.FC<DatesSafeModalProps> = ({
         try {
           const res = await api.dates.safeSetup(entered);
           if (!mountedRef.current) return;
+          lastVerifiedPinRef.current = entered;
           setSafeToken(res.safeToken);
           setConfigured(true);
           setSetupFirstPin(null);
@@ -262,6 +287,7 @@ export const DatesSafeModal: React.FC<DatesSafeModalProps> = ({
         try {
           const res = await api.dates.safeUnlock(entered);
           if (!mountedRef.current) return;
+          lastVerifiedPinRef.current = entered;
           setSafeToken(res.safeToken);
           setMemories(res.memories ?? []);
           setPin('');
@@ -455,14 +481,64 @@ export const DatesSafeModal: React.FC<DatesSafeModalProps> = ({
                     )}
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={handleCloseAndLock}
-                    className="h-9 px-3 rounded-full bg-white/[0.07] hover:bg-white/[0.14] border border-white/10 text-xs font-semibold text-zinc-200 inline-flex items-center gap-1.5 cursor-pointer shrink-0"
-                  >
-                    <Lock className="w-3.5 h-3.5" />
-                    <span>Lock</span>
-                  </button>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {bioSupported && (bioEnrolled || Boolean(lastVerifiedPinRef.current)) && (
+                      <button
+                        type="button"
+                        disabled={bioBusy}
+                        onClick={async () => {
+                          if (bioEnrolled) {
+                            setBioBusy(true);
+                            try {
+                              await clearBiometricEnrollment(currentUserId);
+                              setBioEnrolled(false);
+                              toast('Biometric unlock removed on this device');
+                            } finally {
+                              setBioBusy(false);
+                            }
+                            return;
+                          }
+                          if (!lastVerifiedPinRef.current) return;
+                          setBioBusy(true);
+                          suspendAutoLockBriefly(60_000);
+                          try {
+                            await enrollSafeBiometric({
+                              userId: currentUserId,
+                              pin: lastVerifiedPinRef.current,
+                            });
+                            if (!mountedRef.current) return;
+                            setBioEnrolled(true);
+                            toast('Face ID / Fingerprint unlock enabled on this device');
+                          } catch (err) {
+                            if (mountedRef.current) {
+                              toast(err instanceof Error ? err.message : 'Could not enable biometrics.', 'error');
+                            }
+                          } finally {
+                            suspendLockUntilRef.current = 0;
+                            if (mountedRef.current) setBioBusy(false);
+                          }
+                        }}
+                        aria-label={bioEnrolled ? 'Disable biometric unlock' : 'Enable biometric unlock'}
+                        className={`h-9 px-3 rounded-full border text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors disabled:opacity-50 ${
+                          bioEnrolled
+                            ? 'bg-accent-500/15 border-accent-400/40 text-accent-200 hover:bg-accent-500/25'
+                            : 'bg-white/[0.07] border-white/10 text-zinc-200 hover:bg-white/[0.14]'
+                        }`}
+                      >
+                        <Fingerprint className="w-3.5 h-3.5" />
+                        <span>{bioEnrolled ? 'Biometric On' : 'Face / Touch ID'}</span>
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={handleCloseAndLock}
+                      className="h-9 px-3 rounded-full bg-white/[0.07] hover:bg-white/[0.14] border border-white/10 text-xs font-semibold text-zinc-200 inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+                    >
+                      <Lock className="w-3.5 h-3.5" />
+                      <span>Lock</span>
+                    </button>
+                  </div>
                 </div>
 
                 {searchOpen && memories.length > 0 && (
@@ -611,7 +687,7 @@ export const DatesSafeModal: React.FC<DatesSafeModalProps> = ({
 
                     <button
                       type="button"
-                      disabled={busy || pin.length === 0}
+                      disabled={busy || bioBusy || pin.length === 0}
                       onClick={pressBackspace}
                       aria-label="Delete digit"
                       className="w-[72px] h-[72px] mx-auto rounded-full text-zinc-300 hover:text-white active:bg-white/[0.1] active:scale-90 flex items-center justify-center transition-all select-none touch-manipulation cursor-pointer disabled:opacity-25"
@@ -619,6 +695,46 @@ export const DatesSafeModal: React.FC<DatesSafeModalProps> = ({
                       <Delete className="w-6 h-6" strokeWidth={1.7} />
                     </button>
                   </div>
+
+                  {configured === true && bioSupported && bioEnrolled && (
+                    <button
+                      type="button"
+                      disabled={busy || bioBusy}
+                      onClick={async () => {
+                        setBioBusy(true);
+                        setError(null);
+                        suspendAutoLockBriefly(60_000);
+                        try {
+                          const pinFromBio = await verifySafeBiometric(currentUserId);
+                          if (!mountedRef.current) return;
+                          await api.dates.safeUnlock(pinFromBio).then((res) => {
+                            if (!mountedRef.current) return;
+                            lastVerifiedPinRef.current = pinFromBio;
+                            setSafeToken(res.safeToken);
+                            setMemories(res.memories ?? []);
+                            setPin('');
+                          });
+                        } catch (err) {
+                          if (!mountedRef.current) return;
+                          const msg = err instanceof Error ? err.message : 'Biometric unlock failed.';
+                          if (msg.toLowerCase().includes('incorrect safe password')) {
+                            await clearBiometricEnrollment(currentUserId);
+                            setBioEnrolled(false);
+                            triggerShake('Passcode changed — enter your new 4-digit PIN.');
+                          } else {
+                            setError(msg);
+                          }
+                        } finally {
+                          suspendLockUntilRef.current = 0;
+                          if (mountedRef.current) setBioBusy(false);
+                        }
+                      }}
+                      className="mt-5 h-10 px-4 rounded-full bg-white/[0.07] hover:bg-white/[0.14] border border-white/12 text-xs font-semibold text-zinc-100 inline-flex items-center gap-2 cursor-pointer transition-colors disabled:opacity-50"
+                    >
+                      <Fingerprint className="w-4 h-4 text-accent-300" />
+                      <span>{bioBusy ? 'Verifying…' : 'Unlock with Face ID / Fingerprint'}</span>
+                    </button>
+                  )}
                 </div>
               </div>
             ) : (
@@ -631,8 +747,8 @@ export const DatesSafeModal: React.FC<DatesSafeModalProps> = ({
                   sortOrder={memorySort}
                   safeToken={safeToken}
                   emptyTitle="Your Safe is empty"
-                  emptyDescription="Long-press any photo inside a Memory, or add photos directly here."
-                  hideEmptyAction={drive.status !== 'connected'}
+                  emptyDescription="Write a private Safe note, long-press any photo in a Memory, or add photos directly here."
+                  hideEmptyAction={false}
                   onAddMemory={() => {
                     setSelectedMemoryId(null);
                     setMemorySheetOpen(true);

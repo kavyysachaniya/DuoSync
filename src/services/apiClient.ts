@@ -616,8 +616,21 @@ export const api = {
     cancelDriveMigration: () =>
       request<{ ok: true; bundle: DatesBundle }>('POST', '/api/dates/drive/migrate/cancel', {}),
     createMemory: (
-      d: Partial<Pick<DateMemoryDoc, 'title' | 'memoryDate' | 'memoryTime' | 'venue' | 'whereWent' | 'description' | 'moments' | 'customFields'>>
-    ) => request<{ id: string; bundle: DatesBundle }>('POST', '/api/dates/memories', d),
+      d: Partial<Pick<DateMemoryDoc, 'title' | 'memoryDate' | 'memoryTime' | 'venue' | 'whereWent' | 'description' | 'moments' | 'customFields'>> & {
+        isSafe?: boolean;
+      },
+      safeToken?: string,
+      onSafeMemories?: (memories: DateMemoryDoc[]) => void
+    ) =>
+      request<{ id: string; bundle: DatesBundle; safeMemories?: DateMemoryDoc[] }>(
+        'POST',
+        '/api/dates/memories',
+        d,
+        safeToken ? { 'X-Safe-Token': safeToken } : undefined
+      ).then((r) => {
+        if (r.safeMemories) onSafeMemories?.(r.safeMemories);
+        return { id: r.id, bundle: r.bundle };
+      }),
     updateMemory: (
       id: string,
       d: Partial<Pick<DateMemoryDoc, 'title' | 'memoryDate' | 'memoryTime' | 'venue' | 'whereWent' | 'description' | 'moments' | 'customFields'>>,

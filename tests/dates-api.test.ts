@@ -1725,5 +1725,42 @@ describe('Dates section API (v4.0.0)', () => {
     assert.equal(delSafeOnly.body.bundle.memories.find((m: { id: string }) => m.id === memId).photos.length, 2);
     assert.equal(driveFolders.get(safeFolderId)?.trashed, true);
     assert.equal(driveFolders.get(folderId)?.trashed, false);
+
+    // Zero-photo Private Safe Note: requires X-Safe-Token, stays hidden from main bundle, supports PATCH & DELETE in Safe
+    const noteWithoutTok = await a.post('/api/dates/memories', {
+      title: 'Private Letter',
+      memoryDate: '2026-12-25',
+      description: 'Never meant for public feed',
+      isSafe: true,
+    });
+    assert.equal(noteWithoutTok.status, 403);
+
+    const noteRes = await b.call(
+      'POST',
+      '/api/dates/memories',
+      {
+        title: 'Private Letter',
+        memoryDate: '2026-12-25',
+        description: 'Only in Safe',
+        isSafe: true,
+      },
+      { headers: { 'X-Safe-Token': safeTok2 } }
+    );
+    assert.equal(noteRes.status, 201);
+    const noteId = noteRes.body.id as string;
+    assert.equal(noteRes.body.bundle.memories.some((m: { id: string }) => m.id === noteId), false);
+    assert.equal(noteRes.body.safeMemories.some((m: { id: string; isSafe?: boolean }) => m.id === noteId && m.isSafe === true), true);
+
+    assert.equal((await b.patch(`/api/dates/memories/${noteId}`, { title: 'Tamper' })).status, 403);
+    assert.equal((await b.del(`/api/dates/memories/${noteId}`)).status, 403);
+
+    const noteDel = await b.call(
+      'DELETE',
+      `/api/dates/memories/${noteId}?inSafe=true`,
+      undefined,
+      { headers: { 'X-Safe-Token': safeTok2 } }
+    );
+    assert.equal(noteDel.status, 200);
+    assert.equal(noteDel.body.safeMemories.some((m: { id: string }) => m.id === noteId), false);
   });
 });

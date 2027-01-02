@@ -293,7 +293,7 @@ export const MemoriesGrid: React.FC<MemoriesGridProps> = ({
                           <circle cx="8.5" cy="10" r="1.3" stroke="currentColor" strokeWidth="1.6" />
                           <path d="M5 17l4.5-4.2a1.4 1.4 0 0 1 2 .1L15 16l2-1.8a1.4 1.4 0 0 1 2 0L21 15.5" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
                         </svg>
-                        <span>Journal</span>
+                        <span>{mem.isSafe ? 'Safe Note' : 'Journal'}</span>
                       </div>
                     </div>
                   )}

@@ -135,6 +135,7 @@ export interface DateMemoryDoc {
   chatThreadId: string | null;
   plannedOutfits?: Record<string, DatePlannedOutfitDoc>;
   memoryOutfits?: Record<string, DatePlannedOutfitDoc[]>;
+  isSafe?: boolean;
   customFields: DateCustomField[];
   photos: DateMemoryPhotoDoc[];
   createdAt: string;
