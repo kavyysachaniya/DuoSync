@@ -8,6 +8,15 @@ export interface ReleaseHighlight {
 
 export const RELEASE_HIGHLIGHTS: ReleaseHighlight[] = [
   {
+    version: '5.0.1',
+    title: 'Us Tab, 2-Column Layout & Swipeable Question Deck',
+    changes: [
+      'Updated the 5-tab navigation bar (Health · Skin · Fits · Dates · Us) with matched outline SVGs and pastel-blue active state.',
+      'Switched the Us overview and explore question cards to a responsive 2-column grid with a swipeable Question Deck (swipe left or right to ignore, tap Answer inline) covering Waiting, Daily 3, and Explore prompts.',
+      'Added From/To date filters in Question History, direct Chat opening from completed question notifications, and inline photo previews inside Question chat threads.',
+    ],
+  },
+  {
     version: '5.0.0',
     title: 'The Connection Update — Questions, Daily 3 & Streaks',
     changes: [
